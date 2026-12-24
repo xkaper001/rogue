@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Welcome back after disconnecting</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap">
+<style>
+body{margin:0}
+a{color:#fb7185}a:hover{color:#fda4af}
+.t{border-collapse:separate;border-spacing:0;overflow:clip}
+.t th,.t td{padding:0 8px;height:26px;text-align:left;font-weight:400}
+</style>
+</head>
+<body>
+<div style="position: relative; width: 1280px; height: 800px; box-sizing: border-box; overflow: hidden; background: #0b0b0e; color: #f4f4f5; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 14px; line-height: 22px; display: flex; flex-direction: column">
+<div aria-hidden="true" style="width: 1280px; height: 800px; display: flex; flex-direction: column; opacity: 0.22"><header style="height: 44px; box-sizing: border-box; padding: 0 20px; border-bottom: 1px solid #2e2e35; display: flex; align-items: center; justify-content: space-between">
+<div style="display: flex; gap: 16px"><span style="color: #fb7185; font-weight: 700">💀 ROGUE</span><span style="font-weight: 700">acme-external</span></div>
+<div style="display: flex; gap: 24px; color: #a1a1aa"><span><span style="color: #4ade80">●</span> kali-cloud</span><span>firewall on</span><span>target sees 203.0.113.24</span><span style="color: #fb7185; font-weight: 700">Autonomous</span></div>
+</header>
+<div style="flex: 1; min-height: 0; display: flex">
+<nav style="width: 252px; box-sizing: border-box; padding: 16px 12px; border-right: 1px solid #2e2e35; display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; flex-direction: column; gap: 2px">
+<div style="padding: 0 8px; color: #a1a1aa">Targets</div>
+<div style="padding: 2px 8px; background: #3a1320; color: #ffe4e6; display: flex; justify-content: space-between"><span>› 10.0.0.5</span><span>3</span></div>
+<div style="padding: 2px 8px; display: flex; justify-content: space-between"><span>&nbsp; 10.0.0.8</span><span style="color: #a1a1aa">1</span></div>
+<div style="padding: 2px 8px; display: flex; justify-content: space-between"><span>&nbsp; app.acme.test</span><span style="color: #a1a1aa">0</span></div>
+<div style="padding: 2px 8px; display: flex; justify-content: space-between; color: #a1a1aa"><span>× 10.0.0.10</span><span>excluded</span></div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<div style="padding: 0 8px; color: #a1a1aa">Case</div>
+<div style="padding: 2px 8px; display: flex; justify-content: space-between"><span>&nbsp; Findings</span><span style="color: #a1a1aa">4</span></div>
+<div style="padding: 2px 8px; display: flex; justify-content: space-between"><span>&nbsp; Evidence</span><span style="color: #a1a1aa">15</span></div>
+<div style="padding: 2px 8px"><span>&nbsp; Timeline</span></div>
+<div style="padding: 2px 8px"><span>&nbsp; Graph</span></div>
+<div style="padding: 2px 8px; display: flex; justify-content: space-between"><span>&nbsp; Checklist</span><span style="color: #a1a1aa">5/13</span></div>
+<div style="padding: 2px 8px"><span>&nbsp; Report</span></div>
+</div>
+</nav>
+<main style="flex: 1; min-width: 0; box-sizing: border-box; padding: 16px 24px; display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; justify-content: space-between"><div style="margin: 0; font-size: 14px; line-height: 22px; font-weight: 700">10.0.0.5 <span style="font-weight: 400; color: #4ade80">in scope</span></div><span style="color: #a1a1aa">Last scan 2h ago</span></div>
+<table class="t" style="width: 100%">
+<thead><tr><th scope="col" style="width: 13%; color: #a1a1aa">Port</th><th scope="col" style="width: 14%; color: #a1a1aa">Service</th><th scope="col" style="width: 33%; color: #a1a1aa">Product</th><th scope="col" style="width: 18%; color: #a1a1aa">State</th><th scope="col" style="width: 22%; color: #a1a1aa">Evidence</th></tr></thead>
+<tbody>
+<tr><th scope="row">&nbsp; 22/tcp</th><td>ssh</td><td>OpenSSH 8.2p1</td><td style="color: #a1a1aa">open</td><td style="color: #a1a1aa">E-014</td></tr>
+<tr><th scope="row">&nbsp; 80/tcp</th><td>http</td><td>nginx 1.18.0</td><td style="color: #a1a1aa">open</td><td style="color: #a1a1aa">E-014</td></tr>
+<tr><th scope="row" style="background: #3a1320; color: #ffe4e6">› 8080/tcp</th><td style="background: #3a1320; color: #ffe4e6">http</td><td style="background: #3a1320; color: #ffe4e6">Apache Tomcat 9.0.30</td><td style="background: #3a1320; color: #fbbf24">newly open</td><td style="background: #3a1320; color: #ffe4e6">E-014</td></tr>
+<tr><th scope="row" style="color: #a1a1aa">&nbsp; 3306/tcp</th><td style="color: #a1a1aa">mysql</td><td style="color: #a1a1aa">not identified</td><td style="color: #a1a1aa">last seen open</td><td style="color: #a1a1aa">E-006</td></tr>
+</tbody>
+</table>
+<section style="border-top: 1px solid #2e2e35; padding-top: 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="font-weight: 700">8080 Tomcat</div>
+<div style="display: grid; grid-template-columns: 140px 1fr; row-gap: 4px">
+<span style="color: #a1a1aa">First seen</span><span>today, 14:02 (E-014)</span>
+<span style="color: #a1a1aa">Findings</span><span>F-003 Tomcat version is out of date <span style="color: #fbbf24">needs review</span></span>
+<span style="color: #a1a1aa">Notes</span><span>Manager page not checked yet</span>
+</div>
+</section>
+<section style="border-top: 1px solid #2e2e35; padding-top: 16px; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; justify-content: space-between"><span style="font-weight: 700">E-014 service scan</span><span style="color: #a1a1aa">lines 12–18 of 41</span></div>
+<div style="color: #d4d4d8; white-space: pre">PORT     STATE SERVICE VERSION
+22/tcp   open  ssh     OpenSSH 8.2p1 Ubuntu 4ubuntu0.5
+80/tcp   open  http    nginx 1.18.0 (Ubuntu)
+8080/tcp open  http    Apache Tomcat 9.0.30
+|_http-title: Apache Tomcat/9.0.30
+|_http-favicon: Apache Tomcat
+Service detection performed. 1 host scanned in 14.21 s</div>
+</section>
+<div style="margin-top: auto; border-top: 1px solid #2e2e35; padding-top: 12px; display: flex; justify-content: space-between"><span><span style="color: #38bdf8">◐</span> Content discovery on port 80</span><span style="color: #a1a1aa">1m 12s · running on kali-cloud · x stop</span></div>
+</main>
+</div>
+<footer style="height: 44px; box-sizing: border-box; padding: 0 20px; border-top: 1px solid #2e2e35; display: flex; align-items: center; gap: 24px; color: #a1a1aa">
+<span><b style="color: #fda4af">r</b> run</span><span><b style="color: #fda4af">a</b> ask</span><span><b style="color: #fda4af">g</b> give goal</span><span><b style="color: #fda4af">f</b> new finding</span><span><b style="color: #fda4af">m</b> mode</span><span><b style="color: #fda4af">tab</b> next pane</span><span style="margin-left: auto"><b style="color: #fda4af">^K</b> search</span><span><b style="color: #fda4af">?</b> explain</span>
+</footer></div><div style="position: absolute; left: 240px; top: 110px; width: 800px; box-sizing: border-box; background: #131318; border: 1px solid #71717a; border-radius: 8px; padding: 20px 24px; display: flex; flex-direction: column; gap: 16px"><div style="display: flex; justify-content: space-between; gap: 16px; "><h1 style="margin: 0; font-size: 14px; line-height: 22px; font-weight: 700">While you were away</h1><span style="color: #a1a1aa">7h 20m</span></div><div style="color: #f4f4f5; ">The agent finished its brief at 19:34. It used 3h 52m and $4.35.</div><div style="display: flex; flex-direction: column; gap: 2px; "><div style="padding: 8px 12px; background: #3a1320; color: #ffe4e6"><div style="display: flex; justify-content: space-between; gap: 16px"><span>› 5 findings to review</span><span style="color: #ffe4e6"></span></div><div style="padding-left: 17px; color: #fecdd3">1 high, 2 medium, 2 low</div></div><div style="padding: 8px 12px; "><div style="display: flex; justify-content: space-between; gap: 16px"><span>&nbsp; 2 new services</span><span style="color: #a1a1aa"></span></div><div style="padding-left: 17px; color: #a1a1aa">10.0.0.8 port 8443, app.acme.test port 443</div></div><div style="padding: 8px 12px; "><div style="display: flex; justify-content: space-between; gap: 16px"><span>&nbsp; 3 skipped steps for you to decide</span><span style="color: #a1a1aa"></span></div><div style="padding-left: 17px; color: #a1a1aa">Password guessing, exploitation, one excluded host</div></div><div style="padding: 8px 12px; "><div style="display: flex; justify-content: space-between; gap: 16px"><span>&nbsp; 1 blocked connection</span><span style="color: #a1a1aa"></span></div><div style="padding-left: 17px; color: #a1a1aa">A redirect tried to leave scope</div></div></div><div style="color: #a1a1aa; ">Everything is saved on this computer.</div><div style="border-top: 1px solid #2e2e35; padding-top: 14px; display: flex; gap: 24px; color: #a1a1aa"><span><b style="color: #fda4af">enter</b> review</span><span><b style="color: #fda4af">↑↓</b> choose</span><span><b style="color: #fda4af">t</b> full timeline</span><span style="margin-left: auto; display: flex; gap: 24px"><span><b style="color: #fda4af">esc</b> close</span></span></div></div>
+</div>
+</body>
+</html>

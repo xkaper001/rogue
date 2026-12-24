@@ -1,0 +1,81 @@
+# Agent and decisions
+
+A main AI model plans and explains. Plain code enforces the limits. People confirm the results.
+
+## The agent
+
+- One session per target, plus one for the whole engagement. Save every turn and tool call, so a restart loses nothing. An action interrupted by a crash is marked interrupted and never re-run automatically.
+- A goal becomes a visible [plan](#plans) of short steps. The operator can pause, stop, redirect or take over at any time.
+- Set limits for each goal: steps, time and money. Warn at 90%, then stop and report when one is reached.
+- Limit AI spending per job and per month. Count retries and compaction too. A money limit needs the model's price, so ask for it when the provider does not give one. Without a price, use a limit of 1 million tokens per job, which can be changed.
+- Notice repetition with plain rules, such as the same action on the same target with no new result. Then pause the step and say so.
+- Do not retry a refused or declined action in a different form. Rogue [enforces this](02-safety.md#agent), rather than only asking the model.
+- Claims about the case must cite evidence IDs. Rogue checks that cited IDs exist.
+
+**Tools:** `case_summary`, `what_changed`, `list_ports`, `port_history`, `get_evidence`, `list_findings`, `propose_finding`, `graph_paths`, `load_skill`, `vpn_status`, `run_action` (typed), `shell` (raw), and read-only `read`, `grep`, `find`, `ls` limited to the workspace. File tools must block path traversal, symlinks that lead out, and `.rogue/`.
+
+**Outbound text:** apply, in order, exclusion filtering, secret redaction, optional pseudonyms (`HOST-1`, `DOMAIN-1`) and size limits. Secret hiding cannot be turned off. Ask before sharing evidence, on by default. Autonomous asks once, in the brief, and only for evidence from that job.
+
+**Sift:** shrink long output only for the model. Keep errors and warnings, say what was left out, and name the evidence ID with the full copy.
+
+**Compaction:** at 80% of the context window, summarise older turns. Rebuild scope, ports, findings and evidence IDs from the database, never from the model's memory. Archive the full history.
+
+**Output styles:** Terse, Concise (default), Detailed, Report.
+
+**Who pays for AI:** the first version includes no free AI. People use their own key or a local model, and Learn's built-in lessons and hints work without either. When setting up an online service, suggest setting a spending limit with that provider.
+
+**Providers:** custom base URL, model list with manual entry, key from an environment variable, keychain or none, context window, and reasoning level. "Test connection" sends only synthetic data. Changing provider or model asks what earlier context to share.
+
+**What counts as a secret:** private keys, authorisation and cookie headers, bearer tokens, passwords and API keys in `name=value` form, common cloud and code-host key formats, JWTs, password hashes and email addresses. Pseudonyms stay the same within a workspace, longer names are replaced before shorter ones, and replies are turned back into real names only on the operator's screen.
+
+## Plans
+
+A goal becomes a plan: a short list of steps, kept as structured data outside the model so it can be shown, resumed and checked. This probably matters more to results than which model is used.
+
+**Each step holds:** what it does, why, which steps it depends on, its state, its actions, the evidence it produced and a one-line result. States are `waiting`, `running`, `needs you`, `done`, `skipped`, `failed` and `interrupted`. Skipped and failed steps always give a reason.
+
+**Approval:** in Assist and Autonomous, the operator approves the plan before it starts. To write the plan, the agent may only read the case. The operator can remove, reorder or edit steps first.
+
+- Approving a plan approves its direction, not its commands. In Assist, each step that reaches a target is still asked about, as [Safety](02-safety.md#who-gets-asked) says.
+- In Autonomous, the plan is approved after the brief, and work starts once both are approved.
+- In Learn and Direct, the plan is only a suggestion, and the person starts each step.
+
+**Changes:** the agent may add, remove or reorder steps as results arrive. Show each change with a short reason, and keep finished steps. This needs no new approval while the goal stays the same, because step approvals and the brief still apply. A new goal needs a new plan and a new approval.
+
+**Resuming:** save the plan after every change. After Rogue closes or disconnects, show the plan and wait for the operator to continue. Ask before repeating an interrupted step.
+
+**Ending:** stop when the goal is met, a limit is reached or no step can continue. Then say what was done, what was found and what is left.
+
+## MCP and skills
+
+- MCP over stdio and Streamable HTTP, plus legacy SSE if the SDK supports it. Include Burp Suite and Ghidra presets.
+- Every tool has a risk label. Unlabelled tools count as active. Servers are off for new workspaces.
+- Stdio servers get a minimal environment. Plain HTTP is allowed only for local or private addresses.
+- MCP calls pass through the action engine. Servers that contact targets send their traffic through Rogue's [traffic proxy](#traffic-proxy), so the gateway covers it wherever the server runs.
+- Allow a server's tools by name. New or unknown tools start switched off.
+- A server that cannot use the traffic proxy is outside the gateway. Say so in the interface. It may contact targets only in Assist, with approval for each call. In Autonomous, those steps are skipped and listed.
+- **Skills** are folders of instructions (`SKILL.md`) from the separate `rogue-skills` repo. They contain no scripts and grant no permissions.
+- The skills index is signed. Check its Ed25519 signature against a trusted key built into Rogue, check each file's SHA-256, refuse an index older than the last one seen, and keep a copy for offline use.
+- Skills for a tool install when Rogue finds that tool on the host. Skills marked intrusive start switched off.
+- Keep trusted public keys in a list so they can be rotated.
+
+### Traffic proxy
+
+Burp Suite and similar servers may run on the operator's computer, which is a different network from the tools host. There, the same address can be a different machine. So their traffic goes through Rogue:
+
+```
+Burp ──▶ Rogue on this computer ──▶ SSH ──▶ router namespace on the tools host ──▶ target
+         (password-protected)              (firewall, name lookups, VPN)
+```
+
+- The proxy speaks SOCKS5. On this computer it listens only on the local address, with a random username and password for each workspace.
+- Traffic leaves from the workspace's [router namespace](02-safety.md#the-gateway), so scope, exclusions, VPN, testing hours, speed limits and the blocked-connection log all apply, as for any other tool. Names are looked up there too.
+- If the proxy, SSH or the gateway stops, the server has no connection. Nothing falls back to a direct one.
+- **Set once:** when the server connects, Rogue's own code points it at the proxy, turns on name lookups through it, empties its list of hosts that skip the proxy, and reads the settings back. The settings tools are never offered to the agent.
+- **Watch, do not re-check:** if a request the agent sent does not appear at the proxy, someone has changed the settings. Pause the work and tell the operator.
+- **Site names:** the proxy cannot see inside HTTPS. Before sending a request for the agent, compare its `Host` header and address with scope, and refuse it if they do not match.
+- **One workspace at a time** for each server, because the setting covers everything the server sends, including the operator's own browsing through Burp.
+- **Afterwards:** ask before restoring the server's old settings, because open tabs could then reach targets directly.
+- It needs a tools host with the gateway on.
+
+**Burp Suite:** the operator must turn on "Enable tools that can edit your config" in Burp's MCP tab, and allow the target hosts there so that Burp's own popup does not stall unattended work. While that setting is on, any program on this computer may be able to change Burp's settings. Collaborator may not work, because it needs an outside server, and its tools start switched off. Until the [real Burp test](08-roadmap.md#tests-the-build-must-pass) passes, Burp uses the proxy but contacts targets only in Assist, with approval for each call.

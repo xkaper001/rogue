@@ -1,0 +1,190 @@
+# Interface and brand
+
+The name, emblem, wordmark and colours are settled.
+
+Follow [the approved screens](design/README.md). Calm, open and quick: full-width rows, few boxes, one accent colour, grey for secondary text. Severity and scope never rely on colour alone.
+
+## Identity
+
+- Header mark: `💀 ROGUE`, with `◉ ROGUE` when `ROGUE_NO_EMOJI` is set.
+- The braille emblem and block wordmark appear **only on Welcome and Home**. The exact characters are below.
+- Selected rows use a dark tint of the accent and `›`. Do not use titled boxes or a `▌` bar.
+- Status: `●` in scope, `◌` needs review, `×` excluded, always beside a word.
+- Themes: Rose (default), Zinc, Blue, Green, Orange, Violet, Yellow, Red.
+- The working line uses the sand-glass spinner and phrases such as "Sifting the dunes…". Stop all movement with `ROGUE_NO_ANIM`. While the AI is thinking, one [sponsor line](01-vision.md#sponsors) may appear under it.
+
+### The emblem
+
+A skull inside a ringed crosshair, in braille: 7 rows, 20 cells wide. Keep the spaces exactly, and never retype it by hand.
+
+```text
+      ⢀⡠⠤⢾⡷⠤⢄⡀      
+    ⢀⡔⠉ ⣠⣤⣤⣄ ⠉⢢⡀    
+    ⡎ ⢀⣾⠿⢿⡿⠿⣷⡀ ⢱    
+━━ ⢾⡷⠶⠘⣇⡀⣸⣇⢀⣸⠃⠶⢾⡷ ━━
+    ⢇  ⠈⠻⠷⠾⠟⠁  ⡸    
+    ⠈⠣⣀ ⠈⠒⠒⠁ ⣀⠜⠁    
+      ⠈⠑⠒⢾⡷⠒⠊⠁      
+```
+
+Colour mask, cell for cell. `r` is the ring, in the theme's primary colour. `s` is the skull, in bone `#ece6da`.
+
+```text
+      rrrrrrrr      
+    rrr ssss rrr    
+    r ssssssss r    
+rr rrrssssssssrrr rr
+    r  ssssss  r    
+    rrr ssss rrr    
+      rrrrrrrr      
+```
+
+### The wordmark
+
+Two rows, in the theme's primary colour, centred under the emblem.
+
+```text
+█▀█ █▀█ █▀▀ █ █ █▀▀
+█▀▄ █▄█ █▄█ █▄█ ██▄
+```
+
+### Colours
+
+| Theme | Primary | Bright | Soft | Deep | Text on primary |
+|---|---|---|---|---|---|
+| Rose (default) | `#e11d48` | `#fb7185` | `#fda4af` | `#9f1239` | `#fff1f2` |
+| Zinc | `#d4d4d8` | `#fafafa` | `#a1a1aa` | `#3f3f46` | `#18181b` |
+| Blue | `#3b82f6` | `#60a5fa` | `#93c5fd` | `#1e40af` | `#eff6ff` |
+| Green | `#22c55e` | `#4ade80` | `#86efac` | `#166534` | `#052e16` |
+| Orange | `#f97316` | `#fb923c` | `#fdba74` | `#9a3412` | `#fff7ed` |
+| Violet | `#8b5cf6` | `#a78bfa` | `#c4b5fd` | `#5b21b6` | `#f5f3ff` |
+| Yellow | `#facc15` | `#fde047` | `#fef08a` | `#a16207` | `#422006` |
+| Red | `#ef4444` | `#f87171` | `#fca5a5` | `#991b1b` | `#fef2f2` |
+
+| Shared colour | Value |
+|---|---|
+| background | `#0b0b0e` |
+| text | `#f4f4f5` |
+| secondary text | `#a1a1aa` |
+| lines | `#2e2e35` |
+| selected row, Rose | `#3a1320` with text `#ffe4e6` |
+| good, in scope | `#4ade80` |
+| needs attention | `#fbbf24` |
+| danger | `#f87171` |
+| information | `#38bdf8` |
+
+## Layout
+
+- **Left:** targets, then the case: findings, evidence, timeline, graph, checklist, report.
+- **Centre:** the selected item.
+- **Right:** the coach in Learn, the agent in Assist, the brief and plan in Autonomous. Hidden in Direct unless the operator asks something.
+- **Header:** workspace, tools host, firewall, mode. Show problems first, in plain words.
+- **Bottom:** only the keys that work now.
+
+Three panes at 110+ columns, two from 80 to 109 with the right pane as an overlay, and one below 80. Support 60×20, and show a clear message below that. On small screens hide the emblem first.
+
+## Screens
+
+| Group | Design files |
+|---|---|
+| First launch | Splash, Start, ToolsHost, HostUser, HostCheck, AiChoice, AiAddress, AiKey, AiModel, AiCheck, Engagement |
+| Home | Home |
+| Modes | Main (Direct), Learn, Plan, Assist, Autonomous |
+| Popups | RunAction, Search, Explain, Blocked, Welcome |
+| New workspace | WsName, WsGoal, WsPermission, WsReference, WsWhen, WsTargets, WsCovers (names only), WsExclude, WsExcludeMore (addresses only), WsReview |
+| Autonomous brief | BriefGoal, BriefTime, BriefSpend, BriefAllowed, Brief (review) |
+| Case | Graph, GraphPath, Findings, Evidence, Timeline, Report, Checklist |
+| Setup | Scope, VPN |
+| Work and chat | Chat, ChatWaiting, Jobs |
+| Import | ImportFile, ImportCheck |
+| New finding | FindingTitle, FindingSaw, FindingSeverity, FindingEvidence, FindingReview |
+| Add an MCP server | McpChoice, McpPrepare, McpCheck |
+| Learning | Lessons |
+| Settings | SetGeneral, SetSupport, SetAppearance, SetProviders, SetHosts, Settings (while I'm away), SetPrivacy, SetSkills, SetMCP, SetLearning |
+| Small terminals | Narrow, Small |
+| Parts | Components, States (empty, loading and error) |
+
+Adding a tools host reuses ToolsHost, HostUser and HostCheck. Adding an AI provider reuses the Ai screens. Second tabs that are not drawn, such as the findings list, follow the lists in Components.
+
+Points that are easy to miss:
+
+- **Home** has no header. Show about six workspaces, most recent first, then scroll. With none, offer to create one, open a folder or start the practice lab.
+- **Welcome** shows only Enter. `Esc` still skips setup quietly.
+- **Blocked** commands always explain why and offer a safe alternative when there is one.
+- **Findings:** three columns: Needs review, Confirmed and Fixed. Findings written by the agent are labelled, ask "Does the evidence support this?" and say what has not been checked. Accepting one confirms it.
+- **Evidence** has three views: Reader, Original, and What the AI sees. The last is the exact outbound text.
+- **Timeline:** a service missing from a newer scan is "Not seen this time", never "closed".
+- **Report** includes only confirmed and fixed findings, and names whatever was left out.
+- **Graph** has a Map and a Path view, uses straight lines and fixed columns, groups low-interest items, and offers the same content as a tree.
+
+## Asking for input
+
+**Never build one long form.** Ask one question per page.
+
+- Each page has a plain question, one line of help and one input or set of choices.
+- `Enter` checks the answer, **saves it** and moves on. Explain a problem beside the input, and never clear what was typed.
+- Answers are saved as a draft at every step. After closing or crashing, Home shows "Finish setting up" and returns to the same question.
+- `Esc` goes back without losing anything. Optional questions can be skipped, and questions that do not apply are not shown. For example, only client work asks for a reference.
+- Show the steps along the top, with a tick on finished ones.
+- For lists, such as targets, add and save one item at a time, and also accept a pasted list.
+- End with a review page. Choosing a line goes to that question and then straight back to the review.
+- **Saving a draft never starts anything.** No target is contacted, and no agent runs, until the operator confirms on the review page. Drafts never contain passwords or keys.
+
+First launch, new workspace, the Autonomous brief, and adding a host, provider, MCP server, VPN or finding all follow this. First launch has four steps: mode, tools host, AI and first workspace. Any [sponsored provider](01-vision.md#sponsors) is labelled and never preselected. The AI step can be skipped: Learn then uses its built-in lessons, Direct works fully, and Assist and Autonomous ask for an AI before the agent can start. Step 4 runs the same questions as New workspace. If the operator has no permission yet, they can prepare the workspace, but nothing that reaches a target will run.
+
+Settings pages are lists, not forms: each change is saved by itself.
+
+## Keys
+
+| Key | Does |
+|---|---|
+| arrows, `j`, `k` | move |
+| `Tab` / `Shift+Tab` | next pane, or next view on screens with tabs |
+| `Enter` | open |
+| `Esc` | close or go back, never quit |
+| `r` | actions for the selection |
+| `a` | ask about the selection |
+| `g` | give the agent a goal |
+| `f` | new finding from the selection |
+| `x` | stop the selected job (asks first) |
+| `m` | change mode |
+| `/` | filter this list |
+| `Ctrl+K` | search everything and run any command |
+| `?` | explain the selection; press again for all keys |
+| `Ctrl+C` | quit the screens; ask first if work is running, and say what will stop |
+
+A screen may add its own keys, shown along the bottom, and its own meaning wins there. Do not use `h` or `l` for movement, because `l` is used by screens. Never bind `Ctrl+H`, `Ctrl+I` or `Ctrl+M`: terminals send them as Backspace, Tab and Enter. In the coach's text box, use `Ctrl+G` for a hint, `Ctrl+O` for show me and `Ctrl+N` for skip.
+
+Single-letter keys never fire while a text field has focus. Everything works without a mouse. The wheel scrolls the pane under the pointer.
+
+## Terminal features
+
+Use these where the terminal supports them, and lose nothing where it does not:
+
+- **Desktop notifications** when the operator is needed or a job ends, only while another window has focus. Never include target names or findings by default.
+- **Program status and progress** in the terminal tab: working, waiting, done, failed.
+- **Clipboard** for copying commands and findings. Copy only on request.
+- **Handing over the terminal** to `$EDITOR`, ssh or sudo, and restoring it afterwards.
+- **Images** for saved screenshots, with a text fallback.
+- **Resume** after a terminal restart.
+
+## Behaviour
+
+- `a` opens a small prompt that already knows the selection. The answer appears in the agent panel.
+- `r` lists actions that fit the selection, then shows the exact command, where it runs, what it reaches and its scope result.
+- **Approvals never steal focus or accept a key typed for something else.** Show a badge and the card in the agent panel. It must be focused before Enter works, and it ignores input for the first 300 ms.
+- An approval card shows the full command, host, targets, scope result, risk and reason. The reason is labelled "the agent says", because the model may have read hostile text. Any non-ASCII character in a command is shown as a code, so lookalike or reordered text cannot hide anything. Long commands scroll and are never cut without saying so.
+- Work continues in the background. New data appears without moving the selection.
+- Streaming never blocks input. Batch updates to about 30 frames a second, and draw only visible rows in long lists.
+- Strip or escape terminal control sequences from **all** tool, target and model output before display.
+- Use plain words first and the technical term second. Pressing `?` on a port, service, tool, flag, severity or scope label explains it in one or two sentences, in every mode. These explanations are built in and work without a model.
+- Every screen has useful empty, loading and error states. Errors say what happened and what to do next.
+- Restore the terminal after quitting, crashing, or handing it to ssh, sudo or `$EDITOR`.
+
+## Code rules
+
+- One top-level Bubble Tea model. Components are plain structs with methods, not nested programs.
+- `Update` never does I/O. Use commands and messages.
+- Keep layout maths in one tested function that returns rectangles.
+- Keep files under about 500 lines.
+- Respect `NO_COLOR`, `ROGUE_NO_ANIM` and `ROGUE_NO_EMOJI`.

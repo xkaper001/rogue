@@ -1,0 +1,95 @@
+# Actions and case data
+
+## The action engine
+
+```
+request → resolve → scope check → policy → approval → run → evidence → parse → case update → event
+```
+
+An **action** has an ID, actor (`operator` or `agent`), kind, exact command or MCP call, tools host, selected asset, risk (`passive`, `active`, `intrusive`), declared targets and state.
+
+States: `proposed`, `waiting_approval`, `queued`, `held`, `running`, `done`, `failed`, `refused`, `declined`, `skipped`, `interrupted`, `cancelled`.
+
+- **Typed actions first.** Provide the built-in actions in the [action catalogue](10-action-catalogue.md), which build an argument list from validated fields. Their targets are known, not guessed. Pass arguments as an array locally, and quote each one safely for SSH.
+- **Raw shell second.** Free-form commands are allowed but go through `cmdscan`.
+- Check scope again after any edit, and again immediately before running.
+- An approval covers one exact command on one host. If either changes, ask again. "Always allow" is [narrower than it sounds](02-safety.md#agent).
+- Several actions can run at once. Limit concurrency per tools host (default 3) and queue the rest.
+- Cancelling must stop the whole process tree, including on the SSH host. Killing only the local `ssh` client is not enough.
+- Commands get no stdin. Default time limit for hand-written commands: 10 minutes, configurable. Built-in actions have [their own](10-action-catalogue.md#fields-time-limits-and-results).
+- If evidence cannot be saved, mark the action failed and say so clearly. Never drop it silently.
+
+Who is asked before an action runs is defined in [Safety](02-safety.md#who-gets-asked).
+
+## Case data
+
+```
+<workspace>/
+  .rogue/workspace.json   settings and references
+  .rogue/case.sqlite      scope, records, chats and the log
+  .rogue/vpn/
+  evidence/  reports/  exports/
+```
+
+- User-level files stay in `~/.rogue` (`ROGUE_HOME`). Workspaces default to `~/Rogue/Workspaces` (`ROGUE_WORKSPACES`).
+- See the record list below. The exact tables are in [Database](11-database.md).
+- Use numbered migrations in transactions. Back up `case.sqlite` before migrating it. Use one database per workspace, SQLite full-text search for `Ctrl+K`, and keep large output as files.
+- Keep readable IDs: `T-001`, `E-001`, `F-001`, `R-001`. Create them safely when several actions finish together.
+- Private files use mode 600. Write JSON atomically.
+- Rogue does not encrypt cases itself. It relies on disk encryption, checks for it on this computer and on each tools host, which briefly holds tool output, and warns clearly when it is off or cannot be confirmed.
+
+**Imports:** content is sniffed, not trusted by extension. Nmap XML must reject DTDs and external entities. Importing the same file twice for one target adds nothing. Imports are all-or-nothing.
+
+**Parser limits:** every parser has a size and a time limit. When one is reached, keep the raw evidence, mark the parsing as incomplete and tell the operator. A parser must never crash the engine.
+
+**Port history:** a newer *closed* replaces *open* but keeps history. A port missing from a scan is "last seen open", never closed. A port the gateway blocked is "not tested", which says nothing about the port.
+
+**Graph:** typed nodes (host, service, domain, user, group, credential, finding, evidence) and labelled links between them, each with a confidence and an evidence ID. It answers neighbours, shortest paths and reachability, with an 8-hop default limit and protection against loops. Update it in the same transaction as the case.
+
+### Records
+
+| Record | Holds |
+|---|---|
+| Target | what the operator is allowed to test |
+| Asset | a host, domain or app that was seen |
+| Action | who asked, exact command, host, risk, state |
+| Approval | which exact action was allowed, by whom, when |
+| Evidence | raw output or import, SHA-256, where it came from |
+| Service observation | port, state, product, version, when seen, evidence ID, and whether the service was observed or inferred |
+| Association | an IP linked to a domain, waiting for review |
+| Finding | who wrote it (person or agent), title, summary, severity, [state](#finding-states), what is uncertain, fix, evidence IDs, scope revision |
+| Report | text, saved revisions, the findings used |
+| Chat | turns and tool calls for each target and for the engagement |
+| Graph | nodes and links built from the records above |
+
+### Finding states
+
+| State | Meaning |
+|---|---|
+| **Needs review** | new, whoever wrote it, or confirmed earlier but its evidence has changed since |
+| **Confirmed** | a person says the evidence supports it |
+| **Fixed** | a person says the problem is gone, with evidence from a new check |
+
+- Only a person can move a finding between states. The one exception is that Rogue moves a confirmed finding back to Needs review when its evidence changes.
+- A discarded finding leaves the board but is kept in the case, so the agent does not suggest it again.
+- Every finding has one number, such as `F-005`, for its whole life.
+
+## Reports and exports
+
+- Reports from findings, with saved revisions, `$EDITOR` support and flags when a finding has changed since.
+- Export a bundle (zip with manifest and hashes), report (PDF, HTML, Markdown), findings (CSV, JSON, Markdown) and evidence.
+- Redaction is on by default and pseudonyms are optional. VPN profiles and credentials are never exported.
+- Protect CSV cells against formula injection and escape all target text in HTML.
+
+## Command line
+
+```
+rogue [workspace]
+rogue new | open | import <workspace> <file>
+rogue run <workspace> <action> <target>     # same engine and approvals
+rogue graph | changes | export <workspace>
+rogue vpn <workspace> add | connect | status | disconnect
+rogue inventory | runner | version
+```
+
+Add `--json` where output is useful to scripts. If approval is needed and there is no terminal, refuse and do not run.

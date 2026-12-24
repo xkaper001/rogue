@@ -1,0 +1,60 @@
+# Runner protocol
+
+How Rogue on the operator's computer talks to the runner on the tools host. When both are the same machine, the messages are identical and only SSH is left out.
+
+## Connection
+
+- Rogue connects over SSH and exchanges messages through that connection. The runner opens no network port. [Traffic proxy](05-agent-and-decisions.md#traffic-proxy) connections travel over SSH too, and the runner opens them inside the workspace's router namespace.
+- The runner needs root to build the gateway. `sudo` asks for the password in the terminal each time the runner starts, and Rogue never sees it. Never install a permanent permission. If the host already lets this user run `sudo` without a password, say so and leave it unchanged.
+- The part that runs as root only makes namespaces, firewall rules and the tunnel, and starts tools as their own users. It treats every message as hostile, including paths, sizes and file names.
+- Each workspace has its own runner, with its own socket, folder and network namespace. One runner never touches another's rules, VPN or output.
+- The runner starts when a workspace first needs the host and stays while Rogue is connected or a scan is running. A reconnect joins the same runner through a private socket. The runner checks which user is calling, and accepts only the signed-in user. Tools run as [other users](02-safety.md#the-gateway) and cannot reach it.
+- Once disconnected and idle, it removes its own namespaces and rules, closes its own VPN and exits. Output that has not been collected stays in a private folder.
+- Messages are JSON, one per line, each with an ID and a size limit. Refuse anything malformed.
+
+## Messages
+
+| From Rogue | Meaning |
+|---|---|
+| `hello` | version and workspace ID |
+| `inventory` | list installed tools and versions |
+| `start` | run one action |
+| `cancel` | stop an action and everything it started. Sent for each affected action when [scope gets smaller](02-safety.md#scope) |
+| `status` | list running and finished actions |
+| `fetch` | send output from a given position |
+| `delete` | remove output that has been collected and checked |
+| `vpn_start`, `vpn_stop` | control the workspace's tunnel |
+
+| From the runner | Meaning |
+|---|---|
+| `hello` | version, and whether the gateway and VPN are ready |
+| `started` | the gateway is up and the tool is running |
+| `output` | a piece of output and its position |
+| `blocked` | a connection the gateway stopped |
+| `ended` | exit code, reason, output size and SHA-256 |
+| `vpn_state` | up, down, retrying, address |
+| `error` | what failed, in plain words, with a code |
+
+`start` carries the action ID, the command as a list of arguments, needed files, allowed addresses, excluded addresses, time limit, disconnect limit and traffic limit. If testing times are set, the time limit is cut to the time left. The limit is sent both as a length and as an end time, corrected for the clock difference measured at `hello`. Whichever comes first wins, so a paused or sleeping host cannot carry on after the agreed time. It never carries the AI key, findings or chats.
+
+## Rules
+
+- **Emergency stop.** `rogue runner stop --all`, run on the tools host by the signed-in user, stops everything in every workspace without a password.
+- **Nothing outlives the runner.** If the runner dies, every tool it started dies too.
+- **Never run twice.** A `start` with an action ID the runner has already seen returns that action's status.
+- **The host's own firewall.** Some hosts refuse to pass traffic on, for example when Docker is installed. The runner then adds rules that let only its own router namespaces through, says so, and removes them when it exits. If another program wipes them, work stops safely and the runner puts them back.
+- **No gateway, no run.** If the gateway cannot start, the runner refuses. Running without it needs a separate flag, which Rogue sends only when the operator has allowed it.
+- **Exclusions win here too.** If an address is both allowed and excluded, it is blocked.
+- **Collect, check, then delete.** Rogue copies output, compares the SHA-256, saves it as evidence, and only then sends `delete`.
+
+## When something goes wrong
+
+| Problem | What happens |
+|---|---|
+| Connection lost | Rogue notices within 45 seconds, starts nothing new and retries with growing gaps. Running scans continue until they finish, reach their time limit or pass the [disconnect limit](03-architecture.md#when-rogue-closes-or-this-computer-disconnects), 30 minutes by default |
+| Reconnected | `hello`, then `status`, then `fetch` from the last position received |
+| Versions differ | nothing runs. Rogue offers to update the runner |
+| Host restarted | running actions are marked interrupted and never re-run automatically |
+| Gateway fails during a run | the runner stops the action and reports it |
+| Output does not match its SHA-256 | fetch it again once. If it still differs, save it marked incomplete and tell the operator |
+| Disk full on the host | stop the action, keep what was saved and say so |

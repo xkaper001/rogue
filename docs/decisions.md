@@ -1,0 +1,81 @@
+# Decisions
+
+Newest at the bottom. Add a row whenever something is settled, and do not rewrite old ones: add a new row that replaces them.
+
+| # | Decision | Why |
+|---|---|---|
+| 1 | The name, emblem, wordmark and Rose theme stay | They already give Rogue a clear identity |
+| 2 | Rogue is a new, independent project in its own repo | The ideas carry over; no earlier code, data or workspace support does |
+| 3 | Finish the docs before building | Changing a document is cheaper than changing an app |
+| 4 | For everyone, with four modes on one case | Beginners grow into the same tool professionals use |
+| 5 | Case first, no permanent prompt box | Rogue is an app with an agent inside, not a chat |
+| 6 | Go, as a single binary | Easy to copy to any tools host, with strong SSH, networking and process support |
+| 7 | Bubble Tea for the interface | Mature, same language as the engine, and covers most components needed |
+| 8 | Do not fork Crush | Its licence limits competing use, and it is shaped around chat. Study it only |
+| 9 | SQLite, one database per workspace | No server, one file to copy and back up, and search built in |
+| 10 | Screens, engine and runner are separate roles | Work continues after disconnecting, and tools cannot read the AI key |
+| 11 | Tools host means any Linux machine over SSH | A VM, cloud server or spare computer are treated the same. Docker comes later |
+| 12 | Everything continues on disconnect, by default | Long scans should not depend on a laptop staying open. It can be changed |
+| 13 | A network gateway enforces scope | Reading commands can be fooled; a firewall is much harder to fool |
+| 14 | The VPN kill-switch also covers the operator | A dropped tunnel should not send anyone's traffic over the wrong network |
+| 15 | One question per page, saved on Enter, reviewed at the end | Long forms are tiring, and lose work when something goes wrong |
+| 16 | Few boxes, full-width rows, dark tint for the selected row | The owner preferred this cleaner layout |
+| 17 | Emblem and wordmark only on Welcome and Home | Working screens need the space |
+| 18 | Decision models are optional advisers, added late | Useful for ranking and routing, but probabilities must never decide safety |
+| 19 | Skills stay in their own repo | They are useful to other agents too, and release separately |
+| 20 | Passive means the action sends nothing to the target | Passive actions run without asking, so none of them may contact a target |
+| 21 | Rely on disk encryption for saved cases, and warn when it is off or cannot be confirmed | Encryption inside Rogue makes cases harder to open, back up and recover, and unattended jobs would need the key on the tools host |
+| 22 | Rule 9 covers credentials given to Rogue. Ones found in target output stay only in the original evidence, marked sensitive | Evidence is saved unaltered, so the old wording could not be kept |
+| 23 | Autonomous may use an MCP server outside the gateway once Rogue has set and checked its scope lock. No scope or settings check on each call | The owner wants Burp usable in unattended work, with scope set once at the start. The known limit is written down |
+| 24 | The agent, engine, case and AI key stay on the operator's computer. The tools host only runs tools | The tools host is the machine most exposed to targets, so it should hold as little as possible |
+| 25 | The agent stops when the operator's computer disconnects, with no setting to change it. Replaces 12, and the "work continues" reason in 10 | Follows from 24. One simple behaviour, and a smaller attack surface |
+| 26 | When the operator's computer disconnects, a scan already running finishes | It was approved, and the gateway and time limit still hold. A short network drop should not lose a long scan |
+| 27 | The threat model says plainly what Rogue cannot stop | People should know where the protection ends |
+| 28 | Nine built-in actions in the first version, all active, with none for password guessing or exploitation | They cover finding, identifying and checking services. Riskier work stays a deliberate, hand-written command |
+| 29 | Each built-in action has default fields and its own time limit. The agent may adjust them within the operator's limits | Goals such as "start reconnaissance" should work without setup, and long scans should not be cut off at 10 minutes |
+| 30 | No Drafts column. Every new finding starts in Needs review, then goes to Confirmed and Fixed, and keeps one `F-` number | Most findings will be written by the agent, so drafts and needs review meant the same thing |
+| 31 | A person may delete the content of one piece of evidence. Its number, SHA-256, who, when and why are kept | Clients may ask for data to be removed, and the case should still show what happened |
+| 32 | Scope, chats and the log live in the case database, not in separate files | Everything saves together, so a crash cannot leave them disagreeing, and backup and deletion are simpler |
+| 33 | Rogue is one program. Closing it stops the agent, and running scans finish. Replaces the separate engine in 10 | No hidden program holds the AI key, and there is less to build and attack |
+| 34 | The tools host asks for the admin password each time the runner starts, with no permanent permission | A stolen SSH login alone should not be enough to start the runner as root |
+| 35 | The operator approves the agent's plan before it starts, in Assist and Autonomous | The owner wants to see and agree the direction first. Step approvals still apply in Assist |
+| 36 | The practice lab runs on the same machine as the tools, reachable only from there | Tools on another machine could not reach a lab on the operator's computer |
+| 37 | A lesson is one YAML file of words and simple checks, used by all three levels, with four hints per question | Lessons work without AI, are easy to write, and cannot run anything by themselves |
+| 38 | No decision models in the first version. Replaces the plan in 18 to add them late | Users would not notice them, the evidence is mixed, and they add more to build and secure |
+| 39 | First launch has an AI step that can be skipped | Otherwise someone could choose "Do it for me" and finish setup with no AI to do the work |
+| 40 | All missing screens are drawn and approved, and older ones updated to match decisions 23 to 39 | The screens and docs now describe the same app |
+| 41 | Rogue is closed source | The owner's choice. It keeps control of the product, so the licences of the tools it relies on need checking |
+| 42 | Keep nmap, and have a lawyer confirm its licence before building or releasing the parts that use it | It is the strongest scanner for these actions, but its licence may not allow use in a closed-source product |
+| 43 | When a name is added to scope, ask whether only the website or the whole server may be tested. Only the website is the default | The operator knows what the client owns, and a shared server may belong to others |
+| 44 | One page asks when testing is allowed: an optional last day and optional hours. The defaults are no end date and any time | Most people have no limits to enter, so they press Enter once |
+| 45 | Scans still running when the allowed testing time ends are stopped, even while disconnected | Testing past the agreed time could break the agreement with the client. This limits decision 26 |
+| 46 | Several workspaces can have their VPN up at once, one per workspace, each in its own network namespace. Replaces the one-tunnel rule | Clients stay separate, and opening one workspace never cuts off a scan in another |
+| 47 | Beginners use their own AI key or a local model. The first version includes no free AI | Free AI would mean paying for every user, running accounts and possibly handling client data. Learn's built-in lessons work without AI |
+| 48 | Basic graph and skills move to phase 6, first launch and the practice lab to phase 7, and the lawyer's answer comes before phase 3 | Each phase now has what it needs when it starts |
+| 49 | Rogue is open core: the core is open source under AGPL version 3, and paid extras are closed source. Replaces decision 41 | People can check a tool that asks for admin rights, and competitors cannot turn it into a closed product. Decision 42 still applies, because open source alone does not settle nmap's licence |
+| 50 | No features for schools. Team features are only a later idea | Rogue is built for one person working alone |
+| 51 | AI providers may pay to be shown on the AI setup screens, labelled, never the default, and with no tracking | Extra income that does not touch people's work or privacy |
+| 52 | Users are never charged. Everything is free under AGPL, including branded reports. Replaces the paid extras in decision 49 | The owner wants income from businesses, not from the people using Rogue |
+| 53 | A labelled sponsor line may appear under the spinner while the AI is thinking, with no ad network and no tracking. Extends decision 51 | Income without charging users, kept away from safety screens and client work |
+| 54 | The sponsor line is on by default, and people who support Rogue with a small payment can turn it off | Every feature stays free, and supporters get something back |
+| 55 | One shared supporter code turns off the sponsor line, checked on the person's own computer | It needs no accounts, server or tracking. Some people will share the code, and that is acceptable |
+| 56 | No lawyer check for nmap or WhatWeb, and phase 3 no longer waits for one. Replaces that part of decisions 42 and 48 | Rogue is free and open source, and only runs the copy people installed themselves. It never includes or installs nmap |
+| 57 | Outside changes need the owner's approval, library versions are fixed, releases are signed, and signing keys stay offline | Rogue is open source and asks for admin rights, so it is worth attacking |
+| 58 | Rogue updates itself automatically, on by default, using signed releases and never during work | People get fixes without thinking about it. Anyone who prefers to choose can turn it off |
+| 59 | Building waits for the security review | Phase 1 is what everything else depends on, so mistakes there are the most expensive |
+| 60 | All firewall rules live in a router namespace for each workspace, before any VPN tunnel, with default drop and a source check | The security review showed four ways around the earlier layout, and tested this one |
+| 61 | Every action runs as its own user in a sandbox, on every tools host. The runner sits in a folder only root can change | A hacked tool could otherwise control the runner. Corrects decision 34: asking for `sudo` slows an attacker with a stolen login but does not stop them |
+| 62 | A name can never widen scope. New addresses wait for the operator. Tightens decision 43 | Whoever controls a name could otherwise point Rogue at another machine |
+| 63 | Making scope smaller stops the running actions it affects | "Leave that server alone" must work at once |
+| 64 | Credentials in commands are placeholders | Otherwise passwords end up in the log and evidence |
+| 65 | Command parsers list what they understand, and treat the rest as unclear | A list of dangerous options is never complete |
+| 66 | Time limits are sent as a length and an end time, and an emergency stop works without Rogue | A sleeping host could scan outside the agreed hours. Changes the length-only limit behind decision 45 |
+| 67 | Rule 6 and the log promise now say what they can really do | People should not rely on more than Rogue can deliver |
+| 68 | Burp and similar servers send their traffic through Rogue's own proxy, which comes out inside the gateway on the tools host. Replaces the scope lock in decision 23 | The owner's idea. Burp keeps its place in Autonomous, reaches the right machine, works with VPNs, and rule 11 needs no exception |
+| 69 | In Autonomous, the agent may run its own commands when the brief allows it, on by default. Rogue checks what the options do as well as where they go | The owner's choice, against the review's advice to leave raw commands to Assist. The remaining risk is in the threat model |
+| 70 | Running scans stop after 30 minutes without a connection. This can be changed in Settings. Limits decisions 26 and 33 | Nobody can watch or stop a scan that is harming a client while the operator is cut off. Short drops lose nothing |
+| 71 | Exclusions can be addresses, names or pages, each with its own protection. Rule 2 now says what the firewall can and cannot do | A firewall only understands addresses, and people should not rely on more than Rogue can deliver |
+| 72 | Exclusions are plain firewall rules, never address lists. The tools host's own addresses and both ends of a range are blocked. The runner adds its own rules on hosts such as Docker's that do not pass traffic on | Found by the [firewall test](16-firewall-test.md), which otherwise confirmed the design |
+| 73 | Ground rules for building: `main` for finished phases, `dev` always working, small commits, tests first for safety code, automatic checks. The repository stays private until phase 4 is done | Agreed before any code. The rules are in [AGENTS.md](../AGENTS.md#ground-rules) |
+
+All of these were settled during planning, up to 24 December 2026.

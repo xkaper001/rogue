@@ -1,0 +1,12 @@
+/dist/
+/bin/
+.DS_Store
+.env
+.env.*
+*.key
+*.pem
+.rogue/
+*.ovpn
+*.db
+*.db-wal
+*.db-shm
