@@ -153,6 +153,12 @@ var errNobody = errors.New("this needs an answer from you, so run it in a termin
 
 // ask reads one answer. It never takes one from a pipe.
 func (a *app) ask(ctx context.Context, question string) (string, error) {
+	s, err := a.line(ctx, question)
+	return strings.TrimSpace(s), err
+}
+
+// line keeps the spaces around an answer, because a password may have them.
+func (a *app) line(ctx context.Context, question string) (string, error) {
 	if !a.terminal {
 		return "", errNobody
 	}
@@ -164,7 +170,7 @@ func (a *app) ask(ctx context.Context, question string) (string, error) {
 	got := make(chan answer, 1)
 	go func() {
 		s, err := a.in.ReadString('\n')
-		got <- answer{strings.TrimSpace(s), err}
+		got <- answer{strings.TrimRight(s, "\r\n"), err}
 	}()
 	select {
 	case r := <-got:

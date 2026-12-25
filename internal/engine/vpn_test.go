@@ -178,6 +178,42 @@ func TestNothingRunsWithoutTheVPN(t *testing.T) {
 	w.h.mu.Unlock()
 }
 
+// Choosing another file must not open the normal network, not even for a moment or
+// when it goes wrong.
+func TestAnotherVPNFileThatFails(t *testing.T) {
+	w := newVPNWorld(t)
+	if err := w.LiftVPN(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.AddVPN(ctx, "/home/me/other.ovpn", openVPNProfile(t), nil); err != nil || !w.vpnHolds() {
+		t.Fatalf("a new file must hold again: %v", err)
+	}
+	file := filepath.Join(w.dir, ".rogue", "vpn", profileAs)
+	if err := errors.Join(os.Remove(file), os.MkdirAll(filepath.Join(file, "x"), 0o700)); err != nil { // so that saving fails
+		t.Fatal(err)
+	}
+	if err := w.AddVPN(ctx, "/home/me/third.ovpn", openVPNProfile(t), nil); err == nil {
+		t.Fatal("it was saved")
+	}
+	if !w.vpnHolds() || !w.onlyVPN() {
+		t.Error("tools may now use the normal network")
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	w.open(t)
+	v, err := w.VPN()
+	if err == nil || v == nil || !v.Holds() || v.File != "other.ovpn" {
+		t.Errorf("%+v, %v", v, err)
+	}
+	if err := w.RemoveVPN(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := keyring.Get(keychainService, w.c.ID()+"/vpn/key/0"); !errors.Is(err, keyring.ErrNotFound) {
+		t.Errorf("the key is still in the keychain: %v", err)
+	}
+}
+
 func TestVPNKeysStayInTheKeychain(t *testing.T) {
 	w := newVPNWorld(t)
 	id := w.c.ID()

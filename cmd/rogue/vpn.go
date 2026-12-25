@@ -121,7 +121,7 @@ func (a *app) hidden(ctx context.Context, question string) (string, error) {
 		return "", fmt.Errorf("the terminal would show the password, so nothing was asked: %w", err)
 	}
 	defer func() { _ = stty("echo"); a.say("") }()
-	return a.ask(ctx, question)
+	return a.line(ctx, question)
 }
 
 // connectVPN connects if the workspace has a VPN that must be up.

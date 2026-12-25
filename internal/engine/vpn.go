@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -59,6 +60,7 @@ type vpnSaved struct {
 	// Removed is what the profile lost. Only the first word of each line, because
 	// the rest may hold a password.
 	Removed []string `json:"removed,omitempty"`
+	Secrets []string `json:"secrets,omitempty"` // their names in the keychain
 	Lifted  bool     `json:"-"`
 	ByHand  bool     `json:"-"`
 }
@@ -139,22 +141,20 @@ func (e *Engine) vpnState() runner.VPNState {
 	return st
 }
 
-// VPN is the workspace's VPN, or nil if it has none.
+// VPN is the workspace's VPN, or nil if it has none. If its profile cannot be
+// read, the rest comes with the error.
 func (e *Engine) VPN() (*VPN, error) {
 	s := e.savedVPN()
 	if s == nil {
 		return nil, nil
 	}
 	p, err := e.profile()
-	if err != nil {
-		return nil, err
-	}
 	v := &VPN{File: s.File, Print: s.Print, Profile: p, Names: s.Names, Removed: s.Removed, Lifted: s.Lifted, ByHand: s.ByHand, State: e.vpnState()}
 	if p.Login {
 		v.Login = e.vpnUserName()
 		v.Asks = v.Login == ""
 	}
-	return v, nil
+	return v, err
 }
 
 func (e *Engine) profile() (p vpn.Profile, err error) {
@@ -183,14 +183,31 @@ func (e *Engine) AddVPN(ctx context.Context, file string, f *vpn.Found, names []
 	if err := errors.Join(f.Profile.Check(), goodNames(names)); err != nil {
 		return err
 	}
-	if e.savedVPN() != nil {
-		if err := e.RemoveVPN(ctx); err != nil {
+	s := &vpnSaved{File: filepath.Base(file), Print: PrintOf(f), Names: names, Secrets: slices.Sorted(maps.Keys(f.Secrets))}
+	for _, r := range f.Removed {
+		s.Removed = append(s.Removed, strings.TrimSpace(strings.FieldsFunc(r.Line+" ", func(r rune) bool { return r == ' ' || r == '\t' || r == '=' })[0]))
+	}
+	// The old one stays in the settings until the new one is saved, so that
+	// everything is held whatever goes wrong here.
+	if old := e.savedVPN(); old != nil {
+		s.ByHand = old.ByHand
+		if err := errors.Join(e.DisconnectVPN(ctx), e.dropSecrets(old)); err != nil {
 			return err
 		}
 	}
 	e.gate.Lock()
 	e.vpnUser, e.vpnRefused = "", false
 	e.gate.Unlock()
+	if err := e.keepProfile(f); err != nil {
+		return errors.Join(err, e.dropSecrets(s))
+	}
+	if err := e.c.SetSetting(ctx, string(operator), withoutVPN, "no"); err != nil {
+		return err
+	}
+	return e.saveVPN(ctx, s)
+}
+
+func (e *Engine) keepProfile(f *vpn.Found) error {
 	for name, value := range f.Secrets {
 		if err := e.setSecret(name, value); err != nil {
 			return err
@@ -203,14 +220,16 @@ func (e *Engine) AddVPN(ctx context.Context, file string, f *vpn.Found, names []
 	if err == nil {
 		err = os.WriteFile(filepath.Join(e.vpnFolder(), profileAs), text, 0o600)
 	}
-	if err != nil {
-		return err
+	return err
+}
+
+// dropSecrets forgets the keys and the login of a VPN.
+func (e *Engine) dropSecrets(s *vpnSaved) error {
+	var errs []error
+	for _, name := range append(slices.Clone(s.Secrets), vpn.User, vpn.Password) {
+		errs = append(errs, e.dropSecret(name))
 	}
-	s := &vpnSaved{File: filepath.Base(file), Print: PrintOf(f), Names: names}
-	for _, r := range f.Removed {
-		s.Removed = append(s.Removed, strings.TrimSpace(strings.FieldsFunc(r.Line+" ", func(r rune) bool { return r == ' ' || r == '\t' || r == '=' })[0]))
-	}
-	return e.saveVPN(ctx, s)
+	return errors.Join(errs...)
 }
 
 // VPNByHand says whether the VPN waits for the operator when the workspace opens.
@@ -337,28 +356,23 @@ func (e *Engine) LiftVPN(ctx context.Context, lift bool) error {
 
 // RemoveVPN forgets the profile and its keys.
 func (e *Engine) RemoveVPN(ctx context.Context) error {
-	if e.savedVPN() == nil {
+	s := e.savedVPN()
+	if s == nil {
 		return errNoVPN
 	}
 	if len(e.Working()) > 0 {
 		return errors.New("wait until nothing is working, or stop it first")
 	}
-	if err := e.DisconnectVPN(ctx); err != nil {
+	if err := errors.Join(e.DisconnectVPN(ctx), e.dropSecrets(s)); err != nil {
 		return err
-	}
-	p, err := e.profile()
-	if err == nil {
-		for _, name := range append(slices.Clone(p.Secret), vpn.User, vpn.Password) {
-			if err := e.dropSecret(name); err != nil {
-				return err
-			}
-		}
 	}
 	if err := os.RemoveAll(e.vpnFolder()); err != nil {
 		return err
 	}
-	if err := e.c.SetSetting(ctx, string(operator), withoutVPN, "no"); err != nil {
-		return err
+	for _, name := range []string{withoutVPN, vpnByHand} {
+		if err := e.c.SetSetting(ctx, string(operator), name, "no"); err != nil {
+			return err
+		}
 	}
 	return e.saveVPN(ctx, nil)
 }

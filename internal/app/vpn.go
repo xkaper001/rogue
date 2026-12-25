@@ -65,8 +65,11 @@ func texts[T fmt.Stringer](in []T) (out []string) {
 
 func (w *Workspace) vpn() (*VPN, error) {
 	v, err := w.e.VPN()
-	if v == nil || err != nil {
+	if v == nil {
 		return nil, err
+	}
+	if err != nil { // the workspace still opens, so that the file can be added again
+		return &VPN{File: v.File, Kind: "cannot be read, so add the file again", Lifted: v.Lifted, ByHand: true, Names: texts(v.Names)}, nil
 	}
 	return &VPN{File: v.File, Kind: v.Profile.Kind.String(), Servers: texts(v.Profile.Servers), Removed: v.Removed, Lifted: v.Lifted, ByHand: v.ByHand,
 		NeedsLogin: v.Profile.Login, Login: v.Login, Asks: v.Asks, Names: texts(v.Names)}, nil
