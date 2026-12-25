@@ -61,8 +61,9 @@ type Event struct {
 	Reason string
 	Stream string // set with Text, for output with credentials hidden
 	Text   string
-	Saved  string // set when evidence was saved, such as E-014
-	Note   string // something the operator should know
+	Saved  string          // set when evidence was saved, such as E-014
+	Facts  *casefile.Facts // what Rogue read in the output of a built-in action
+	Note   string          // something the operator should know
 }
 
 // Engine is one open workspace.
@@ -78,7 +79,7 @@ type Engine struct {
 	launch sync.Mutex // held while the runner starts
 	runner Runner
 
-	versions sync.Map // by hash of the program
+	versions versions
 
 	mu     sync.Mutex
 	closed bool
@@ -241,20 +242,27 @@ func (e *Engine) getRunner(ctx context.Context) (Runner, error) {
 	return r, nil
 }
 
-// Inventory lists the tools on the tools host.
-func (e *Engine) Inventory(ctx context.Context) ([]runner.Tool, error) {
-	r, err := e.getRunner(ctx)
-	if err != nil {
-		return nil, err
-	}
+// Inventory lists the tools on a tools host, with their versions.
+func Inventory(ctx context.Context, r Runner) ([]runner.Tool, error) {
 	tools, err := r.Inventory(ctx)
 	if err != nil {
 		return nil, err
 	}
+	var known versions
 	for i := range tools {
-		tools[i].Version = e.version(ctx, r, tools[i])
+		tools[i].Version = known.of(ctx, r, tools[i])
 	}
-	return tools, nil
+	return tools, ctx.Err()
+}
+
+// Lookup finds the addresses of a name, for the operator to confirm.
+func (o Options) Lookup(ctx context.Context, name string) (scope.Lookup, error) {
+	if o.Resolver == nil {
+		o.Resolver = SystemResolver{}
+	}
+	ctx, cancel := context.WithTimeout(ctx, lookupTime)
+	defer cancel()
+	return o.Resolver.Lookup(ctx, name)
 }
 
 // Unprotected reports whether the operator allowed running tools without the
@@ -311,6 +319,15 @@ func (e *Engine) SaveScope(ctx context.Context, r casefile.Revision) (number int
 
 // Cancel stops an action and returns once it has stopped.
 func (e *Engine) Cancel(ctx context.Context, id int64) error {
+	return e.drop(ctx, id, casefile.StateCancelled, errByOperator.Error())
+}
+
+// Refuse ends an action that nobody can answer for.
+func (e *Engine) Refuse(ctx context.Context, id int64, reason string) error {
+	return e.drop(ctx, id, casefile.StateRefused, reason)
+}
+
+func (e *Engine) drop(ctx context.Context, id int64, state casefile.State, reason string) error {
 	e.mu.Lock()
 	j := e.jobs[id]
 	if j == nil {
@@ -331,7 +348,7 @@ func (e *Engine) Cancel(ctx context.Context, id int64) error {
 	j.running, j.cancel = true, func(error) {}
 	e.queue = slices.DeleteFunc(e.queue, func(q int64) bool { return q == id })
 	e.mu.Unlock()
-	return e.finish(id, casefile.StateCancelled, errByOperator.Error())
+	return e.finish(id, state, reason)
 }
 
 // finish saves the last state of an action and lets the next one start.

@@ -87,9 +87,15 @@ Who is asked before an action runs is defined in [Safety](02-safety.md#who-gets-
 rogue [workspace]
 rogue new | open | import <workspace> <file>
 rogue run <workspace> <action> <target>     # same engine and approvals
+rogue run <workspace> command "<command>"   # your own command
 rogue graph | changes | export <workspace>
 rogue vpn <workspace> add | connect | status | disconnect
 rogue inventory | runner | version
 ```
 
 Add `--json` where output is useful to scripts. If approval is needed and there is no terminal, refuse and do not run.
+
+- `rogue new` asks one question at a time. With `--permission` it asks nothing and takes every answer from flags, for scripts.
+- `rogue open` prints the scope, ports and last actions until the screens exist.
+- Built-in actions print what was found. Your own commands print their output, without control characters.
+- Every command that opens a workspace says **not enforced** while there is no gateway.

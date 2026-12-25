@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/xkaper001/rogue/internal/action"
@@ -125,7 +126,7 @@ func (e *Engine) run(ctx context.Context, j *job) {
 	var tool runner.Tool
 	result, err := r.Run(ctx, id, st, out.stdout, out.stderr, func(t runner.Tool) { tool = t })
 	if tool.Path != "" {
-		tool.Version = e.version(e.ctx, r, tool)
+		tool.Version = e.versions.of(e.ctx, r, tool)
 		if err := e.c.SetTool(context.Background(), j.id, casefile.Tool{Path: tool.Path, Version: tool.Version, Hash: tool.SHA256}); err != nil {
 			e.emit(Event{Action: j.id, Note: "the program that ran could not be recorded: " + err.Error()})
 		}
@@ -193,9 +194,12 @@ func (e *Engine) startFor(c checked, values map[string]string) (runner.Start, er
 	return st, nil
 }
 
-// version asks a program for its version, once for each copy of it.
-func (e *Engine) version(ctx context.Context, r Runner, tool runner.Tool) string {
-	if v, ok := e.versions.Load(tool.SHA256); ok {
+// versions remembers the version of each program, by its hash.
+type versions struct{ sync.Map }
+
+// of asks a program for its version, once for each copy of it.
+func (known *versions) of(ctx context.Context, r Runner, tool runner.Tool) string {
+	if v, ok := known.Load(tool.SHA256); ok {
 		return v.(string)
 	}
 	argv := runner.VersionCommand(tool.Name)
@@ -211,7 +215,7 @@ func (e *Engine) version(ctx context.Context, r Runner, tool runner.Tool) string
 	for line := range strings.Lines(out.String() + "\n" + errOut.String()) {
 		if line = strings.TrimSpace(line); line != "" {
 			line = line[:min(200, len(line))]
-			e.versions.Store(tool.SHA256, line)
+			known.Store(tool.SHA256, line)
 			return line
 		}
 	}
