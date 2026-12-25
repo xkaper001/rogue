@@ -1,6 +1,6 @@
 # Roadmap
 
-The docs are agreed. Build one phase at a time, by the ground rules in [AGENTS.md](../AGENTS.md#ground-rules). **Phases 1 and 2 are finished.** Phase 3 is next.
+The docs are agreed. Build one phase at a time, by the ground rules in [AGENTS.md](../AGENTS.md#ground-rules). **Phases 1 to 4 are finished.** Phase 5 is being built.
 
 ## Still to define
 
@@ -70,7 +70,7 @@ Until phase 4 is complete, show **not enforced** in the header and treat unclear
 - Test the UI with golden screens at 160×45, 100×30 and 60×20.
 - Test that an update with a wrong signature or hash, or an older version, is refused, that nothing updates during work, and that a version that does not start is rolled back.
 - Test that sponsor messages never appear on the screens or in the files the [sponsor rules](01-vision.md#sponsors) forbid, never reach the AI, and cause no network traffic.
-- Use a mock model server, mock MCP server and fake `ssh`. Automated tests must never contact a real target or paid API.
+- Use a mock model server, mock MCP server and fake `ssh`. The automatic checks also start a real SSH server that only they can reach, and connect to it from the same machine. Automated tests must never contact a real target or paid API.
 - Test that closing at every setup question and reopening returns to the same place with nothing lost, and that a draft never contacts a target.
 - Test two workspaces with their VPNs up at once and the same address range on both sides. No traffic or name lookup may cross, and dropping one VPN must not affect the other.
 - Test that a running scan stops when the allowed testing time ends, both connected and disconnected.

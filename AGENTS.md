@@ -2,7 +2,7 @@
 
 ## Where things stand
 
-Phases 1 to 4 of the [build order](docs/08-roadmap.md#build-order) are finished: scope, command scanning, case database, evidence and migrations, then the engine, local runner, policy, approvals, credentials, result parsers and a basic command line, then the screens for Direct mode, then the gateway and the tool sandbox. The gateway needs Linux. On a Mac nothing on the network enforces the scope. **Next is phase 5.**
+Phases 1 to 4 of the [build order](docs/08-roadmap.md#build-order) are finished: scope, command scanning, case database, evidence and migrations, then the engine, local runner, policy, approvals, credentials, result parsers and a basic command line, then the screens for Direct mode, then the gateway and the tool sandbox. The gateway needs Linux. On a Mac nothing on the network enforces the scope. **Phase 5 is being built.**
 
 The gateway is in `internal/runner/gateway`. Tests whose names start with `TestRoot` build networks and run tools as root. They run only in the automatic checks, never on the owner's computer.
 
