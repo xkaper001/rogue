@@ -1,0 +1,30 @@
+  💀 ROGUE                       ✓ Name  2 Goal  3 Permission  4 Targets  5 Never touch  6 Review
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+
+            What do you want to find out?
+            One sentence is enough. It helps your report.
+
+            ╭──────────────────────────────────────────────────────────────────────────╮
+            │ Check Acme’s public systems before launch                                │
+            ╰──────────────────────────────────────────────────────────────────────────╯
+
+            ✓ Saved. You can leave and finish later.
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  enter save and continue   tab skip                                                      esc back

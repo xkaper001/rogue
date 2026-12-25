@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Direct
+─╭────────────────────────────────────────────────────────╮─
+ │  Run on 10.0.0.0/24                                    │
+ │                                                        │
+ │   › Find live hosts                           active   │
+ │     1 of 3                                             │
+ │  ────────────────────────────────────────────────────  │
+ │  nmap -n --privileged --max-rate 300 -sn -oX -         │
+ │  10.0.0.0/24                                           │
+ │                                                        │
+ │  Blocked: 10.0.0.0-10.0.0.255 includes 10.0.0.10, and  │
+ │  10.0.0.10 is excluded. Nothing was sent.              │
+ │                                                        │
+ │  Run this instead                                      │
+ │  lines 1–7 of 14, pgup and pgdn scroll                 │
+ │  ────────────────────────────────────────────────────  │
+ │  enter read on   e edit command             esc close  │
+ ╰────────────────────────────────────────────────────────╯
+────────────────────────────────────────────────────────────
+  enter open   r run                 ^K search   ? explain

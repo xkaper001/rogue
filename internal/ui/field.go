@@ -1,0 +1,61 @@
+package ui
+
+import (
+	"image/color"
+	"strings"
+
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+)
+
+// field is one line of input in a box.
+type field struct{ in textinput.Model }
+
+func newField(l look, value, placeholder string) *field {
+	in := textinput.New()
+	in.Prompt = ""
+	in.Placeholder = placeholder
+	in.CharLimit = 4000
+	st := in.Styles()
+	st.Focused.Text, st.Focused.Placeholder = l.plain, l.dim
+	st.Cursor.Blink = false
+	in.SetStyles(st)
+	in.SetValue(value)
+	in.CursorEnd()
+	in.Focus()
+	return &field{in}
+}
+
+func (f *field) value() string { return strings.TrimSpace(f.in.Value()) }
+
+func (f *field) set(s string) {
+	f.in.SetValue(s)
+	f.in.CursorEnd()
+}
+
+func (f *field) key(k tea.KeyPressMsg) {
+	f.in, _ = f.in.Update(k)
+}
+
+func (f *field) paste(s string) {
+	f.in, _ = f.in.Update(tea.PasteMsg{Content: s})
+}
+
+// box draws the input with a border, 3 lines high.
+func (f *field) box(l look, w int, focused bool) []string {
+	c := color.Color(lipgloss.Color("#71717a"))
+	if focused {
+		c = lipgloss.Color(l.Bright)
+		f.in.Focus()
+	} else {
+		f.in.Blur()
+	}
+	return strings.Split(lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(c).Render(" "+f.line(w-4)+" "), "\n")
+}
+
+// line draws only the text.
+func (f *field) line(w int) string {
+	f.in.SetWidth(w - 1) // the cursor needs a cell after the last letter
+	return block([]string{f.in.View()}, w, 1)[0]
+}

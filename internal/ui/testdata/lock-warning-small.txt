@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Direct
+────────────────────────────────────────────────────────────
+ ╭────────────────────────────────────────────────────────╮
+ │  Run a command                                         │
+ ╭────────────────────────────────────────────────────────╮
+ │  This may lock accounts. Does the client allow it?     │
+ │  Too many wrong passwords can lock people out of       │
+ │  their accounts.                                       │
+ │                                                        │
+ │   No     Yes, the client allows it                     │
+ │                                                        │
+ │  y yes   n no   ←→ choose                   esc close  │
+ ╰────────────────────────────────────────────────────────╯
+ │  Time          stopped after 10m 00s                   │
+ │  ────────────────────────────────────────────────────  │
+ │  enter run                                  esc close  │
+ ╰────────────────────────────────────────────────────────╯
+
+────────────────────────────────────────────────────────────
+  enter open   r run                 ^K search   ? explain

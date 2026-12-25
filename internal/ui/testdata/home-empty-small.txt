@@ -1,0 +1,20 @@
+
+
+
+
+                    █▀█ █▀█ █▀▀ █ █ █▀▀
+                    █▀▄ █▄█ █▄█ █▄█ ██▄
+
+
+   Workspaces
+
+   No workspaces yet
+   Create one, or open a folder that holds one.
+
+
+
+
+
+
+────────────────────────────────────────────────────────────
+  n new workspace   o open folder      ^K search   ^C quit

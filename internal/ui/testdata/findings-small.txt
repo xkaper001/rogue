@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Direct
+────────────────────────────────────────────────────────────
+  Findings   Board   Discarded      1 finding, 1 to review
+────────────────────────────────────────────────────────────
+
+  › F-001 Admin page can be reached                   high
+    10.0.0.5:8080  needs review
+
+
+
+
+
+
+
+
+
+
+
+  ✓ F-001 is saved. Confirm it when you’re sure.
+  enter open   e edit     ^K search   ? explain   esc back

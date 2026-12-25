@@ -1,0 +1,20 @@
+  💀 ROGUE                                     2 of 6 Goal
+────────────────────────────────────────────────────────────
+
+
+
+  What do you want to find out?
+  One sentence is enough. It helps your report.
+
+  ╭──────────────────────────────────────────────────────╮
+  │ Check Acme’s public systems before launch            │
+  ╰──────────────────────────────────────────────────────╯
+
+  ✓ Saved. You can leave and finish later.
+
+
+
+
+
+────────────────────────────────────────────────────────────
+  enter save and continue   tab skip              esc back

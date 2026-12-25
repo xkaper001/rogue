@@ -1,0 +1,45 @@
+  💀 ROGUE  acme-external                                                                                              ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                              │
+  Targets                     │  10.0.0.5 in scope                                                                                          Last scan just now
+ › ● 10.0.0.5               1 │
+   ● 10.0.0.0/24              │     Port       Service     Product                                                               State             Evidence
+   ● app.acme.test            │   › 8080/tcp   http        Apache Tomcat                                                         open              E-001
+   × 10.0.0.10       excluded │
+                              │  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Case                        │  8080 Apache Tomcat
+   Findings                 0 │  First seen    10:24 (E-001)
+   Evidence                 1 │
+   Scope                      │  ───────────╭──────────────────────────────────────────────────────────────────────╮──────────────────────────────────────────
+   Jobs                       │  E-001 Impor│  8080/tcp                                                      port  │                            lines 1–3 of 3
+                              │  10.0.0.5   │                                                                      │
+                              │  Port       │  A port is a numbered door into a computer. 8080: often a web app,   │
+                              │  8080/tcp   │  a test site or an admin page. Here, Apache Tomcat is answering.     │
+                              │             │                                                                      │
+                              │             │  Why it matters                                                      │
+                              │             │  Admin pages sometimes sit here by mistake                           │
+                              │             │                                                                      │
+                              │             │  Next step                                                           │
+                              │             │  Run a web fingerprint, then look for pages that aren’t linked.      │
+                              │             │                                                                      │
+                              │             │  ──────────────────────────────────────────────────────────────────  │
+                              │             │  ? all keys                                               esc close  │
+                              │             ╰──────────────────────────────────────────────────────────────────────╯
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+  ✓ Imported as E-001.
+  r run   f new finding   tab next pane   enter open   i import   / filter                                                               ^K search   ? explain

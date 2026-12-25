@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external                                  ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                      │
+  Targets             │  10.0.0.0/24 in scope
+ › ● 10.0.0.0/24      │
+   ● app.acme.test    │  No hosts found yet
+   × 10.0.0… excluded │  Press r to find which addresses answer.
+                      │
+  Case           ╭────────────────────────────────────────────────────────────────╮
+   Findings      │  Run tools in this workspace without the gateway?              │
+   Evidence      │  The gateway that blocks everything outside your scope is not  │
+   Scope         │  built yet. Until then Rogue only checks commands before they  │
+   Jobs          │  run, and it can misread one.                                  │
+                 │                                                                │
+                 │   No     Yes, run them                                         │
+                 │                                                                │
+                 │  y yes   n no   ←→ choose                           esc close  │
+                 ╰────────────────────────────────────────────────────────────────╯
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  r run   f new finding   tab next pane   enter open   i import   / filter   ^K search   ? explain

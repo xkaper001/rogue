@@ -1,0 +1,45 @@
+  💀 ROGUE                                                                                          ✓ Title  ✓ What you saw  ✓ Severity  ✓ Evidence  5 Review
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+
+
+
+
+
+
+                                          Ready to save
+                                          Choose any line to change it.
+
+                                           › Title                                          Admin page can be reached
+                                             What you saw                          The admin page opens from outside.
+                                             Severity                                                            high
+                                             Evidence                                                           E-002
+                                             Not sure about                                                      none
+                                             How to fix it                                                       none
+
+                                           ^S  Save finding   It goes to Needs review.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ✓ Service scan on 10.0.0.5 is done.
+  ^S save finding   enter change   ↑↓ choose                                                                                              ? explain   esc back

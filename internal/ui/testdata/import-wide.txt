@@ -1,0 +1,45 @@
+  💀 ROGUE  acme-external                                                                                              ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                              │
+  Targets                     │  10.0.0.0/24 in scope
+ › ● 10.0.0.0/24              │
+   ● app.acme.test            │  No hosts found yet
+   × 10.0.0.10       excluded │  Press r to find which addresses answer.
+                              │
+  Case                        │
+   Findings                 0 │
+   Evidence                 0 │
+   Scope                      │
+   Jobs                       │
+                              │
+                              │                ╭────────────────────────────────────────────────────────────────╮
+                              │                │  This looks like an nmap scan. Import it?                      │
+                              │                │  Nothing is added until you say so.                            │
+                              │                │  Hosts: 1. Open ports: 2, of which 2 are new.                  │
+                              │                │                                                                │
+                              │                │   No     Import                                                │
+                              │                │                                                                │
+                              │                │  y yes   n no   ←→ choose                           esc close  │
+                              │                ╰────────────────────────────────────────────────────────────────╯
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  r run   f new finding   tab next pane   enter open   i import   / filter                                                               ^K search   ? explain

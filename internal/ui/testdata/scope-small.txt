@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Direct
+────────────────────────────────────────────────────────────
+  Scope   Current   History                      Version 2
+────────────────────────────────────────────────────────────
+
+    Target                Rule           Covers
+    10.0.0.0/24           ● allowed      256 addresses
+    app.acme.test         ● allowed      website only
+    10.0.0.10             × excluded     always wins
+  › 10.0.0.7              × excluded     always wins
+
+  Press n to add. Every change saves a new version.
+
+────────────────────────────────────────────────────────────
+  10.0.0.7
+  Rogue refuses any command it sees would touch this. An
+  exclusion beats everything else.
+  ✓ 10.0.0.7 is excluded. If that machine has other
+    addresses, add them too.
+  ↑↓ choose   n add   d remove        ? explain   esc back
