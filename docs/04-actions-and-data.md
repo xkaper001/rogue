@@ -96,6 +96,6 @@ rogue inventory | runner | version
 Add `--json` where output is useful to scripts. If approval is needed and there is no terminal, refuse and do not run.
 
 - `rogue new` asks one question at a time. With `--permission` it asks nothing and takes every answer from flags, for scripts.
-- `rogue open` prints the scope, ports and last actions until the screens exist.
+- `rogue`, `rogue <workspace>` and `rogue open` show the screens. Without a terminal, or with `--json`, the last two print the scope, ports and last actions instead.
 - Built-in actions print what was found. Your own commands print their output, without control characters.
 - Every command that opens a workspace says **not enforced** while there is no gateway.

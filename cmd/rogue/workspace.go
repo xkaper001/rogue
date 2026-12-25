@@ -304,6 +304,9 @@ type ActionLine struct {
 }
 
 func (a *app) show(ctx context.Context, name string) (err error) {
+	if a.screens && !a.json {
+		return a.draw(ctx, name)
+	}
 	e, err := a.open(ctx, name, nil)
 	if err != nil {
 		return err
