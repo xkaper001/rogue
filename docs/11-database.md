@@ -33,7 +33,7 @@ Revisions and their entries can be added, never changed.
 | `associations` | domain asset, address asset, evidence, state (pending, allowed, excluded), decided by, decided at |
 | `services` | asset, port, protocol |
 | `service_observations` | service, state (including not tested), product, version, seen at, evidence, observed or inferred |
-| `web_pages` | asset, URL, status, size, title, redirect, evidence |
+| `web_pages` | asset, URL, status, size, title, redirect, technologies (what the site is built with), evidence |
 | `leads` | evidence, asset, service, title, suggested severity, state (new, used, dismissed) |
 
 The current state of a service is its newest observation. Older ones stay as history.

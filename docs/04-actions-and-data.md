@@ -38,7 +38,7 @@ Who is asked before an action runs is defined in [Safety](02-safety.md#who-gets-
 - Private files use mode 600. Write JSON atomically.
 - Rogue does not encrypt cases itself. It relies on disk encryption, checks for it on this computer and on each tools host, which briefly holds tool output, and warns clearly when it is off or cannot be confirmed.
 
-**Imports:** content is sniffed, not trusted by extension. Nmap XML must reject DTDs and external entities. Importing the same file twice for one target adds nothing. Imports are all-or-nothing.
+**Imports:** content is sniffed, not trusted by extension. Nmap XML must reject DTDs and external entities. Importing the same file twice for one target adds nothing. Imports are all-or-nothing. Rogue imports nmap XML, ffuf and nuclei JSON, and gobuster text.
 
 **Parser limits:** every parser has a size and a time limit. When one is reached, keep the raw evidence, mark the parsing as incomplete and tell the operator. A parser must never crash the engine.
 
