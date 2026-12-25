@@ -41,7 +41,7 @@ These come before features, looks and speed.
 - Hosts that are not approved are refused in every mode.
 - "Always allow" may skip the card only in Assist, for in-scope, non-intrusive built-in actions. It covers one action, on one target, within set field limits, in one workspace and one scope revision, and ends after 24 hours. It is never offered for raw commands.
 - A declined action is recorded by target and kind. Rogue refuses the same kind on that target from the agent, whatever tool it picks, until the operator asks for it.
-- Password guessing and exploitation are always separate choices, off by default.
+- Password guessing and exploitation are always separate choices, off by default. The Autonomous brief words the first one as "Password guessing: allowed if the agent finds it useful".
 
 ### The Autonomous brief
 
@@ -53,6 +53,7 @@ The brief is approved before work starts and saved with the job: goal, scope rev
 - Host not in scope yet: offer to add it as a new scope revision, or approve it once by typing the host name. Log either.
 - Host excluded: refuse and link to the scope editor.
 - Command not fully understood: show what is unclear and ask for confirmation.
+- Command that may try many passwords, such as hydra with a list, an nmap `brute` script or a login inside a loop: ask "This may lock accounts. Does the client allow it?" and wait for a yes, every time, besides any other question. A single login does not ask. When Rogue cannot tell whether it is one or many, it asks.
 
 ## Scope
 
@@ -140,8 +141,8 @@ Also add fuzz tests: the scanner must never crash, and must never return "unders
 ### Credentials in commands
 
 - Write a credential as a placeholder, such as `{{cred:acme-admin}}`. Command scanning understands it, and approvals and the log show only the placeholder.
-- Fill it in just before the run, through a private file or the environment where the tool allows it, because other users on a machine can read command arguments.
-- If a typed command contains a password in a known option, offer to turn it into a placeholder before running.
+- Fill it in just before the run, through a private file or the environment where the tool allows it, because other users on a machine can read command arguments. Some tools take a password only as an argument. Rogue's own command line then holds a variable, but the tool's shows the value while it runs, so say so.
+- If a typed command contains a password in a known option, offer to turn it into a placeholder before running. If the operator would rather not, it runs, but every saved copy says `[hidden]` instead.
 - Hide the real value wherever output is shown, searched or sent. If a tool prints it, the original evidence is kept unaltered and marked as sensitive, as rule 9 says.
 
 ### The gateway
@@ -170,7 +171,7 @@ one tool, own user    all of Rogue's rules, resolver, tunnel
 - its own mount and process namespaces, an empty temporary home and a clean environment
 - no access to `/run`, the Docker socket, the runner's socket, or any other action's or workspace's files
 
-Namespaces need Linux. On a Mac, tools still run as a separate user, and the header shows **not enforced**.
+Each user is made up for one action and has no account, so stopping an action means ending everything that user runs. Namespaces need Linux. On a Mac, tools still run as a separate user, and the header shows **not enforced**.
 
 If enforcement fails to start, do not run the action unprotected without telling the operator. Fall back to parser-only checks only when the operator has allowed it, and show **not enforced** in the header.
 

@@ -33,7 +33,7 @@ Revisions and their entries can be added, never changed.
 | `associations` | domain asset, address asset, evidence, state (pending, allowed, excluded), decided by, decided at |
 | `services` | asset, port, protocol |
 | `service_observations` | service, state (including not tested), product, version, seen at, evidence, observed or inferred |
-| `web_pages` | asset, URL, status, size, title, redirect, evidence |
+| `web_pages` | asset, URL, status, size, title, redirect, technologies (what the site is built with), evidence |
 | `leads` | evidence, asset, service, title, suggested severity, state (new, used, dismissed) |
 
 The current state of a service is its newest observation. Older ones stay as history.
@@ -48,6 +48,10 @@ The current state of a service is its newest observation. Older ones stay as his
 | `actions` | job, plan step, actor, kind, exact command or MCP call, tools host, asset, risk, state, scope revision, time limit, tool path, version and hash, started, ended, reason |
 | `action_targets` | action, address or name, scope result |
 | `approvals` | action, exact command, tools host, answer, answered by, answered at |
+| `declines` | target, kind, the name it came from, who, when, and when the operator [asked for it again](02-safety.md#agent) |
+| `always_allowed` | kind, target, fields, field limits, scope revision, who, when, ends at |
+| `credentials` | name, where it is kept (keychain or environment variable), the name to look it up by. Never the value |
+| `settings` | the workspace's own answers, such as whether tools may run without the gateway |
 | `blocked_connections` | action, address, port, time |
 | `ai_usage` | job, provider, model, tokens, cost, time |
 

@@ -10,7 +10,8 @@ How Rogue on the operator's computer talks to the runner on the tools host. When
 - Each workspace has its own runner, with its own socket, folder and network namespace. One runner never touches another's rules, VPN or output.
 - The runner starts when a workspace first needs the host and stays while Rogue is connected or a scan is running. A reconnect joins the same runner through a private socket. The runner checks which user is calling, and accepts only the signed-in user. Tools run as [other users](02-safety.md#the-gateway) and cannot reach it.
 - Once disconnected and idle, it removes its own namespaces and rules, closes its own VPN and exits. Output that has not been collected stays in a private folder.
-- Messages are JSON, one per line, each with an ID and a size limit. Refuse anything malformed.
+- Messages are JSON, one per line, each with an ID and a size limit. A malformed message ends the connection.
+- On this computer Rogue talks to the runner directly, and closing Rogue stops every tool. The private socket and reconnecting come with [remote hosts](08-roadmap.md#build-order).
 
 ## Messages
 
@@ -22,14 +23,14 @@ How Rogue on the operator's computer talks to the runner on the tools host. When
 | `cancel` | stop an action and everything it started. Sent for each affected action when [scope gets smaller](02-safety.md#scope) |
 | `status` | list running and finished actions |
 | `fetch` | send output from a given position |
-| `delete` | remove output that has been collected and checked |
+| `delete` | remove output that has been collected and checked. The answer is `deleted` |
 | `vpn_start`, `vpn_stop` | control the workspace's tunnel |
 
 | From the runner | Meaning |
 |---|---|
 | `hello` | version, and whether the gateway and VPN are ready |
 | `started` | the gateway is up and the tool is running |
-| `output` | a piece of output and its position |
+| `output`, `fetched` | a piece of output and its position |
 | `blocked` | a connection the gateway stopped |
 | `ended` | exit code, reason, output size and SHA-256 |
 | `vpn_state` | up, down, retrying, address |
@@ -40,7 +41,7 @@ How Rogue on the operator's computer talks to the runner on the tools host. When
 ## Rules
 
 - **Emergency stop.** `rogue runner stop --all`, run on the tools host by the signed-in user, stops everything in every workspace without a password.
-- **Nothing outlives the runner.** If the runner dies, every tool it started dies too.
+- **Nothing outlives the runner.** If the runner dies, every tool it started dies too. A second small process waits for that, and ends everything that belongs to the tools' users.
 - **Never run twice.** A `start` with an action ID the runner has already seen returns that action's status.
 - **The host's own firewall.** Some hosts refuse to pass traffic on, for example when Docker is installed. The runner then adds rules that let only its own router namespaces through, says so, and removes them when it exits. If another program wipes them, work stops safely and the runner puts them back.
 - **No gateway, no run.** If the gateway cannot start, the runner refuses. Running without it needs a separate flag, which Rogue sends only when the operator has allowed it.

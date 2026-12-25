@@ -33,13 +33,15 @@ The built-in actions a person or the agent can pick instead of writing a command
 | Known issues check | web address, minimum severity, speed | 2 hours | possible issues, saved as leads |
 
 - **Defaults:** the target comes from the selection, and every other field has a default, so usually Enter is enough.
-- **Speed:** at most 50 a second to each target, and 300 a second across everything running in the workspace. Scans count packets, and web actions count requests. These are starting values, to check in a lab.
+- **Speed:** at most 50 a second to each target, and 300 a second across everything running in the workspace. Scans count packets, and web actions count requests. These are starting values, to check in a lab. An action waits until enough of the 300 is free. Rogue cannot limit the speed of a hand-written command before the [gateway](02-safety.md#the-gateway) exists.
 - **Size:** a service scan takes at most 256 addresses, and finding live hosts at most 4,096. Before starting, show how long it should take, and ask for a smaller range if that is longer than the time limit.
 - **Who sets them:** the person or the agent may change fields and time limits before a run. The agent can never go beyond the scope, the brief or the spending and traffic limits.
 - **Known targets:** check every field before building the command, so the targets are known and never guessed.
 - **Time limits** replace the general default for commands. When time runs out, keep the partial output as evidence and mark it incomplete.
 - **Leads are not findings.** A person or the agent may draft a finding from a lead, and a person confirms it.
-- **Missing tool:** keep the action visible but unavailable, and name the tool it needs.
+- **Missing tool:** keep the action visible but unavailable, and name the tool it needs. The same goes for a UDP scan where nmap may not send its own packets, which includes every Mac, and for the known issues check until there are accepted templates.
+- **Names:** a scan or page check uses the address that was checked, so a name that changes in between leads nowhere new.
+- **Word list:** Rogue brings a short one. Words that lead to an excluded page are left out, and Rogue says how many.
 - **Parsers** read each tool's structured output where it has one. Check the exact flags against the real tools when building.
 
 ## Goals that use several actions

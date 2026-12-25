@@ -2,6 +2,7 @@ package scope
 
 import (
 	"errors"
+	"math"
 	"net/netip"
 	"testing"
 )
@@ -137,5 +138,35 @@ func TestWithinJoinsNeighbouringRanges(t *testing.T) {
 	all := Range{netip.IPv4Unspecified(), netip.MustParseAddr("255.255.255.255")}
 	if !all.Within([]Range{all}) || all.Within([]Range{{netip.IPv6Unspecified(), netip.MustParseAddr("ffff::")}}) {
 		t.Error("the last address and mixed families are handled wrongly")
+	}
+}
+
+func TestBounds(t *testing.T) {
+	for in, want := range map[string]string{
+		"10.0.0.5": "10.0.0.5 10.0.0.5", "10.0.0.0/30": "10.0.0.0 10.0.0.3", "10.0.0.1-9": "10.0.0.1 10.0.0.9",
+		"10.0,2.*.5": "10.0.0.5 10.2.255.5", "2001:db8::1-2001:db8::9": "2001:db8::1 2001:db8::9", "10.0.0.1-10.0.0.9": "10.0.0.1 10.0.0.9",
+		"app.test": "", "": "", "a-b": "",
+	} {
+		r, ok := Bounds(in)
+		got := ""
+		if ok {
+			got = r.First.String() + " " + r.Last.String()
+		}
+		if got != want {
+			t.Errorf("Bounds(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestSize(t *testing.T) {
+	for in, want := range map[string]uint64{"10.0.0.0/24": 256, "10.0.0.0/8": 1 << 24, "0.0.0.0/0": 1 << 32, "2001:db8::/64": math.MaxUint64, "2001:db8::/120": 256} {
+		r, err := ParseCIDR(in)
+		if err != nil || Size(r) != want {
+			t.Errorf("Size(%s) = %d, %v", in, Size(r), err)
+		}
+	}
+	p, _ := ParsePattern("10.0,2.*.1-9")
+	if Size(p) != 2*256*9 {
+		t.Errorf("pattern: %d", Size(p))
 	}
 }

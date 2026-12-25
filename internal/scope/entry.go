@@ -199,3 +199,14 @@ func underPage(p, page string) bool {
 
 // Range returns the addresses an entry was written with, if it has any.
 func (e Entry) Range() (Range, bool) { return e.addrs, e.addrs.First.IsValid() }
+
+// Host returns the name an entry was written with, if it has one.
+func (e Entry) Host() string {
+	if e.Type == TypeWildcard {
+		return ""
+	}
+	return e.host
+}
+
+// Matches reports whether the entry covers a name.
+func (e Entry) Matches(host string) bool { return e.matches(host) }

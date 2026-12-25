@@ -13,10 +13,10 @@ States: `proposed`, `waiting_approval`, `queued`, `held`, `running`, `done`, `fa
 - **Typed actions first.** Provide the built-in actions in the [action catalogue](10-action-catalogue.md), which build an argument list from validated fields. Their targets are known, not guessed. Pass arguments as an array locally, and quote each one safely for SSH.
 - **Raw shell second.** Free-form commands are allowed but go through `cmdscan`.
 - Check scope again after any edit, and again immediately before running.
-- An approval covers one exact command on one host. If either changes, ask again. "Always allow" is [narrower than it sounds](02-safety.md#agent).
+- An approval covers one exact command on one host. If either changes, or a name now leads elsewhere, the action is refused with the reason and has to be started again. "Always allow" is [narrower than it sounds](02-safety.md#agent).
 - Several actions can run at once. Limit concurrency per tools host (default 3) and queue the rest.
 - Cancelling must stop the whole process tree, including on the SSH host. Killing only the local `ssh` client is not enough.
-- Commands get no stdin. Default time limit for hand-written commands: 10 minutes, configurable. Built-in actions have [their own](10-action-catalogue.md#fields-time-limits-and-results).
+- Commands get no stdin, and run in an empty folder as another user. A target file named in a command is copied there, so it must be in the current folder and named without a path. Default time limit for hand-written commands: 10 minutes, configurable. Built-in actions have [their own](10-action-catalogue.md#fields-time-limits-and-results).
 - If evidence cannot be saved, mark the action failed and say so clearly. Never drop it silently.
 
 Who is asked before an action runs is defined in [Safety](02-safety.md#who-gets-asked).
@@ -38,7 +38,7 @@ Who is asked before an action runs is defined in [Safety](02-safety.md#who-gets-
 - Private files use mode 600. Write JSON atomically.
 - Rogue does not encrypt cases itself. It relies on disk encryption, checks for it on this computer and on each tools host, which briefly holds tool output, and warns clearly when it is off or cannot be confirmed.
 
-**Imports:** content is sniffed, not trusted by extension. Nmap XML must reject DTDs and external entities. Importing the same file twice for one target adds nothing. Imports are all-or-nothing.
+**Imports:** content is sniffed, not trusted by extension. Nmap XML must reject DTDs and external entities. Importing the same file twice for one target adds nothing. Imports are all-or-nothing. Rogue imports nmap XML, ffuf and nuclei JSON, and gobuster text.
 
 **Parser limits:** every parser has a size and a time limit. When one is reached, keep the raw evidence, mark the parsing as incomplete and tell the operator. A parser must never crash the engine.
 
@@ -87,9 +87,15 @@ Who is asked before an action runs is defined in [Safety](02-safety.md#who-gets-
 rogue [workspace]
 rogue new | open | import <workspace> <file>
 rogue run <workspace> <action> <target>     # same engine and approvals
+rogue run <workspace> command "<command>"   # your own command
 rogue graph | changes | export <workspace>
 rogue vpn <workspace> add | connect | status | disconnect
 rogue inventory | runner | version
 ```
 
 Add `--json` where output is useful to scripts. If approval is needed and there is no terminal, refuse and do not run.
+
+- `rogue new` asks one question at a time. With `--permission` it asks nothing and takes every answer from flags, for scripts.
+- `rogue open` prints the scope, ports and last actions until the screens exist.
+- Built-in actions print what was found. Your own commands print their output, without control characters.
+- Every command that opens a workspace says **not enforced** while there is no gateway.

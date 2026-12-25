@@ -44,6 +44,9 @@ const (
 	Exploits
 	// ChangesThings marks a web address with a word such as delete or logout.
 	ChangesThings
+	// ManyPasswords marks a command that may try more than one login, which can
+	// lock accounts. It always comes with GuessesPasswords.
+	ManyPasswords
 )
 
 // Reached is one target and the decision about it.
@@ -68,6 +71,8 @@ type Result struct {
 	Effects     Effect
 	Files       []File
 	Credentials []string // names of the credential placeholders used
+	Passwords   []string // passwords, keys and cookies written out in the command
+	Programs    []string // what the command starts, apart from harmless local tools
 }
 
 type scanner struct {
@@ -199,6 +204,9 @@ func (s *scanner) stmt(st *syntax.Stmt, piped bool) {
 		}
 	default:
 		s.unclear("Rogue cannot follow loops, conditions or functions")
+		if c != nil && s.triesInside(c, false) {
+			s.Effects |= GuessesPasswords | ManyPasswords
+		}
 	}
 }
 
@@ -374,6 +382,12 @@ func (s *scanner) call(c *syntax.CallExpr, input bool) {
 			check(s, args)
 		}
 		return
+	}
+	if !slices.Contains(s.Programs, name) {
+		s.Programs = append(s.Programs, name)
+	}
+	if s.tries(name, args) {
+		s.Effects |= GuessesPasswords | ManyPasswords
 	}
 	check, ok := networkTools[name]
 	if !ok {

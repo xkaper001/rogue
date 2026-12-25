@@ -34,6 +34,9 @@ type NewEvidence struct {
 	// SearchText is what search may find. Credentials must already be hidden
 	// in it, because only the original may hold them.
 	SearchText string
+	// Facts are saved in the same step, for an import that must be all or
+	// nothing. Output from a tool is saved first and read afterwards.
+	Facts *Facts
 }
 
 // Evidence is the record of one saved piece of evidence.
@@ -73,12 +76,18 @@ func (c *Case) AddEvidence(ctx context.Context, actor string, n NewEvidence, fil
 		if n.Action != 0 {
 			action = n.Action
 		}
-		if _, err := tx.exec(`INSERT INTO evidence (number, action, kind, file, sha256, size, incomplete, sensitive, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, e.Number, action, e.Kind, file, sha256, size, e.Incomplete, e.Sensitive, tx.now.UnixMilli()); err != nil {
+		id, err := tx.insert(`INSERT INTO evidence (number, action, kind, file, sha256, size, incomplete, sensitive, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, e.Number, action, e.Kind, file, sha256, size, e.Incomplete, e.Sensitive, tx.now.UnixMilli())
+		if err != nil {
 			return err
 		}
 		if n.SearchText != "" {
 			if _, err := tx.exec("INSERT INTO search (kind, record, text) VALUES ('evidence', ?, ?)", e.ID(), n.SearchText); err != nil {
+				return err
+			}
+		}
+		if n.Facts != nil {
+			if err := tx.record(id, e.ID(), *n.Facts); err != nil {
 				return err
 			}
 		}

@@ -82,5 +82,14 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 76 | The ends of a range and the tools host's own addresses are not approved when named alone, and "not tested" in a larger scan | The scope check and the gateway now give the same answer |
 | 77 | The database keeps the last known addresses of each name, and which evidence each tool call quoted. "Always allow" and declined actions get their tables in the phases that use them | Excluded names must still be blocked when a lookup fails, and deleting evidence must find every copy |
 | 78 | Phase 1 is judged by its tests alone | It holds only the parts under the app, so there is nothing to run until phase 2 |
+| 79 | A declined action is matched by group: a command typed by hand counts as the same kind as any built-in action its program could do, and a declined name covers its address too | The agent must not get round a "no" by picking another tool or spelling |
+| 80 | There is no UDP scan on a Mac, and connect scans replace raw ones there | nmap needs root for them on a Mac, and tools never run as root |
+| 81 | Each action gets a made-up user ID without an account, instead of one shared `rogue` user | Two tools cannot touch each other, and nothing a tool starts can hide from being stopped |
+| 82 | Tests that start or stop real programs run only on the machines that check every push | A mistake there could end the programs of the person building Rogue |
+| 83 | A password typed into a command is replaced by `[hidden]` in everything that is saved | Rogue promises never to write down a credential the operator gave it |
+| 84 | Rogue asks once for each workspace before it runs tools without the gateway, and refuses until then | The gateway comes in phase 4, and the safety doc allows running without it only when the operator said so |
+| 85 | `rogue new --without-gateway` answers the question from row 84 in advance | Scripts have no terminal to ask in. The operator still types it, and it is logged |
+| 86 | Before a command the operator types that may try many passwords, Rogue asks "This may lock accounts. Does the client allow it?" and waits for a yes. A single login does not ask | Locked accounts hurt the client, and are easy to cause by accident |
+| 87 | The Autonomous brief words the choice as "Password guessing: allowed if the agent finds it useful", off by default | It says who decides when to guess, so the operator knows what they are allowing |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

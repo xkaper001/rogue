@@ -3,8 +3,11 @@
 package scope
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
+	"math/bits"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -238,20 +241,35 @@ func (p *Pattern) blocks(visit func(block Range) step) {
 	walk(0, [4]byte{})
 }
 
-// Overlaps implements Addrs.
+// Overlaps implements Addrs. It follows only the two edges of the range, because
+// a command can hold thousands of patterns: anything between them is inside.
 func (p *Pattern) Overlaps(r Range) bool {
-	found := false
-	p.blocks(func(b Range) step {
-		if !b.Overlaps(r) {
-			return skip
+	if !r.First.Is4() || !r.Last.Is4() || r.Last.Less(r.First) {
+		return false
+	}
+	lo, hi := r.First.As4(), r.Last.As4()
+	var walk func(depth int, onLo, onHi bool) bool
+	walk = func(depth int, onLo, onHi bool) bool {
+		if depth == 4 {
+			return true
 		}
-		if r.Contains(b.First) && r.Contains(b.Last) {
-			found = true
-			return stop
+		first, last := 0, 255
+		if onLo {
+			first = int(lo[depth])
 		}
-		return split
-	})
-	return found
+		if onHi {
+			last = int(hi[depth])
+		}
+		for n := first; n <= last; n++ {
+			// Every part allows at least one number, so a block that is wholly
+			// inside the range holds an address of the pattern.
+			if p.octets[depth][n] && walk(depth+1, onLo && n == first, onHi && n == last) {
+				return true
+			}
+		}
+		return false
+	}
+	return walk(0, true, true)
 }
 
 // Within implements Addrs.
@@ -273,4 +291,63 @@ func (p *Pattern) Within(ranges []Range) bool {
 		return split
 	})
 	return ok
+}
+
+// Bounds returns the smallest range that holds everything the text names: an
+// address, a range or a pattern, as Addrs.String writes them.
+func Bounds(s string) (Range, bool) {
+	if r, err := ParseCIDR(s); err == nil {
+		return r, true
+	}
+	if a, err := ParseAddr(s); err == nil {
+		return Single(a), true
+	}
+	if first, last, ok := strings.Cut(s, "-"); ok {
+		a, err1 := netip.ParseAddr(first)
+		b, err2 := netip.ParseAddr(last)
+		if err1 == nil && err2 == nil && a.BitLen() == b.BitLen() && !b.Less(a) {
+			return Range{a, b}, true
+		}
+	}
+	p, err := ParsePattern(s)
+	if err != nil {
+		return Range{}, false
+	}
+	var first, last [4]byte
+	for i := range p.octets {
+		first[i] = byte(slices.Index(p.octets[i][:], true))
+		for n, set := range p.octets[i] {
+			if set {
+				last[i] = byte(n)
+			}
+		}
+	}
+	return Range{netip.AddrFrom4(first), netip.AddrFrom4(last)}, true
+}
+
+// Size counts the addresses in a set. A count too large for the type becomes
+// the largest number it holds.
+func Size(a Addrs) uint64 {
+	switch a := a.(type) {
+	case Range:
+		first, last := a.First.As16(), a.Last.As16()
+		hi := binary.BigEndian.Uint64(last[:8]) - binary.BigEndian.Uint64(first[:8])
+		lo, borrow := bits.Sub64(binary.BigEndian.Uint64(last[8:]), binary.BigEndian.Uint64(first[8:]), 0)
+		if hi-borrow == 0 && lo < math.MaxUint64 {
+			return lo + 1
+		}
+	case *Pattern:
+		n := uint64(1)
+		for i := range a.octets {
+			set := uint64(0)
+			for _, in := range a.octets[i] {
+				if in {
+					set++
+				}
+			}
+			n *= set
+		}
+		return n
+	}
+	return math.MaxUint64
 }

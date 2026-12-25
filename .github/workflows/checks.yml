@@ -24,6 +24,15 @@ jobs:
         with:
           go-version-file: go.mod
       - run: ./scripts/check.sh
+      # These start and stop real programs, also as root, so they run only here.
+      - name: Test the runner with real programs
+        env:
+          ROGUE_LIVE_TESTS: 1
+        run: |
+          go test -race -count=1 -v -run Live ./internal/runner
+          go test -race -count=1 -v -run Live ./cmd/rogue
+          go test -c -o "$RUNNER_TEMP/runner.test" ./internal/runner
+          sudo env CI=true ROGUE_LIVE_TESTS=1 "$RUNNER_TEMP/runner.test" -test.v -test.run Root -test.timeout 3m
 
   secrets:
     runs-on: ubuntu-latest

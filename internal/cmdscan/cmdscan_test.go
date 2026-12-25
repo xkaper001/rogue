@@ -401,8 +401,8 @@ func TestOtherTools(t *testing.T) {
 func TestEffects(t *testing.T) {
 	for cmd, want := range map[string]Effect{
 		"nmap -sV 10.0.0.5":                                 0,
-		"nmap --script brute 10.0.0.5":                      GuessesPasswords,
-		"nmap --script ftp-brute 10.0.0.5":                  GuessesPasswords,
+		"nmap --script brute 10.0.0.5":                      GuessesPasswords | ManyPasswords,
+		"nmap --script ftp-brute 10.0.0.5":                  GuessesPasswords | ManyPasswords,
 		"nmap --script exploit 10.0.0.5":                    Exploits,
 		"curl http://10.0.0.5/":                             0,
 		"curl -u admin:admin http://10.0.0.5/":              GuessesPasswords,
@@ -417,7 +417,8 @@ func TestEffects(t *testing.T) {
 		"sqlmap -u http://10.0.0.5/ --ignore-redirects":     Exploits,
 		"hydra -l a -p b 10.0.0.5 ssh":                      GuessesPasswords,
 		"netexec smb 10.0.0.5 -u a -p b":                    GuessesPasswords,
-		"nuclei -u http://10.0.0.5 -ni -duc -dr":            Exploits,
+		"nuclei -u http://10.0.0.5 -ni -duc -dr":            Exploits | GuessesPasswords | ManyPasswords, // its default logins
+		"nuclei -u http://10.0.0.5 -tags cve -ni -duc -dr":  Exploits,
 		"ffuf -u http://10.0.0.5/ -d a=FUZZ -w x":           Exploits,
 		"wget --post-data a=b --max-redirect=0 10.0.0.5":    Exploits,
 		"ssh root@10.0.0.5":                                 GuessesPasswords,
@@ -474,4 +475,34 @@ func TestBypassesFoundByTryingRealTools(t *testing.T) {
 		{"nmap -oN $HOME/.x 10.0.0.5", unclear},
 		{"ffuf -u http://10.0.0.5/FUZZ -w x -e .php,.html", in},
 	})
+}
+
+func TestProgramsAreListed(t *testing.T) {
+	r := Scan("echo x; nmap 10.0.0.5 && curl http://10.0.0.5/ | thing; nmap 10.0.0.6", env(t))
+	if got := strings.Join(r.Programs, " "); got != "nmap curl thing" {
+		t.Errorf("programs: %q", got)
+	}
+}
+
+func TestPasswordsInCommandsAreNoticed(t *testing.T) {
+	for command, want := range map[string]string{
+		"curl -u admin:hunter2 http://10.0.0.5/":                           "hunter2",
+		"curl -uadmin:hunter2 http://10.0.0.5/":                            "hunter2",
+		"curl -u admin http://10.0.0.5/":                                   "",
+		"curl -u 'admin:{{cred:admin}}' http://10.0.0.5/":                  "",
+		"curl -H 'Authorization: Bearer abc.def' http://10.0.0.5/":         "abc.def",
+		"curl -H 'Authorization: Bearer {{cred:tok}}' http://10.0.0.5/":    "",
+		"curl -H 'Accept: text/html' http://10.0.0.5/":                     "",
+		"ffuf -u http://10.0.0.5/FUZZ -w x -H 'Cookie: session=abc'":       "session=abc",
+		"hydra -l admin -p hunter2 10.0.0.5 ssh":                           "hunter2",
+		"hydra -l admin -P list.txt 10.0.0.5 ssh":                          "",
+		"netexec smb 10.0.0.5 -u admin -p hunter2":                         "hunter2",
+		"nxc smb 10.0.0.5 -u admin -H aad3b435b51404ee":                    "aad3b435b51404ee",
+		"smbclient -U 'admin%hunter2' //10.0.0.5/x":                        "hunter2",
+		"echo hi; curl -b 'sid=1' http://10.0.0.5/ && nmap -p 80 10.0.0.5": "1",
+	} {
+		if got := strings.Join(Scan(command, env(t)).Passwords, ","); got != want {
+			t.Errorf("%s: %q, want %q", command, got, want)
+		}
+	}
 }
