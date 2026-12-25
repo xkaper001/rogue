@@ -42,10 +42,12 @@ type Gateway struct {
 	actions map[int]cable
 	allowed scope.Gateway
 	closed  bool
+	allows  bool // the host passes traffic on
 
 	lost     chan struct{} // closed when the cable to the host is gone
 	losing   sync.Once
 	resolv   string        // the file where the host lists its name servers
+	most     uint32        // open connections
 	names    *namesProcess // nil until StartNames
 	stopWait chan struct{}
 }
@@ -63,7 +65,7 @@ func Open() (*Gateway, error) {
 
 // open takes over the host handle.
 func open(host netns.NsHandle, state string, load func(*Gateway) error) (_ *Gateway, err error) {
-	g := &Gateway{host: hostLink{ns: host, state: state}, router: netns.None(), resolv: "/etc/resolv.conf", actions: map[int]cable{}, lost: make(chan struct{}), stopWait: make(chan struct{})}
+	g := &Gateway{host: hostLink{ns: host, state: state}, router: netns.None(), resolv: "/etc/resolv.conf", most: mostConnections(), actions: map[int]cable{}, lost: make(chan struct{}), stopWait: make(chan struct{})}
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, g.Close())
@@ -113,6 +115,7 @@ func open(host netns.NsHandle, state string, load func(*Gateway) error) (_ *Gate
 	if err := g.watch(); err != nil {
 		return nil, fmt.Errorf("watching the router: %w", err)
 	}
+	go g.keep()
 	return g, nil
 }
 
@@ -159,7 +162,7 @@ func (g *Gateway) load() error {
 			own = append(own, ip.Unmap())
 		}
 	}
-	return loadRouter(g.router, g.allowed, own, g.actions)
+	return loadRouter(g.router, g.allowed, own, g.actions, g.most)
 }
 
 var errClosed = errors.New("the gateway is closed")
@@ -183,12 +186,13 @@ func (g *Gateway) Allow(r scope.Gateway) error {
 		err = g.tellNames()
 	}
 	if err == nil {
-		err = g.host.open(g.upHost, g.up, r.Alone, g.v6 && needsV6(r))
+		err = g.openHost()
 	}
 	if err != nil {
 		g.allowed = old
 		return fmt.Errorf("loading the firewall rules: %w", err)
 	}
+	g.allows = true
 	return nil
 }
 
@@ -261,12 +265,15 @@ type Namespace struct {
 func actionCableName(n int) string { return actPrefix + strconv.Itoa(n) }
 
 // Attach makes the network for one action. Everything it sends goes to the
-// router.
-func (g *Gateway) Attach() (_ *Namespace, err error) {
+// router, at most rate packets a second. 0 means no limit.
+func (g *Gateway) Attach(rate int) (_ *Namespace, err error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.closed {
 		return nil, errClosed
+	}
+	if rate < 0 || rate > maxRate {
+		return nil, errors.New("the traffic limit makes no sense")
 	}
 	c, err := g.site.actionCable(g.last + 1)
 	if err != nil {
@@ -312,6 +319,11 @@ func (g *Gateway) Attach() (_ *Namespace, err error) {
 	}
 	if err := g.connect(g.onRouter, actionCableName(n.number), h, n.ns, actionName, c); err != nil {
 		return nil, fmt.Errorf("connecting the action: %w", err)
+	}
+	if rate > 0 {
+		if err := n.limit(h, rate); err != nil {
+			return nil, err
+		}
 	}
 	return n, nil
 }

@@ -65,6 +65,7 @@ type checked struct {
 	leaveOut []string
 	saved    string // the command as it may be written down
 	rate     int
+	raw      bool
 	files    []cmdscan.File
 	endsAt   time.Time
 	enforced bool         // the gateway is expected to hold it to the scope
@@ -125,6 +126,12 @@ func (e *Engine) check(ctx context.Context, ask Ask) (checked, error) {
 		r.Verdict, r.Effects, r.Programs = s.Verdict, s.Effects, s.Programs
 		out.Reasons, out.Warnings, out.NotTested, out.Targets, out.files = s.Reasons, s.Warnings, s.NotTested, s.Targets, s.Files
 		out.Command, out.Passwords = ask.Command, s.Passwords
+		if out.enforced { // without the gateway nothing can slow it
+			out.rate = commandRate(s.Targets)
+		}
+		// Raw scans need the right to write their own packets. The gateway checks
+		// each one, whoever wrote it.
+		out.raw = out.enforced && slices.Contains(s.Programs, "nmap")
 		if out.saved, err = hidePasswords(ask.Command, s.Passwords); err != nil {
 			return out, err
 		}
@@ -194,6 +201,20 @@ func (e *Engine) check(ctx context.Context, ask Ask) (checked, error) {
 	out.request, out.TimeLimit = r, limit
 	out.Risk, out.Answer, out.Reason, out.Confirm = r.Risk(), d.Answer, d.Reason, d.Confirm
 	return out, nil
+}
+
+// commandRate is how many packets a second a typed command may send: as many to
+// each target as a built-in scan. One that is unclear counts as one target.
+func commandRate(targets []cmdscan.Reached) int {
+	var count uint64
+	for _, t := range targets {
+		if t.Addrs != nil {
+			count += min(scope.Size(t.Addrs), allRates)
+		} else {
+			count++
+		}
+	}
+	return int(min(max(count, 1)*targetRate, allRates))
 }
 
 // loopback is a computer's own address for itself. Inside the gateway each tool

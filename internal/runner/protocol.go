@@ -68,11 +68,14 @@ type Start struct {
 	Env   map[string]string `json:"env,omitempty"`
 	// Unprotected must be set to run without the gateway. Rogue sets it only
 	// when the operator allowed that.
-	Unprotected bool          `json:"unprotected"`
-	Allow       *Allow        `json:"allow,omitempty"`       // loaded before the tool starts
-	RawSockets  bool          `json:"raw_sockets,omitempty"` // Linux only
-	TimeLimit   time.Duration `json:"time_limit"`
-	EndsAt      time.Time     `json:"ends_at,omitzero"` // whichever comes first wins
+	Unprotected bool   `json:"unprotected"`
+	Allow       *Allow `json:"allow,omitempty"` // loaded before the tool starts
+	// Rate is how many packets a second the tool may send. Packets of a
+	// connection that is already open count for a tenth.
+	Rate       int           `json:"rate,omitempty"`
+	RawSockets bool          `json:"raw_sockets,omitempty"` // Linux only
+	TimeLimit  time.Duration `json:"time_limit"`
+	EndsAt     time.Time     `json:"ends_at,omitzero"` // whichever comes first wins
 }
 
 // Tool is a program on the tools host.
@@ -129,6 +132,8 @@ var (
 )
 
 // check refuses anything malformed before the runner acts on it.
+const maxRate = 300 // the most a whole workspace may send
+
 func (s *Start) check() error {
 	switch {
 	case s == nil || len(s.Argv) == 0 || len(s.Argv) > 10000:
@@ -137,6 +142,8 @@ func (s *Start) check() error {
 		return errors.New("name the program without a path")
 	case s.TimeLimit <= 0 || s.TimeLimit > maxLength:
 		return errors.New("the time limit is missing or too long")
+	case s.Rate < 0 || s.Rate > maxRate:
+		return errors.New("the traffic limit makes no sense")
 	case len(s.Files) > 16 || len(s.Env) > 64:
 		return errors.New("there are too many files or variables")
 	}

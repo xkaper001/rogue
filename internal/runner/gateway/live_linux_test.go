@@ -30,7 +30,7 @@ func TestMain(m *testing.M) {
 	if len(os.Args) == 2 && os.Args[1] == "hold" {
 		g, err := Open()
 		if err == nil {
-			_, err = g.Attach()
+			_, err = g.Attach(0)
 		}
 		if err != nil {
 			fmt.Println(err)
@@ -98,8 +98,8 @@ func TestRootBuildsAndRemoves(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err1 := g.Attach()
-	b, err2 := g.Attach()
+	a, err1 := g.Attach(0)
+	b, err2 := g.Attach(0)
 	if err := errors.Join(err1, err2); err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestRootBuildsAndRemoves(t *testing.T) {
 	if err := b.Close(); err != nil { // after its router
 		t.Error(err)
 	}
-	if _, err := g.Attach(); err == nil {
+	if _, err := g.Attach(0); err == nil {
 		t.Error("attached to a closed gateway")
 	}
 }
@@ -176,7 +176,7 @@ func TestRootNothingPassesYet(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer g.Close()
-	a, err := g.Attach()
+	a, err := g.Attach(0)
 	if err != nil {
 		t.Fatal(err)
 	}

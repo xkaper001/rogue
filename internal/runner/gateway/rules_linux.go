@@ -104,9 +104,16 @@ func (m match) port(protocol byte, p uint16) match {
 
 // established matches replies, and errors about what was sent.
 func (m match) established() match {
+	return m.state(expr.CtStateBitESTABLISHED | expr.CtStateBitRELATED)
+}
+
+// starting matches the first packet of a connection.
+func (m match) starting() match { return m.state(expr.CtStateBitNEW) }
+
+func (m match) state(bits uint32) match {
 	return m.and(&expr.Ct{Key: expr.CtKeySTATE, Register: 1},
 		&expr.Bitwise{SourceRegister: 1, DestRegister: 1, Len: 4,
-			Mask: binary.NativeEndian.AppendUint32(nil, expr.CtStateBitESTABLISHED|expr.CtStateBitRELATED), Xor: make([]byte, 4)},
+			Mask: binary.NativeEndian.AppendUint32(nil, bits), Xor: make([]byte, 4)},
 		&expr.Cmp{Op: expr.CmpOpNeq, Register: 1, Data: make([]byte, 4)})
 }
 
@@ -168,7 +175,7 @@ func prefixRange(p netip.Prefix) scope.Range {
 //
 // Every exclusion is a rule of its own. The firewall test saw excluded traffic
 // get through while an address list (a set) was being replaced.
-func loadRouter(router netns.NsHandle, allowed scope.Gateway, own []netip.Addr, actions map[int]cable) error {
+func loadRouter(router netns.NsHandle, allowed scope.Gateway, own []netip.Addr, actions map[int]cable, most uint32) error {
 	r, err := newRuleset(router, "rogue")
 	if err != nil {
 		return err
@@ -225,6 +232,9 @@ func loadRouter(router netns.NsHandle, allowed scope.Gateway, own []netip.Addr, 
 		through(match{}.within(source, b), expr.VerdictDrop)
 	}
 	through(match{}.from(upName).toAny(actPrefix).established(), expr.VerdictAccept)
+	// Too many open connections would fill the host's table. The tool tries a
+	// refused one again by itself.
+	through(tool.to(upName).starting().and(&expr.Connlimit{Count: most, Flags: expr.NFT_CONNLIMIT_F_INV}), expr.VerdictDrop)
 	for _, w := range allowed.Allow {
 		m := tool.to(upName).within(destination, w.Range)
 		if len(w.Ports) == 0 {

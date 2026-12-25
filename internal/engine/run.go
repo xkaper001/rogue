@@ -184,7 +184,7 @@ func (e *Engine) run(ctx context.Context, j *job) {
 // startFor makes the message for the runner. The credentials go in as
 // variables, never as part of the command.
 func (e *Engine) startFor(c checked, values map[string]string) (runner.Start, error) {
-	st := runner.Start{Unprotected: !c.enforced, TimeLimit: c.TimeLimit, EndsAt: c.endsAt, Files: map[string][]byte{}}
+	st := runner.Start{Unprotected: !c.enforced, TimeLimit: c.TimeLimit, Rate: c.rate, EndsAt: c.endsAt, Files: map[string][]byte{}}
 	if c.enforced {
 		st.Allow = &c.allow
 	}
@@ -203,6 +203,7 @@ func (e *Engine) startFor(c checked, values map[string]string) (runner.Start, er
 	if err != nil {
 		return st, err
 	}
+	st.RawSockets = c.raw
 	st.Argv, st.Env = []string{"bash", "--noprofile", "--norc", "-c", script}, env
 	return st, nil
 }

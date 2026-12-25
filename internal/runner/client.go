@@ -37,6 +37,7 @@ type Client struct {
 	gone    chan struct{}
 
 	noGate string // why there is no gateway, or empty
+	note   string
 }
 
 // Launch starts the runner on this computer. sudo asks for the password in the
@@ -113,6 +114,8 @@ func connect(ctx context.Context, in io.Reader, out io.Writer, closer func() err
 		}
 		if !m.Gateway {
 			c.noGate = cmp.Or(m.Text, "it did not start")
+		} else {
+			c.note = m.Text
 		}
 		return c, nil
 	case <-c.gone:
@@ -172,6 +175,9 @@ func (c *Client) listen() {
 
 // Gateway reports whether the gateway is running, and if not, why.
 func (c *Client) Gateway() (on bool, why string) { return c.noGate == "", c.noGate }
+
+// Note says what the gateway changes on the tools host, or nothing.
+func (c *Client) Note() string { return c.note }
 
 // Allow changes what may pass the gateway, and returns once it holds.
 func (c *Client) Allow(ctx context.Context, a Allow) error {
