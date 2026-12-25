@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -162,14 +163,17 @@ func (l *lab) machine(sw *netlink.Handle, name, v4, v6 string) *machine {
 }
 
 // listen writes down every packet that arrives, before anything can drop it.
-func (m *machine) listen(t *testing.T) error {
+func (m *machine) listen(t *testing.T) error { return m.listenOn(t, "eth0", false) }
+
+// listenOn also writes down how machines find each other, if everything is set.
+func (m *machine) listenOn(t *testing.T, cable string, everything bool) error {
 	const all = 0x0300 // ETH_P_ALL, in network order
 	var fd int
 	if err := inside(m.ns, func() (err error) {
 		if fd, err = unix.Socket(unix.AF_PACKET, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, all); err != nil {
 			return err
 		}
-		eth, err := net.InterfaceByName("eth0")
+		eth, err := net.InterfaceByName(cable)
 		if err != nil {
 			return err
 		}
@@ -196,7 +200,7 @@ func (m *machine) listen(t *testing.T) error {
 			}
 			if l, ok := from.(*unix.SockaddrLinklayer); !ok || l.Pkttype == unix.PACKET_OTHERHOST {
 				continue
-			} else if text := describe(b[:n]); text != "" {
+			} else if text := describe(b[:n], everything); text != "" {
 				m.mu.Lock()
 				if l.Pkttype == unix.PACKET_OUTGOING {
 					m.sent = append(m.sent, text)
@@ -213,12 +217,12 @@ func (m *machine) listen(t *testing.T) error {
 // describe says what a packet is. It is empty for what the machines of any
 // network send to find each other: ARP, and multicast group and neighbour
 // messages. Those never leave their own cable.
-func describe(p []byte) string {
+func describe(p []byte, everything bool) string {
 	switch {
 	case len(p) >= 20 && p[0]>>4 == 4:
 		src, _ := netip.AddrFromSlice(p[12:16])
 		dst, _ := netip.AddrFromSlice(p[16:20])
-		if p[9] == unix.IPPROTO_IGMP && dst.IsMulticast() {
+		if !everything && p[9] == unix.IPPROTO_IGMP && dst.IsMulticast() {
 			return ""
 		}
 		return fmt.Sprintf("%s to %s, protocol %d", src, dst, p[9])
@@ -229,7 +233,10 @@ func describe(p []byte) string {
 		if p[6] == 0 { // group messages carry an extra header
 			kind = p[min(48, len(p)-1)]
 		}
-		if (p[6] == unix.IPPROTO_ICMPV6 || p[6] == 0) && (kind >= 130 && kind <= 136 || kind == 143) && (dst.IsMulticast() || p[7] == 255) {
+		if p[6] == unix.IPPROTO_ICMPV6 && everything {
+			return fmt.Sprintf("%s to %s, ICMPv6 %d", src, dst, kind)
+		}
+		if !everything && (p[6] == unix.IPPROTO_ICMPV6 || p[6] == 0) && (kind >= 130 && kind <= 136 || kind == 143) && (dst.IsMulticast() || p[7] == 255) {
 			return ""
 		}
 		return fmt.Sprintf("%s to %s, protocol %d", src, dst, p[6])
@@ -250,6 +257,40 @@ func (m *machine) packets() []string {
 	out := m.seen
 	m.seen = nil
 	return out
+}
+
+// hops writes down what passes every cable between the tool and the client, for
+// a failed test to show.
+func (l *lab) hops() func() string {
+	l.t.Helper()
+	path := []struct {
+		name, cable string
+		ns          netns.NsHandle
+	}{{"tool", actionName, l.tool.ns}, {"router, tool side", actionCableName(l.tool.number), l.g.router},
+		{"router, host side", upName, l.g.router}, {"host, router side", l.g.upHost, l.host}, {"host, client side", "lan", l.host}}
+	var all []*machine
+	for _, p := range path {
+		m := &machine{name: p.name, ns: p.ns}
+		must(l.t, m.listenOn(l.t, p.cable, true))
+		all = append(all, m)
+	}
+	return func() string {
+		var b strings.Builder
+		for i, m := range all {
+			fmt.Fprintf(&b, "\n%s: in %q, out %q", m.name, m.packets(), m.answers())
+			_ = inside(path[i].ns, func() error {
+				text, _ := os.ReadFile("/proc/thread-self/net/snmp6")
+				for line := range strings.Lines(string(text)) {
+					f := strings.Fields(line)
+					if len(f) == 2 && f[1] != "0" && strings.HasPrefix(f[0], "Ip6") && !strings.Contains(f[0], "Octets") {
+						fmt.Fprintf(&b, " %s=%s", f[0], f[1])
+					}
+				}
+				return nil
+			})
+		}
+		return b.String()
+	}
 }
 
 // serve answers every connection with a name.
@@ -405,9 +446,11 @@ func TestRootAttacksOnAnExcludedMachine(t *testing.T) {
 					me = l.tool.Addr6
 				}
 				ok, bad, to := l.ok.addrs[v6], l.bad.addrs[v6], a.to(l)
+				hops := l.hops()
 				if got := l.reaches(ok, 80); got != "ok" {
-					t.Errorf("the allowed machine does not answer: %q. It saw %q and sent %q", got, l.ok.packets(), l.ok.answers())
+					t.Errorf("the allowed machine does not answer: %q. It saw %q and sent %q%s", got, l.ok.packets(), l.ok.answers(), hops())
 				}
+				time.Sleep(300 * time.Millisecond) // the end of that connection
 				try := func() []string {
 					to.packets()
 					a.run(l, me, ok, bad)
