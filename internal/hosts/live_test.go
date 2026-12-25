@@ -198,10 +198,23 @@ func TestLiveRunnerOnAHost(t *testing.T) {
 	if err := c.Install(ctx, s.terminal(), wrong); err == nil {
 		t.Error("a runner with the wrong hash was sent")
 	}
+	// Anyone who may change /opt could swap the runner, which starts as root.
+	mode := strings.TrimSpace(must(t, "stat", "-c", "%a", "/opt"))
+	t.Cleanup(func() {
+		must(t, "sudo", "rm", "-rf", "/opt/rogue")
+		must(t, "sudo", "chmod", mode, "/opt")
+	})
+	must(t, "sudo", "chmod", "777", "/opt")
+	if err := c.Install(ctx, s.terminal(), p); err == nil {
+		t.Error("the runner was put where others can change it")
+	}
+	if r, err = c.Look(ctx); err != nil || r.Needs(p) != Install {
+		t.Errorf("%+v, %v", r, err)
+	}
+	must(t, "sudo", "chmod", "755", "/opt")
 	if err := c.Install(ctx, s.terminal(), p); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { must(t, "sudo", "rm", "-rf", "/opt/rogue") })
 	if r, err = c.Look(ctx); err != nil || r.Needs(p) != Nothing {
 		t.Fatalf("%+v, %v", r, err)
 	}
