@@ -8,13 +8,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
+	"slices"
 
 	"github.com/xkaper001/rogue/internal/action"
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/evidence"
 	"github.com/xkaper001/rogue/internal/parse"
 	"github.com/xkaper001/rogue/internal/redact"
+	"github.com/xkaper001/rogue/internal/scope"
 )
 
 var formats = map[action.Kind]parse.Format{
@@ -54,11 +57,56 @@ type Imported struct {
 	Format   parse.Format
 	Before   bool // the same file was already here, so nothing changed
 	Facts    casefile.Facts
+	Excluded []string // hosts that are kept in the original only
 }
 
 // Import reads the results of a scan made elsewhere. It adds everything or
 // nothing.
 func (e *Engine) Import(ctx context.Context, name string) (Imported, error) {
+	return e.importFile(ctx, name, false)
+}
+
+// LookAt says what Import would do. It saves nothing.
+func (e *Engine) LookAt(ctx context.Context, name string) (Imported, error) {
+	return e.importFile(ctx, name, true)
+}
+
+// dropExcluded removes what a file says about hosts that must never be touched.
+func (e *Engine) dropExcluded(ctx context.Context, f *casefile.Facts) ([]string, error) {
+	rev, err := e.c.CurrentScope(ctx)
+	if errors.Is(err, casefile.ErrNoScope) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	last, err := e.c.LastLookups(ctx)
+	if err != nil {
+		return nil, err
+	}
+	sc := scope.Context{Entries: rev.Entries, Lookups: last}
+	var out []string
+	excluded := func(text string) bool {
+		host := text
+		if u, err := url.Parse(text); err == nil && u.Host != "" {
+			host = u.Hostname()
+		}
+		if _, hit := sc.Mentions(host); !hit {
+			return false
+		}
+		if !slices.Contains(out, host) {
+			out = append(out, host)
+		}
+		return true
+	}
+	f.Assets = slices.DeleteFunc(f.Assets, func(a casefile.Seen) bool { return excluded(a.Value) })
+	f.Services = slices.DeleteFunc(f.Services, func(s casefile.ServiceSeen) bool { return excluded(s.Host) })
+	f.Pages = slices.DeleteFunc(f.Pages, func(p casefile.PageSeen) bool { return excluded(p.Site) })
+	f.Leads = slices.DeleteFunc(f.Leads, func(l casefile.LeadSeen) bool { return l.Site != "" && excluded(l.Site) })
+	f.Addresses = slices.DeleteFunc(f.Addresses, func(a casefile.AddressSeen) bool { return excluded(a.Name) || excluded(a.Address) })
+	return out, nil
+}
+
+func (e *Engine) importFile(ctx context.Context, name string, look bool) (Imported, error) {
 	f, err := os.Open(name)
 	if err != nil {
 		return Imported{}, err
@@ -83,16 +131,23 @@ func (e *Engine) Import(ctx context.Context, name string) (Imported, error) {
 	if facts.Incomplete {
 		return Imported{}, errors.New("nothing was imported: " + facts.Problem)
 	}
+	left, err := e.dropExcluded(ctx, &facts)
+	if err != nil {
+		return Imported{}, err
+	}
 	values, err := e.credentials(ctx)
 	if err != nil {
 		return Imported{}, err
 	}
 	h := redact.NewHider(values)
 	facts.Change(func(s string) string { s, _ = h.Hide(s); return s })
+	if look {
+		return Imported{Format: format, Facts: facts, Excluded: left}, nil
+	}
 	_, sensitive := h.Hide(string(b))
 	ev, err := evidence.Save(ctx, e.c, string(operator), casefile.NewEvidence{Kind: casefile.Import, Sensitive: sensitive, Facts: &facts}, bytes.NewReader(b))
 	if err != nil {
 		return Imported{}, err
 	}
-	return Imported{Evidence: ev.ID(), Format: format, Facts: facts}, nil
+	return Imported{Evidence: ev.ID(), Format: format, Facts: facts, Excluded: left}, nil
 }

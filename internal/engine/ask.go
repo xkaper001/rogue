@@ -28,6 +28,9 @@ type Ask struct {
 	Command   string            // for a Command
 	TimeLimit time.Duration     // 0 for the usual limit
 	Folder    string            // where files named in a command are
+	// Agree sees the request right before it is saved. An error stops it, for
+	// example because it is no longer what the operator was shown.
+	Agree func(Proposal) error
 }
 
 // Proposal is an action that was checked and saved.
@@ -273,6 +276,11 @@ func (e *Engine) Propose(ctx context.Context, ask Ask) (Proposal, error) {
 	c, err := e.check(ctx, ask)
 	if err != nil {
 		return Proposal{}, err
+	}
+	if ask.Agree != nil {
+		if err := ask.Agree(c.Proposal); err != nil {
+			return Proposal{}, err
+		}
 	}
 	state := map[action.Answer]casefile.State{
 		action.Run: casefile.StateQueued, action.Ask: casefile.StateWaiting, action.TypeHost: casefile.StateWaiting,
