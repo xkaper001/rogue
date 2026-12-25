@@ -33,7 +33,7 @@ The built-in actions a person or the agent can pick instead of writing a command
 | Known issues check | web address, minimum severity, speed | 2 hours | possible issues, saved as leads |
 
 - **Defaults:** the target comes from the selection, and every other field has a default, so usually Enter is enough.
-- **Speed:** at most 50 a second to each target, and 300 a second across everything running in the workspace. Scans count packets, and web actions count requests. These are starting values, to check in a lab. An action waits until enough of the 300 is free. Rogue cannot limit the speed of a hand-written command before the [gateway](02-safety.md#the-gateway) exists.
+- **Speed:** at most 50 a second to each target, and 300 a second across everything running in the workspace. Scans count packets, and web actions count requests. These are starting values, to check in a lab. An action waits until enough of the 300 is free. A hand-written command gets 50 for each target it names, at most 300, and the [gateway](02-safety.md#the-gateway) holds it to that. Without the gateway, Rogue cannot limit its speed.
 - **Size:** a service scan takes at most 256 addresses, and finding live hosts at most 4,096. Before starting, show how long it should take, and ask for a smaller range if that is longer than the time limit.
 - **Who sets them:** the person or the agent may change fields and time limits before a run. The agent can never go beyond the scope, the brief or the spending and traffic limits.
 - **Known targets:** check every field before building the command, so the targets are known and never guessed.

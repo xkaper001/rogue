@@ -99,5 +99,10 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 93 | A command that does not fit in the window scrolls, and Enter shows the rest of it before it can run | In a small window a warning could otherwise stay out of sight |
 | 94 | With the gateway on, "This is always blocked, for you and for the agent." appears for excluded addresses. For a single excluded name or page the screens keep saying that Rogue refuses commands it sees | The gateway sees addresses. Names and pages on a shared address are only checked before a run |
 | 95 | A blocked port becomes "not tested" only if it never answered. "Not tested" does not replace an older result | An answer proves that something reached the port, and "not tested" says nothing about it |
+| 96 | `allow` and `allowed` join the runner's messages, and `blocked` comes once for each action, with ports in ranges | The scope can change while a tool runs. A scan can be blocked on 65,535 ports, and one message each would be a flood |
+| 97 | Rogue answers name lookups with a small resolver of its own, in a process without rights | It needs only a few record types, and no library had to be added |
+| 98 | Packets that only carry on an open connection may go ten times as fast as new ones | A download is not a scan. At 50 packets a second it would take minutes |
+| 99 | A hand-written command that runs nmap may send raw packets when the gateway is on, and only then | nmap needs them for most scans, and the gateway checks every packet |
+| 100 | Tools see the computer's installed programs read-only and nothing else of its files. Tools installed as snaps do not run | Snaps need `/run`, the system's services and more rights, which the sandbox exists to keep away |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

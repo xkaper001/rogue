@@ -20,6 +20,7 @@ How Rogue on the operator's computer talks to the runner on the tools host. When
 | `hello` | version and workspace ID |
 | `inventory` | list installed tools and versions |
 | `start` | run one action |
+| `allow` | what the gateway may let through from now on. Sent again whenever the scope or a confirmed address changes. An older list never replaces a newer one |
 | `cancel` | stop an action and everything it started. Sent for each affected action when [scope gets smaller](02-safety.md#scope) |
 | `status` | list running and finished actions |
 | `fetch` | send output from a given position |
@@ -28,11 +29,12 @@ How Rogue on the operator's computer talks to the runner on the tools host. When
 
 | From the runner | Meaning |
 |---|---|
-| `hello` | version, and whether the gateway and VPN are ready |
+| `hello` | version, whether the gateway and VPN are ready and if not, why, and anything the operator should know about the host |
+| `allowed` | the new list is in place |
 | `started` | the gateway is up and the tool is running |
 | `output`, `fetched` | a piece of output and its position |
-| `blocked` | a connection the gateway stopped |
-| `ended` | exit code, reason, output size and SHA-256 |
+| `blocked` | the addresses, protocols and ports the gateway stopped during an action, and whether there were more than it could list. Sent just before `ended` |
+| `ended` | exit code, reason, output size and SHA-256, and the new addresses that names led to |
 | `vpn_state` | up, down, retrying, address |
 | `error` | what failed, in plain words, with a code |
 
@@ -43,7 +45,7 @@ How Rogue on the operator's computer talks to the runner on the tools host. When
 - **Emergency stop.** `rogue runner stop --all`, run on the tools host by the signed-in user, stops everything in every workspace without a password.
 - **Nothing outlives the runner.** If the runner dies, every tool it started dies too. A second small process waits for that, and ends everything that belongs to the tools' users.
 - **Never run twice.** A `start` with an action ID the runner has already seen returns that action's status.
-- **The host's own firewall.** Some hosts refuse to pass traffic on, for example when Docker is installed. The runner then adds rules that let only its own router namespaces through, says so, and removes them when it exits. If another program wipes them, work stops safely and the runner puts them back.
+- **The host's own firewall.** Some hosts refuse to pass traffic on, for example when Docker is installed. The runner then adds rules that let only its own router namespaces through, says so, and removes them when it exits. If another program wipes them, work stops safely and the runner puts them back within seconds.
 - **No gateway, no run.** If the gateway cannot start, the runner refuses. Running without it needs a separate flag, which Rogue sends only when the operator has allowed it.
 - **Exclusions win here too.** If an address is both allowed and excluded, it is blocked.
 - **Collect, check, then delete.** Rogue copies output, compares the SHA-256, saves it as evidence, and only then sends `delete`.
