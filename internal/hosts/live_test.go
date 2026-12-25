@@ -114,8 +114,13 @@ func (s *server) down() {
 	if s.cmd == nil {
 		return
 	}
-	_ = exec.Command("pkill", "-KILL", "-P", strconv.Itoa(s.cmd.Process.Pid)).Run()
-	_ = s.cmd.Process.Kill()
+	// Everything below it too: a signed-in connection has processes of its own.
+	all := []string{strconv.Itoa(s.cmd.Process.Pid)}
+	for i := 0; i < len(all); i++ {
+		out, _ := exec.Command("pgrep", "-P", all[i]).Output()
+		all = append(all, strings.Fields(string(out))...)
+	}
+	_ = exec.Command("kill", append([]string{"-KILL"}, all...)...).Run()
 	_ = s.cmd.Wait()
 	s.cmd = nil
 }
@@ -222,7 +227,7 @@ func TestLiveRunnerOnAHost(t *testing.T) {
 		t.Errorf("the runner belongs to %s", got)
 	}
 	if left, _ := filepath.Glob("/tmp/rogue-????????"); len(left) != 0 {
-		t.Logf("in /tmp: %v", left)
+		t.Errorf("left in /tmp: %v", left)
 	}
 
 	const ws = "abcdefghijklmnop0123456789"
@@ -262,8 +267,14 @@ func TestLiveRunnerOnAHost(t *testing.T) {
 	<-begun
 	time.Sleep(time.Second)
 	s.down()
-	for lost.Load() == 0 {
+	for range 60 * 50 {
+		if lost.Load() > 0 {
+			break
+		}
 		time.Sleep(20 * time.Millisecond)
+	}
+	if lost.Load() == 0 {
+		t.Fatal("nobody noticed that the connection is gone")
 	}
 	time.Sleep(2 * time.Second)
 	s.up()
@@ -283,8 +294,11 @@ func TestLiveRunnerOnAHost(t *testing.T) {
 		t.Error(err)
 	}
 	for range 100 {
-		if _, err = runner.Join(ctx, ws, c.Dial(ws), nil); errors.Is(err, runner.ErrNone) {
+		var again *runner.Client
+		if again, err = runner.Join(ctx, ws, c.Dial(ws), nil); errors.Is(err, runner.ErrNone) {
 			break
+		} else if err == nil {
+			_ = again.Close() // it was just ending, and staying connected would keep it up
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
