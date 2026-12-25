@@ -5,15 +5,17 @@ import (
 	"net/netip"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // slow gives the lab a tool with a limit.
 func (l *lab) slow(rate int) {
 	l.t.Helper()
 	must(l.t, l.tool.Close())
-	var err error
-	l.tool, err = l.g.Attach(rate)
+	tool, err := l.g.Attach(rate)
 	must(l.t, err)
+	l.tool = tool
 }
 
 func TestRootLimitSlowsAndDropsNothing(t *testing.T) {
@@ -31,7 +33,7 @@ func TestRootLimitSlowsAndDropsNothing(t *testing.T) {
 		}
 		ok := l.ok.addrs[v6]
 		flood := func() (took time.Duration, arrived int) {
-			p := ip(me(), ok, 6, tcpSYN(me(), ok))
+			p := ip(me(), ok, unix.IPPROTO_UDP, udpTo(me(), ok)) // nothing answers this, so the tool adds nothing
 			all := make([][]byte, count)
 			for i := range all {
 				all[i] = p

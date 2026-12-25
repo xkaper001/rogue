@@ -37,10 +37,6 @@ func (n *Namespace) limit(h *netlink.Handle, rate int) error {
 		return err
 	}
 	index := link.Attrs().Index
-	// The queues below take their length from the cable when they are made.
-	if err := h.LinkSetTxQLen(link, queue); err != nil {
-		return err
-	}
 	root := netlink.NewHtb(netlink.QdiscAttrs{LinkIndex: index, Handle: netlink.MakeHandle(1, 0), Parent: netlink.HANDLE_ROOT})
 	root.Defcls = 1
 	if err := h.QdiscAdd(root); err != nil {
@@ -92,6 +88,15 @@ func speed(index int, id uint16, rate int) error {
 	req.AddData(options)
 	if _, err := req.Execute(unix.NETLINK_ROUTE, 0); err != nil {
 		return fmt.Errorf("limiting traffic: %w", err)
+	}
+	// The queue where packets wait. By itself it would be as short as the
+	// cable's own, and drop what does not fit.
+	req = nl.NewNetlinkRequest(unix.RTM_NEWQDISC, unix.NLM_F_CREATE|unix.NLM_F_EXCL|unix.NLM_F_ACK)
+	req.AddData(&nl.TcMsg{Family: nl.FAMILY_ALL, Ifindex: int32(index), Handle: netlink.MakeHandle(id+1, 0), Parent: netlink.MakeHandle(1, id)})
+	req.AddData(nl.NewRtAttr(nl.TCA_KIND, nl.ZeroTerminated("pfifo")))
+	req.AddData(nl.NewRtAttr(nl.TCA_OPTIONS, nl.Uint32Attr(queue)))
+	if _, err := req.Execute(unix.NETLINK_ROUTE, 0); err != nil {
+		return fmt.Errorf("making the queue for traffic: %w", err)
 	}
 	return nil
 }
