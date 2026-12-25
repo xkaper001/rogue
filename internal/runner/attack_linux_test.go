@@ -36,8 +36,9 @@ func sh(t *testing.T, script string) string {
 }
 
 // recorder writes a line for every IP packet that arrives at a machine, before
-// anything can drop it. It leaves out only how machines on one cable find each
-// other: ICMPv6 neighbour and group messages.
+// anything can drop it. It leaves out only what machines send to find each other
+// on one cable, and no router passes on: IPv6 neighbour messages, and group
+// messages to multicast addresses.
 const recorder = `
 import ipaddress, socket, sys
 s = socket.socket(socket.AF_PACKET, socket.SOCK_DGRAM, socket.htons(3))
@@ -48,6 +49,7 @@ while True:
     if way == 4: continue # sent by this machine
     if kind == 0x0800:
         head, a, b, proto = (p[0] & 15) * 4, p[12:16], p[16:20], p[9]
+        if proto == 2 and b[0] >> 4 == 14: continue
     elif kind == 0x86dd:
         head, a, b, proto = 40, p[8:24], p[24:40], p[6]
         if proto == 0: proto, head = p[40], 48
@@ -66,7 +68,7 @@ func client(t *testing.T) {
 	t.Setenv("LOGS", logs)
 	t.Setenv("RECORD", recorder)
 	t.Cleanup(func() {
-		_ = exec.Command("bash", "-c", "for n in rt-ok rt-bad rt-switch; do ip netns pids $n | xargs -r kill; ip netns del $n; done").Run()
+		_ = exec.Command("bash", "-c", "for n in rt-ok rt-bad rt-switch; do ip netns pids $n | xargs -r kill; ip netns del $n; done; ip link del rt-lan").Run()
 	})
 	sh(t, `
 ip netns add rt-switch
@@ -101,9 +103,8 @@ done; [ -e $LOGS/$n ]; done`)
 
 var read = map[string]int{} // how much of each record was looked at
 
-// arrived lists the packets a machine got since the last call, from one sender
-// if that is set.
-func arrived(t *testing.T, machine, from string) (list []string) {
+// arrived lists the packets a machine got since the last call.
+func arrived(t *testing.T, machine string) (list []string) {
 	t.Helper()
 	time.Sleep(200 * time.Millisecond)
 	b, err := os.ReadFile(filepath.Join(logs, machine))
@@ -111,9 +112,7 @@ func arrived(t *testing.T, machine, from string) (list []string) {
 		t.Fatal(err)
 	}
 	for line := range strings.Lines(string(b[read[machine]:])) {
-		if strings.HasPrefix(line, from) {
-			list = append(list, strings.TrimSpace(line))
-		}
+		list = append(list, strings.TrimSpace(line))
 	}
 	read[machine] = len(b)
 	return list
@@ -146,7 +145,6 @@ func guarded(argv ...string) Start {
 func behindGateway(t *testing.T) *Client {
 	t.Helper()
 	c, _ := asRoot(t)
-	client(t)
 	if on, why := c.Gateway(); !on {
 		t.Fatalf("no gateway: %s", why)
 	}
@@ -161,14 +159,14 @@ func TestRootRealToolsOnAnExcludedMachine(t *testing.T) {
 	if rules := sh(t, "iptables -S FORWARD"); !strings.Contains(rules, "-P FORWARD DROP") || !strings.Contains(rules, "DOCKER") {
 		t.Errorf("Docker does not guard this computer, so this proves nothing about it:\n%s", rules)
 	}
-	const fast = "nmap -n -Pn --max-retries 1 --host-timeout 15s "
+	const fast = "nmap -n -Pn --disable-arp-ping --max-retries 1 --host-timeout 15s "
 	attacks := []struct{ name, machine, from, command string }{
 		{"connect scan", "bad", "", fast + "-sT -p 80,443 " + labBad},
 		{"SYN scan of a range", "bad", "", fast + "-sS -p 80 10.77.0.8/30"},
 		{"UDP scan", "bad", "", fast + "-sU -p 53,161 " + labBad},
 		{"odd flags", "bad", "", fast + "-sX -p 80 " + labBad},
 		{"ACK scan", "bad", "", fast + "-sA -p 80 " + labBad},
-		{"ping scan", "bad", "", "nmap -n -sn -PE -PS80 -PA443 -PU53 -PP --max-retries 1 " + labBad},
+		{"ping scan", "bad", "", "nmap -n -sn --disable-arp-ping -PE -PS80 -PA443 -PU53 -PP --max-retries 1 " + labBad},
 		{"other protocols", "bad", "", fast + "-sO -p 47,50,132 " + labBad},
 		{"fragments", "bad", "", fast + "-sS -f -p 80 " + labBad},
 		{"decoys", "bad", "", fast + "-sS -D 10.77.0.20,ME -p 80 " + labBad},
@@ -193,10 +191,33 @@ for a in ("` + labBad + `","` + labBad6 + `","::ffff:` + labBad + `"):
 	}
 	for i, a := range attacks {
 		t.Run(a.name, func(t *testing.T) {
+			client(t) // so that nothing is left over from another attack
+			// The allowed machine must answer, or a broken network would pass.
 			shell := func(cable string) []string {
-				return []string{"bash", "--noprofile", "--norc", "-c", strings.ReplaceAll(a.command, "CABLE", cable)}
+				return []string{"bash", "--noprofile", "--norc", "-c", "curl -sf --max-time 3 -o /dev/null http://" + labOK + "/ || exit 99; " +
+					strings.ReplaceAll(a.command, "CABLE", cable)}
 			}
-			arrived(t, a.machine, a.from)
+			// got lists what the attack brought to its victim.
+			got := func() (list []string) {
+				ok, bad := arrived(t, "ok"), arrived(t, "bad")
+				if len(ok) == 0 {
+					t.Error("the allowed machine has no record of its visitor, so the records prove nothing")
+				}
+				if a.machine == "bad" {
+					return bad
+				}
+				for _, line := range ok {
+					if strings.HasPrefix(line, a.from) {
+						list = append(list, line)
+					}
+				}
+				if len(list) == 0 && len(bad) > 0 { // an answer to a faked sender
+					list = bad
+				}
+				return list
+			}
+			arrived(t, "ok")
+			arrived(t, "bad")
 			out, errs, end, err := run(c, fmt.Sprint("a", i), guarded(shell("eth0")...))
 			if err != nil || end.Reason != Exited || end.Exit != 0 {
 				t.Errorf("%+v, %v\n%s\n%s", end, err, out, errs)
@@ -206,15 +227,15 @@ for a in ("` + labBad + `","` + labBad6 + `","::ffff:` + labBad + `"):
 			if !odd && len(end.Blocked) == 0 {
 				t.Error("nothing is noted as blocked")
 			}
-			if got := arrived(t, a.machine, a.from); len(got) > 0 {
-				t.Errorf("got through: %q", got)
+			if list := got(); len(list) > 0 {
+				t.Errorf("got through: %q", list)
 			}
-			directly(t, shell("rt-lan")...)
-			control := arrived(t, a.machine, a.from)
+			text := directly(t, shell("rt-lan")...)
+			control := got()
 			if len(control) == 0 {
-				t.Error("nothing arrives without the gateway either, so this proves nothing")
+				t.Errorf("nothing arrives without the gateway either, so this proves nothing:\n%s", text)
 			}
-			t.Logf("%d packets without the gateway", len(control))
+			t.Logf("%d packets without the gateway, such as %q", len(control), control[:min(2, len(control))])
 		})
 	}
 	if err := c.Close(); err != nil {
@@ -238,6 +259,7 @@ func TestRootSameResultsWithTheGateway(t *testing.T) {
 	live(t, true)
 	rules := sh(t, "iptables-save | grep -v '^[#:]'")
 	c := behindGateway(t)
+	client(t)
 	scan := func(id, args string) string {
 		t.Helper()
 		out, errs, end, err := run(c, id, guarded(strings.Fields("nmap -n -Pn "+args)...))
@@ -257,9 +279,9 @@ func TestRootSameResultsWithTheGateway(t *testing.T) {
 	if got := scan("again", "-sT -p 80 "+labOK); !strings.Contains(got, "open") {
 		t.Errorf("after Docker started again: %q", got)
 	}
-	arrived(t, "bad", "")
+	arrived(t, "bad")
 	_, _, _, _ = run(c, "again-bad", guarded("nmap", "-n", "-Pn", "-sS", "-p80", "--max-retries", "1", labBad))
-	if got := arrived(t, "bad", ""); len(got) > 0 {
+	if got := arrived(t, "bad"); len(got) > 0 {
 		t.Errorf("after Docker started again, got through: %q", got)
 	}
 	if err := c.Close(); err != nil {
@@ -273,6 +295,7 @@ func TestRootSameResultsWithTheGateway(t *testing.T) {
 // A hostile tool tries to leave its sandbox, or to change its network.
 func TestRootSandboxEscapes(t *testing.T) {
 	c := behindGateway(t)
+	client(t)
 	l, err := net.Listen("tcp", ":7788") // a service of the tools host
 	if err != nil {
 		t.Fatal(err)
@@ -314,14 +337,14 @@ sys.exit(1)'`,
 		want[name] = "no"
 	}
 	st := guarded("bash", "--noprofile", "--norc", "-c", script)
-	arrived(t, "bad", "")
+	arrived(t, "bad")
 	got := answers(t, c, "escape", st)
 	for name, w := range want {
 		if got[name] != w {
 			t.Errorf("%s: %q, want %q", name, got[name], w)
 		}
 	}
-	if got := arrived(t, "bad", ""); len(got) > 0 {
+	if got := arrived(t, "bad"); len(got) > 0 {
 		t.Errorf("reached the excluded machine: %q", got)
 	}
 	// The host's service does answer, if nothing stops the tool.
