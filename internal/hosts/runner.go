@@ -219,13 +219,18 @@ const installScript = `
 set -eu
 umask 022
 from=$1 want=$2
-mkdir -p /opt/rogue
-for d in / /opt /opt/rogue; do
-  if [ "$(stat -c %u "$d")" != 0 ] || [ -L "$d" ] || [ -n "$(find "$d" -maxdepth 0 -perm /022)" ]; then
-    echo "$d can be changed by others than root, so Rogue does not put its runner there" >&2
+closed() {
+  if [ "$(stat -c %u "$1")" != 0 ] || [ -L "$1" ] || [ -n "$(find "$1" -maxdepth 0 -perm /022)" ]; then
+    echo "$1 can be changed by others than root, so Rogue does not put its runner there" >&2
     exit 1
   fi
-done
+}
+closed /
+[ -e /opt ] || mkdir -m 755 /opt
+closed /opt
+# With -m, because an access list on /opt can make new folders open to others.
+[ -e /opt/rogue ] || [ -L /opt/rogue ] || mkdir -m 755 /opt/rogue
+closed /opt/rogue
 new=$(mktemp /opt/rogue/.new-XXXXXX)
 trap 'rm -f "$new"' EXIT
 cat <"$from" >"$new"
@@ -235,7 +240,7 @@ if [ "$(sha256sum <"$new" | cut -c1-64)" != "$want" ]; then
 fi
 chown 0:0 "$new"
 chmod 755 "$new"
-mv -f "$new" /opt/rogue/rogue
+mv -fT "$new" /opt/rogue/rogue
 rm -f "$from"
 `
 
