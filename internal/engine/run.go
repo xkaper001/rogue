@@ -104,7 +104,8 @@ func (e *Engine) run(ctx context.Context, j *job) {
 		stopped(err)
 		return
 	}
-	out, err := newCollector(e, j.id, redact.NewHider(values))
+	hider := redact.NewHider(values)
+	out, err := newCollector(e, j.id, hider)
 	if err != nil {
 		stopped(err)
 		return
@@ -136,10 +137,12 @@ func (e *Engine) run(ctx context.Context, j *job) {
 			err, incomplete = nil, result.Reason != runner.Exited
 		}
 	}
-	if saveErr := out.save(tool.Path != "", incomplete); saveErr != nil {
+	number, saveErr := out.save(tool.Path != "", incomplete)
+	if saveErr != nil {
 		end(casefile.StateFailed, "the output could not be saved as evidence: "+saveErr.Error())
 		return
 	}
+	e.read(context.Background(), j.id, number, c.plan, hider)
 	if err == nil {
 		_ = r.Delete(id)
 	}
@@ -268,33 +271,37 @@ func (c *collector) again(ctx context.Context, r Runner, id string, end runner.E
 	return nil
 }
 
-// save turns the output into evidence. Standard output is always saved, even
+// save turns the output into evidence, and returns the number of the standard
+// output. Standard output is always saved, even
 // when empty, because "nothing was found" is a result too.
-func (c *collector) save(ran, incomplete bool) error {
+func (c *collector) save(ran, incomplete bool) (number int64, err error) {
 	for _, name := range []string{runner.Stdout, runner.Stderr} {
 		if err := c.shown[name].Close(); err != nil {
-			return err
+			return 0, err
 		}
 		f := c.files[name]
 		size, err := f.Seek(0, io.SeekCurrent)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		if size == 0 && (name == runner.Stderr || !ran) {
 			continue
 		}
 		if _, err := f.Seek(0, io.SeekStart); err != nil {
-			return err
+			return 0, err
 		}
 		ev, err := evidence.Save(context.Background(), c.e.c, "rogue", casefile.NewEvidence{
 			Kind: casefile.Output, Action: c.action, Incomplete: incomplete, Sensitive: c.shown[name].Found(),
 		}, f)
 		if err != nil {
-			return err
+			return 0, err
+		}
+		if name == runner.Stdout {
+			number = ev.Number
 		}
 		c.e.emit(Event{Action: c.action, Saved: ev.ID(), Stream: name})
 	}
-	return nil
+	return number, nil
 }
 
 func (c *collector) remove() {

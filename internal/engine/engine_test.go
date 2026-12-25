@@ -541,3 +541,71 @@ func TestClosingInterruptsWork(t *testing.T) {
 		t.Error("the partial output should be marked incomplete")
 	}
 }
+
+const scanXML = `<?xml version="1.0"?>
+<!DOCTYPE nmaprun>
+<nmaprun><host><status state="up" reason="syn-ack"/><address addr="10.0.0.5" addrtype="ipv4"/>
+<ports><port protocol="tcp" portid="80"><state state="open"/><service name="http" product="Apache c0rrect-h0rse"/></port></ports></host>
+<runstats><finished time="1"/></runstats></nmaprun>`
+
+func TestResultsReachTheCase(t *testing.T) {
+	w := newWorld(t)
+	if err := w.AddKeychainCredential(ctx, "admin", "c0rrect-h0rse"); err != nil {
+		t.Fatal(err)
+	}
+	w.run.do = func(_ context.Context, _ string, out io.Writer) (runner.End, error) {
+		_, _ = io.WriteString(out, scanXML)
+		return ended(runner.Exited, 0)
+	}
+	p := w.propose(t, builtin(action.ServiceScan, "target", "10.0.0.5"), action.Run)
+	w.ends(t, p.ID, casefile.StateDone)
+	s, err := w.c.Services(ctx)
+	if err != nil || len(s) != 1 || s[0].Port != 80 || s[0].Evidence != "E-001" || s[0].Product != "Apache {{cred:admin}}" {
+		t.Errorf("%+v, %v", s, err)
+	}
+	// Output that cannot be read is still evidence.
+	w.run.do = func(_ context.Context, _ string, out io.Writer) (runner.End, error) {
+		_, _ = io.WriteString(out, "garbage")
+		return ended(runner.Exited, 0)
+	}
+	p = w.propose(t, builtin(action.ServiceScan, "target", "10.0.0.5"), action.Run)
+	w.ends(t, p.ID, casefile.StateDone)
+	if _, text := w.evidence(t, 2); text != "garbage" {
+		t.Errorf("%q", text)
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !slices.ContainsFunc(w.events, func(ev Event) bool { return ev.Action == p.ID && strings.Contains(ev.Note, "could be read") }) {
+		t.Error("nobody was told")
+	}
+}
+
+func TestImport(t *testing.T) {
+	w := newWorld(t)
+	file := filepath.Join(t.TempDir(), "scan.txt") // the name says nothing
+	write := func(text string) {
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(scanXML)
+	got, err := w.Import(ctx, file)
+	if err != nil || got.Before || got.Evidence != "E-001" || len(got.Facts.Services) != 1 {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	if again, err := w.Import(ctx, file); err != nil || !again.Before || again.Evidence != "E-001" {
+		t.Errorf("%+v, %v", again, err)
+	}
+	for _, text := range []string{scanXML[:len(scanXML)-40], "hello", strings.Replace(scanXML, "nmaprun>", `nmaprun SYSTEM "x">`, 1)} {
+		write(text)
+		if got, err := w.Import(ctx, file); err == nil {
+			t.Errorf("imported %+v", got)
+		}
+	}
+	if s, _ := w.c.Services(ctx); len(s) != 1 {
+		t.Errorf("%+v", s)
+	}
+	if _, err := w.c.Evidence(ctx, 2); err == nil {
+		t.Error("a failed import left evidence behind")
+	}
+}
