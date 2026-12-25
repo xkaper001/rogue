@@ -80,5 +80,6 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 74 | A command that shows an excluded address or name is always refused, even when the rest is unclear | An operator may confirm an unclear command, so `nmap $X 10.0.0.10` could have reached an excluded host |
 | 75 | A command that follows redirects is unclear until the gateway is on | One unclear part makes the whole command unclear, and a redirect can lead anywhere |
 | 76 | The ends of a range and the tools host's own addresses are not approved when named alone, and "not tested" in a larger scan | The scope check and the gateway now give the same answer |
+| 77 | The database keeps the last known addresses of each name, and which evidence each tool call quoted. "Always allow" and declined actions get their tables in the phases that use them | Excluded names must still be blocked when a lookup fails, and deleting evidence must find every copy |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.
