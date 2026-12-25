@@ -41,6 +41,7 @@ type Snapshot struct {
 	Scope      Scope
 	Known      map[string]bool // every host and name that was seen
 	NoGateway  bool            // nobody needs to be asked about running without the gateway
+	VPN        *VPN            // nil without one
 }
 
 // Target is something in the list on the left.
@@ -117,6 +118,8 @@ func (w *Workspace) Load(ctx context.Context) (*Snapshot, error) {
 	s.Goal, err = c.Setting(ctx, GoalSetting)
 	keep(err)
 	s.NoGateway, err = w.GatewayAllowed(ctx)
+	keep(err)
+	s.VPN, err = w.vpn()
 	keep(err)
 	sc, err := w.scopeNow(ctx)
 	keep(err)

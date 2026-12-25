@@ -104,6 +104,9 @@ func newVPNWorld(t *testing.T) *remoteWorld {
 func TestNothingRunsWithoutTheVPN(t *testing.T) {
 	w := newVPNWorld(t)
 	v, err := w.VPN()
+	if !slices.Equal(v.Removed, []string{"up"}) {
+		t.Errorf("removed %q", v.Removed)
+	}
 	if err != nil || v.File != "lab.ovpn" || v.Login != "ana" || v.Asks || !v.Holds() || v.State.State != runner.VPNOff {
 		t.Fatalf("%+v, %v", v, err)
 	}

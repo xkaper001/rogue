@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-exter… VPN dropped, trying again   Direct
+────────────────────────────────────────────────────────────
+  VPN   Status   Log               for this workspace only
+────────────────────────────────────────────────────────────
+
+ training-lab.ovpn
+ OpenVPN, runs on kali-cloud
+
+ State         ◌ dropped, trying again
+ The server stopped answering
+    If the VPN drops                       hold everything
+    Connect when I open this workspace                  on
+  › Names are looked up                         10.10.10.2
+
+
+
+
+
+────────────────────────────────────────────────────────────
+  d disconnect            ^K search   ? explain   esc back

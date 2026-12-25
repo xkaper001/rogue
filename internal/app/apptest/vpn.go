@@ -63,6 +63,14 @@ func (v *Tunnel) VPN() runner.VPNState {
 	return v.now
 }
 
+// Drop is what happens when the server stops answering.
+func (v *Tunnel) Drop() {
+	v.Is(runner.VPNState{State: runner.VPNRetrying, Reason: "the server stopped answering"})
+}
+
+// WrongLogin is how a server answers a wrong password.
+var WrongLogin = runner.VPNState{State: runner.VPNDown, Reason: "the server did not accept the user name or password", Login: true}
+
 // UpVPN is a VPN that works.
 func UpVPN(since time.Time) runner.VPNState {
 	return runner.VPNState{State: runner.VPNUp, Since: since, Addresses: []netip.Addr{netip.MustParseAddr("10.10.14.37")},

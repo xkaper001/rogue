@@ -82,6 +82,9 @@ func (w *work) explain(m *Model) explanation {
 	case t.Name != "":
 		return explainTarget(t, m.offLimits(t.Name))
 	}
+	if w.left == navVPN {
+		return (*vpnScreen)(nil).explain(m)
+	}
 	return map[string]explanation{
 		navFindings: explainFindings, navEvidence: explainEvidence, navScope: explainScope, navJobs: explainJobs,
 	}[w.left]

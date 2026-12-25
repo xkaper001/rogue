@@ -80,7 +80,11 @@ func readFile(name string, v any) error {
 	if err != nil {
 		return err
 	}
-	b, err := os.ReadFile(filepath.Join(dir, name))
+	return readAt(filepath.Join(dir, name), v)
+}
+
+func readAt(name string, v any) error {
+	b, err := os.ReadFile(name)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	} else if err != nil {
@@ -96,7 +100,10 @@ func writeFile(name string, v any) error {
 	if err != nil {
 		return err
 	}
-	name = filepath.Join(dir, name)
+	return writeAt(filepath.Join(dir, name), v)
+}
+
+func writeAt(name string, v any) error {
 	if err := os.MkdirAll(filepath.Dir(name), privateDir); err != nil {
 		return err
 	}
@@ -129,6 +136,7 @@ type recent struct {
 	Used     time.Time `json:"used"`
 	Review   int       `json:"to_review,omitempty"`
 	Archived bool      `json:"archived,omitempty"`
+	VPN      string    `json:"vpn,omitempty"` // tells whether two workspaces use the same profile
 }
 
 // Listed is a line on Home: a workspace, or one that is not finished yet.

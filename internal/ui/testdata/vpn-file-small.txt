@@ -1,0 +1,20 @@
+  💀 ROGUE                                     1 of 3 File
+────────────────────────────────────────────────────────────
+
+
+  Use training-lab.ovpn for this workspace?
+  OpenVPN to vpn.lab.test, port 1194, UDP. Rogue leaves
+  out 2 lines it does not need, or that could run programs
+  on the tools host.
+
+   › Use it
+     Choose another file
+
+  Left out:
+  up /etc/openvpn/update
+  script-security 2
+
+
+
+────────────────────────────────────────────────────────────
+  enter save and continue             ? explain   esc back

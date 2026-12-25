@@ -38,18 +38,29 @@ type VPNRunner interface {
 const (
 	vpnSetting    = "vpn"
 	withoutVPN    = "work_without_vpn" // "yes" once the operator allowed it
+	vpnByHand     = "vpn_by_hand"      // "yes" to not connect when the workspace opens
 	profileAs     = "profile.json"
 	keyPiece      = 1500 // bytes. Some keychains take no more than about 3000
-	VPNUnknown    = "unknown"
-	mostVPNServer = 3 // name servers
+	mostVPNServer = 3    // name servers
+)
+
+const (
+	// VPNUnknown is the state while there is no connection to the tools host.
+	VPNUnknown = "unknown"
+	// VPNIsUp is the note that comes with every new connection.
+	VPNIsUp = "the VPN is connected"
 )
 
 // vpnSaved is what the workspace remembers besides the profile itself.
 type vpnSaved struct {
-	File   string       `json:"file"`
-	Print  string       `json:"print"`           // tells whether two workspaces use the same profile
-	Names  []netip.Addr `json:"names,omitempty"` // name servers the operator chose
-	Lifted bool         `json:"-"`
+	File  string       `json:"file"`
+	Print string       `json:"print"`           // tells whether two workspaces use the same profile
+	Names []netip.Addr `json:"names,omitempty"` // name servers the operator chose
+	// Removed is what the profile lost. Only the first word of each line, because
+	// the rest may hold a password.
+	Removed []string `json:"removed,omitempty"`
+	Lifted  bool     `json:"-"`
+	ByHand  bool     `json:"-"`
 }
 
 // VPN is the workspace's VPN and how it is doing.
@@ -58,7 +69,9 @@ type VPN struct {
 	Print   string
 	Profile vpn.Profile
 	Names   []netip.Addr // the chosen name servers
+	Removed []string     // the first word of each line that was left out
 	Lifted  bool         // the operator allowed working without it
+	ByHand  bool         // it does not connect when the workspace opens
 	Login   string       // the user name, if one is saved
 	Asks    bool         // it needs a user name and password that are not saved
 	State   runner.VPNState
@@ -79,12 +92,13 @@ func (e *Engine) loadVPN(ctx context.Context) error {
 	if err := json.Unmarshal([]byte(text), &s); err != nil {
 		return fmt.Errorf("the VPN of this workspace: %w", err)
 	}
-	lifted, err := e.c.Setting(ctx, withoutVPN)
-	s.Lifted = lifted == "yes"
+	lifted, err1 := e.c.Setting(ctx, withoutVPN)
+	byHand, err2 := e.c.Setting(ctx, vpnByHand)
+	s.Lifted, s.ByHand = lifted == "yes", byHand == "yes"
 	e.gate.Lock()
 	e.vpn = &s
 	e.gate.Unlock()
-	return err
+	return errors.Join(err1, err2)
 }
 
 func (e *Engine) savedVPN() *vpnSaved {
@@ -135,11 +149,9 @@ func (e *Engine) VPN() (*VPN, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := &VPN{File: s.File, Print: s.Print, Profile: p, Names: s.Names, Lifted: s.Lifted, State: e.vpnState()}
+	v := &VPN{File: s.File, Print: s.Print, Profile: p, Names: s.Names, Removed: s.Removed, Lifted: s.Lifted, ByHand: s.ByHand, State: e.vpnState()}
 	if p.Login {
-		if !e.loginRefused() {
-			v.Login, _ = e.secret(vpn.User)
-		}
+		v.Login = e.vpnUserName()
 		v.Asks = v.Login == ""
 	}
 	return v, nil
@@ -177,7 +189,7 @@ func (e *Engine) AddVPN(ctx context.Context, file string, f *vpn.Found, names []
 		}
 	}
 	e.gate.Lock()
-	e.vpnRefused = false
+	e.vpnUser, e.vpnRefused = "", false
 	e.gate.Unlock()
 	for name, value := range f.Secrets {
 		if err := e.setSecret(name, value); err != nil {
@@ -194,11 +206,36 @@ func (e *Engine) AddVPN(ctx context.Context, file string, f *vpn.Found, names []
 	if err != nil {
 		return err
 	}
-	return e.saveVPN(ctx, &vpnSaved{File: filepath.Base(file), Print: printOf(f), Names: names})
+	s := &vpnSaved{File: filepath.Base(file), Print: PrintOf(f), Names: names}
+	for _, r := range f.Removed {
+		s.Removed = append(s.Removed, strings.TrimSpace(strings.FieldsFunc(r.Line+" ", func(r rune) bool { return r == ' ' || r == '\t' || r == '=' })[0]))
+	}
+	return e.saveVPN(ctx, s)
 }
 
-// printOf is the same for the same profile, and tells nothing about its keys.
-func printOf(f *vpn.Found) string {
+// VPNByHand says whether the VPN waits for the operator when the workspace opens.
+func (e *Engine) VPNByHand(ctx context.Context, byHand bool) error {
+	if e.savedVPN() == nil {
+		return errNoVPN
+	}
+	value := "no"
+	if byHand {
+		value = "yes"
+	}
+	if err := e.c.SetSetting(ctx, string(operator), vpnByHand, value); err != nil {
+		return err
+	}
+	e.gate.Lock()
+	defer e.gate.Unlock()
+	e.vpn.ByHand = byHand
+	return nil
+}
+
+// VPNState is how the VPN is doing now, and whether it holds everything.
+func (e *Engine) VPNState() (st runner.VPNState, holds bool) { return e.vpnState(), e.vpnHolds() }
+
+// PrintOf is the same for the same profile, and tells nothing about its keys.
+func PrintOf(f *vpn.Found) string {
 	h := sha256.New()
 	fmt.Fprintln(h, f.Profile.Kind, f.Profile.Servers, f.Profile.Addresses, f.Profile.Blocks["cert"], f.Secrets[vpn.User])
 	return hex.EncodeToString(h.Sum(nil)[:16])
@@ -254,7 +291,7 @@ func (e *Engine) VPNLogin(user, password string) error {
 		return err
 	}
 	e.gate.Lock()
-	e.vpnRefused = false
+	e.vpnUser, e.vpnRefused = user, false
 	e.gate.Unlock()
 	return nil
 }
@@ -369,6 +406,23 @@ func (e *Engine) beginVPN(v VPNRunner) bool {
 		}
 	}
 	return false
+}
+
+// vpnUserName asks the keychain once, because screens want it often.
+func (e *Engine) vpnUserName() string {
+	e.gate.Lock()
+	name, refused := e.vpnUser, e.vpnRefused
+	e.gate.Unlock()
+	if refused {
+		return ""
+	}
+	if name == "" {
+		name, _ = e.secret(vpn.User) // without it, Rogue asks
+		e.gate.Lock()
+		e.vpnUser = name
+		e.gate.Unlock()
+	}
+	return name
 }
 
 func (e *Engine) loginRefused() bool {
@@ -548,7 +602,7 @@ func (e *Engine) heardVPN(from VPNRunner, st runner.VPNState) {
 	note := ""
 	switch {
 	case st.State == runner.VPNUp:
-		note = "the VPN is connected"
+		note = VPNIsUp
 	case st.State == runner.VPNRetrying:
 		note = "the VPN dropped. What ran was stopped, nothing new starts, and Rogue tries to connect again"
 	case st.State == runner.VPNDown:

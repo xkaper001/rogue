@@ -1,0 +1,30 @@
+  💀 ROGUE                                                            ✓ File  ✓ Sign-in  3 Review
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+            Add this VPN?
+            Nothing connects yet. From then on, nothing in this workspace runs unless
+            the VPN is up.
+
+             › File                                                   training-lab.ovpn
+               User name                                                            ana
+               Password                                                           typed
+
+             ^S  Add the VPN
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  ^S add the vpn   enter change   ↑↓ choose                                   ? explain   esc back

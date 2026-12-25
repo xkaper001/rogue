@@ -112,5 +112,9 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 106 | Rogue keeps the confirmed key of each tools host in its own folder and accepts only that one | It never edits the user's SSH files, so it needs a place of its own, and a changed key there must not pass unseen |
 | 107 | Each workspace names its tools host, and asks once before its first tool runs on a remote one | Two clients may need different machines, and one may not allow a third party in between |
 | 108 | After a lost connection, an action stays "running" in the case until Rogue has asked the host about it. Nothing new starts there before that | Rogue would otherwise guess, and could run too much at once |
+| 109 | A workspace with a VPN may use nothing else, and its gateway enforces that, not only the queue | A check before each start would miss a VPN that drops a moment later |
+| 110 | VPN keys and logins go to the VPN program through pipes, not through a short-lived file | Stricter, and Ubuntu 25.04 and later let `openvpn` and `wg` read only their usual folders |
+| 111 | Name servers offered by a VPN are used only after the operator chooses them. Then Rogue's own checks use them too | They see every name that is looked up. And a name inside a client's network means nothing, or something else, outside it |
+| 112 | The first tool or VPN connection of a workspace asks about its remote tools host, and opening a workspace connects its VPN only after that | Opening something should not contact a machine nobody agreed to |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

@@ -100,6 +100,7 @@ type Engine struct {
 	wantVPN    bool      // the operator connected it
 	vpnRunner  VPNRunner // who looks after it
 	vpnNow     runner.VPNState
+	vpnUser    string
 	vpnRefused bool          // the server did not take the saved login
 	vpnChanged chan struct{} // closed with the next change
 
