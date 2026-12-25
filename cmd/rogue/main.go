@@ -110,6 +110,8 @@ func (a *app) command() *cobra.Command {
 		RunE: func(*cobra.Command, []string) error { return runner.Serve(os.Stdin, os.Stdout) }}
 	run.AddCommand(&cobra.Command{Use: "watch", Hidden: true, Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error { return runner.Watch(os.Stdin, os.Stdout) }},
+		&cobra.Command{Use: "sandbox", Hidden: true, Args: cobra.NoArgs,
+			RunE: func(*cobra.Command, []string) error { return runner.Sandbox() }},
 		&cobra.Command{Use: "names", Hidden: true, Args: cobra.ExactArgs(2),
 			RunE: func(_ *cobra.Command, args []string) error { return gateway.NamesProcess(args[0], args[1]) }})
 	root.AddCommand(a.newCommand(), open, a.runCommand(), imports, inventory, version, run)
