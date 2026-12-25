@@ -71,6 +71,7 @@ Entry types: `ip`, `cidr`, `domain`, `wildcard`, `app` (URL or name). Each is an
   - **The whole server:** port scans of that name are allowed too. This covers the addresses the name has when the operator confirms them. If the name later points somewhere new, nothing there is tested until they confirm it.
   - For a wildcard, start with only the website, and ask about a single name when a port scan of it is wanted. In Autonomous, skip the step and list it.
 - Ranges are in scope only if every address is included and none is excluded.
+- The first and last address of a range, and the tools host's own addresses, are [blocked by the gateway](#the-gateway). Naming one alone is not approved until the operator adds it on its own. A scan of the whole range is allowed, and records them as not tested.
 - Support IPv4 and IPv6 fully, using `net/netip`.
 - **When testing is allowed:** one page asks for an optional last day and optional hours (days, start, end and time zone). The defaults are no end date and any time. Outside those times, active and intrusive actions are refused in every mode. The agent pauses, and continues when the hours open again if Rogue is still open. Warn before a scan whose time limit runs past the end of the hours. A scan still running when the allowed time ends is stopped, even while this computer is disconnected. Its partial output is kept, marked incomplete, and it is never restarted automatically. Changing the times adds a scope revision. The [traffic proxy](05-agent-and-decisions.md#traffic-proxy) closes at the same moment, so an MCP server using it cannot carry on.
 - **When scope gets smaller,** every running action that touches the removed or excluded part is stopped straight away. Show it as stopped only after the runner confirms.
@@ -90,7 +91,7 @@ Entry types: `ip`, `cidr`, `domain`, `wildcard`, `app` (URL or name). Each is an
 
 ### Command scanning
 
-This is where a scope check is easiest to get wrong. Parse commands with a proper shell parser, then classify the result as **understood** (every target known) or **unclear** (with reasons). If any part is unclear, the whole command is unclear, even when another part names an approved host.
+This is where a scope check is easiest to get wrong. Parse commands with a proper shell parser, then classify the result as **understood** (every target known) or **unclear** (with reasons). If any part is unclear, the whole command is unclear, even when another part names an approved host. One thing beats unclear: a command that shows an excluded address or name anywhere is refused, and confirming it is not offered. The only exception is a tool's own option to leave addresses out, such as nmap's `--exclude`, given once and with addresses in the usual spelling, because nmap ignores the rest.
 
 Mark as unclear: variables, command substitution, `eval`, globs, target files that cannot be read, scripts, pipes into tools that take targets, `xargs`, encoded text, brace expansion, numbers with a leading zero in an address, any option the tool's parser does not know, and unknown programs that receive arguments.
 
@@ -130,7 +131,9 @@ These are required tests. Scope includes `10.0.0.0/24` and excludes `10.0.0.10`:
 | `sqlmap -r`, `ffuf -request`, `ffuf -replay-proxy`, `hydra -M`, `wget -i`, `wget -e` | destination checked, or unclear |
 | `bash scan.sh` | unclear |
 | `echo MTAuMC4wLjEw \| base64 -d \| xargs nmap` | unclear |
-| `curl -L http://10.0.0.5/` | in scope to start, with redirects flagged as unclear without the gateway |
+| `curl -L http://10.0.0.5/` | in scope with the gateway on. Unclear without it, because a redirect could lead anywhere |
+| `nmap $X 10.0.0.10` | refused: an exclusion beats unclear |
+| `nmap --exclude 10.0.0.10 10.0.0.0/24` | in scope |
 
 Also add fuzz tests: the scanner must never crash, and must never return "understood, in scope" for a command containing an excluded address in a supported form.
 

@@ -20,6 +20,8 @@ Each workspace has one SQLite file, `case.sqlite`. The records are described in 
 | `scope_revisions` | number, created at, created by, permission type, client reference, expires at (optional), testing hours and time zone (optional) |
 | `targets` | `T-` number, type (`ip`, `cidr`, `domain`, `wildcard`, `app`), value, first and last address for ranges |
 | `scope_entries` | revision, target, rule (include or exclude), covers (website or whole server), web ports, confirmed addresses |
+| `name_lookups` | name, its last known addresses, the name it points to, when. Used when a [lookup fails](02-safety.md#exclusions) |
+| `counters` | the last number given out for `T-`, `E-`, `F-` and `R-` |
 
 Revisions and their entries can be added, never changed.
 
@@ -71,6 +73,7 @@ The monthly spending limit covers every workspace, so its total is kept in `~/.r
 | `chats` | asset, or none for the whole engagement |
 | `chat_turns` | chat, role, text, time |
 | `tool_calls` | chat turn, tool, input, result, action |
+| `tool_call_evidence` | tool call, evidence it quoted, so that deleting evidence can also clear the copy |
 | `graph_nodes` | type, label, the record it came from |
 | `graph_links` | from, to, label, confidence, evidence |
 | `log` | time, actor, event, details, hash of the entry before, own hash |

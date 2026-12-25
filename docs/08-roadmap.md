@@ -1,6 +1,6 @@
 # Roadmap
 
-The docs are agreed. Build one phase at a time, by the ground rules in [AGENTS.md](../AGENTS.md#ground-rules). **Building has not started.**
+The docs are agreed. Build one phase at a time, by the ground rules in [AGENTS.md](../AGENTS.md#ground-rules). **Phase 1 is finished.** Phase 2 is next.
 
 ## Still to define
 
@@ -48,7 +48,7 @@ If one is ever added:
 
 ## Build order
 
-Finish one phase at a time. A phase is done only when its tests pass and the app runs.
+Finish one phase at a time. A phase is done only when its tests pass and the app runs. Phase 1 has no app, so its tests are the proof.
 
 1. **Foundation:** scope, command scanning, case database, evidence, migrations. Every row of the command table in [Safety](02-safety.md) passes.
 2. **Engine:** engine and screens as separate code in one program, action engine, local runner with a separate user for tools, policy, approvals, cancellation, audit log, basic CLI. Everything runs on one computer.

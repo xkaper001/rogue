@@ -56,6 +56,16 @@ Rogue does not include these. The customer has them already, or installs them.
 
 **Connected over MCP:** PortSwigger's Burp MCP server uses GPL version 3, and Burp Suite has its own commercial terms. Ghidra uses Apache 2.0. The customer sets these up.
 
+## Used to check the code
+
+These run on each push and are never part of Rogue.
+
+| Tool | Version | Licence |
+|---|---|---|
+| gitleaks | 8.30.1 | MIT |
+| staticcheck | 0.8.2 | MIT |
+| govulncheck | 1.11.0 | BSD 3-clause |
+
 ## Other content
 
 | Item | Licence |

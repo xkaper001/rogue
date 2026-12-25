@@ -2,7 +2,7 @@
 
 A terminal app for **authorised** penetration testing. A tool and an AI harness that share one case, for everyone from first-day beginners to working professionals.
 
-**Status: planning finished.** There is no code yet. Phase 1 of the [build order](docs/08-roadmap.md#build-order) is next.
+**Status: phase 1 built, no app to run yet.** The rules, command scanner and case database are done. Phase 2 of the [build order](docs/08-roadmap.md#build-order) is next.
 
 | Read | For |
 |---|---|

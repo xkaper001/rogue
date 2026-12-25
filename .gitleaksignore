@@ -1,0 +1,4 @@
+# Made-up values in the command scanner's own tests: admin:admin, and a
+# {{cred:...}} placeholder. Each line covers one line of one commit only.
+83c63ba8854a36ad7919c9ffb864d8c59be9659d:internal/cmdscan/cmdscan_test.go:curl-auth-user:407
+83c63ba8854a36ad7919c9ffb864d8c59be9659d:internal/cmdscan/cmdscan_test.go:curl-auth-user:433
