@@ -112,10 +112,30 @@ func (a *app) command() *cobra.Command {
 		RunE: func(*cobra.Command, []string) error { return runner.Watch(os.Stdin, os.Stdout) }},
 		&cobra.Command{Use: "sandbox", Hidden: true, Args: cobra.NoArgs,
 			RunE: func(*cobra.Command, []string) error { return runner.Sandbox() }},
+		&cobra.Command{Use: "start", Hidden: true, Args: cobra.ExactArgs(1),
+			RunE: func(_ *cobra.Command, args []string) error { return runner.Begin(args[0]) }},
+		&cobra.Command{Use: "stay", Hidden: true, Args: cobra.ExactArgs(2),
+			RunE: func(_ *cobra.Command, args []string) error { return runner.Stay(args[0], args[1]) }},
+		&cobra.Command{Use: "connect", Hidden: true, Args: cobra.ExactArgs(1),
+			RunE: func(_ *cobra.Command, args []string) error { return runner.Connect(args[0], os.Stdin, os.Stdout) }},
+		a.stopCommand(),
 		&cobra.Command{Use: "names", Hidden: true, Args: cobra.ExactArgs(2),
 			RunE: func(_ *cobra.Command, args []string) error { return gateway.NamesProcess(args[0], args[1]) }})
 	root.AddCommand(a.newCommand(), open, a.runCommand(), imports, inventory, version, run)
 	return root
+}
+
+func (a *app) stopCommand() *cobra.Command {
+	var all bool
+	c := &cobra.Command{Use: "stop --all", Short: "Stop every tool that your runners started on this computer", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			if !all {
+				return errors.New("this stops the tools of every workspace, so say: rogue runner stop --all")
+			}
+			return runner.StopAll(a.out)
+		}}
+	c.Flags().BoolVar(&all, "all", false, "in every workspace")
+	return c
 }
 
 // say writes a line for the person. Results go to a.out.
