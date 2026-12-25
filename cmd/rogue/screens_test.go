@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -129,12 +130,20 @@ func TestLiveScreens(t *testing.T) {
 	}
 	bin := buildRogue(t)
 	hit := make(chan string, 10)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	me := ownAddress(t)
+	listener, err := net.Listen("tcp", me+":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hit <- r.URL.Path
 		_, _ = fmt.Fprint(w, "hello")
 	}))
+	_ = srv.Listener.Close()
+	srv.Listener = listener
+	srv.Start()
 	defer srv.Close()
-	if out, err := exec.Command(bin, "new", "practice", "--permission", "own_lab", "--target", "127.0.0.1", "--without-gateway").CombinedOutput(); err != nil {
+	if out, err := exec.Command(bin, "new", "practice", "--permission", "own_lab", "--target", me, "--without-gateway").CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	s := openTerminal(t, bin, "practice")

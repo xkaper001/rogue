@@ -47,7 +47,7 @@ func (a *app) newCommand() *cobra.Command {
 	f.StringVar(&d.Hours, "hours", "", "when testing is allowed each day, such as 22:00-06:00")
 	f.StringArrayVar(&d.targets, "target", nil, "an address, range, name or web address you may test")
 	f.StringArrayVar(&d.excludes, "never", nil, "an address, range, name or page that must never be touched")
-	f.BoolVar(&d.withoutGateway, "without-gateway", false, "allow tools to run although the gateway is not built yet")
+	f.BoolVar(&d.withoutGateway, "without-gateway", false, "allow tools to run where the network gateway cannot")
 	return cmd
 }
 
@@ -330,7 +330,7 @@ func (a *app) show(ctx context.Context, name string) (err error) {
 		}
 		return a.print(o)
 	}
-	fmt.Fprintln(a.out, notEnforced)
+	fmt.Fprintln(a.out, enforcement(a.opts.Gateway()))
 	fmt.Fprintln(a.out)
 	a.scope(c.Name(), goal, rev)
 	if len(ports) > 0 {
@@ -357,7 +357,7 @@ func (a *app) importFile(ctx context.Context, name, file string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, e.Close()) }()
-	a.say("%s · %s", e.Case().Name(), notEnforced)
+	a.say("%s · %s", e.Case().Name(), enforcement(e.Gateway()))
 	got, err := e.Import(ctx, file)
 	if err != nil {
 		return err

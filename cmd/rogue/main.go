@@ -26,7 +26,13 @@ import (
 	"github.com/xkaper001/rogue/internal/ui"
 )
 
-const notEnforced = "NOT ENFORCED: Rogue checks each command, but nothing on the network stops a tool that goes elsewhere."
+// enforcement says what holds tools to the scope.
+func enforcement(on bool, why string) string {
+	if on {
+		return "The network gateway holds every tool to your scope."
+	}
+	return "NOT ENFORCED: Rogue checks each command, but nothing on the network stops a tool that goes elsewhere. The gateway is not running: " + why + "."
+}
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)

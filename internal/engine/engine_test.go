@@ -34,13 +34,16 @@ func TestMain(m *testing.M) {
 
 // fakeRunner starts nothing. Each run does what the test tells it to.
 type fakeRunner struct {
-	mu      sync.Mutex
-	starts  map[string]runner.Start
-	order   []string
-	deleted []string
-	do      func(ctx context.Context, id string, out io.Writer) (runner.End, error)
-	gone    chan struct{}
-	closed  bool
+	noGate   string // why the gateway did not start
+	allowed  []runner.Allow
+	allowErr error
+	mu       sync.Mutex
+	starts   map[string]runner.Start
+	order    []string
+	deleted  []string
+	do       func(ctx context.Context, id string, out io.Writer) (runner.End, error)
+	gone     chan struct{}
+	closed   bool
 }
 
 func ended(reason string, exit int) (runner.End, error) {
@@ -82,8 +85,15 @@ func (f *fakeRunner) Delete(id string) error {
 func (f *fakeRunner) Inventory(context.Context) ([]runner.Tool, error) {
 	return []runner.Tool{{Name: "nmap", Path: "/usr/bin/nmap", SHA256: strings.Repeat("a", 64)}}, nil
 }
-func (f *fakeRunner) Gone() <-chan struct{} { return f.gone }
-func (f *fakeRunner) Close() error          { f.closed = true; return nil }
+func (f *fakeRunner) Gone() <-chan struct{}   { return f.gone }
+func (f *fakeRunner) Close() error            { f.closed = true; return nil }
+func (f *fakeRunner) Gateway() (bool, string) { return f.noGate == "", f.noGate }
+func (f *fakeRunner) Allow(_ context.Context, a runner.Allow) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.allowed = append(f.allowed, a)
+	return f.allowErr
+}
 
 func (f *fakeRunner) started() []string {
 	f.mu.Lock()
@@ -128,7 +138,7 @@ func newWorld(t *testing.T, scopeText ...string) *world {
 		t.Fatal(err)
 	}
 	w.Engine = newEngine(c, Options{
-		Resolver: w.dns, Launch: func(context.Context) (Runner, error) { return w.run, nil }, OS: "linux",
+		Resolver: w.dns, Launch: func(context.Context) (Runner, error) { return w.run, nil }, OS: "linux", NoGateway: true,
 		Now: func() time.Time { return w.now }, ToolsHost: func() []netip.Addr { return addrs("192.0.2.77") },
 		Events: func(ev Event) { w.mu.Lock(); w.events = append(w.events, ev); w.mu.Unlock() },
 	})

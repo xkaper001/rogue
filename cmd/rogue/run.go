@@ -119,7 +119,7 @@ func (a *app) run(ctx context.Context, workspace string, ask engine.Ask) (err er
 		return err
 	}
 	defer func() { err = errors.Join(err, e.Close()) }()
-	a.say("%s · %s", e.Case().Name(), notEnforced)
+	a.say("%s · %s", e.Case().Name(), enforcement(e.Gateway()))
 	if err := a.allowUnprotected(ctx, e); err != nil {
 		return err
 	}
@@ -156,8 +156,9 @@ func (a *app) run(ctx context.Context, workspace string, ask engine.Ask) (err er
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	enforced, _ := e.Gateway()
 	if a.json {
-		err = a.print(Result{Action: done.ID, Command: done.Command, State: done.State, Reason: done.Reason,
+		err = a.print(Result{Enforced: enforced, Action: done.ID, Command: done.Command, State: done.State, Reason: done.Reason,
 			Evidence: append([]string{}, w.saved...), Notes: w.notes, Found: w.facts})
 	} else if w.facts != nil {
 		a.facts(*w.facts)
@@ -180,6 +181,10 @@ func (a *app) run(ctx context.Context, workspace string, ask engine.Ask) (err er
 // allowUnprotected asks, once for each workspace, whether tools may run without
 // the gateway.
 func (a *app) allowUnprotected(ctx context.Context, e *engine.Engine) error {
+	on, why := e.Gateway()
+	if on {
+		return nil // if it does not start, nothing runs
+	}
 	allowed, err := e.Unprotected(ctx)
 	if err != nil || allowed {
 		return err
@@ -187,8 +192,8 @@ func (a *app) allowUnprotected(ctx context.Context, e *engine.Engine) error {
 	if !a.terminal {
 		return fmt.Errorf("nobody has allowed tools to run without the gateway in this workspace. %w", errNobody)
 	}
-	a.say("The gateway that blocks everything outside your scope is not built yet.")
-	a.say("Until then Rogue only checks commands before they run, and it can misread one.")
+	a.say("The gateway that blocks everything outside your scope is not running: %s.", why)
+	a.say("Without it Rogue only checks commands before they run, and it can misread one.")
 	ok, err := a.yes(ctx, "Run tools in this workspace anyway?")
 	if err != nil {
 		return err
