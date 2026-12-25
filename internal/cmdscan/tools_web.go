@@ -10,7 +10,7 @@ import (
 
 var curlOptions = options{
 	style: gnuGap,
-	flags: `-s -S -v -i -I -k -f -g -q -4 -6 -N -O -j -G -L -# -0 -1 -a -R -J
+	flags: `-s -S -v -i -I -k -f -g -q -4 -6 -N -O -j -G -L -# -0 -1 -a -R
 		--silent --show-error --verbose --include --show-headers --head --insecure --fail --fail-with-body
 		--globoff --disable --ipv4 --ipv6 --no-buffer --remote-name --get --location --location-trusted
 		--compressed --http1.0 --http1.1 --http2 --path-as-is --no-progress-meter --progress-bar --raw

@@ -445,3 +445,33 @@ func TestCredentials(t *testing.T) {
 		{"curl -u a:{{cred:x http://10.0.0.5/", unclear},
 	})
 }
+
+// Each of these was once called in scope. Real nmap keeps only the last
+// --exclude, and does not understand every spelling of an address there.
+func TestBypassesFoundByTryingRealTools(t *testing.T) {
+	run(t, env(t), cases{
+		{"nmap --exclude 10.0.0.10 --exclude 10.0.0.9 10.0.0.0/24", refused},
+		{"masscan -p80 --exclude 10.0.0.10 --exclude 10.0.0.9 10.0.0.0/24", refused},
+		{"nmap --exclude 10.0.0.9,10.0.0.10 10.0.0.0/24", in},
+		{"nmap --exclude 10.10 10.0.0.0/24", refused},
+		{"nmap --exclude 0x0a00000a 10.0.0.0/24", refused},
+		{"nmap --exclude ::ffff:10.0.0.10 10.0.0.0/24", refused},
+		{"nmap --exclude 10.0.0.0xa-15 10.0.0.0/24", refused},
+		{"nmap --exclude 10.8/29 10.0.0.0/24", refused},
+
+		{"printf -v PATH /tmp; nmap 10.0.0.5", unclear},
+		{"printf -vPATH /tmp; nmap 10.0.0.5", unclear},
+		{"printf 'a-b %s' x", in},
+
+		// A file one command writes can be the settings of the next.
+		{"curl -o .curlrc http://10.0.0.5/; curl http://10.0.0.5/", unclear},
+		{"curl -o.curlrc http://10.0.0.5/; curl http://10.0.0.5/", unclear},
+		{"curl -O http://10.0.0.5/.curlrc; curl http://10.0.0.5/", unclear},
+		{"curl -OJ http://10.0.0.5/x; curl http://10.0.0.5/", unclear},
+		{"sort x -o .curlrc; curl http://10.0.0.5/", unclear},
+		{"sort -o.curlrc x; curl http://10.0.0.5/", unclear},
+		{"uniq x .curlrc; curl http://10.0.0.5/", unclear},
+		{"nmap -oN $HOME/.x 10.0.0.5", unclear},
+		{"ffuf -u http://10.0.0.5/FUZZ -w x -e .php,.html", in},
+	})
+}
