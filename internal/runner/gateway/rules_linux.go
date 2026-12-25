@@ -162,18 +162,11 @@ func prefixRange(p netip.Prefix) scope.Range {
 	return r
 }
 
-// first6 is the first address of the site.
-func (s site) first6() netip.Addr {
-	var b [16]byte
-	copy(b[:], s[:])
-	return netip.AddrFrom16(b)
-}
-
 // loadRouter puts the router's rules in place. own lists the host's addresses.
 //
 // Every exclusion is a rule of its own. The firewall test saw excluded traffic
 // get through while an address list (a set) was being replaced.
-func loadRouter(router netns.NsHandle, allowed scope.Gateway, own []netip.Addr, actions map[int]cable, s site) error {
+func loadRouter(router netns.NsHandle, allowed scope.Gateway, own []netip.Addr, actions map[int]cable) error {
 	r, err := newRuleset(router, "rogue")
 	if err != nil {
 		return err
@@ -216,7 +209,7 @@ func loadRouter(router netns.NsHandle, allowed scope.Gateway, own []netip.Addr, 
 			block = append(block, scope.Single(a))
 		}
 	}
-	block = append(block, prefixRange(hostSide), prefixRange(netip.PrefixFrom(s.first6(), 48)))
+	block = append(block, prefixRange(hostSide))
 	for _, b := range block {
 		through(match{}.within(destination, b), expr.VerdictDrop)
 	}

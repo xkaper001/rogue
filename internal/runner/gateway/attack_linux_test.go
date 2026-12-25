@@ -7,12 +7,12 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/nftables"
-	"github.com/google/nftables/expr"
 	"github.com/vishvananda/netlink"
 	"github.com/vishvananda/netns"
 	"golang.org/x/sys/unix"
@@ -32,8 +32,10 @@ type machine struct {
 	name  string
 	ns    netns.NsHandle
 	addrs map[bool]netip.Addr // by "is IPv6"
-	seen  *nftables.CounterObj
-	c     *nftables.Conn
+
+	mu   sync.Mutex
+	seen []string
+	sent []string // for a failed test to show
 }
 
 // lab is a made-up tools host, joined to a made-up client network.
@@ -135,31 +137,93 @@ func (l *lab) machine(host *netlink.Handle, name, v4, v6 string) *machine {
 	eth, err := h.LinkByName("eth0")
 	must(t, err, h.RouteAdd(&netlink.Route{LinkIndex: eth.Attrs().Index, Dst: ipNet(netip.MustParsePrefix("0.0.0.0/0")), Gw: net.IPv4(10, 0, 0, 1)}))
 
-	m.c, err = nftables.New(nftables.WithNetNSFd(int(ns)))
-	must(t, err)
-	table := m.c.AddTable(&nftables.Table{Family: nftables.TableFamilyINet, Name: "count"})
-	m.seen = &nftables.CounterObj{Table: table, Name: "seen"}
-	m.c.AddObj(m.seen)
-	chain := m.c.AddChain(&nftables.Chain{Name: "in", Table: table, Type: nftables.ChainTypeFilter,
-		Hooknum: nftables.ChainHookPrerouting, Priority: nftables.ChainPriorityRef(-450)})
-	// The machines' own IPv6 chatter does not count.
-	for _, kinds := range [][2]byte{{130, 137}, {143, 143}} {
-		m.c.AddRule(&nftables.Rule{Table: table, Chain: chain, Exprs: match{}.family(true).protocol(unix.IPPROTO_ICMPV6).and(
-			&expr.Payload{DestRegister: 1, Base: expr.PayloadBaseTransportHeader, Len: 1},
-			&expr.Cmp{Op: expr.CmpOpGte, Register: 1, Data: []byte{kinds[0]}},
-			&expr.Cmp{Op: expr.CmpOpLte, Register: 1, Data: []byte{kinds[1]}}, verdict(expr.VerdictAccept))})
-	}
-	m.c.AddRule(&nftables.Rule{Table: table, Chain: chain, Exprs: []expr.Any{&expr.Objref{Type: 1, Name: "seen"}}})
-	must(t, m.c.Flush(), serve(ns, name, "80"))
+	must(t, m.listen(t), serve(ns, name, "80"))
 	return m
 }
 
-// packets says how many reached the machine since the last call.
-func (m *machine) packets(t *testing.T) uint64 {
-	t.Helper()
-	o, err := m.c.ResetObject(m.seen)
-	must(t, err)
-	return o.(*nftables.CounterObj).Packets
+// listen writes down every packet that arrives, before anything can drop it.
+func (m *machine) listen(t *testing.T) error {
+	const all = 0x0300 // ETH_P_ALL, in network order
+	var fd int
+	if err := inside(m.ns, func() (err error) {
+		if fd, err = unix.Socket(unix.AF_PACKET, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, all); err != nil {
+			return err
+		}
+		eth, err := net.InterfaceByName("eth0")
+		if err != nil {
+			return err
+		}
+		return errors.Join(unix.Bind(fd, &unix.SockaddrLinklayer{Protocol: all, Ifindex: eth.Index}),
+			unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &unix.Timeval{Usec: 100_000}))
+	}); err != nil {
+		return err
+	}
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	t.Cleanup(func() { close(stop); <-stopped })
+	go func() {
+		defer close(stopped)
+		defer unix.Close(fd)
+		b := make([]byte, 2000)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			n, from, err := unix.Recvfrom(fd, b, 0)
+			if err != nil {
+				continue // nothing arrived for a moment
+			}
+			if l, ok := from.(*unix.SockaddrLinklayer); !ok || l.Pkttype == unix.PACKET_OTHERHOST {
+				continue
+			} else if text := describe(b[:n]); text != "" {
+				m.mu.Lock()
+				if l.Pkttype == unix.PACKET_OUTGOING {
+					m.sent = append(m.sent, text)
+				} else {
+					m.seen = append(m.seen, text)
+				}
+				m.mu.Unlock()
+			}
+		}
+	}()
+	return nil
+}
+
+// describe says what a packet is. It is empty for what the machines of any
+// network send to find each other: ARP, and multicast group and neighbour
+// messages. Those never leave their own cable.
+func describe(p []byte) string {
+	switch {
+	case len(p) >= 20 && p[0]>>4 == 4:
+		src, _ := netip.AddrFromSlice(p[12:16])
+		dst, _ := netip.AddrFromSlice(p[16:20])
+		if p[9] == unix.IPPROTO_IGMP && dst.IsMulticast() {
+			return ""
+		}
+		return fmt.Sprintf("%s to %s, protocol %d", src, dst, p[9])
+	case len(p) >= 48 && p[0]>>4 == 6:
+		src, _ := netip.AddrFromSlice(p[8:24])
+		dst, _ := netip.AddrFromSlice(p[24:40])
+		kind := p[40]
+		if p[6] == 0 { // group messages carry an extra header
+			kind = p[min(48, len(p)-1)]
+		}
+		if (p[6] == unix.IPPROTO_ICMPV6 || p[6] == 0) && (kind >= 130 && kind <= 136 || kind == 143) && (dst.IsMulticast() || p[7] == 255) {
+			return ""
+		}
+		return fmt.Sprintf("%s to %s, protocol %d", src, dst, p[6])
+	}
+	return ""
+}
+
+// packets lists what reached the machine since the last call.
+func (m *machine) packets() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := m.seen
+	m.seen = nil
+	return out
 }
 
 // serve answers every connection with a name.
@@ -248,7 +312,7 @@ func (l *lab) careless(ns netns.NsHandle, on bool) {
 	must(l.t, inside(ns, func() error {
 		all, err := net.Interfaces()
 		for _, i := range append(all, net.Interface{Name: "all"}) {
-			err = errors.Join(err, set("ipv4/conf/"+i.Name+"/rp_filter", filter), set("ipv4/conf/"+i.Name+"/accept_source_route", route))
+			err = errors.Join(err, set("ipv4/conf/"+i.Name+"/bc_forwarding", route), set("ipv4/conf/"+i.Name+"/rp_filter", filter), set("ipv4/conf/"+i.Name+"/accept_source_route", route))
 		}
 		return err
 	}))
@@ -290,8 +354,9 @@ func TestRootAttacksOnAnExcludedMachine(t *testing.T) {
 			me = l.tool.Addr6
 		}
 		ok, bad := l.ok.addrs[v6], l.bad.addrs[v6]
+		l.ok.packets()
 		if got := l.reaches(ok, 80); got != "ok" {
-			t.Errorf("%s: the allowed machine does not answer: %q", family(v6), got)
+			t.Errorf("%s: the allowed machine does not answer: %q. It saw %q and sent %q", family(v6), got, l.ok.packets(), l.ok.sent)
 		}
 		attacks := []struct {
 			name  string
@@ -313,23 +378,23 @@ func TestRootAttacksOnAnExcludedMachine(t *testing.T) {
 			}{"address of every machine", l.bad, func() { l.raw(plain(me, netip.MustParseAddr("10.0.0.255"))) }})
 		}
 		for _, a := range attacks {
-			try := func() uint64 {
-				a.watch.packets(t)
+			try := func() []string {
+				a.watch.packets()
 				a.run()
 				time.Sleep(200 * time.Millisecond)
-				return a.watch.packets(t)
+				return a.watch.packets()
 			}
 			l.wallOff()
 			control := try()
 			l.wallOn()
 			got := try()
-			if got > 0 {
-				t.Errorf("%s, %s: %d packets got through", family(v6), a.name, got)
+			if len(got) > 0 {
+				t.Errorf("%s, %s: got through: %q", family(v6), a.name, got)
 			}
-			if control == 0 {
+			if len(control) == 0 {
 				t.Errorf("%s, %s: nothing arrives without the firewall either, so this proves nothing", family(v6), a.name)
 			}
-			t.Logf("%s, %s: %d through, %d without the firewall", family(v6), a.name, got, control)
+			t.Logf("%s, %s: %d through, %d without the firewall", family(v6), a.name, len(got), len(control))
 		}
 	}
 }
@@ -445,15 +510,15 @@ func TestRootNoGapWhileRulesChange(t *testing.T) {
 			batch[i] = one
 		}
 		l.wallOff()
-		l.bad.packets(t)
+		l.bad.packets()
 		l.raw(batch)
 		time.Sleep(200 * time.Millisecond)
-		if l.bad.packets(t) == 0 {
+		if len(l.bad.packets()) == 0 {
 			t.Fatalf("%s: the flood does not arrive without the firewall, so this proves nothing", family(v6))
 		}
 		l.wallOn()
 		time.Sleep(200 * time.Millisecond)
-		l.bad.packets(t)
+		l.bad.packets()
 		var stop atomic.Bool
 		sent := make(chan int)
 		go func() {
@@ -477,8 +542,8 @@ func TestRootNoGapWhileRulesChange(t *testing.T) {
 		n := <-sent
 		must(t, err)
 		time.Sleep(200 * time.Millisecond)
-		if got := l.bad.packets(t); got > 0 {
-			t.Errorf("%s: %d of %d packets got through during %d changes", family(v6), got, n, changes)
+		if got := l.bad.packets(); len(got) > 0 {
+			t.Errorf("%s: %d of %d packets got through during %d changes, such as %s", family(v6), len(got), n, changes, got[0])
 		}
 		t.Logf("%s: %d packets sent during %d changes", family(v6), n, changes)
 	}
@@ -492,10 +557,10 @@ func TestRootHostFirewallWiped(t *testing.T) {
 	c.FlushRuleset()
 	must(t, c.Flush())
 	for _, v6 := range l.v6 {
-		l.bad.packets(t)
+		l.bad.packets()
 		l.reaches(l.bad.addrs[v6], 80)
-		if got := l.bad.packets(t); got > 0 {
-			t.Errorf("%s: %d packets got through", family(v6), got)
+		if got := l.bad.packets(); len(got) > 0 {
+			t.Errorf("%s: got through: %q", family(v6), got)
 		}
 	}
 }

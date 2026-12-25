@@ -118,7 +118,7 @@ func (g *Gateway) load() error {
 			own = append(own, ip.Unmap())
 		}
 	}
-	return loadRouter(g.router, g.allowed, own, g.actions, g.site)
+	return loadRouter(g.router, g.allowed, own, g.actions)
 }
 
 var errClosed = errors.New("the gateway is closed")
