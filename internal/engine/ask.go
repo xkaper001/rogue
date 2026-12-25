@@ -106,7 +106,7 @@ func (e *Engine) check(ctx context.Context, ask Ask) (checked, error) {
 	if err != nil {
 		return out, err
 	}
-	lookups, fresh := lookUp(ctx, e.opts.Resolver, rev.Entries, last, hosts)
+	lookups, fresh := lookUp(ctx, e.resolver(), rev.Entries, last, hosts)
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
@@ -118,6 +118,7 @@ func (e *Engine) check(ctx context.Context, ask Ask) (checked, error) {
 	sc := scope.Context{Entries: rev.Entries, Lookups: lookups, ToolsHost: e.hostAddresses()}
 
 	out.allow.Scope = sc.Gateway()
+	out.allow.Scope.OnlyVPN = e.onlyVPN()
 
 	r := action.Request{Gateway: out.enforced, Actor: ask.Actor, Mode: ask.Mode, Kind: ask.Kind, Resolved: map[string][]netip.Addr{}}
 	limit := ask.TimeLimit
@@ -189,6 +190,9 @@ func (e *Engine) check(ctx context.Context, ask Ask) (checked, error) {
 	}
 	if err := e.answers(ctx, &r, now); err != nil {
 		return out, err
+	}
+	if e.vpnHolds() {
+		out.Warnings = append(out.Warnings, "the VPN is not connected, so this waits until it is")
 	}
 	d := action.Decide(r)
 	allowed, err := e.Unprotected(ctx)

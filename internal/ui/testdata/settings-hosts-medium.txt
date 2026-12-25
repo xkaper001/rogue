@@ -15,9 +15,9 @@
                                                  │  SHA256:7hQ2mZbXw1nTq0Vt5sLkE8rYpGd3uJcFo6iNaBv
                                                  │  X9kT
                                                  │
-                                                 │  Your case and your keys are never sent there.
-                                                 │  Results are removed from it once they are
-                                                 │  copied here.
+                                                 │  Your case and your AI key are never sent
+                                                 │  there. Results are removed from it once they
+                                                 │  are copied here.
                                                  │
                                                  │
                                                  │

@@ -24,7 +24,7 @@ import (
 func (e *Engine) startNext() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.closed || e.cutOff() {
+	if e.closed || e.cutOff() || e.vpnHolds() {
 		return
 	}
 	busy, rate := 0, 0
@@ -119,6 +119,12 @@ func (e *Engine) run(ctx context.Context, j *job) {
 	if remote, ok := r.(RemoteRunner); ok && !remote.Up() {
 		end(casefile.StateRefused, "there is no connection to "+e.remote.Name+" just now, and nothing new starts there without one")
 		return
+	}
+	if e.vpnHolds() { // it may be coming back with a new runner
+		if err := e.awaitVPN(ctx); err != nil {
+			stopped(err)
+			return
+		}
 	}
 	hider := redact.NewHider(values)
 	out, err := newCollector(e, j.id, hider)
@@ -249,6 +255,8 @@ func (e *Engine) collect(ctx context.Context, j *job, r Runner, out *collector, 
 		end(casefile.StateFailed, err.Error())
 	case result.Reason == runner.NoGateway:
 		end(casefile.StateFailed, "the gateway stopped working, so this was stopped. What arrived is saved, marked incomplete")
+	case result.Reason == runner.NoVPN:
+		end(casefile.StateFailed, "the VPN dropped, so this was stopped. What arrived is saved, marked incomplete")
 	case result.Reason == runner.TimedOut:
 		end(casefile.StateFailed, "the time limit was reached. What arrived is saved, marked incomplete")
 	case result.Reason == runner.TooMuch:

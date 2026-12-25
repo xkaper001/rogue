@@ -39,6 +39,7 @@ type host struct {
 	starter int
 	links   []*link
 	hold    bool // tools go on until finish
+	vpn     madeUpVPN
 }
 
 func newHost() *host {
@@ -101,7 +102,7 @@ func (h *host) stop() {
 
 func (h *host) remote() *Remote {
 	connect := func(changed func(bool)) *link {
-		l := &link{h: h, changed: changed, up: true, gone: make(chan struct{}), left: make(chan struct{})}
+		l := &link{madeUpVPN: &h.vpn, h: h, changed: changed, up: true, gone: make(chan struct{}), left: make(chan struct{})}
 		h.links = append(h.links, l)
 		return l
 	}
@@ -127,6 +128,7 @@ func (h *host) remote() *Remote {
 
 // link is one connection to it.
 type link struct {
+	*madeUpVPN
 	h       *host
 	changed func(bool)
 	mu      sync.Mutex

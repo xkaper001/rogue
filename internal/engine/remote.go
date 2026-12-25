@@ -34,6 +34,7 @@ type Remote struct {
 // RemoteRunner is a Runner that can be away for a while.
 type RemoteRunner interface {
 	Runner
+	VPNRunner
 	Up() bool
 	// Trouble says why there is no connection.
 	Trouble() error
@@ -67,7 +68,7 @@ func (e *Engine) HostQuestion(ctx context.Context) (string, error) {
 	if err != nil && !errors.Is(err, casefile.ErrNoScope) {
 		return "", err
 	}
-	text := "Your commands and what they print pass through " + e.remote.Name + ", and stay there until they are copied here. The case and your keys are never sent."
+	text := "Your commands and what they print pass through " + e.remote.Name + ", and stay there until they are copied here. The case and your AI key are never sent."
 	if rev.Terms.Permission == scope.Client {
 		text += " This is client work: the client may need to agree to that."
 	}
@@ -262,6 +263,7 @@ func (e *Engine) take(r Runner) error {
 	}
 	e.gate.Unlock()
 	e.runner = r
+	e.watchVPN(r)
 	if on, why := r.Gateway(); !on {
 		e.setGateway(why)
 	} else if !e.opts.NoGateway {
