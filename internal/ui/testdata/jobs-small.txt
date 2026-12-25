@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Direct
+────────────────────────────────────────────────────────────
+  Jobs                                0 running, 0 waiting
+────────────────────────────────────────────────────────────
+
+  › ! Find live hosts on 10.0.0.0/24             cancelled
+
+
+
+
+
+
+
+
+
+
+
+  ! Find live hosts on 10.0.0.0/24 cancelled: the operator
+    stopped it
+  ↑↓ choose               ^K search   ? explain   esc back

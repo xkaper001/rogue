@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Direct
+─╭────────────────────────────────────────────────────────╮─
+ │  Run a command                                         │
+ │                                                        │
+ │  ╭──────────────────────────────────────────────────╮  │
+ │  │ curl http://10.0.0.10/                           │  │
+ │  ╰──────────────────────────────────────────────────╯  │
+ │  ────────────────────────────────────────────────────  │
+ │  curl http://10.0.0.10/                                │
+ │                                                        │
+ │  Blocked: 10.0.0.10 is excluded. Nothing was sent.     │
+ │  Exclusions apply to you as well as the agent.         │
+ │  Reaches       10.0.0.10 refused                       │
+ │  Runs on       this computer, not enforced             │
+ │  Time          stopped after 10m 00s                   │
+ │  ────────────────────────────────────────────────────  │
+ │  ^O open scope                              esc close  │
+ ╰────────────────────────────────────────────────────────╯
+────────────────────────────────────────────────────────────
+  enter open   r run                 ^K search   ? explain

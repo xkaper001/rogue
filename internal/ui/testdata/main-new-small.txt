@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Direct
+────────────────────────────────────────────────────────────
+
+  Targets
+ › ● 10.0.0.0/24
+   ● app.acme.test
+   × 10.0.0.10                                     excluded
+
+  Case
+   Findings                                               0
+   Evidence                                               0
+   Scope
+   Jobs
+
+
+
+
+
+────────────────────────────────────────────────────────────
+  enter open   r run                 ^K search   ? explain

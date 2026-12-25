@@ -96,6 +96,7 @@ var (
 	portsField = func(n string) Field { return Field{Name: "ports", Label: "How many ports?", Default: n, Most: 65535} }
 	speedField = Field{Name: "speed", Label: "Most requests a second", Default: strconv.Itoa(hostRate), Most: hostRate}
 	whereField = func(label string) Field { return Field{Name: "target", Label: label} }
+	leaveField = Field{Name: "without", Label: "Leave out", Default: nothing}
 	urlField   = Field{Name: "url", Label: "Web address"}
 )
 
@@ -103,9 +104,9 @@ var builtins map[Kind]builtin
 
 func init() {
 	builtins = map[Kind]builtin{
-		FindHosts:   {"Find live hosts", "nmap", 10 * time.Minute, []Field{whereField("Address or range")}, findHosts},
+		FindHosts:   {"Find live hosts", "nmap", 10 * time.Minute, []Field{whereField("Address or range"), leaveField}, findHosts},
 		DNSLookup:   {"DNS lookup", "dig", time.Minute, []Field{{Name: "name", Label: "Name"}, {Name: "type", Label: "Record type", Default: "A", Choices: []string{"A", "AAAA", "CNAME", "MX", "NS", "TXT", "SOA", "SRV", "CAA"}}}, dnsLookup},
-		ServiceScan: {"Service scan", "nmap", 30 * time.Minute, []Field{whereField("Address or range"), portsField("1000")}, serviceScan},
+		ServiceScan: {"Service scan", "nmap", 30 * time.Minute, []Field{whereField("Address or range"), portsField("1000"), leaveField}, serviceScan},
 		FullPortScan: {"Full port scan", "nmap", 4 * time.Hour, []Field{whereField("Address")}, func(p *Plan, s Setup) error {
 			return portScan(p, s, 1, 65535, "-p", "1-65535")
 		}},
@@ -243,8 +244,45 @@ func hosts(p *Plan, s Setup, most uint64) (words []string, count uint64, err err
 	return words, uint64(len(words)), nil
 }
 
+// nothing is what a scan leaves out unless the operator says so.
+const nothing = "nothing"
+
+// leaveOut makes nmap skip addresses. It takes only spellings that nmap reads
+// the way Rogue does, because nmap ignores the rest.
+func leaveOut(p *Plan) (args []string, err error) {
+	text := p.Fields["without"]
+	if text == "" || text == nothing {
+		return nil, nil
+	}
+	var words []string
+	for item := range strings.SplitSeq(text, ",") {
+		item = strings.TrimSpace(item)
+		r := scope.Range{}
+		if a, err := netip.ParseAddr(item); err == nil && !a.Is4In6() && a.Zone() == "" {
+			r = scope.Single(a)
+		} else if n, err := netip.ParsePrefix(item); err == nil && !n.Addr().Is4In6() && n == n.Masked() {
+			if r, err = scope.ParseCIDR(item); err != nil {
+				return nil, err
+			}
+		} else {
+			return nil, fmt.Errorf("%q cannot be left out. Write addresses or ranges such as 10.0.0.8/29, with commas between them", item)
+		}
+		p.Targets[0].Except = append(p.Targets[0].Except, r)
+		words = append(words, item)
+	}
+	if at := p.Targets[0].Addrs; at != nil && at.Within(p.Targets[0].Except) {
+		return nil, errors.New("this leaves out everything")
+	}
+	p.Fields["without"] = strings.Join(words, ",")
+	return []string{"--exclude", p.Fields["without"]}, nil
+}
+
 func nmap(p *Plan, s Setup, most uint64, perHost int, args ...string) error {
 	words, count, err := hosts(p, s, most)
+	if err != nil {
+		return err
+	}
+	without, err := leaveOut(p)
 	if err != nil {
 		return err
 	}
@@ -273,7 +311,7 @@ func nmap(p *Plan, s Setup, most uint64, perHost int, args ...string) error {
 	}
 	p.Rate = int(min(count*hostRate, maxRate))
 	argv = append(argv, "--max-rate", strconv.Itoa(p.Rate))
-	p.Argv = slices.Concat(argv, args, []string{"-oX", "-"}, words)
+	p.Argv = slices.Concat(argv, args, without, []string{"-oX", "-"}, words)
 	// Counted twice, because nmap asks again when nothing answers.
 	p.Estimate = time.Duration(float64(count) * float64(perHost) * 2 / float64(p.Rate) * float64(time.Second))
 	return nil

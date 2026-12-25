@@ -1,0 +1,20 @@
+  💀 ROGUE                                  4 of 6 Targets
+────────────────────────────────────────────────────────────
+  What may you test?
+  Add one at a time. Everything else needs your approval.
+
+     10.0.0.0/24                            256 addresses
+     app.acme.test                           whole server
+
+  ╭──────────────────────────────────────────────────────╮
+  │ 10.0.0.0/24                                          │
+  ╰──────────────────────────────────────────────────────╯
+
+  An address, a range or a name. Each one is saved when
+  you add it.
+
+  ✓ Saved. You can leave and finish later.
+
+
+────────────────────────────────────────────────────────────
+  enter add   tab done   ↑ edit or remove         esc back

@@ -638,3 +638,115 @@ func TestManyPasswordsNeedTheirOwnYes(t *testing.T) {
 	p := w.propose(t, command("hydra -l admin -p {{cred:x}} 10.0.0.5 ssh"), action.Run) // one login
 	w.ends(t, p.ID, casefile.StateFailed)                                               // there is no such credential
 }
+
+func TestWhatWasShownIsWhatRuns(t *testing.T) {
+	w := newWorld(t)
+	changed := errors.New("changed")
+	ask := builtin(action.ServiceScan, "target", "10.0.0.5")
+	var seen string
+	ask.Agree = func(p Proposal) error { seen = p.Command; return changed }
+	if _, err := w.Propose(ctx, ask); !errors.Is(err, changed) || !strings.Contains(seen, "10.0.0.5") {
+		t.Fatalf("%v, %q", err, seen)
+	}
+	if a, err := w.c.LastActions(ctx, 1); err != nil || len(a) != 0 || len(w.run.started()) != 0 {
+		t.Errorf("something was saved or started: %+v, %v", a, err)
+	}
+	ask.Agree = func(Proposal) error { return nil }
+	w.ends(t, w.propose(t, ask, action.Run).ID, casefile.StateDone)
+}
+
+func TestImportLeavesExcludedHostsOut(t *testing.T) {
+	w := newWorld(t)
+	file := filepath.Join(t.TempDir(), "scan.xml")
+	text := strings.ReplaceAll(scanXML, "10.0.0.5", "10.0.0.10")
+	if err := os.WriteFile(file, []byte(text), 0o600); err != nil || text == scanXML {
+		t.Fatal(err)
+	}
+	look, err := w.LookAt(ctx, file)
+	if err != nil || look.Evidence != "" || !slices.Equal(look.Excluded, []string{"10.0.0.10"}) || len(look.Facts.Services) != 0 {
+		t.Fatalf("%+v, %v", look, err)
+	}
+	if _, err := w.c.Evidence(ctx, 1); err == nil {
+		t.Error("looking at a file saved it")
+	}
+	if _, err := w.Import(ctx, file); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := w.c.Services(ctx); len(s) != 0 {
+		t.Errorf("%+v", s)
+	}
+	if hits, _ := w.c.Search(ctx, "10.0.0.10"); len(hits) != 0 {
+		t.Errorf("search finds an excluded host: %+v", hits)
+	}
+	got, err := w.Content(ctx, 1)
+	if err != nil || !strings.Contains(got.Text, "10.0.0.10") || got.Facts == nil {
+		t.Errorf("the original must stay whole: %v", err)
+	}
+}
+
+func TestContentHidesCredentials(t *testing.T) {
+	w := newWorld(t)
+	if err := w.AddKeychainCredential(ctx, "web", "hunter2-long"); err != nil {
+		t.Fatal(err)
+	}
+	w.run.do = func(_ context.Context, _ string, out io.Writer) (runner.End, error) {
+		_, _ = io.WriteString(out, "the password is hunter2-long")
+		return ended(runner.Exited, 0)
+	}
+	w.ends(t, w.propose(t, command("nmap 10.0.0.5"), action.Run).ID, casefile.StateDone)
+	got, err := w.Content(ctx, 1)
+	if err != nil || !got.Hidden || strings.Contains(got.Text, "hunter2") || got.Facts != nil {
+		t.Errorf("%+v, %v", got, err)
+	}
+}
+
+func TestReady(t *testing.T) {
+	w := newWorld(t)
+	if w.Ready() {
+		t.Error("ready before the runner started")
+	}
+	if missing, err := w.Missing(ctx); err != nil || missing[action.ServiceScan] != "" || missing[action.KnownIssues] == "" {
+		t.Error(missing, err)
+	}
+	if err := w.Prepare(ctx); err != nil || !w.Ready() {
+		t.Error(err)
+	}
+	if missing, err := w.Missing(ctx); err != nil || !strings.Contains(missing[action.WebFingerprint], "whatweb") {
+		t.Error(missing, err)
+	}
+	close(w.run.gone)
+	if w.Ready() {
+		t.Error("ready although the runner is gone")
+	}
+}
+
+// A refused scan comes with a way to run it without the excluded part, if there
+// is one. It is checked like any other request.
+func TestInstead(t *testing.T) {
+	w := newWorld(t, "10.0.0.0/24", "!10.0.0.10")
+	for _, c := range []struct {
+		target string
+		want   bool
+	}{{"10.0.0.0/24", true}, {"10.0.0.10", false}, {"10.0.0.0/23", false}, {"10.0.0.5", false}} {
+		p, err := w.Preview(ctx, builtin(action.FindHosts, "target", c.target))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (p.Instead != nil) != c.want {
+			t.Errorf("%s: %s, instead %v", c.target, p.Answer, p.Instead)
+		}
+		if p.Instead == nil {
+			continue
+		}
+		if p.Answer != action.Refuse {
+			t.Errorf("%s: %s", c.target, p.Answer)
+		}
+		other, err := w.Preview(ctx, *p.Instead)
+		if err != nil || other.Answer != action.Run || !strings.Contains(other.Command, "--exclude 10.0.0.10") {
+			t.Errorf("%s: %s %s %v", c.target, other.Command, other.Answer, err)
+		}
+	}
+	if n := len(w.run.started()); n != 0 {
+		t.Errorf("%d tools ran", n)
+	}
+}

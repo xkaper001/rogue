@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external                                  ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                      │
+  Targets             │  10.0.0.0/24 in scope
+ › ● 10.0.0.0/24      │
+   ● app.acme.test    │  No hosts found yet
+   ×╭──────────────────────────────────────────────────────────────────────────────────────────╮
+    │  Run a command                                                                           │
+  Ca│            ╭────────────────────────────────────────────────────────────────╮            │
+   F│  ╭─────────│  This may lock accounts. Does the client allow it?             │─────────╮  │
+   E│  │ hydra -l│  Too many wrong passwords can lock people out of their         │         │  │
+   S│  ╰─────────│  accounts.                                                     │─────────╯  │
+   J│  ──────────│                                                                │──────────  │
+    │  hydra -l a│   No     Yes, the client allows it                             │            │
+    │            │                                                                │            │
+    │  Reaches   │  y yes   n no   ←→ choose                           esc close  │            │
+    │  Runs on   ╰────────────────────────────────────────────────────────────────╯            │
+    │  Time          stopped after 10m 00s                                                     │
+    │  ──────────────────────────────────────────────────────────────────────────────────────  │
+    │  enter run                                                                    esc close  │
+    ╰──────────────────────────────────────────────────────────────────────────────────────────╯
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  r run   f new finding   tab next pane   enter open   i import   / filter   ^K search   ? explain

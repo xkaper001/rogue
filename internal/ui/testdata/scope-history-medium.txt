@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external                                  ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Scope   Current   History                                                   Version 2   any time
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  Version 2                                                               by you, 1 Jan 2000 10:24
+    added 10.0.0.7 (never touch)
+
+  Version 1                                                               by you, 1 Jan 2000 10:24
+    added 10.0.0.0/24
+    added app.acme.test
+    added 10.0.0.10 (never touch)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ✓ 10.0.0.7 is excluded. If that machine has other addresses, add them too.
+  ↑↓ scroll   tab current                                                     ^K search   esc back

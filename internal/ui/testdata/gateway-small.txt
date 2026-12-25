@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Direct
+────────────────────────────────────────────────────────────
+
+  Targets
+ ╭────────────────────────────────────────────────────────╮
+ │  Run tools in this workspace without the gateway?      │
+ │  The gateway that blocks everything outside your       │
+ │  scope is not built yet. Until then Rogue only checks  │
+ │  commands before they run, and it can misread one.     │
+ │                                                        │
+ │   No     Yes, run them                                 │
+ │                                                        │
+ │  y yes   n no   ←→ choose                   esc close  │
+ ╰────────────────────────────────────────────────────────╯
+
+
+
+
+────────────────────────────────────────────────────────────
+  enter open   r run                 ^K search   ? explain

@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external                                  ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────
+    ╭──────────────────────────────────────────────────────────────────────────────────────────╮
+  Ta│  Run on 10.0.0.0/24                                                                      │
+ › ●│                                                                                          │
+   ●│   › Find live hosts                                                             active   │
+   ×│     Finds which addresses answer                                                         │
+    │     Service scan                                                                active   │
+  Ca│     Write my own command                                                                 │
+   F│  ──────────────────────────────────────────────────────────────────────────────────────  │
+   E│  nmap -n --privileged --max-rate 300 -sn -oX - 10.0.0.0/24                               │
+   S│                                                                                          │
+   J│  Blocked: 10.0.0.0-10.0.0.255 includes 10.0.0.10, and 10.0.0.10 is excluded. Nothing     │
+    │  was sent.                                                                               │
+    │                                                                                          │
+    │  Run this instead                                                                        │
+    │  nmap -n --privileged --max-rate 300 -sn --exclude 10.0.0.10 -oX - 10.0.0.0/24           │
+    │  The same scan without the excluded part                                                 │
+    │                                                                                          │
+    │  Reaches       10.0.0.0/24 refused                                                       │
+    │  Runs on       this computer, not enforced                                               │
+    │  Time          about 7s, stopped after 10m 00s                                           │
+    │  ──────────────────────────────────────────────────────────────────────────────────────  │
+    │  enter show this instead   e edit command   o options   ↑↓ choose             esc close  │
+    ╰──────────────────────────────────────────────────────────────────────────────────────────╯
+                      │
+                      │
+                      │
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  r run   f new finding   tab next pane   enter open   i import   / filter   ^K search   ? explain

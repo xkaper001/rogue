@@ -6,15 +6,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/zalando/go-keyring"
 
+	link "github.com/xkaper001/rogue/internal/app"
 	"github.com/xkaper001/rogue/internal/engine"
 	"github.com/xkaper001/rogue/internal/runner"
 	"github.com/xkaper001/rogue/internal/scope"
@@ -69,6 +72,7 @@ type shell struct {
 
 func newShell(t *testing.T) *shell {
 	t.Setenv("ROGUE_WORKSPACES", t.TempDir())
+	t.Setenv("ROGUE_HOME", t.TempDir())
 	return &shell{t: t, runner: &fakeRunner{}, ctx: context.Background()}
 }
 
@@ -124,7 +128,7 @@ func TestNewAsksOneQuestionAtATime(t *testing.T) {
 		"bad name", "acme", "Check the systems", "9", "3", "ACME-1", "soon", "2030-01-15", "22:00-06:00",
 		"010.0.0.1", "10.0.0.0/24", "app.acme.test", "n", "y", "", "10.0.0.10", "", "y",
 	}, "new")
-	has(t, out, "A client asked me to", "ACME-1", "until the end of 15 Jan 2030", "22:00 to 06:00", "app.acme.test (website only)", "Never touch  10.0.0.10", "Created")
+	has(t, out, "A client asked me to", "ACME-1", "until 15 Jan 2030, 22:00 to 06:00", "22:00 to 06:00", "app.acme.test (website only)", "Never touch  10.0.0.10", "Created")
 	out, _ = s.must(nil, "open", "acme", "--json")
 	var o Overview
 	if err := json.Unmarshal([]byte(out), &o); err != nil || o.Goal != "Check the systems" || o.Enforced || len(o.Scope) != 3 || len(o.Scope[1].Confirmed) != 1 {
@@ -213,14 +217,14 @@ func TestTargetsCannotControlTheTerminal(t *testing.T) {
 		t.Errorf("%q", out)
 	}
 	var b bytes.Buffer
-	w := screen{w: &b}
+	w := link.Screen{W: &b}
 	for _, c := range []byte("é\x1b€") { // one byte at a time
-		w.add(string([]byte{c}))
+		w.Add(string([]byte{c}))
 	}
 	if b.String() != "é€" {
 		t.Errorf("%q", b.String())
 	}
-	if got := escape("nmap\u202e x\x1b\n"); got != `nmap\u202e x\u001b\n` {
+	if got := link.Escape("nmap\u202e x\x1b\n"); got != `nmap\u202e x\u001b\n` {
 		t.Errorf("%q", got)
 	}
 }
@@ -304,6 +308,28 @@ func TestLockWarning(t *testing.T) {
 		_, errs, err := s.rogue(c.answers, "run", "acme", "command", c.command)
 		if ran := len(s.runner.starts) > before; ran != c.runs || strings.Contains(errs, warning) != c.warn {
 			t.Errorf("%s %q: ran %v, %v\n%s", c.command, c.answers, ran, err, errs)
+		}
+	}
+}
+
+// A tool prints while Rogue writes its own lines, often to one terminal.
+func TestOutputTakesTurns(t *testing.T) {
+	var both bytes.Buffer
+	a := &app{out: &both, err: &both}
+	a.command()
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			for range 200 {
+				a.say("from Rogue")
+				_, _ = fmt.Fprintln(a.out, "from a tool")
+			}
+		})
+	}
+	wg.Wait()
+	for line := range strings.Lines(both.String()) {
+		if line != "from Rogue\n" && line != "from a tool\n" {
+			t.Fatalf("mixed up: %q", line)
 		}
 	}
 }

@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external                                  ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Findings   Board   Discarded                                              1 finding, 1 to review
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                           │
+  › F-001 Admin page can be reached                  high  │  F-001                 written by you
+    10.0.0.5:8080  needs review                            │  Admin page can be reached
+                                                           │
+                                                           │  Severity      high
+                                                           │  State         needs review
+                                                           │  Where         10.0.0.5:8080
+                                                           │  Evidence      E-002
+                                                           │  ────────────────────────────────────
+                                                           │  What it means
+                                                           │  The admin page opens from outside.
+                                                           │  ────────────────────────────────────
+                                                           │  History
+                                                           │  10:24  written, by you
+                                                           │
+                                                           │
+                                                           │
+                                                           │
+                                                           │
+                                                           │
+                                                           │
+                                                           │  ────────────────────────────────────
+                                                           │  Does the evidence support this?
+                                                           │   Enter  Yes, confirm it
+  ✓ F-001 is saved. Confirm it when you’re sure.
+  enter confirm   e edit   x discard   s severity   o evidence    ^K search   ? explain   esc back

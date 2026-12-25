@@ -91,5 +91,11 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 85 | `rogue new --without-gateway` answers the question from row 84 in advance | Scripts have no terminal to ask in. The operator still types it, and it is logged |
 | 86 | Before a command the operator types that may try many passwords, Rogue asks "This may lock accounts. Does the client allow it?" and waits for a yes. A single login does not ask | Locked accounts hurt the client, and are easy to cause by accident |
 | 87 | The Autonomous brief words the choice as "Password guessing: allowed if the agent finds it useful", off by default | It says who decides when to guess, so the operator knows what they are allowing |
+| 88 | The lock warning from row 86 also covers one login sent to more than one machine | Machines often share accounts, so one wrong password on a range can lock an account for everyone |
+| 89 | Until the gateway exists, the "Never touch" page says "Rogue refuses any command it sees would touch these." Phase 4 brings back "These are always blocked, for you and for the agent." | Nothing on the network blocks a tool that goes astray before phase 4, and the screens must not promise it |
+| 90 | Allowing an address that a name led to covers only that website. If the address is private, the address itself is added to the scope, and the screen says that this allows the whole machine | A name never allows a private address, so the website alone could not be tested |
+| 91 | Archiving hides a workspace on Home. It moves and deletes nothing | Hiding is easy to undo |
+| 92 | A refused scan of a range with an exclusion in it comes with the same scan without the excluded part, using nmap's own `--exclude`. The refusal itself stays | Most client ranges hold something off limits, and refusing alone would leave the operator to write the command by hand |
+| 93 | A command that does not fit in the window scrolls, and Enter shows the rest of it before it can run | In a small window a warning could otherwise stay out of sight |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

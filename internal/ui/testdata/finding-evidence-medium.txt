@@ -1,0 +1,30 @@
+  💀 ROGUE                              ✓ Title  ✓ What you saw  ✓ Severity  4 Evidence  5 Review
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+            What shows it?
+            Choose at least one saved result.
+
+             › [x] E-002 Service scan                                             10:24
+                   10.0.0.5
+
+               [ ] E-001 Find live hosts                                          10:24
+                   10.0.0.0/24
+
+            ✓ Saved. You can leave and finish later.
+
+
+
+
+
+
+
+
+
+
+  ✓ Service scan on 10.0.0.5 is done.
+  space on or off   enter save and continue   ↑↓ choose                       ? explain   esc back

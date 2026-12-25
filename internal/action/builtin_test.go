@@ -233,3 +233,41 @@ func TestScannerReadsTheRestOfKnownIssues(t *testing.T) {
 		t.Errorf("%s %v", r.Verdict, r.Reasons)
 	}
 }
+
+// A scan of a range with an exclusion in it is refused. The operator may choose
+// the same scan with the excluded part left out, and the scanner must agree
+// that it stays away.
+func TestScanWithoutTheExcludedPart(t *testing.T) {
+	setup := testSetup(t, "10.0.0.0/16", "!10.0.0.10", "!10.0.0.64/29", "!srv.acme.test", "2001:db8::/64")
+	setup.Scope.Lookups["srv.acme.test"] = scope.Lookup{Addrs: []netip.Addr{netip.MustParseAddr("10.0.0.99")}}
+	all := setup.Scope.LeaveOut(scope.Range{First: netip.MustParseAddr("10.0.0.0"), Last: netip.MustParseAddr("10.0.0.255")})
+	if want := []string{"10.0.0.10", "10.0.0.64/29", "10.0.0.99"}; !slices.Equal(all, want) {
+		t.Fatalf("%q, want %q", all, want)
+	}
+	if none := setup.Scope.LeaveOut(scope.Range{First: netip.MustParseAddr("10.0.1.0"), Last: netip.MustParseAddr("10.0.1.255")}); len(none) != 0 {
+		t.Errorf("%q", none)
+	}
+	for _, kind := range []Kind{FindHosts, ServiceScan} {
+		for without, want := range map[string]scope.Verdict{
+			"": scope.Refused, "nothing": scope.Refused, strings.Join(all, ","): scope.InScope, "10.0.0.10, 10.0.0.64/29 , 10.0.0.99": scope.InScope,
+			"10.0.0.10,10.0.0.99": scope.Refused, "10.0.0.10,10.0.0.64/30,10.0.0.99": scope.Refused, "10.0.0.11": scope.Refused,
+		} {
+			p, err := Build(kind, map[string]string{"target": "10.0.0.0/24", "without": without}, setup)
+			if err != nil {
+				t.Errorf("%s without %q: %v", kind, without, err)
+				continue
+			}
+			built := setup.Scope.Check(p.Targets[0]).Verdict
+			r := cmdscan.Scan(p.Command(), cmdscan.Env{Scope: setup.Scope, ReadFile: setup.ReadFile})
+			if built != want || r.Verdict != want {
+				t.Errorf("%s without %q: built %s, scanned %s %v, want %s\n%s", kind, without, built, r.Verdict, r.Reasons, want, p.Command())
+			}
+		}
+		// Only spellings that nmap reads the same way. It ignores the others.
+		for _, bad := range []string{"10.10", "0x0a00000a", "::ffff:10.0.0.10", "fe80::1%eth0", "10.0.0.10,", ",", "-iR 5", "10.0.0.10 10.0.0.99", "srv.acme.test", "10.0.0.8-15", "10.0.0.65/29"} {
+			if p, err := Build(kind, map[string]string{"target": "10.0.0.0/24", "without": bad}, setup); err == nil {
+				t.Errorf("%s accepts leaving out %q: %s", kind, bad, p.Command())
+			}
+		}
+	}
+}

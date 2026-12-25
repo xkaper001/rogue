@@ -44,7 +44,10 @@ func Launch(ctx context.Context) (*Client, error) {
 		return nil, err
 	}
 	cmd := exec.Command("sudo", "-p", "Rogue starts each tool as its own user, which needs your password: ", "--", self, "runner")
-	cmd.Stderr = os.Stderr
+	// Only until it runs: later messages would land in the middle of the screens.
+	early := &earlyOutput{w: os.Stderr}
+	defer early.stop()
+	cmd.Stderr = early
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -64,6 +67,27 @@ func Launch(ctx context.Context) (*Client, error) {
 		return nil, fmt.Errorf("the runner did not start, so no tool can run: %w", err)
 	}
 	return c, nil
+}
+
+// earlyOutput passes text on until it is told to stop.
+type earlyOutput struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (e *earlyOutput) Write(p []byte) (int, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.w != nil {
+		return e.w.Write(p)
+	}
+	return len(p), nil
+}
+
+func (e *earlyOutput) stop() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.w = nil
 }
 
 // WithoutPassword reports whether this user may use sudo without a password.

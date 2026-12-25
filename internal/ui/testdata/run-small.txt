@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Direct
+─╭────────────────────────────────────────────────────────╮─
+ │  Run on 10.0.0.0/24                                    │
+ │                                                        │
+ │   › Find live hosts                           active   │
+ │     1 of 3                                             │
+ │  ────────────────────────────────────────────────────  │
+ │  nmap -n --privileged --max-rate 300 -sn --exclude     │
+ │  10.0.0.10 -oX - 10.0.0.0/24                           │
+ │                                                        │
+ │  Reaches       10.0.0.0/24 in scope                    │
+ │  Runs on       this computer, not enforced             │
+ │  Time          about 7s, stopped after 10m 00s         │
+ │  Not tested    10.0.0.0, 10.0.0.255                    │
+ │  ────────────────────────────────────────────────────  │
+ │  enter run   e edit command   o options     esc close  │
+ ╰────────────────────────────────────────────────────────╯
+
+────────────────────────────────────────────────────────────
+  enter open   r run                 ^K search   ? explain

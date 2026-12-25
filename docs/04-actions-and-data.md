@@ -31,14 +31,14 @@ Who is asked before an action runs is defined in [Safety](02-safety.md#who-gets-
   evidence/  reports/  exports/
 ```
 
-- User-level files stay in `~/.rogue` (`ROGUE_HOME`). Workspaces default to `~/Rogue/Workspaces` (`ROGUE_WORKSPACES`).
+- User-level files stay in `~/.rogue` (`ROGUE_HOME`). Workspaces default to `~/Rogue/Workspaces` (`ROGUE_WORKSPACES`). `~/.rogue` also holds `drafts/`, for workspaces that are not finished, and `recent.json`, which is what Home shows without opening each case.
 - See the record list below. The exact tables are in [Database](11-database.md).
 - Use numbered migrations in transactions. Back up `case.sqlite` before migrating it. Use one database per workspace, SQLite full-text search for `Ctrl+K`, and keep large output as files.
 - Keep readable IDs: `T-001`, `E-001`, `F-001`, `R-001`. Create them safely when several actions finish together.
 - Private files use mode 600. Write JSON atomically.
 - Rogue does not encrypt cases itself. It relies on disk encryption, checks for it on this computer and on each tools host, which briefly holds tool output, and warns clearly when it is off or cannot be confirmed.
 
-**Imports:** content is sniffed, not trusted by extension. Nmap XML must reject DTDs and external entities. Importing the same file twice for one target adds nothing. Imports are all-or-nothing. Rogue imports nmap XML, ffuf and nuclei JSON, and gobuster text.
+**Imports:** content is sniffed, not trusted by extension. Nmap XML must reject DTDs and external entities. Importing the same file twice for one target adds nothing. Imports are all-or-nothing. What a file says about an excluded host stays in the original only. Rogue imports nmap XML, ffuf and nuclei JSON, and gobuster text.
 
 **Parser limits:** every parser has a size and a time limit. When one is reached, keep the raw evidence, mark the parsing as incomplete and tell the operator. A parser must never crash the engine.
 
@@ -96,6 +96,6 @@ rogue inventory | runner | version
 Add `--json` where output is useful to scripts. If approval is needed and there is no terminal, refuse and do not run.
 
 - `rogue new` asks one question at a time. With `--permission` it asks nothing and takes every answer from flags, for scripts.
-- `rogue open` prints the scope, ports and last actions until the screens exist.
+- `rogue`, `rogue <workspace>` and `rogue open` show the screens. Without a terminal, or with `--json`, the last two print the scope, ports and last actions instead.
 - Built-in actions print what was found. Your own commands print their output, without control characters.
 - Every command that opens a workspace says **not enforced** while there is no gateway.

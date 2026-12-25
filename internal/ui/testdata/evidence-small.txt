@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Direct
+────────────────────────────────────────────────────────────
+  Evidence   Reader   Original                      1 item
+────────────────────────────────────────────────────────────
+
+  E-001 Imported scan                                10:24
+  Added by      you, from a file
+  ────────────────────────────────────────────────────────
+  ›1 10.0.0.5
+   2 Port       State           What runs there
+   3 22/tcp     open            OpenSSH
+   4 8080/tcp   open            Apache Tomcat
+
+
+
+
+  ────────────────────────────────────────────────────────
+  ✓ Original saved and unchanged            lines 1–4 of 4
+  ✓ Imported as E-001.
+  ↑↓ line   / find        ^K search   ? explain   esc back

@@ -1,0 +1,45 @@
+  💀 ROGUE  acme-external                                                                                              ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                              │
+  Targets                     │  10.0.0.0/24 in scope
+ › ● 10.0.0.0/24              │
+   ● app.acme.test            │  No hosts found yet
+   × 10.0.0.10       excluded │  Press r to find which addresses answer.
+                              │
+  Case                        │   ╭──────────────────────────────────────────────────────────────────────────────────────────╮
+   Findings                 0 │   │  Run on 10.0.0.0/24                                                                      │
+   Evidence                 0 │   │                                                                                          │
+   Scope                      │   │   › Find live hosts                                                             active   │
+   Jobs                       │   │     Finds which addresses answer                                                         │
+                              │   │     Service scan                                                                active   │
+                              │   │     Write my own command                                                                 │
+                              │   │  ──────────────────────────────────────────────────────────────────────────────────────  │
+                              │   │  nmap -n --privileged --max-rate 300 -sn -oX - 10.0.0.0/24                               │
+                              │   │                                                                                          │
+                              │   │  Blocked: 10.0.0.0-10.0.0.255 includes 10.0.0.10, and 10.0.0.10 is excluded. Nothing     │
+                              │   │  was sent.                                                                               │
+                              │   │                                                                                          │
+                              │   │  Run this instead                                                                        │
+                              │   │  nmap -n --privileged --max-rate 300 -sn --exclude 10.0.0.10 -oX - 10.0.0.0/24           │
+                              │   │  The same scan without the excluded part                                                 │
+                              │   │                                                                                          │
+                              │   │  Reaches       10.0.0.0/24 refused                                                       │
+                              │   │  Runs on       this computer, not enforced                                               │
+                              │   │  Time          about 7s, stopped after 10m 00s                                           │
+                              │   │  ──────────────────────────────────────────────────────────────────────────────────────  │
+                              │   │  enter show this instead   e edit command   o options   ↑↓ choose             esc close  │
+                              │   ╰──────────────────────────────────────────────────────────────────────────────────────────╯
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  r run   f new finding   tab next pane   enter open   i import   / filter                                                               ^K search   ? explain

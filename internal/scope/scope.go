@@ -117,7 +117,8 @@ func (c Context) Check(t Target) Decision {
 
 type exclusion struct {
 	Range
-	why string
+	name string // how to write it
+	why  string
 }
 
 // exclusions lists every address that must never be reached.
@@ -128,7 +129,7 @@ func (c Context) exclusions() []exclusion {
 			continue
 		}
 		if e.addrs.First.IsValid() {
-			out = append(out, exclusion{e.addrs, e.Value + " is excluded"})
+			out = append(out, exclusion{e.addrs, e.Value, e.Value + " is excluded"})
 			continue
 		}
 		for name, l := range c.Lookups {
@@ -140,7 +141,8 @@ func (c Context) exclusions() []exclusion {
 				why = "a last known address of " + name + " is excluded"
 			}
 			for _, a := range l.Addrs {
-				out = append(out, exclusion{Single(a.Unmap().WithZone("")), why})
+				a = a.Unmap().WithZone("")
+				out = append(out, exclusion{Single(a), a.String(), why})
 			}
 		}
 	}
@@ -150,10 +152,26 @@ func (c Context) exclusions() []exclusion {
 func (c Context) excluded(t Target) (Decision, bool) {
 	for _, x := range c.exclusions() {
 		if t.Addrs.Overlaps(x.Range) && !x.Within(t.Except) {
+			if t.Addrs.String() == x.name {
+				return decide(Refused, "%s", x.why), true
+			}
 			return decide(Refused, "%s includes %s, and %s", t.Addrs, x.Range, x.why), true
 		}
 	}
 	return Decision{}, false
+}
+
+// LeaveOut lists the exclusions a scan of a would touch, written as addresses
+// and CIDR ranges.
+func (c Context) LeaveOut(a Addrs) []string {
+	var out []string
+	for _, x := range c.exclusions() {
+		if a.Overlaps(x.Range) {
+			out = append(out, x.name)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // included returns the ranges allowed as addresses.

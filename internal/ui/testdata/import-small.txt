@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Direct
+────────────────────────────────────────────────────────────
+
+  Targets
+ ╭────────────────────────────────────────────────────────╮
+ │  This looks like an nmap scan. Import it?              │
+ │  Nothing is added until you say so.                    │
+ │  Hosts: 1. Open ports: 2, of which 2 are new.          │
+ │                                                        │
+ │   No     Import                                        │
+ │                                                        │
+ │  y yes   n no   ←→ choose                   esc close  │
+ ╰────────────────────────────────────────────────────────╯
+
+
+
+
+
+────────────────────────────────────────────────────────────
+  enter open   r run                 ^K search   ? explain

@@ -53,7 +53,7 @@ The brief is approved before work starts and saved with the job: goal, scope rev
 - Host not in scope yet: offer to add it as a new scope revision, or approve it once by typing the host name. Log either.
 - Host excluded: refuse and link to the scope editor.
 - Command not fully understood: show what is unclear and ask for confirmation.
-- Command that may try many passwords, such as hydra with a list, an nmap `brute` script or a login inside a loop: ask "This may lock accounts. Does the client allow it?" and wait for a yes, every time, besides any other question. A single login does not ask. When Rogue cannot tell whether it is one or many, it asks.
+- Command that may try many passwords, or one login on many machines, such as hydra with a list, an nmap `brute` script, a login inside a loop or netexec on a range: ask "This may lock accounts. Does the client allow it?" and wait for a yes, every time, besides any other question. A single login on one machine does not ask. When Rogue cannot tell whether it is one or many, it asks.
 
 ## Scope
 
@@ -92,7 +92,7 @@ Entry types: `ip`, `cidr`, `domain`, `wildcard`, `app` (URL or name). Each is an
 
 ### Command scanning
 
-This is where a scope check is easiest to get wrong. Parse commands with a proper shell parser, then classify the result as **understood** (every target known) or **unclear** (with reasons). If any part is unclear, the whole command is unclear, even when another part names an approved host. One thing beats unclear: a command that shows an excluded address or name anywhere is refused, and confirming it is not offered. The only exception is a tool's own option to leave addresses out, such as nmap's `--exclude`, given once and with addresses in the usual spelling, because nmap ignores the rest.
+This is where a scope check is easiest to get wrong. Parse commands with a proper shell parser, then classify the result as **understood** (every target known) or **unclear** (with reasons). If any part is unclear, the whole command is unclear, even when another part names an approved host. One thing beats unclear: a command that shows an excluded address or name anywhere is refused, and confirming it is not offered. The only exception is a tool's own option to leave addresses out, such as nmap's `--exclude`, given once and with addresses in the usual spelling, because nmap ignores the rest. When Rogue refuses its own scan of a range for this reason, it offers the same scan with `--exclude`. That one is checked and shown again, and runs only if the operator chooses it.
 
 Mark as unclear: variables, command substitution, `eval`, globs, target files that cannot be read, scripts, pipes into tools that take targets, `xargs`, encoded text, brace expansion, numbers with a leading zero in an address, any option the tool's parser does not know, and unknown programs that receive arguments.
 
