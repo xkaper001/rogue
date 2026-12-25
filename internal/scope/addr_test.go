@@ -139,3 +139,20 @@ func TestWithinJoinsNeighbouringRanges(t *testing.T) {
 		t.Error("the last address and mixed families are handled wrongly")
 	}
 }
+
+func TestBounds(t *testing.T) {
+	for in, want := range map[string]string{
+		"10.0.0.5": "10.0.0.5 10.0.0.5", "10.0.0.0/30": "10.0.0.0 10.0.0.3", "10.0.0.1-9": "10.0.0.1 10.0.0.9",
+		"10.0,2.*.5": "10.0.0.5 10.2.255.5", "2001:db8::1-2001:db8::9": "2001:db8::1 2001:db8::9", "10.0.0.1-10.0.0.9": "10.0.0.1 10.0.0.9",
+		"app.test": "", "": "", "a-b": "",
+	} {
+		r, ok := Bounds(in)
+		got := ""
+		if ok {
+			got = r.First.String() + " " + r.Last.String()
+		}
+		if got != want {
+			t.Errorf("Bounds(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
