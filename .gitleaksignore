@@ -9,3 +9,5 @@
 164f46a603cd19a67504915aac3b154d4465c898:internal/cmdscan/cmdscan_test.go:curl-auth-user:490
 50302e21c6c02d8eafa9c626a196c830c38e6394:internal/engine/engine_test.go:curl-auth-user:462
 50302e21c6c02d8eafa9c626a196c830c38e6394:internal/engine/engine_test.go:curl-auth-user:476
+52b42f4276678eefe5187d5877cada92e4bad199:internal/cmdscan/many_test.go:curl-auth-user:44
+52b42f4276678eefe5187d5877cada92e4bad199:internal/cmdscan/many_test.go:curl-auth-user:55
