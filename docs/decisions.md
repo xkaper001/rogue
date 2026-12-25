@@ -95,5 +95,6 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 89 | Until the gateway exists, the "Never touch" page says "Rogue refuses any command it sees would touch these." Phase 4 brings back "These are always blocked, for you and for the agent." | Nothing on the network blocks a tool that goes astray before phase 4, and the screens must not promise it |
 | 90 | Allowing an address that a name led to covers only that website. If the address is private, the address itself is added to the scope, and the screen says that this allows the whole machine | A name never allows a private address, so the website alone could not be tested |
 | 91 | Archiving hides a workspace on Home. It moves and deletes nothing | Hiding is easy to undo |
+| 92 | A refused scan of a range with an exclusion in it comes with the same scan without the excluded part, using nmap's own `--exclude`. The refusal itself stays | Most client ranges hold something off limits, and refusing alone would leave the operator to write the command by hand |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

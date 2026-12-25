@@ -719,3 +719,34 @@ func TestReady(t *testing.T) {
 		t.Error("ready although the runner is gone")
 	}
 }
+
+// A refused scan comes with a way to run it without the excluded part, if there
+// is one. It is checked like any other request.
+func TestInstead(t *testing.T) {
+	w := newWorld(t, "10.0.0.0/24", "!10.0.0.10")
+	for _, c := range []struct {
+		target string
+		want   bool
+	}{{"10.0.0.0/24", true}, {"10.0.0.10", false}, {"10.0.0.0/23", false}, {"10.0.0.5", false}} {
+		p, err := w.Preview(ctx, builtin(action.FindHosts, "target", c.target))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (p.Instead != nil) != c.want {
+			t.Errorf("%s: %s, instead %v", c.target, p.Answer, p.Instead)
+		}
+		if p.Instead == nil {
+			continue
+		}
+		if p.Answer != action.Refuse {
+			t.Errorf("%s: %s", c.target, p.Answer)
+		}
+		other, err := w.Preview(ctx, *p.Instead)
+		if err != nil || other.Answer != action.Run || !strings.Contains(other.Command, "--exclude 10.0.0.10") {
+			t.Errorf("%s: %s %s %v", c.target, other.Command, other.Answer, err)
+		}
+	}
+	if n := len(w.run.started()); n != 0 {
+		t.Errorf("%d tools ran", n)
+	}
+}
