@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"runtime"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -219,7 +220,7 @@ func (a *app) version() error {
 		v = info.Main.Version
 	}
 	if a.json {
-		return a.print(map[string]string{"version": v, "os": runtime.GOOS, "arch": runtime.GOARCH})
+		return a.print(map[string]string{"version": v, "os": runtime.GOOS, "arch": runtime.GOARCH, "runner": strconv.Itoa(runner.Version)})
 	}
 	fmt.Fprintf(a.out, "rogue %s %s/%s\n", v, runtime.GOOS, runtime.GOARCH)
 	return nil

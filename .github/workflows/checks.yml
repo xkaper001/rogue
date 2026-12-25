@@ -42,9 +42,10 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      # Real attacks on a made-up network, on a computer that also runs Docker.
+      # Real attacks on a made-up network, on a computer that also runs Docker, and
+      # an SSH server that only this computer can reach.
       - if: runner.os == 'Linux'
-        run: sudo apt-get install -y --no-install-recommends nmap
+        run: sudo apt-get install -y --no-install-recommends nmap openssh-server
       # These start and stop real programs, also as root, so they run only here.
       - name: Test the runner with real programs
         env:
@@ -52,6 +53,7 @@ jobs:
         run: |
           go test -race -count=1 -v -run Live ./internal/runner
           go test -race -count=1 -v -run Live ./cmd/rogue
+          go test -race -count=1 -v -run Live ./internal/hosts
           go test -c -o "$RUNNER_TEMP/runner.test" ./internal/runner
           sudo env CI=true ROGUE_LIVE_TESTS=1 "$RUNNER_TEMP/runner.test" -test.v -test.run Root -test.timeout 6m
 

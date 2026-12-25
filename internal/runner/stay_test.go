@@ -78,7 +78,7 @@ func (n *network) dial(context.Context) (*pipe, error) {
 	}
 	c, err := net.Dial("unix", n.h.socket)
 	if err != nil {
-		return nil, errNone
+		return nil, ErrNone
 	}
 	n.now = c
 	return newPipe(c, c, c.Close), nil

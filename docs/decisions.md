@@ -108,5 +108,7 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 102 | The repository is public since 25 December 2026. Checks on code from outside contributors wait for the owner's approval | Phase 4 is done and Rogue is open source anyway. GitHub's standard machines are free for public repositories |
 | 103 | A script builds the Linux runners and puts them beside Rogue, until signed releases exist | Rogue on a Mac needs a Linux program to copy to the tools host, and no doc said where it comes from |
 | 104 | The automatic checks use a real SSH server on their own machine, as well as a fake `ssh` | A fake cannot show that the real program accepts what Rogue asks of it |
+| 105 | When the connection drops, an idle runner waits 30 minutes before it ends. When Rogue closes, it ends at once | Every new runner asks for the `sudo` password, and a short drop should not |
+| 106 | Rogue keeps the confirmed key of each tools host in its own folder and accepts only that one | It never edits the user's SSH files, so it needs a place of its own, and a changed key there must not pass unseen |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.
