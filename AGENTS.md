@@ -2,7 +2,7 @@
 
 ## Where things stand
 
-Phase 1 of the [build order](docs/08-roadmap.md#build-order) is finished and on `main`: scope, command scanning, case database, evidence and migrations. Phase 2 is built and on `dev`: the engine, local runner, policy, approvals, credentials, result parsers and a basic command line. **It waits for the owner's OK.** Next is phase 3.
+Phases 1 and 2 of the [build order](docs/08-roadmap.md#build-order) are finished and on `main`: scope, command scanning, case database, evidence and migrations, then the engine, local runner, policy, approvals, credentials, result parsers and a basic command line. There are no screens yet. **Next is phase 3.**
 
 **Do not start a phase until the owner says to start it.** Until then, setting up the repository is fine and application code is not.
 

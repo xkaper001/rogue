@@ -2,7 +2,7 @@
 
 A terminal app for **authorised** penetration testing. A tool and an AI harness that share one case, for everyone from first-day beginners to working professionals.
 
-**Status: phase 2 built, command line only.** Rogue can check a command, run it as a separate user and save the results. There are no screens yet, and nothing on the network enforces the scope until phase 4 of the [build order](docs/08-roadmap.md#build-order).
+**Status: phase 2 finished, command line only.** Rogue can check a command, run it as a separate user and save the results. There are no screens yet, and nothing on the network enforces the scope until phase 4 of the [build order](docs/08-roadmap.md#build-order).
 
 | Read | For |
 |---|---|
