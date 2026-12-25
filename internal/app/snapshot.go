@@ -85,6 +85,7 @@ type Evidence struct {
 	Number               int64
 	ID, Title, About     string
 	Command, By, Kind    string
+	Host                 string // where the tool ran
 	At                   time.Time
 	Findings             []string
 	Incomplete, Deleted  bool
@@ -96,6 +97,7 @@ type Job struct {
 	ID               int64
 	Title, About     string
 	Command, By      string
+	Host             string // where it ran
 	State, Reason    string
 	Running, Waiting bool
 	Started, Ended   time.Time
@@ -322,7 +324,7 @@ func who(actor string) string {
 func jobView(a casefile.Action) Job {
 	j := Job{
 		ID: a.ID, Title: action.Kind(a.Kind).Title(), Command: a.Command, By: who(a.Actor), State: strings.ReplaceAll(string(a.State), "_", " "),
-		Reason: a.Reason, Started: a.StartedAt, Ended: a.EndedAt, Limit: a.TimeLimit,
+		Reason: a.Reason, Started: a.StartedAt, Ended: a.EndedAt, Limit: a.TimeLimit, Host: a.ToolsHost,
 		Running: a.State == casefile.StateRunning,
 		Waiting: a.State == casefile.StateQueued || a.State == casefile.StateWaiting || a.State == casefile.StateHeld,
 	}
@@ -340,7 +342,7 @@ func jobView(a casefile.Action) Job {
 
 func evidenceView(e casefile.EvidenceLine, about string) Evidence {
 	out := Evidence{
-		Number: e.Number, ID: e.ID(), About: about, Command: e.Command, At: e.CreatedAt, Findings: e.Findings, Incomplete: e.Incomplete,
+		Number: e.Number, ID: e.ID(), About: about, Command: e.Command, Host: e.Host, At: e.CreatedAt, Findings: e.Findings, Incomplete: e.Incomplete,
 		Kind: string(e.Kind), By: who(e.Actor), Deleted: !e.DeletedAt.IsZero(),
 	}
 	switch {

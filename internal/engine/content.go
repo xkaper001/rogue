@@ -80,6 +80,9 @@ func (e *Engine) Ready() bool {
 	if e.runner == nil {
 		return false
 	}
+	if r, ok := e.runner.(RemoteRunner); ok && !r.Up() {
+		return false
+	}
 	select {
 	case <-e.runner.Gone():
 		return false
@@ -91,6 +94,13 @@ func (e *Engine) Ready() bool {
 // Prepare starts the part that runs tools, which may ask for a password in the
 // terminal. The first action does this by itself if nobody did before.
 func (e *Engine) Prepare(ctx context.Context) error {
+	if e.cutOff() { // signing in again may need a password, which only this may ask for
+		if r, ok := e.remoteRunner().(interface{ Again(context.Context) error }); ok {
+			if err := r.Again(ctx); err != nil {
+				return err
+			}
+		}
+	}
 	_, err := e.getRunner(ctx)
 	return err
 }

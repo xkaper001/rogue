@@ -48,13 +48,17 @@ func (s State) needsReason() bool {
 	return slices.Contains([]State{StateFailed, StateRefused, StateSkipped, StateHeld, StateInterrupted}, s)
 }
 
+// ThisComputer is the tools host that ends its tools when Rogue closes.
+const ThisComputer = "this computer"
+
 // ActionTarget is one thing an action reaches, and what the scope said.
 type ActionTarget struct{ Target, Verdict string }
 
 // NewAction describes an action before it is saved.
 type NewAction struct {
 	Actor, Kind string
-	Command     string // with placeholders in place of credentials
+	Command     string            // with placeholders in place of credentials
+	Fields      map[string]string // of a built-in action
 	ToolsHost   string
 	Risk        string
 	State       State
@@ -84,14 +88,21 @@ func (c *Case) AddAction(ctx context.Context, n NewAction) (id int64, err error)
 	if n.State.needsReason() && n.Reason == "" {
 		return 0, fmt.Errorf("say why the action is %s", n.State)
 	}
+	fields, err := json.Marshal(n.Fields)
+	if err != nil {
+		return 0, err
+	}
+	if n.Fields == nil {
+		fields = []byte("{}")
+	}
 	err = c.Tx(ctx, func(tx *Tx) error {
 		var ended any
 		if n.State.final() {
 			ended = tx.now.UnixMilli()
 		}
-		if id, err = tx.insert(`INSERT INTO actions (actor, kind, command, tools_host, risk, state, reason, time_limit, ended_at, scope_revision)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT id FROM scope_revisions ORDER BY number DESC LIMIT 1))`,
-			n.Actor, n.Kind, n.Command, n.ToolsHost, n.Risk, n.State, n.Reason, n.TimeLimit.Milliseconds(), ended); err != nil {
+		if id, err = tx.insert(`INSERT INTO actions (actor, kind, command, fields, tools_host, risk, state, reason, time_limit, ended_at, scope_revision)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT id FROM scope_revisions ORDER BY number DESC LIMIT 1))`,
+			n.Actor, n.Kind, n.Command, string(fields), n.ToolsHost, n.Risk, n.State, n.Reason, n.TimeLimit.Milliseconds(), ended); err != nil {
 			return err
 		}
 		for _, t := range n.Targets {
@@ -110,14 +121,18 @@ func (c *Case) AddAction(ctx context.Context, n NewAction) (id int64, err error)
 func (c *Case) Action(ctx context.Context, id int64) (Action, error) {
 	a := Action{ID: id}
 	var limit, started, ended int64
-	err := c.db.QueryRowContext(ctx, `SELECT a.actor, a.kind, a.command, a.tools_host, a.risk, a.state, a.reason, coalesce(a.time_limit, 0),
+	var fields string
+	err := c.db.QueryRowContext(ctx, `SELECT a.actor, a.kind, a.command, a.fields, a.tools_host, a.risk, a.state, a.reason, coalesce(a.time_limit, 0),
 		coalesce(a.started_at, 0), coalesce(a.ended_at, 0), coalesce(r.number, 0), a.tool_path, a.tool_version, a.tool_hash
 		FROM actions a LEFT JOIN scope_revisions r ON r.id = a.scope_revision WHERE a.id = ?`, id).Scan(
-		&a.Actor, &a.Kind, &a.Command, &a.ToolsHost, &a.Risk, &a.State, &a.Reason, &limit,
+		&a.Actor, &a.Kind, &a.Command, &fields, &a.ToolsHost, &a.Risk, &a.State, &a.Reason, &limit,
 		&started, &ended, &a.ScopeRevision, &a.Tool.Path, &a.Tool.Version, &a.Tool.Hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Action{}, fmt.Errorf("there is no action %d", id)
 	} else if err != nil {
+		return Action{}, err
+	}
+	if err := json.Unmarshal([]byte(fields), &a.Fields); err != nil {
 		return Action{}, err
 	}
 	a.TimeLimit = time.Duration(limit) * time.Millisecond
@@ -185,10 +200,11 @@ func (c *Case) SetTool(ctx context.Context, id int64, tool Tool) error {
 }
 
 // interrupt closes what was still open when Rogue last stopped. Nothing is
-// started again by itself.
+// started again by itself. A tool on a remote host may still run, or have ended
+// with nobody there: the engine finds out.
 func (c *Case) interrupt(ctx context.Context) error {
 	return c.Tx(ctx, func(tx *Tx) error {
-		rows, err := tx.tx.QueryContext(ctx, "SELECT id FROM actions WHERE state IN ('running', 'queued', 'held', 'waiting_approval')")
+		rows, err := tx.tx.QueryContext(ctx, "SELECT id FROM actions WHERE state IN ('queued', 'held', 'waiting_approval') OR state = 'running' AND tools_host = ?", ThisComputer)
 		if err != nil {
 			return err
 		}
@@ -210,6 +226,23 @@ func (c *Case) interrupt(ctx context.Context) error {
 		}
 		return nil
 	})
+}
+
+// Running lists the actions that run, oldest first.
+func (c *Case) Running(ctx context.Context) ([]Action, error) {
+	ids, err := query(ctx, c, "SELECT id FROM actions WHERE state = 'running' ORDER BY id", nil, func(scan func(...any) error, id *int64) error { return scan(id) })
+	if err != nil {
+		return nil, err
+	}
+	var out []Action
+	for _, id := range ids {
+		a, err := c.Action(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, nil
 }
 
 // Decline is a kind of action the operator said no to. See package action.

@@ -110,5 +110,7 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 104 | The automatic checks use a real SSH server on their own machine, as well as a fake `ssh` | A fake cannot show that the real program accepts what Rogue asks of it |
 | 105 | When the connection drops, an idle runner waits 30 minutes before it ends. When Rogue closes, it ends at once | Every new runner asks for the `sudo` password, and a short drop should not |
 | 106 | Rogue keeps the confirmed key of each tools host in its own folder and accepts only that one | It never edits the user's SSH files, so it needs a place of its own, and a changed key there must not pass unseen |
+| 107 | Each workspace names its tools host, and asks once before its first tool runs on a remote one | Two clients may need different machines, and one may not allow a third party in between |
+| 108 | After a lost connection, an action stays "running" in the case until Rogue has asked the host about it. Nothing new starts there before that | Rogue would otherwise guess, and could run too much at once |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

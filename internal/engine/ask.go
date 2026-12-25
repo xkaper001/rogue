@@ -115,7 +115,7 @@ func (e *Engine) check(ctx context.Context, ask Ask) (checked, error) {
 			return out, err
 		}
 	}
-	sc := scope.Context{Entries: rev.Entries, Lookups: lookups, ToolsHost: e.opts.ToolsHost()}
+	sc := scope.Context{Entries: rev.Entries, Lookups: lookups, ToolsHost: e.hostAddresses()}
 
 	out.allow.Scope = sc.Gateway()
 
@@ -339,6 +339,11 @@ func (e *Engine) Propose(ctx context.Context, ask Ask) (Proposal, error) {
 	if err != nil {
 		return Proposal{}, err
 	}
+	if question, err := e.HostQuestion(ctx); err != nil {
+		return Proposal{}, err
+	} else if question != "" && c.Answer != action.Refuse {
+		return Proposal{}, ErrHostNotAgreed
+	}
 	if ask.Agree != nil {
 		if err := ask.Agree(c.Proposal); err != nil {
 			return Proposal{}, err
@@ -360,8 +365,11 @@ func (e *Engine) Propose(ctx context.Context, ask Ask) (Proposal, error) {
 		}
 	}
 	n := casefile.NewAction{
-		Actor: string(ask.Actor), Kind: string(ask.Kind), Command: c.saved, ToolsHost: thisComputer,
+		Actor: string(ask.Actor), Kind: string(ask.Kind), Command: c.saved, ToolsHost: e.toolsHost(),
 		Risk: string(c.Risk), State: state, Reason: c.Reason, TimeLimit: c.TimeLimit,
+	}
+	if c.plan != nil {
+		n.Fields = c.plan.Fields
 	}
 	for _, t := range c.Targets {
 		n.Targets = append(n.Targets, casefile.ActionTarget{Target: t.Target.String(), Verdict: t.Verdict.String()})

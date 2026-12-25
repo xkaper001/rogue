@@ -8,12 +8,12 @@
                                                                                │  10.0.0.0/24
                                                                                │
                                                                                │  Started by    you
+                                                                               │  Runs on       this computer
                                                                                │  State         cancelled
                                                                                │  The operator stopped it
                                                                                │  Reaches       10.0.0.0/24 in scope
                                                                                │  Time          5s of at most 10m 00s
                                                                                │  Evidence      E-001
-                                                                               │
                                                                                │
                                                                                │
                                                                                │

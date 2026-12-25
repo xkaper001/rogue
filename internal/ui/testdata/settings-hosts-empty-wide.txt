@@ -1,0 +1,45 @@
+  💀 ROGUE  Settings                                                                                                                        applies everywhere
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+     Tools hosts   While I’m away
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                                               │
+ Where your tools run. Any Linux machine you can reach over SSH.               │  this computer
+                                                                               │  Firewall      none, it needs Linux
+  › this computer                                                              │  Rogue checks each command, but nothing on the network stops a tool that goes
+    no SSH needed, default                                                     │  elsewhere. A Linux machine does.
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  n add host   d make default   tab next page                                                                                                        esc close

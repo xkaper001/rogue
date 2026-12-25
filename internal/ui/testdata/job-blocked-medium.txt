@@ -8,13 +8,13 @@
                                                  │  --exclude 10.0.0.10 -oX - 10.0.0.0/24
                                                  │
                                                  │  Started by    you
+                                                 │  Runs on       this computer
                                                  │  State         done
                                                  │  Reaches       10.0.0.0/24 in scope
                                                  │  Time          0s of at most 10m 00s
                                                  │  Blocked       10.0.0.10 ports 1-1000/tcp
                                                  │                what did not answer there was n…
                                                  │  Evidence      E-001
-                                                 │
                                                  │
                                                  │
                                                  │

@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -242,6 +243,10 @@ func (c *Conn) Alive(ctx context.Context) bool {
 	return exec.CommandContext(ctx, c.ssh, append(c.options(false), "-O", "check", "--", c.Host.Name)...).Run() == nil
 }
 
+// silent takes the terminal away from ssh, and from what it starts to pass a jump
+// host. A question would land in the middle of the screens.
+var silent = &syscall.SysProcAttr{Setsid: true}
+
 // run starts ssh and returns what it said. It passes that on to the terminal
 // too, because it may be a question.
 func (c *Conn) run(ctx context.Context, t *Terminal, args []string) (said string, err error) {
@@ -252,6 +257,8 @@ func (c *Conn) run(ctx context.Context, t *Terminal, args []string) (said string
 	cmd.Stderr = &errs
 	if t != nil {
 		cmd.Stdin, cmd.Stdout = t.In, t.Out // ssh asks at the terminal itself, not here
+	} else {
+		cmd.SysProcAttr = silent
 	}
 	err = cmd.Run()
 	if errors.Is(err, exec.ErrWaitDelay) {
@@ -299,13 +306,13 @@ func quote(args ...string) string {
 // command prepares a command on the host, over the shared connection. Without
 // one it can only sign in with a key, because nobody could type a password.
 func (c *Conn) command(ctx context.Context, tty bool, remote string) *exec.Cmd {
-	how := "-T"
+	how, attr := "-T", silent
 	if tty {
-		how = "-tt"
+		how, attr = "-tt", nil
 	}
 	args := append(c.options(false), "-o", "ControlMaster=no", how, "--", c.Host.Name, remote)
 	cmd := exec.CommandContext(ctx, c.ssh, args...)
-	cmd.WaitDelay = time.Second
+	cmd.WaitDelay, cmd.SysProcAttr = time.Second, attr
 	return cmd
 }
 

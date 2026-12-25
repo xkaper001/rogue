@@ -187,7 +187,7 @@ func (a *app) open(ctx context.Context, name string, events func(engine.Event)) 
 	if err != nil {
 		return nil, err
 	}
-	opts := a.opts
+	opts := a.link().WithHosts(a.opts, func() bool { return a.terminal })
 	opts.Events = events
 	e, err := engine.Open(ctx, dir, opts)
 	if errors.Is(err, casefile.ErrNotWorkspace) {

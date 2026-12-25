@@ -14,6 +14,7 @@ import (
 
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/engine"
+	"github.com/xkaper001/rogue/internal/hosts"
 )
 
 // App is Rogue before a workspace is open.
@@ -21,6 +22,13 @@ type App struct {
 	Options engine.Options
 	// PasswordFree reports whether sudo needs no password here.
 	PasswordFree func() bool
+	// Reach finds a way to a tools host. Tests use their own.
+	Reach func(hosts.Host) (HostLink, error)
+	// SSHNames and SSHUser read the operator's SSH settings.
+	SSHNames func() []string
+	SSHUser  func(ctx context.Context, name string) string
+	// Program finds the runner for a kind of processor.
+	Program func(arch string) (hosts.Program, error)
 
 	files sync.Mutex // held while a file in the home folder changes
 }
@@ -208,6 +216,7 @@ func (a *App) Archive(folder string, hide bool) error {
 
 type settings struct {
 	Theme string `json:"theme,omitempty"`
+	Away  int    `json:"away_minutes,omitempty"` // 0 for the usual time, -1 to let tools finish
 }
 
 // Theme is the name of the chosen theme, or "".
@@ -219,9 +228,18 @@ func (a *App) Theme() string {
 
 // SetTheme saves the chosen theme.
 func (a *App) SetTheme(name string) error {
+	return a.set(func(s *settings) { s.Theme = name })
+}
+
+func (a *App) set(change func(*settings)) error {
 	a.files.Lock()
 	defer a.files.Unlock()
-	return writeFile(settingsFile, settings{Theme: name})
+	var s settings
+	if err := readFile(settingsFile, &s); err != nil {
+		return err
+	}
+	change(&s)
+	return writeFile(settingsFile, s)
 }
 
 // Open opens a workspace by name or path.
@@ -231,7 +249,7 @@ func (a *App) Open(ctx context.Context, name string) (*Workspace, error) {
 		return nil, err
 	}
 	w := newWorkspace(a)
-	opts := a.Options
+	opts := a.WithHosts(a.Options, w.terminal.Load)
 	opts.Events = w.event
 	launch := opts.Launch
 	opts.Launch = func(ctx context.Context) (engine.Runner, error) {

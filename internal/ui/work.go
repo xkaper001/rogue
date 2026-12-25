@@ -72,7 +72,11 @@ func (w *work) changed(m *Model, u app.Update) tea.Cmd {
 		w.tails[id] = lines
 	}
 	for _, n := range u.Notes {
-		cmds = append(cmds, m.tell(w.jobName(n.Action)+": "+n.Text, true))
+		text := sentence(n.Text)
+		if n.Action != 0 {
+			text = w.jobName(n.Action) + ": " + n.Text
+		}
+		cmds = append(cmds, m.tell(text, true))
 	}
 	for _, e := range u.Ended {
 		delete(w.tails, e.Action)

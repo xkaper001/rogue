@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"net/netip"
 	"os"
 	"os/exec"
 	"sync"
@@ -59,10 +60,11 @@ type Client struct {
 
 	gone chan struct{}
 
-	noGate string // why there is no gateway, or empty
-	note   string
-	base   int64         // the number of the list in force when Rogue came
-	ahead  time.Duration // how far the clock of the tools host is ahead
+	noGate    string // why there is no gateway, or empty
+	note      string
+	addresses []netip.Addr
+	base      int64         // the number of the list in force when Rogue came
+	ahead     time.Duration // how far the clock of the tools host is ahead
 }
 
 type waiter struct {
@@ -312,7 +314,7 @@ func (c *Client) greet(ctx context.Context, p *pipe) (Message, error) {
 
 // meet notes what the runner said at the first meeting.
 func (c *Client) meet(hello Message) {
-	c.base = hello.Allowed
+	c.base, c.addresses = hello.Allowed, hello.Addresses
 	if !hello.Gateway {
 		c.noGate = cmp.Or(hello.Text, "it did not start")
 	} else {
@@ -513,6 +515,9 @@ func (c *Client) Up() bool {
 
 // Gateway reports whether the gateway is running, and if not, why.
 func (c *Client) Gateway() (on bool, why string) { return c.noGate == "", c.noGate }
+
+// Addresses lists the tools host's own addresses.
+func (c *Client) Addresses() []netip.Addr { return c.addresses }
 
 // Note says what the gateway changes on the tools host, or nothing.
 func (c *Client) Note() string { return c.note }

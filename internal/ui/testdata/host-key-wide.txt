@@ -1,0 +1,45 @@
+  💀 ROGUE                                                                                                                      ✓ Tools host  ✓ User  3 Check
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+
+
+
+
+
+
+                                          Is this the machine you meant?
+                                          Every machine has its own key. Rogue never signs in where it is another one.
+
+                                          Machine       kali-cloud
+                                          Key           ED25519
+                                          SHA256:7hQ2mZbXw1nTq0Vt5sLkE8rYpGd3uJcFo6iNaBvX9kT
+
+                                          You have not seen this key before. Compare it with what your cloud provider
+                                          shows, or on the machine itself with:
+                                          ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  enter yes, this is it                                                                                                                   ? explain   esc back

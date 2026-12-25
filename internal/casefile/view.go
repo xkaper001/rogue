@@ -78,22 +78,22 @@ func (c *Case) Ports(ctx context.Context) ([]PortSeen, error) {
 // EvidenceLine is a piece of evidence in a list.
 type EvidenceLine struct {
 	Evidence
-	Command, ActionKind, Actor string // empty unless an action made it
-	Findings                   []string
+	Command, ActionKind, Actor, Host string // empty unless an action made it
+	Findings                         []string
 }
 
 // EvidenceList lists all evidence, newest first.
 func (c *Case) EvidenceList(ctx context.Context) ([]EvidenceLine, error) {
 	return query(ctx, c, `SELECT e.number, e.kind, coalesce(e.action, 0), e.file, e.sha256, e.size, e.incomplete, e.sensitive, e.created_at,
 			coalesce(e.deleted_at, 0), coalesce(e.deleted_by, ''), coalesce(e.reason, ''),
-			coalesce(a.command, ''), coalesce(a.kind, ''), coalesce(a.actor, ''),
+			coalesce(a.command, ''), coalesce(a.kind, ''), coalesce(a.actor, ''), coalesce(a.tools_host, ''),
 			(SELECT coalesce(json_group_array(printf('F-%03d', f.number)), '[]') FROM finding_evidence x JOIN findings f ON f.id = x.finding WHERE x.evidence = e.id)
 		FROM evidence e LEFT JOIN actions a ON a.id = e.action ORDER BY e.number DESC`, nil,
 		func(scan func(...any) error, l *EvidenceLine) error {
 			var list string
 			var err error
 			l.Evidence, err = scanEvidence(func(v ...any) error {
-				return scan(append(v, &l.Command, &l.ActionKind, &l.Actor, &list)...)
+				return scan(append(v, &l.Command, &l.ActionKind, &l.Actor, &l.Host, &list)...)
 			})
 			if err != nil {
 				return err
