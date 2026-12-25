@@ -140,8 +140,8 @@ Also add fuzz tests: the scanner must never crash, and must never return "unders
 ### Credentials in commands
 
 - Write a credential as a placeholder, such as `{{cred:acme-admin}}`. Command scanning understands it, and approvals and the log show only the placeholder.
-- Fill it in just before the run, through a private file or the environment where the tool allows it, because other users on a machine can read command arguments.
-- If a typed command contains a password in a known option, offer to turn it into a placeholder before running.
+- Fill it in just before the run, through a private file or the environment where the tool allows it, because other users on a machine can read command arguments. Some tools take a password only as an argument. Rogue's own command line then holds a variable, but the tool's shows the value while it runs, so say so.
+- If a typed command contains a password in a known option, offer to turn it into a placeholder before running. If the operator would rather not, it runs, but every saved copy says `[hidden]` instead.
 - Hide the real value wherever output is shown, searched or sent. If a tool prints it, the original evidence is kept unaltered and marked as sensitive, as rule 9 says.
 
 ### The gateway

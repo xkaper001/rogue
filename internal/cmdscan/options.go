@@ -29,6 +29,7 @@ type option struct{ name, value string }
 
 // read splits a tool's words into options and the rest.
 func (s *scanner) read(tool string, o options, args []string) (opts []option, rest []string) {
+	defer func() { s.passwords(tool, opts) }()
 	flags, values := set(o.flags), set(o.values)
 	bad := func(a string) {
 		s.unclear("Rogue does not know what %s does with %s", tool, strings.ReplaceAll(a, "\x00", "?"))

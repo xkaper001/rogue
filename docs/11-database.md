@@ -50,6 +50,8 @@ The current state of a service is its newest observation. Older ones stay as his
 | `approvals` | action, exact command, tools host, answer, answered by, answered at |
 | `declines` | target, kind, the name it came from, who, when, and when the operator [asked for it again](02-safety.md#agent) |
 | `always_allowed` | kind, target, fields, field limits, scope revision, who, when, ends at |
+| `credentials` | name, where it is kept (keychain or environment variable), the name to look it up by. Never the value |
+| `settings` | the workspace's own answers, such as whether tools may run without the gateway |
 | `blocked_connections` | action, address, port, time |
 | `ai_usage` | job, provider, model, tokens, cost, time |
 

@@ -86,5 +86,6 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 80 | There is no UDP scan on a Mac, and connect scans replace raw ones there | nmap needs root for them on a Mac, and tools never run as root |
 | 81 | Each action gets a made-up user ID without an account, instead of one shared `rogue` user | Two tools cannot touch each other, and nothing a tool starts can hide from being stopped |
 | 82 | Tests that start or stop real programs run only on the machines that check every push | A mistake there could end the programs of the person building Rogue |
+| 83 | A password typed into a command is replaced by `[hidden]` in everything that is saved | Rogue promises never to write down a credential the operator gave it |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

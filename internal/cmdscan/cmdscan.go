@@ -68,6 +68,7 @@ type Result struct {
 	Effects     Effect
 	Files       []File
 	Credentials []string // names of the credential placeholders used
+	Passwords   []string // passwords, keys and cookies written out in the command
 	Programs    []string // what the command starts, apart from harmless local tools
 }
 

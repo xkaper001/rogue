@@ -482,3 +482,26 @@ func TestProgramsAreListed(t *testing.T) {
 		t.Errorf("programs: %q", got)
 	}
 }
+
+func TestPasswordsInCommandsAreNoticed(t *testing.T) {
+	for command, want := range map[string]string{
+		"curl -u admin:hunter2 http://10.0.0.5/":                           "hunter2",
+		"curl -uadmin:hunter2 http://10.0.0.5/":                            "hunter2",
+		"curl -u admin http://10.0.0.5/":                                   "",
+		"curl -u 'admin:{{cred:admin}}' http://10.0.0.5/":                  "",
+		"curl -H 'Authorization: Bearer abc.def' http://10.0.0.5/":         "abc.def",
+		"curl -H 'Authorization: Bearer {{cred:tok}}' http://10.0.0.5/":    "",
+		"curl -H 'Accept: text/html' http://10.0.0.5/":                     "",
+		"ffuf -u http://10.0.0.5/FUZZ -w x -H 'Cookie: session=abc'":       "session=abc",
+		"hydra -l admin -p hunter2 10.0.0.5 ssh":                           "hunter2",
+		"hydra -l admin -P list.txt 10.0.0.5 ssh":                          "",
+		"netexec smb 10.0.0.5 -u admin -p hunter2":                         "hunter2",
+		"nxc smb 10.0.0.5 -u admin -H aad3b435b51404ee":                    "aad3b435b51404ee",
+		"smbclient -U 'admin%hunter2' //10.0.0.5/x":                        "hunter2",
+		"echo hi; curl -b 'sid=1' http://10.0.0.5/ && nmap -p 80 10.0.0.5": "1",
+	} {
+		if got := strings.Join(Scan(command, env(t)).Passwords, ","); got != want {
+			t.Errorf("%s: %q, want %q", command, got, want)
+		}
+	}
+}
