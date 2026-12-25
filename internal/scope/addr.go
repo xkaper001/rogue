@@ -199,24 +199,41 @@ func ParsePattern(s string) (*Pattern, error) {
 	return p, nil
 }
 
+type step int
+
+const (
+	skip  step = iota // leave this block
+	split             // look at the smaller blocks inside it
+	stop              // the answer is known
+)
+
 // blocks calls visit for each block of addresses in the pattern, from large to
-// small. When visit returns false the block is not split any further.
-func (p *Pattern) blocks(visit func(block Range) (split bool)) {
-	var walk func(depth int, first [4]byte)
-	walk = func(depth int, first [4]byte) {
+// small. Every block holds at least one address.
+func (p *Pattern) blocks(visit func(block Range) step) {
+	var walk func(depth int, first [4]byte) bool
+	walk = func(depth int, first [4]byte) bool {
 		last := first
 		for i := depth; i < 4; i++ {
 			last[i] = 255
 		}
-		if !visit(Range{netip.AddrFrom4(first), netip.AddrFrom4(last)}) || depth == 4 {
-			return
+		switch visit(Range{netip.AddrFrom4(first), netip.AddrFrom4(last)}) {
+		case stop:
+			return false
+		case skip:
+			return true
+		}
+		if depth == 4 {
+			return true
 		}
 		for n := range 256 {
 			if p.octets[depth][n] {
 				first[depth] = byte(n)
-				walk(depth+1, first)
+				if !walk(depth+1, first) {
+					return false
+				}
 			}
 		}
+		return true
 	}
 	walk(0, [4]byte{})
 }
@@ -224,14 +241,15 @@ func (p *Pattern) blocks(visit func(block Range) (split bool)) {
 // Overlaps implements Addrs.
 func (p *Pattern) Overlaps(r Range) bool {
 	found := false
-	p.blocks(func(b Range) bool {
-		if found || !b.Overlaps(r) {
-			return false
+	p.blocks(func(b Range) step {
+		if !b.Overlaps(r) {
+			return skip
 		}
 		if r.Contains(b.First) && r.Contains(b.Last) {
-			found = true // every block holds at least one address
+			found = true
+			return stop
 		}
-		return !found
+		return split
 	})
 	return found
 }
@@ -240,14 +258,19 @@ func (p *Pattern) Overlaps(r Range) bool {
 func (p *Pattern) Within(ranges []Range) bool {
 	merged := merge(ranges)
 	ok := true
-	p.blocks(func(b Range) bool {
-		if !ok || b.Within(merged) {
-			return false
+	p.blocks(func(b Range) step {
+		overlaps := false
+		for _, m := range merged {
+			if m.Contains(b.First) && m.Contains(b.Last) {
+				return skip
+			}
+			overlaps = overlaps || m.Overlaps(b)
 		}
-		if !slices.ContainsFunc(merged, b.Overlaps) {
+		if !overlaps {
 			ok = false
+			return stop
 		}
-		return ok
+		return split
 	})
 	return ok
 }
