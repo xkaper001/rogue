@@ -283,7 +283,7 @@ func (c Context) checkName(t Target) Decision {
 	if in == nil {
 		return decide(NotApproved, "%s is not in scope", t.Host)
 	}
-	if in.Covers != WholeServer {
+	if in.Covers != WholeServer && !t.NameOnly {
 		if !t.Web || len(t.Ports) == 0 {
 			return decide(Refused, "only the website may be tested at %s, not the rest of the server", t.Host)
 		}
