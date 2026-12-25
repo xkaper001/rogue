@@ -114,6 +114,7 @@ Points that are easy to miss:
 - **Findings:** three columns: Needs review, Confirmed and Fixed. Findings written by the agent are labelled, ask "Does the evidence support this?" and say what has not been checked. Accepting one confirms it.
 - **Evidence** has three views: Reader, Original, and What the AI sees. The last is the exact outbound text.
 - **Timeline:** a service missing from a newer scan is "Not seen this time", never "closed".
+- **VPN** appears under "Case" once the workspace has one. Before that, search adds it. There is no ping time, because Rogue does not measure one.
 - **Report** includes only confirmed and fixed findings, and names whatever was left out.
 - **Graph** has a Map and a Path view, uses straight lines and fixed columns, groups low-interest items, and offers the same content as a tree.
 

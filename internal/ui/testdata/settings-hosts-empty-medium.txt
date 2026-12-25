@@ -1,0 +1,30 @@
+  💀 ROGUE  Settings                                                            applies everywhere
+────────────────────────────────────────────────────────────────────────────────────────────────────
+     Tools hosts   While I’m away
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                 │
+ Where your tools run. Any Linux machine you can │  this computer
+ reach over SSH.                                 │  Firewall      none, it needs Linux
+                                                 │  Rogue checks each command, but nothing on the
+  › this computer                                │  network stops a tool that goes elsewhere. A
+    no SSH needed, default                       │  Linux machine does.
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  n add host   d make default   tab next page                                            esc close

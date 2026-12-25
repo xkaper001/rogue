@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -24,7 +23,6 @@ import (
 )
 
 const (
-	thisComputer = "this computer"
 	atOnce       = 3   // actions running on one tools host
 	allRates     = 300 // packets or requests a second, for the whole workspace
 	targetRate   = 50  // the same, for each target
@@ -59,6 +57,9 @@ type Options struct {
 	ToolsHost func() []netip.Addr
 	Templates string // accepted nuclei templates
 	NoGateway bool   // the tools host cannot run the gateway, which needs Linux
+	// Host finds a remote tools host by the name in the workspace's settings.
+	Host func(name string) (*Remote, error)
+	Away func() Away
 }
 
 // Event tells the screens and the command line what happened.
@@ -83,12 +84,25 @@ type Engine struct {
 
 	events sync.Mutex
 
+	remote *Remote // nil if tools run on this computer
+
 	launch sync.Mutex // held while the runner starts
 	runner Runner
 
-	gate    sync.Mutex
-	noGate  string // why the gateway cannot run, or empty
-	changes int64  // counts the lists of what may pass
+	gate      sync.Mutex
+	far       RemoteRunner // the runner on a remote host
+	leaving   bool         // Rogue is closing
+	addresses []netip.Addr // of a remote tools host
+	noGate    string       // why the gateway cannot run, or empty
+	changes   int64        // counts the lists of what may pass
+
+	vpn        *vpnSaved // nil without a VPN
+	wantVPN    bool      // the operator connected it
+	vpnRunner  VPNRunner // who looks after it
+	vpnNow     runner.VPNState
+	vpnUser    string
+	vpnRefused bool          // the server did not take the saved login
+	vpnChanged chan struct{} // closed with the next change
 
 	versions versions
 
@@ -96,6 +110,7 @@ type Engine struct {
 	closed bool
 	jobs   map[int64]*job
 	queue  []int64
+	asking bool // a look at the tools host is on its way
 }
 
 // job is an action the engine still has to finish.
@@ -111,6 +126,11 @@ type job struct {
 	names    []string      // what the operator may type to approve it once
 	request  action.Request
 	running  bool
+	away     bool              // it stays in the case as running when Rogue closes
+	waiting  bool              // it ran on a remote host, and waits for a runner that has it
+	attach   chan RemoteRunner // for those: that runner
+	unclear  bool              // nobody can tell yet what it reaches
+	revision int64             // the scope it started with, if that was before Rogue opened
 	cancel   context.CancelCauseFunc
 	done     chan struct{}
 }
@@ -130,7 +150,39 @@ func Open(ctx context.Context, dir string, opts Options) (*Engine, error) {
 	if err := errors.Join(evidence.Clean(ctx, c), removeOutput(dir)); err != nil {
 		return nil, errors.Join(err, c.Close())
 	}
-	return newEngine(c, opts), nil
+	e, err := connected(ctx, c, opts)
+	if err != nil {
+		return nil, errors.Join(err, c.Close())
+	}
+	return e, nil
+}
+
+// connected makes the engine for the tools host that the workspace names.
+func connected(ctx context.Context, c *casefile.Case, opts Options) (*Engine, error) {
+	name, err := c.Setting(ctx, HostSetting)
+	if err != nil {
+		return nil, err
+	}
+	var remote *Remote
+	if name != "" {
+		err := errors.New("this program cannot reach other tools hosts")
+		if opts.Host != nil {
+			remote, err = opts.Host(name)
+		}
+		if err != nil { // the workspace still opens, so that another can be chosen
+			none := func(context.Context, string, func(bool)) (RemoteRunner, error) { return nil, err }
+			remote = &Remote{Name: name, Launch: none, Join: none}
+		}
+		opts.OS, opts.NoGateway = "linux", false
+	}
+	e := newEngine(c, opts)
+	if remote != nil {
+		e.remote, e.addresses = remote, remote.Addresses
+	}
+	if err := e.loadVPN(ctx); err != nil {
+		return nil, err
+	}
+	return e, e.pickUp(ctx)
 }
 
 func newEngine(c *casefile.Case, opts Options) *Engine {
@@ -140,6 +192,9 @@ func newEngine(c *casefile.Case, opts Options) *Engine {
 	if opts.Launch == nil {
 		opts.Launch = func(ctx context.Context) (Runner, error) { return runner.Launch(ctx) }
 	}
+	if opts.Away == nil {
+		opts.Away = func() Away { return Away{} }
+	}
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
@@ -148,10 +203,10 @@ func newEngine(c *casefile.Case, opts Options) *Engine {
 	}
 	_, noGate := opts.Gateway()
 	if opts.ToolsHost == nil {
-		opts.ToolsHost = ownAddresses
+		opts.ToolsHost = runner.OwnAddresses
 	}
 	ctx, stop := context.WithCancelCause(context.Background())
-	return &Engine{c: c, opts: opts, ctx: ctx, stop: stop, jobs: map[int64]*job{}, noGate: noGate}
+	return &Engine{c: c, opts: opts, ctx: ctx, stop: stop, jobs: map[int64]*job{}, noGate: noGate, vpnChanged: make(chan struct{})}
 }
 
 const outputPrefix = "output-"
@@ -175,17 +230,6 @@ func (o Options) Gateway() (can bool, why string) {
 	return true, ""
 }
 
-func ownAddresses() []netip.Addr {
-	var out []netip.Addr
-	all, _ := net.InterfaceAddrs()
-	for _, a := range all {
-		if p, err := netip.ParsePrefix(a.String()); err == nil {
-			out = append(out, p.Addr().Unmap())
-		}
-	}
-	return out
-}
-
 // Case gives read access to the records.
 func (e *Engine) Case() *casefile.Case { return e.c }
 
@@ -198,15 +242,24 @@ func (e *Engine) emit(ev Event) {
 	e.opts.Events(ev)
 }
 
-// Close stops everything that runs, and waits until it has stopped.
+// Close stops everything that runs, and waits until it has stopped. Tools on a
+// remote host go on for a while. Their actions stay as they are, and the next
+// Open takes them up.
 func (e *Engine) Close() error {
 	e.mu.Lock()
 	e.closed = true
 	e.mu.Unlock()
+	e.leave()
 	e.stop(errClosing)
 	e.wg.Wait()
 	e.mu.Lock()
-	left := slices.Sorted(maps.Keys(e.jobs))
+	var left []int64
+	for id, j := range e.jobs {
+		if !j.away {
+			left = append(left, id)
+		}
+	}
+	slices.Sort(left)
 	e.mu.Unlock()
 	var errs []error
 	for _, id := range left {
@@ -256,18 +309,18 @@ func (e *Engine) getRunner(ctx context.Context) (Runner, error) {
 			return e.runner, nil
 		}
 	}
-	r, err := e.opts.Launch(ctx)
+	var r Runner
+	var err error
+	if e.remote != nil {
+		r, err = e.remote.Launch(ctx, e.workspace(), e.connection)
+	} else {
+		r, err = e.opts.Launch(ctx)
+	}
 	if err != nil {
 		return nil, err
 	}
-	e.runner = r
-	if on, why := r.Gateway(); !on {
-		e.setGateway(why)
-	} else if !e.opts.NoGateway {
-		e.setGateway("")
-	}
-	if n, ok := r.(interface{ Note() string }); ok && n.Note() != "" {
-		e.emit(Event{Note: n.Note()})
+	if err := e.take(r); err != nil {
+		return nil, err
 	}
 	return r, nil
 }
@@ -280,6 +333,9 @@ func (e *Engine) dropRunner(r Runner) {
 	if e.runner == r {
 		_ = r.Close()
 		e.runner = nil
+		e.gate.Lock()
+		e.far = nil
+		e.gate.Unlock()
 	}
 }
 
@@ -353,8 +409,12 @@ func (e *Engine) SaveScope(ctx context.Context, r casefile.Revision) (number int
 	if err != nil {
 		return number, nil, err
 	}
-	now := scope.Context{Entries: r.Entries, Lookups: last, ToolsHost: e.opts.ToolsHost()}
+	now := scope.Context{Entries: r.Entries, Lookups: last, ToolsHost: e.hostAddresses()}
 	gateErr := e.tighten(ctx, &now)
+	if e.remote != nil && errors.Is(gateErr, runner.ErrGone) {
+		gateErr = nil // its tools ended with it, and the next one gets this scope first
+	}
+	away, there := errors.Is(gateErr, runner.ErrAway), false
 	_, notNow := r.Terms.Allowed(e.opts.Now())
 	var wait []*job
 	e.mu.Lock()
@@ -362,13 +422,16 @@ func (e *Engine) SaveScope(ctx context.Context, r casefile.Revision) (number int
 		if !j.running {
 			continue // it is checked again before it starts
 		}
-		worse := notNow != nil || gateErr != nil
+		there = true
+		worse := notNow != nil || gateErr != nil && !away || j.unclear
 		for _, t := range j.request.Targets {
 			worse = worse || now.Check(t).Verdict > j.request.Verdict
 		}
 		if worse {
 			j.cancel(errScope)
-			wait = append(wait, j)
+			if !away && !j.waiting {
+				wait = append(wait, j)
+			}
 		}
 	}
 	e.mu.Unlock()
@@ -381,6 +444,12 @@ func (e *Engine) SaveScope(ctx context.Context, r casefile.Revision) (number int
 		}
 	}
 	slices.Sort(stopped)
+	if away && !there {
+		return number, stopped, nil // the gateway gets it before anything starts
+	}
+	if away {
+		return number, stopped, fmt.Errorf("the new scope is saved, but there is no connection to %s, so its firewall and the tools that run there still use the old one. They get the new one as soon as Rogue is connected. To stop them now, from any computer that can sign in there: %s", e.remote.Name, e.remote.Stop)
+	}
 	if gateErr != nil {
 		return number, stopped, fmt.Errorf("the gateway did not take the new scope, so everything was stopped: %w", gateErr)
 	}
@@ -394,10 +463,18 @@ func (e *Engine) tighten(ctx context.Context, sc *scope.Context) error {
 	r := e.runner
 	e.launch.Unlock()
 	if on, _ := e.Gateway(); r == nil || !on {
+		if e.waitingFor() { // tools from before, on a host Rogue has not reached yet
+			return runner.ErrAway
+		}
 		return nil
 	}
+	return e.allow(ctx, r, sc)
+}
+
+// allow gives a scope to a gateway.
+func (e *Engine) allow(ctx context.Context, r Runner, sc *scope.Context) error {
 	number := e.nextChange()
-	found, fresh := lookUp(ctx, e.opts.Resolver, sc.Entries, sc.Lookups, nil)
+	found, fresh := lookUp(ctx, e.resolver(), sc.Entries, sc.Lookups, nil)
 	for name, l := range fresh {
 		if err := e.c.SaveLookup(ctx, name, l); err != nil {
 			return err
@@ -409,7 +486,9 @@ func (e *Engine) tighten(ctx context.Context, sc *scope.Context) error {
 	}
 	maps.Copy(all, found)
 	sc.Lookups = all
-	return r.Allow(ctx, runner.Allow{Number: number, Scope: sc.Gateway()})
+	pass := sc.Gateway()
+	pass.OnlyVPN = e.onlyVPN()
+	return r.Allow(ctx, runner.Allow{Number: number, Scope: pass})
 }
 
 // Cancel stops an action and returns once it has stopped.
@@ -430,6 +509,10 @@ func (e *Engine) drop(ctx context.Context, id int64, state casefile.State, reaso
 		return casefile.ErrWrongState
 	}
 	if j.running {
+		if err := e.connectedNow(j); err != nil {
+			e.mu.Unlock()
+			return err
+		}
 		j.cancel(errByOperator)
 		e.mu.Unlock()
 		select {

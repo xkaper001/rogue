@@ -9,9 +9,10 @@ How Rogue on the operator's computer talks to the runner on the tools host. When
 - The part that runs as root only makes namespaces, firewall rules and the tunnel, and starts tools as their own users. It treats every message as hostile, including paths, sizes and file names.
 - Each workspace has its own runner, with its own socket, folder and network namespace. One runner never touches another's rules, VPN or output.
 - The runner starts when a workspace first needs the host and stays while Rogue is connected or a scan is running. A reconnect joins the same runner through a private socket. The runner checks which user is calling, and accepts only the signed-in user. Tools run as [other users](02-safety.md#the-gateway) and cannot reach it.
-- Once disconnected and idle, it removes its own namespaces and rules, closes its own VPN and exits. Output that has not been collected stays in a private folder.
+- When Rogue closes and nothing runs, it removes its own namespaces and rules, closes its own VPN and exits. If the connection dropped instead, it waits for 30 minutes first, so that a reconnect needs no password. Output that has not been collected stays in a private folder, also when the host restarts. The next runner of that workspace hands it over.
+- Both sides say something at least every 15 seconds. After 45 seconds of silence the connection counts as lost. A new connection from the same user takes the place of an older one.
 - Messages are JSON, one per line, each with an ID and a size limit. A malformed message ends the connection.
-- On this computer Rogue talks to the runner directly, and closing Rogue stops every tool. The private socket and reconnecting come with [remote hosts](08-roadmap.md#build-order).
+- On this computer Rogue talks to the runner directly, and closing Rogue stops every tool.
 
 ## Messages
 
@@ -23,26 +24,32 @@ How Rogue on the operator's computer talks to the runner on the tools host. When
 | `allow` | what the gateway may let through from now on. Sent again whenever the scope or a confirmed address changes. An older list never replaces a newer one |
 | `cancel` | stop an action and everything it started. Sent for each affected action when [scope gets smaller](02-safety.md#scope) |
 | `status` | list running and finished actions |
+| `follow` | say again what happened to an action so far, after a reconnect |
 | `fetch` | send output from a given position |
 | `delete` | remove output that has been collected and checked. The answer is `deleted` |
-| `vpn_start`, `vpn_stop` | control the workspace's tunnel |
+| `ping` | still here. The answer is `pong` |
+| `bye` | Rogue is closing. Running tools go on for as long as they may |
+| `stop` | the [emergency stop](#rules), the only message a second connection may send |
+| `vpn_start`, `vpn_stop` | control the workspace's tunnel. `vpn_start` carries [what was kept of the profile](03-architecture.md#engagement-vpn), its keys, the addresses of its servers and the name servers the operator chose |
+| `lookup` | ask the name servers in force for the addresses of a name, through the VPN if the operator chose its name servers |
 
 | From the runner | Meaning |
 |---|---|
-| `hello` | version, whether the gateway and VPN are ready and if not, why, and anything the operator should know about the host |
+| `hello` | version, the host's clock, the number of the list in force, whether the gateway and VPN are ready and if not, why, the host's own addresses, and anything the operator should know about the host |
 | `allowed` | the new list is in place |
 | `started` | the gateway is up and the tool is running |
 | `output`, `fetched` | a piece of output and its position |
 | `blocked` | the addresses, protocols and ports the gateway stopped during an action, and whether there were more than it could list. Sent just before `ended` |
 | `ended` | exit code, reason, output size and SHA-256, and the new addresses that names led to |
-| `vpn_state` | up, down, retrying, address |
+| `vpn_state` | off, connecting, up, retrying or down, and why. Also this side's address, what the server says it reaches, the name servers it offers, and the last lines of the VPN program |
+| `looked_up` | the addresses of that name, or why there are none |
 | `error` | what failed, in plain words, with a code |
 
 `start` carries the action ID, the command as a list of arguments, needed files, allowed addresses, excluded addresses, time limit, disconnect limit and traffic limit. If testing times are set, the time limit is cut to the time left. The limit is sent both as a length and as an end time, corrected for the clock difference measured at `hello`. Whichever comes first wins, so a paused or sleeping host cannot carry on after the agreed time. It never carries the AI key, findings or chats.
 
 ## Rules
 
-- **Emergency stop.** `rogue runner stop --all`, run on the tools host by the signed-in user, stops everything in every workspace without a password.
+- **Emergency stop.** `rogue runner stop --all`, run on the tools host by the signed-in user, stops everything in every workspace without a password. Nothing starts again until Rogue has connected to a new runner. On a Mac there is no runner to reach this way: closing Rogue stops every tool.
 - **Nothing outlives the runner.** If the runner dies, every tool it started dies too. A second small process waits for that, and ends everything that belongs to the tools' users.
 - **Never run twice.** A `start` with an action ID the runner has already seen returns that action's status.
 - **The host's own firewall.** Some hosts refuse to pass traffic on, for example when Docker is installed. The runner then adds rules that let only its own router namespaces through, says so, and removes them when it exits. If another program wipes them, work stops safely and the runner puts them back within seconds.
@@ -59,5 +66,6 @@ How Rogue on the operator's computer talks to the runner on the tools host. When
 | Versions differ | nothing runs. Rogue offers to update the runner |
 | Host restarted | running actions are marked interrupted and never re-run automatically |
 | Gateway fails during a run | the runner stops the action and reports it |
+| VPN drops during a run | the same, because what a tool reports from then on would be wrong. The runner tries to connect again for 10 minutes. OpenVPN's server decides how fast a drop is noticed. For WireGuard it takes up to 2.5 minutes |
 | Output does not match its SHA-256 | fetch it again once. If it still differs, save it marked incomplete and tell the operator |
 | Disk full on the host | stop the action, keep what was saved and say so |

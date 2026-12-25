@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external                                      ● kali-cloud   firewall on   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                      │
+  Targets             │  10.0.0.0/24 in scope
+ › ● 10.0.0.0/24      │
+   ● app.acme.test    │  No hosts found yet
+   × 10.0.0… excluded │  Press r to find which addresses answer.
+                 ╭────────────────────────────────────────────────────────────────╮
+  Case           │  1 action goes on without Rogue, on kali-cloud. Quit now?      │
+   Findings      │  After 30 minutes without Rogue, what still runs is stopped.   │
+   Evidence      │  Open this workspace again before that to keep it going, or    │
+   Scope         │  later to collect what was found. To stop everything from      │
+   Jobs     1 wor│  another computer: ssh kali@kali-cloud /opt/rogue/rogue        │
+                 │  runner stop --all                                             │
+                 │                                                                │
+                 │   Stay here     Quit                                           │
+                 │                                                                │
+                 │  y yes   n no   ←→ choose                           esc close  │
+                 ╰────────────────────────────────────────────────────────────────╯
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │  ─────────────────────────────────────────────────────────────────────────
+                      │  ◐ Find live hosts on 10.0.0.0/24                              8s · x stop
+  ! Connected to kali-cloud again
+  r run   f new finding   tab next pane   enter open   x stop   i import     ^K search   ? explain

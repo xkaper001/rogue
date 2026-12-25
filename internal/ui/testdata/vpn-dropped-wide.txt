@@ -1,0 +1,45 @@
+  💀 ROGUE  acme-external                                                                      ● kali-cloud   firewall on   VPN dropped, trying again   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  VPN   Status   Log                                                                                                                   for this workspace only
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                                                               │
+ training-lab.ovpn                                                                             │  About this file
+ OpenVPN, runs on kali-cloud                                                                   │  Connects to   vpn.lab.test, port 1194, UDP
+                                                                                               │  Rogue left out 2 lines that could run programs or change the
+ State         ◌ dropped, trying again                                                         │  tools host:
+ The server stopped answering                                                                  │  up, script-security
+                                                                                               │
+ Being reachable doesn’t put something in scope.                                               │  Sign-in
+                                                                                               │  Signs in as ana. The password is in your keychain.
+ Safety                                                                                        │
+    If the VPN drops                                                          hold everything  │  Only for this workspace
+    Nothing goes out over the normal network                                                   │  Other workspaces can use their own VPN at the same time.
+    Connect when I open this workspace                                                     on  │  Clients’ networks never mix.
+  › Names are looked up                                                            10.10.10.2  │
+    Through the VPN, and nowhere else                                                          │
+                                                                                               │
+    After a drop, Rogue tries again for 10 minutes and then asks you.                          │
+                                                                                               │
+                                                                                               │
+                                                                                               │
+                                                                                               │
+                                                                                               │
+                                                                                               │
+                                                                                               │
+                                                                                               │
+                                                                                               │
+                                                                                               │
+                                                                                               │
+                                                                                               │
+                                                                                               │
+                                                                                               │
+                                                                                               │
+                                                                                               │
+                                                                                               │
+                                                                                               │
+                                                                                               │
+                                                                                               │
+                                                                                               │
+                                                                                               │
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  d disconnect   r reconnect   o use another file   x remove   enter change                                                   ^K search   ? explain   esc back

@@ -27,4 +27,4 @@
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────
-  enter open   n new workspace   o open folder   a archive                     ^K search   ^C quit
+  enter open   n new workspace   o open folder   a archive   s settings        ^K search   ^C quit

@@ -36,7 +36,7 @@ func (w *work) runMenu(m *Model) tea.Cmd {
 	if t.State == app.Excluded {
 		return m.tell(t.Name+" is excluded, so nothing may touch it. Exclusions apply to you as well.", true)
 	}
-	return m.withPermission(func(m *Model) tea.Cmd {
+	return m.beforeRun(func(m *Model) tea.Cmd {
 		return task(m, func(ctx context.Context) ([]app.Action, error) { return w.ws.Actions(ctx, t, p) }, func(m *Model, list []app.Action, err error) tea.Cmd {
 			if err != nil {
 				return m.problem(err)
@@ -54,7 +54,7 @@ func (w *work) runMenu(m *Model) tea.Cmd {
 
 // runCommand opens the menu with a command to check.
 func (m *Model) runCommand(command string) tea.Cmd {
-	return m.withPermission(func(m *Model) tea.Cmd {
+	return m.beforeRun(func(m *Model) tea.Cmd {
 		r := &runMenu{title: "Run a command", actions: []app.Action{{Kind: app.OwnCommand, Title: "Write my own command"}}, own: newField(m.look, command, "nmap -sV 10.0.0.5"), since: m.opts.Now()}
 		m.push(r)
 		if command == "" {
@@ -64,10 +64,17 @@ func (m *Model) runCommand(command string) tea.Cmd {
 	})
 }
 
+func (m *Model) beforeRun(next func(*Model) tea.Cmd) tea.Cmd {
+	return m.withPermission(func(m *Model) tea.Cmd { return m.withVPN(next) })
+}
+
 // withPermission asks, once for each workspace, whether tools may run without
 // the gateway.
 func (m *Model) withPermission(next func(*Model) tea.Cmd) tea.Cmd {
 	w := m.work
+	if w.ws.Host().Remote {
+		return m.agreeHost(next)
+	}
 	if w.snap.NoGateway {
 		return next(m)
 	}
@@ -82,6 +89,22 @@ func (m *Model) withPermission(next func(*Model) tea.Cmd) tea.Cmd {
 				return next(m)
 			})
 		},
+	})
+}
+
+// agreeHost asks, once for each workspace, whether its tools may run on a remote
+// host.
+func (m *Model) agreeHost(next func(*Model) tea.Cmd) tea.Cmd {
+	w := m.work
+	return task(m, w.ws.HostQuestion, func(m *Model, text string, err error) tea.Cmd {
+		if err != nil {
+			return m.problem(err)
+		}
+		if text == "" {
+			return next(m)
+		}
+		return m.ask(question{title: "Run the tools of this workspace on " + w.ws.Host().Name + "?", help: text, yes: "Yes, run them there", no: "No",
+			then: func(m *Model) tea.Cmd { return do(m, w.ws.AgreeHost, next) }})
 	})
 }
 
@@ -347,14 +370,19 @@ func (r *runMenu) start(m *Model, c app.Check, typed string, agreed bool) tea.Cm
 	if w.ws.Ready() {
 		return begin(m)
 	}
-	return m.exec(&handover{
-		say: m.app.ExplainSudo, run: func() error { return w.ws.Prepare(w.ctx) },
-	}, func(err error) tea.Msg {
+	return m.prepare("Nothing was run. ", begin)
+}
+
+// prepare starts the part that runs tools, with the terminal free for ssh and
+// sudo.
+func (m *Model) prepare(failed string, next func(*Model) tea.Cmd) tea.Cmd {
+	w := m.work
+	return m.exec(&handover{say: w.ws.ExplainStart, run: func() error { return w.ws.Prepare(w.ctx) }}, func(err error) tea.Msg {
 		return then(func(m *Model) tea.Cmd {
 			if err != nil {
-				return m.tell("Nothing was run. "+sentence(err.Error()), true)
+				return m.tell(failed+sentence(err.Error()), true)
 			}
-			return begin(m)
+			return next(m)
 		})
 	})
 }
@@ -465,12 +493,18 @@ func (r *runMenu) drawCheck(m *Model, c app.Check, w, room int) []string {
 	if len(c.Reaches) == 0 {
 		add(l.fact(w, "Reaches", span{"nothing that Rogue can see", l.attention}))
 	}
-	add(l.fact(w, "Runs on", span{"this computer, ", l.plain}, m.firewall()))
+	add(l.fact(w, "Runs on", span{m.work.ws.Host().Name + ", ", l.plain}, m.firewall()))
 	limit := "stopped after " + clock(c.Limit)
 	if c.Estimate > 0 {
 		limit = "about " + clock(c.Estimate) + ", " + limit
 	}
 	add(l.fact(w, "Time", span{limit, l.plain}))
+	if host := m.work.ws.Host(); host.Remote {
+		if _, most, forever := m.work.ws.Leaving(); !forever && c.Limit > most {
+			add(wrap("Without Rogue it goes on for at most "+long(most)+". To stop it from another computer:", w, l.dim)...)
+			add(wrapCommand(host.Stop, w, l.dim)...)
+		}
+	}
 	if len(c.NotTested) > 0 {
 		add(l.fact(w, "Not tested", span{few(c.NotTested), l.plain}))
 	}

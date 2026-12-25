@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -62,7 +63,7 @@ func idle(t *testing.T, in string, out io.Writer) *server {
 	return &server{link: newLink(strings.NewReader(in), out), root: root, nobody: true, limit: 1000}
 }
 
-const hello = `{"type":"hello","version":2}` + "\n"
+const hello = `{"type":"hello","version":4}` + "\n"
 
 func TestHostileMessagesEndTheConnection(t *testing.T) {
 	for name, text := range map[string]string{
@@ -165,6 +166,14 @@ func (g *fakeGate) Attach(int) (*gateway.Namespace, error) {
 }
 func (g *fakeGate) Lost() <-chan struct{} { return g.lost }
 func (g *fakeGate) Close() error          { g.closed = true; return nil }
+
+func (g *fakeGate) OpenTunnel(gateway.Tunnel, bool, uint32) error  { return nil }
+func (g *fakeGate) RouteTunnel([]netip.Addr, []netip.Prefix) error { return nil }
+func (g *fakeGate) CloseTunnel() error                             { return nil }
+func (g *fakeGate) LookUp(context.Context, string) (scope.Lookup, error) {
+	return scope.Lookup{Addrs: []netip.Addr{netip.MustParseAddr("10.0.0.7")}, Alias: "real.test"}, g.fail
+}
+func (g *fakeGate) InRouter(f func() error) error { return f() }
 
 func allowMessage(number int, first string) string {
 	return fmt.Sprintf(`{"type":"allow","allow":{"number":%d,"scope":{"Allow":[{"First":%q,"Last":%q,"Ports":null}],"Block":null,"Alone":null}}}`, number, first, first) + "\n"

@@ -1,0 +1,20 @@
+  💀 ROGUE  Settings                    applies everywhere
+────────────────────────────────────────────────────────────
+     Tools hosts   While I’m away
+────────────────────────────────────────────────────────────
+
+ Where your tools run. Any Linux machine you can reach over
+ SSH.
+
+  › this computer
+    no SSH needed, default
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────
+  enter details   n add host   d make default    esc close

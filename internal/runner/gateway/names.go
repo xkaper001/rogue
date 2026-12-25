@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/binary"
@@ -111,7 +112,8 @@ func (q question) answers(p []byte, id uint16) bool {
 
 // nameServer answers tools.
 type nameServer struct {
-	slots chan struct{}
+	slots   chan struct{}
+	through dialer // connects through the VPN
 
 	mu    sync.RWMutex
 	order namesOrder
@@ -135,13 +137,13 @@ func (s *nameServer) answer(p []byte, network string, from net.Addr) []byte {
 		return q.no(refused)
 	}
 	s.mu.RLock()
-	servers, ok := s.order.Servers, scope.Gateway{Names: s.order.Names}.AllowsName(q.name)
+	servers, dial, ok := s.order.Servers, s.dial(), scope.Gateway{Names: s.order.Names}.AllowsName(q.name)
 	s.mu.RUnlock()
 	if !ok {
 		return q.no(refused)
 	}
 	for _, server := range servers {
-		a, err := q.ask(network, server)
+		a, err := q.ask(dial, network, server)
 		if err != nil {
 			continue
 		}
@@ -149,7 +151,7 @@ func (s *nameServer) answer(p []byte, network string, from net.Addr) []byte {
 		if found := q.found(a); len(found) > 0 {
 			// Reported before the tool gets it, so that it is known by the time
 			// the tool ends.
-			if at, err := netip.ParseAddrPort(from.String()); err != nil || s.report(report{at.Addr().Unmap(), found}) != nil {
+			if at, err := netip.ParseAddrPort(from.String()); err != nil || s.report(report{From: at.Addr().Unmap(), Found: found}) != nil {
 				return q.no(failed)
 			}
 		}
@@ -158,7 +160,18 @@ func (s *nameServer) answer(p []byte, network string, from net.Addr) []byte {
 	return q.no(failed)
 }
 
-func (q question) ask(network, server string) ([]byte, error) {
+// dialer connects to a name server.
+type dialer func(ctx context.Context, network, server string) (net.Conn, error)
+
+// dial is how the servers in force are reached. The caller holds s.mu.
+func (s *nameServer) dial() dialer {
+	if s.order.Tunnel {
+		return s.through
+	}
+	return (&net.Dialer{}).DialContext
+}
+
+func (q question) ask(dial dialer, network, server string) ([]byte, error) {
 	var b [2]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return nil, err
@@ -166,7 +179,7 @@ func (q question) ask(network, server string) ([]byte, error) {
 	id := binary.BigEndian.Uint16(b[:])
 	ctx, cancel := context.WithTimeout(context.Background(), askTime)
 	defer cancel()
-	c, err := (&net.Dialer{}).DialContext(ctx, network, server)
+	c, err := dial(ctx, network, server)
 	if err != nil {
 		return nil, err
 	}
@@ -261,8 +274,12 @@ func (s *nameServer) connections(l net.Listener) error {
 // namesOrder is a line the process gets: what holds from now on. The answer is
 // an empty report, so everything reported before it is known by then too.
 type namesOrder struct {
-	Servers []string     `json:"servers"` // the host's own, with a port
+	Servers []string     `json:"servers"` // the host's own, or the VPN's, with a port
+	Tunnel  bool         `json:"tunnel"`  // they are reached through the VPN
 	Names   []scope.Name `json:"names"`
+	// Ask is a name that Rogue itself wants to know about. Nothing else in the
+	// order counts then.
+	Ask string `json:"ask,omitempty"`
 }
 
 // Found is an address that a name led to when a tool looked it up.
@@ -275,13 +292,17 @@ type Found struct {
 type report struct {
 	From  netip.Addr `json:"from,omitzero"` // the tool's address
 	Found []Found    `json:"found,omitempty"`
+	// Asked repeats the name Rogue asked for. Alias is what it points to.
+	Asked   string `json:"asked,omitempty"`
+	Alias   string `json:"alias,omitempty"`
+	Problem string `json:"problem,omitempty"`
 }
 
 // ServeNames is the name server's own process. It ends with its input.
-func ServeNames(in io.Reader, out io.Writer, udp net.PacketConn, tcp net.Listener) error {
+func ServeNames(in io.Reader, out io.Writer, udp net.PacketConn, tcp net.Listener, through dialer) error {
 	defer udp.Close()
 	defer tcp.Close()
-	s := &nameServer{out: json.NewEncoder(out), slots: make(chan struct{}, asksAtOnce)}
+	s := &nameServer{out: json.NewEncoder(out), slots: make(chan struct{}, asksAtOnce), through: through}
 	go func() { _ = s.packets(udp) }()
 	go func() { _ = s.connections(tcp) }()
 	for lines := json.NewDecoder(in); ; {
@@ -290,6 +311,10 @@ func ServeNames(in io.Reader, out io.Writer, udp net.PacketConn, tcp net.Listene
 			return nil
 		} else if err != nil {
 			return err
+		}
+		if o.Ask != "" {
+			go func() { _ = s.report(s.look(o.Ask)) }()
+			continue
 		}
 		s.mu.Lock()
 		s.order = o
@@ -300,13 +325,96 @@ func ServeNames(in io.Reader, out io.Writer, udp net.PacketConn, tcp net.Listene
 	}
 }
 
+// look finds the addresses of a name for Rogue.
+func (s *nameServer) look(name string) report {
+	out := report{Asked: name}
+	host, err := scope.ParseHost(name)
+	if err != nil {
+		out.Problem = "this is not a name"
+		return out
+	}
+	s.mu.RLock()
+	servers, dial := s.order.Servers, s.dial()
+	s.mu.RUnlock()
+	var kinds sync.WaitGroup
+	var mu sync.Mutex
+	answered := 0
+	for _, kind := range []uint16{1, 28} { // A and AAAA
+		kinds.Go(func() {
+			q := question{name: host, raw: writeQuestion(host, kind)}
+			for _, server := range servers {
+				a, err := q.ask(dial, "udp", server)
+				if err == nil && a[2]&2 != 0 { // it did not fit
+					a, err = q.ask(dial, "tcp", server)
+				}
+				if err != nil || a[3]&15 != 0 && a[3]&15 != 3 {
+					continue
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				answered++
+				found, alias := q.read(a)
+				out.Found = append(out.Found, found...)
+				if alias != "" {
+					out.Alias = alias
+				}
+				return
+			}
+		})
+	}
+	kinds.Wait()
+	if answered < 2 { // half an answer could hide an excluded address
+		out.Problem, out.Found = "no name server answered", nil
+	}
+	return out
+}
+
+func writeQuestion(host string, kind uint16) (raw []byte) {
+	for label := range strings.SplitSeq(host, ".") {
+		raw = append(append(raw, byte(len(label))), label...)
+	}
+	return binary.BigEndian.AppendUint16(binary.BigEndian.AppendUint16(append(raw, 0), kind), 1)
+}
+
+// nameAt reads a name in a message, which may point to an earlier part of it.
+func nameAt(p []byte, at int) string {
+	var labels []string
+	for range 128 {
+		if at >= len(p) {
+			return ""
+		}
+		n := int(p[at])
+		switch {
+		case n == 0:
+			return strings.ToLower(strings.Join(labels, "."))
+		case n >= 0xc0:
+			if at+1 >= len(p) {
+				return ""
+			}
+			at = (n&0x3f)<<8 | int(p[at+1])
+		case n > 63 || at+1+n > len(p):
+			return ""
+		default:
+			labels = append(labels, string(p[at+1:at+1+n]))
+			at += 1 + n
+		}
+	}
+	return ""
+}
+
 // found lists the addresses in an answer to q.
-func (q question) found(p []byte) (out []Found) {
+func (q question) found(p []byte) []Found {
+	out, _ := q.read(p)
+	return out
+}
+
+// read lists the addresses in an answer to q, and the last name it points to.
+func (q question) read(p []byte) (out []Found, alias string) {
 	at := dnsHeader + len(q.raw)
 	for range binary.BigEndian.Uint16(p[6:]) {
 		for { // the name, which may end in a pointer
 			if at >= len(p) {
-				return out
+				return out, alias
 			}
 			n := int(p[at])
 			if n >= 0xc0 {
@@ -319,19 +427,22 @@ func (q question) found(p []byte) (out []Found) {
 			}
 		}
 		if at+10 > len(p) {
-			return out
+			return out, alias
 		}
 		kind, size := binary.BigEndian.Uint16(p[at:]), int(binary.BigEndian.Uint16(p[at+8:]))
 		at += 10
 		if at+size > len(p) {
-			return out
+			return out, alias
 		}
 		if a, ok := netip.AddrFromSlice(p[at : at+size]); ok && len(out) < 50 && (kind == 1 && size == 4 || kind == 28 && size == 16) {
 			out = append(out, Found{Name: strings.ToLower(strings.TrimSuffix(q.name, ".")), Address: a.Unmap()})
 		}
+		if kind == 5 { // it points to another name
+			alias = cmp.Or(nameAt(p, at), "?")
+		}
 		at += size
 	}
-	return out
+	return out, alias
 }
 
 // nameServers reads the servers a computer uses, from the text of its

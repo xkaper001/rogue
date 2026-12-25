@@ -106,5 +106,15 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 100 | Tools see the computer's installed programs read-only and nothing else of its files. Tools installed as snaps do not run | Snaps need `/run`, the system's services and more rights, which the sandbox exists to keep away |
 | 101 | The Mac checks run only on `dev` and `main`. The Linux ones still run on every push | GitHub charges about ten times as much for a Mac minute, and Macs were about three quarters of the cost. A problem only Macs have can now reach `dev` before a check finds it |
 | 102 | The repository is public since 25 December 2026. Checks on code from outside contributors wait for the owner's approval | Phase 4 is done and Rogue is open source anyway. GitHub's standard machines are free for public repositories |
+| 103 | A script builds the Linux runners and puts them beside Rogue, until signed releases exist | Rogue on a Mac needs a Linux program to copy to the tools host, and no doc said where it comes from |
+| 104 | The automatic checks use a real SSH server on their own machine, as well as a fake `ssh` | A fake cannot show that the real program accepts what Rogue asks of it |
+| 105 | When the connection drops, an idle runner waits 30 minutes before it ends. When Rogue closes, it ends at once | Every new runner asks for the `sudo` password, and a short drop should not |
+| 106 | Rogue keeps the confirmed key of each tools host in its own folder and accepts only that one | It never edits the user's SSH files, so it needs a place of its own, and a changed key there must not pass unseen |
+| 107 | Each workspace names its tools host, and asks once before its first tool runs on a remote one | Two clients may need different machines, and one may not allow a third party in between |
+| 108 | After a lost connection, an action stays "running" in the case until Rogue has asked the host about it. Nothing new starts there before that | Rogue would otherwise guess, and could run too much at once |
+| 109 | A workspace with a VPN may use nothing else, and its gateway enforces that, not only the queue | A check before each start would miss a VPN that drops a moment later |
+| 110 | VPN keys and logins go to the VPN program through pipes, not through a short-lived file | Stricter, and Ubuntu 25.04 and later let `openvpn` and `wg` read only their usual folders |
+| 111 | Name servers offered by a VPN are used only after the operator chooses them. Then Rogue's own checks use them too | They see every name that is looked up. And a name inside a client's network means nothing, or something else, outside it |
+| 112 | The first tool or VPN connection of a workspace asks about its remote tools host, and opening a workspace connects its VPN only after that | Opening something should not contact a machine nobody agreed to |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

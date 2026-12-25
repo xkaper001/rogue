@@ -89,15 +89,25 @@ func TestCrashMarksActionsInterrupted(t *testing.T) {
 		t.Fatal(err)
 	}
 	want[running] = StateInterrupted
+	// On a remote host it may still run.
+	remote, err := c.AddAction(ctx, NewAction{Actor: "operator", Kind: "service_scan", Command: "nmap 10.0.0.5", ToolsHost: "cloud-1", Risk: "active",
+		State: StateQueued, TimeLimit: time.Minute, Fields: map[string]string{"target": "10.0.0.5"}})
+	if err := errors.Join(err, c.MoveAction(ctx, "rogue", remote, StateRunning, "")); err != nil {
+		t.Fatal(err)
+	}
+	want[remote] = StateRunning
 	dir := c.Dir()
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
 	}
-	c, err := Open(ctx, dir)
+	c, err = Open(ctx, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
+	if got, err := c.Running(ctx); err != nil || len(got) != 1 || got[0].ID != remote || got[0].Fields["target"] != "10.0.0.5" {
+		t.Errorf("%+v, %v", got, err)
+	}
 	for id, state := range want {
 		if a, err := c.Action(ctx, id); err != nil || a.State != state {
 			t.Errorf("action %d: %s, %v; want %s", id, a.State, err, state)

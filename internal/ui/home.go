@@ -63,6 +63,8 @@ func (h *home) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		return m.newWorkspace(app.NewDraft())
 	case "o":
 		return m.openFolder()
+	case "s":
+		return m.openSettings(0)
 	case "enter":
 		if !ok {
 			return nil
@@ -167,6 +169,7 @@ func (h *home) draw(m *Model, w, height int) []string {
 	} else if h.hidden {
 		left = append(left, hint{"v", "archived"})
 	}
+	left = append(left, hint{"s", "settings"})
 	return append(block(out, w, height-2), l.footer(w, left, []hint{{"^K", "search"}, {"^C", "quit"}})...)
 }
 

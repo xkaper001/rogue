@@ -43,6 +43,14 @@ func TestMain(m *testing.M) {
 			err = Sandbox()
 		case "serve":
 			err = Serve(os.Stdin, os.Stdout)
+		case "start":
+			err = Begin(os.Args[3])
+		case "stay":
+			err = Stay(os.Args[3], os.Args[4])
+		case "connect":
+			err = Connect(os.Args[3], os.Stdin, os.Stdout)
+		case "stop":
+			err = StopAll(os.Stdout)
 		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)

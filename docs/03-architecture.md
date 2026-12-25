@@ -66,10 +66,11 @@ docs/decisions.md
 
 Treat every host the same way, whether it is a VM, a cloud server or a spare computer. For remote hosts, show the address targets will see, and remind the operator to check their cloud provider's rules on scanning.
 
-- This computer, an address, or an `~/.ssh/config` entry. Never edit the user's SSH files. Install or update the runner only with consent, over SSH, to a folder only root can change, and always start it by its full path.
-- Always turn off agent, X11 and port forwarding and local commands (`ForwardAgent=no`, `ForwardX11=no`, `ClearAllForwardings=yes`, `PermitLocalCommand=no`), whatever the user's SSH settings say, so a hacked tools host cannot sign in elsewhere as the operator. Use Rogue's own shared connection, never one the user already has open.
+- This computer, an address, or an `~/.ssh/config` entry. Never edit the user's SSH files. Install or update the runner only with consent, over SSH, to a folder only root can change (`/opt/rogue`), and always start it by its full path.
+- Always turn off agent, X11 and port forwarding and local commands (`ForwardAgent=no`, `ForwardX11=no`, `ClearAllForwardings=yes`, `PermitLocalCommand=no`), as well as tunnels, passing on Kerberos sign-ins and changes to the user's list of known hosts, whatever the user's SSH settings say, so a hacked tools host cannot sign in elsewhere as the operator. Use Rogue's own shared connection, never one the user already has open.
+- The runner for a Linux host is a file that comes beside Rogue, one for each kind of processor. Until there are [signed releases](#releases-and-updates), `scripts/runners.sh` builds them. Rogue compares the file's SHA-256 before and after copying it.
 - Honour jump hosts, agents, `HostKeyAlias` and custom known-hosts files.
-- Show the SHA-256 host key fingerprint on first connection. A changed key fails with Cancel as the default.
+- Show the SHA-256 host key fingerprint on first connection, and say whether the user's own SSH files already know it. Rogue keeps the confirmed key in its own folder, and from then on accepts only that one. A changed key fails with Cancel as the default.
 - Let `ssh` ask for passwords itself. Rogue never sees them.
 - Reuse connections with ControlMaster. Keep socket paths short enough for macOS.
 - Take a read-only inventory of installed tools and versions. If a tool is missing, explain how to get it. Rogue never includes or installs nmap.
@@ -80,14 +81,16 @@ Treat every host the same way, whether it is a VM, a cloud server or a spare com
 Labs and many client tests need a VPN. Each workspace can keep one profile, OpenVPN or WireGuard, used on a Linux tools host. Several workspaces can have their VPN up at once, one each.
 
 - **Kept apart:** each workspace has its own runner, [router namespace](02-safety.md#the-gateway), tunnel, routes, name lookups and firewall rules on the tools host. Nothing is forwarded between workspaces, so two clients may use the same addresses. A drop holds only that workspace's work.
-- **Same profile twice:** warn if another workspace is using the same profile, because some servers allow one connection per account.
+- **Same profile twice:** warn if another workspace has the same profile, because some servers allow one connection per account.
 
 - **Adding one:** give a path, or drop the file on the terminal. Certificates beside the profile are pulled into the stored copy, which only the user can read (mode 600). Private keys in it move to the keychain.
-- **Cleaning:** keep only directives on a short accepted list, and say which were removed. Refuse the profile if it cannot work without them. Ignore routes and name servers pushed by the VPN server until the operator has seen them.
-- **Login and key:** ask for a login only when the profile needs one. Store both in the keychain only, and hand them over in a mode-600 file that is deleted when the tunnel stops. If the server rejects it, forget it and ask again.
+- **Cleaning:** keep only directives on a short accepted list, and say which were removed. The lines are shown in full once. After that Rogue remembers only the first word of each, because the rest may hold a password. Refuse the profile if it cannot work without them. Ignore routes and name servers pushed by the VPN server until the operator has seen them.
+- **Login and key:** ask for a login only when the profile needs one. Store both in the keychain only, and hand them to the VPN program through pipes, so they are in no file and no argument. Some Linux versions also let `openvpn` and `wg` read only their usual folders. If the server rejects the login, forget it and ask again. One-time codes, keys locked with a password, proxies and bridged (tap) profiles are refused with the reason.
 - **Root:** starting a tunnel needs root. Rogue uses a small, narrow helper that the operator can read before allowing. `sudo` asks for the password itself, and Rogue never sees it.
 - **Isolation:** run the tunnel inside the workspace's router namespace, after the firewall rules, so a profile that redirects all traffic can never cut SSH or the engine's own connection.
-- **Drops:** retry with growing gaps, then stop and ask. The kill-switch in [Safety](02-safety.md) applies the whole time.
+- **Program:** Rogue uses the `openvpn` or `wg` that is installed on the tools host. OpenVPN runs in the tool sandbox as a user of its own, with no rights.
+- **Drops:** stop what runs, retry with growing gaps for 10 minutes, then stop and ask. The kill-switch in [Safety](02-safety.md) applies the whole time.
+- **Names:** as without a VPN, unless the operator chooses the name servers the profile or server offers. Then the names of tools, and Rogue's own checks of them, go through the tunnel and nowhere else. The address of the VPN server itself is always looked up on the operator's computer.
 - **Host unreachable is not VPN down.** Say "unknown", hold actions, and back off until the host answers.
 - **Routes** reachable through the VPN are information, never scope.
 - The header shows the VPN state of the open workspace and this side's address (LHOST).

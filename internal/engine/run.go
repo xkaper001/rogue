@@ -2,11 +2,13 @@ package engine
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -22,11 +24,19 @@ import (
 func (e *Engine) startNext() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.closed {
+	if e.closed || e.cutOff() || e.vpnHolds() {
 		return
 	}
 	busy, rate := 0, 0
 	for _, j := range e.jobs {
+		if j.waiting && len(e.queue) > 0 {
+			// It may still run. Find out first, or too much could run at once.
+			if !e.asking {
+				e.asking = true
+				e.background(e.askFirst)
+			}
+			return
+		}
 		if j.running {
 			busy, rate = busy+1, rate+j.rate
 		}
@@ -49,11 +59,7 @@ func (e *Engine) startNext() {
 
 // run takes one action from its last check to its saved result.
 func (e *Engine) run(ctx context.Context, j *job) {
-	end := func(state casefile.State, reason string) {
-		if err := e.finish(j.id, state, reason); err != nil {
-			e.emit(Event{Action: j.id, Note: "the result could not be saved: " + err.Error()})
-		}
-	}
+	end := e.ending(j)
 	// stopped says how an action ends that never got to run a tool.
 	stopped := func(err error) {
 		switch cause := context.Cause(ctx); {
@@ -110,6 +116,16 @@ func (e *Engine) run(ctx context.Context, j *job) {
 		end(casefile.StateRefused, "the gateway could not start, so nothing ran: "+why)
 		return
 	}
+	if remote, ok := r.(RemoteRunner); ok && !remote.Up() {
+		end(casefile.StateRefused, "there is no connection to "+e.remote.Name+" just now, and nothing new starts there without one")
+		return
+	}
+	if e.vpnHolds() { // it may be coming back with a new runner
+		if err := e.awaitVPN(ctx); err != nil {
+			stopped(err)
+			return
+		}
+	}
 	hider := redact.NewHider(values)
 	out, err := newCollector(e, j.id, hider)
 	if err != nil {
@@ -127,32 +143,93 @@ func (e *Engine) run(ctx context.Context, j *job) {
 	}
 	e.emit(Event{Action: j.id, State: casefile.StateRunning})
 
+	lost := e.collect(ctx, j, r, out, hider, c.plan, func(id string, started func(runner.Tool)) (runner.End, error) {
+		return r.Run(ctx, id, st, out.stdout, out.stderr, started)
+	})
+	if remote, ok := r.(RemoteRunner); ok && lost && e.await(j, remote) {
+		out.remove()
+		e.resume(ctx, j)
+	}
+}
+
+// askFirst reaches the tools host to learn what became of the actions that wait
+// for it, before anything new starts there.
+func (e *Engine) askFirst() {
+	_, err := e.getRunner(e.ctx)
+	e.mu.Lock()
+	e.asking = false
+	stuck := false
+	for _, j := range e.jobs {
+		stuck = stuck || j.waiting
+	}
+	var queued []int64
+	if stuck {
+		queued = slices.Clone(e.queue)
+	}
+	closed := e.closed
+	e.mu.Unlock()
+	if closed {
+		return
+	}
+	for _, id := range queued {
+		reason := "Rogue could not learn from the tools host what still runs there"
+		if err != nil {
+			reason = err.Error()
+		}
+		if err := e.finish(id, casefile.StateFailed, reason); err != nil {
+			e.emit(Event{Action: id, Note: "the result could not be saved: " + err.Error()})
+		}
+	}
+	e.startNext()
+}
+
+// ending returns what saves the last state of a job.
+func (e *Engine) ending(j *job) func(casefile.State, string) {
+	return func(state casefile.State, reason string) {
+		if err := e.finish(j.id, state, reason); err != nil {
+			e.emit(Event{Action: j.id, Note: "the result could not be saved: " + err.Error()})
+		}
+	}
+}
+
+// collect follows a tool until it ends, and saves what it did. It reports lost
+// if the tool or its output may still be on a remote host. Nothing is saved then,
+// because all of it is collected later.
+func (e *Engine) collect(ctx context.Context, j *job, r Runner, out *collector, hider *redact.Hider, plan *action.Plan, follow func(id string, started func(runner.Tool)) (runner.End, error)) (lost bool) {
+	end := e.ending(j)
 	id := fmt.Sprintf("a-%d", j.id)
 	var tool runner.Tool
-	result, err := r.Run(ctx, id, st, out.stdout, out.stderr, func(t runner.Tool) { tool = t })
+	result, err := follow(id, func(t runner.Tool) { tool = t })
+	_, remote := r.(RemoteRunner)
+	if remote && (errors.Is(err, runner.ErrLeft) || errors.Is(err, runner.ErrGone)) {
+		return e.letGo(j)
+	}
 	if tool.Path != "" {
 		tool.Version = e.versions.of(e.ctx, r, tool)
 		if err := e.c.SetTool(context.Background(), j.id, casefile.Tool{Path: tool.Path, Version: tool.Version, Hash: tool.SHA256}); err != nil {
 			e.emit(Event{Action: j.id, Note: "the program that ran could not be recorded: " + err.Error()})
 		}
 	}
-	if result.Reason == runner.NoGateway {
+	if result.Reason == runner.NoGateway || result.Reason == runner.Stopped {
 		e.dropRunner(r)
 	}
 	incomplete := err != nil || result.Reason != runner.Exited
 	if errors.Is(err, runner.ErrIncomplete) {
 		// Ask for it once more.
-		if out.again(e.ctx, r, id, result) == nil {
+		switch againErr := out.again(e.ctx, r, id, result); {
+		case againErr == nil:
 			err, incomplete = nil, result.Reason != runner.Exited
+		case remote && (errors.Is(againErr, runner.ErrAway) || errors.Is(againErr, runner.ErrGone) || e.ctx.Err() != nil):
+			return e.letGo(j)
 		}
 	}
 	number, saveErr := out.save(tool.Path != "", incomplete)
 	if saveErr != nil {
 		end(casefile.StateFailed, "the output could not be saved as evidence: "+saveErr.Error())
-		return
+		return false
 	}
 	e.saveBlocked(context.Background(), j.id, result)
-	e.read(context.Background(), j.id, number, c.plan, result, hider)
+	e.read(context.Background(), j.id, number, plan, result, hider)
 	if err == nil {
 		_ = r.Delete(id)
 	}
@@ -160,6 +237,14 @@ func (e *Engine) run(ctx context.Context, j *job) {
 	switch cause := context.Cause(ctx); {
 	case errors.Is(err, runner.ErrGone):
 		end(casefile.StateInterrupted, "the runner stopped before this finished")
+	case errors.Is(err, runner.ErrAway):
+		end(casefile.StateFailed, "the connection to the tools host broke before this started")
+	case result.Reason == runner.Interrupted:
+		end(casefile.StateInterrupted, "the tools host stopped it, for example by restarting. What arrived is saved, marked incomplete")
+	case result.Reason == runner.Stopped:
+		end(casefile.StateCancelled, "everything was stopped on the tools host")
+	case result.Reason == runner.Alone:
+		end(casefile.StateInterrupted, "there was no connection to Rogue for too long, so the tools host stopped it. What arrived is saved, marked incomplete")
 	case errors.Is(cause, errClosing):
 		end(casefile.StateInterrupted, cause.Error())
 	case cause != nil && result.Reason != runner.Exited:
@@ -170,6 +255,8 @@ func (e *Engine) run(ctx context.Context, j *job) {
 		end(casefile.StateFailed, err.Error())
 	case result.Reason == runner.NoGateway:
 		end(casefile.StateFailed, "the gateway stopped working, so this was stopped. What arrived is saved, marked incomplete")
+	case result.Reason == runner.NoVPN:
+		end(casefile.StateFailed, "the VPN dropped, so this was stopped. What arrived is saved, marked incomplete")
 	case result.Reason == runner.TimedOut:
 		end(casefile.StateFailed, "the time limit was reached. What arrived is saved, marked incomplete")
 	case result.Reason == runner.TooMuch:
@@ -181,12 +268,25 @@ func (e *Engine) run(ctx context.Context, j *job) {
 	default:
 		end(casefile.StateDone, "")
 	}
+	return false
+}
+
+// letGo leaves an action in the case as running, for a later connection.
+func (e *Engine) letGo(j *job) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	j.away = true
+	return true
 }
 
 // startFor makes the message for the runner. The credentials go in as
 // variables, never as part of the command.
 func (e *Engine) startFor(c checked, values map[string]string) (runner.Start, error) {
 	st := runner.Start{Unprotected: !c.enforced, TimeLimit: c.TimeLimit, Rate: c.rate, EndsAt: c.endsAt, Files: map[string][]byte{}}
+	if e.remote != nil {
+		away := e.opts.Away()
+		st.Away, st.LetFinish = away.For, away.Forever
+	}
 	if c.enforced {
 		st.Allow = &c.allow
 	}
@@ -223,7 +323,8 @@ func (known *versions) of(ctx context.Context, r Runner, tool runner.Tool) strin
 		return ""
 	}
 	var out, errOut strings.Builder
-	id := "v-" + tool.Name + "-" + tool.SHA256[:min(12, len(tool.SHA256))]
+	// A new name each time: a remote runner never runs the same one twice.
+	id := "v-" + tool.Name + "-" + strings.ToLower(rand.Text())
 	if _, err := r.Run(ctx, id, runner.Start{Argv: argv, Unprotected: true, TimeLimit: 10 * time.Second}, &out, &errOut, nil); err != nil {
 		return ""
 	}

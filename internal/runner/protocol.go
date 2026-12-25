@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"regexp"
 	"strings"
 	"sync"
@@ -20,7 +21,7 @@ import (
 )
 
 // Version is the version of the messages. Both sides must match.
-const Version = 2
+const Version = 4
 
 const (
 	maxMessage = 8 << 20
@@ -33,10 +34,19 @@ type Message struct {
 	Action string `json:"action,omitempty"`
 
 	// hello
-	Version int  `json:"version,omitempty"`
-	Gateway bool `json:"gateway,omitempty"`
+	Version   int          `json:"version,omitempty"`
+	Workspace string       `json:"workspace,omitempty"`
+	Gateway   bool         `json:"gateway,omitempty"`
+	Now       time.Time    `json:"now,omitzero"`        // the clock of the tools host
+	Addresses []netip.Addr `json:"addresses,omitempty"` // of the tools host
+	Allowed   int64        `json:"allowed,omitempty"`   // the number of the list in force
 
 	Allow *Allow `json:"allow,omitempty"`
+
+	Connect *VPN      `json:"connect,omitempty"` // vpn_start
+	VPN     *VPNState `json:"vpn,omitempty"`     // vpn_state and hello
+
+	Lookup *scope.Lookup `json:"lookup,omitempty"` // looked_up
 
 	Start *Start     `json:"start,omitempty"`
 	Tool  *Tool      `json:"tool,omitempty"`  // started
@@ -80,6 +90,10 @@ type Start struct {
 	RawSockets bool          `json:"raw_sockets,omitempty"` // Linux only
 	TimeLimit  time.Duration `json:"time_limit"`
 	EndsAt     time.Time     `json:"ends_at,omitzero"` // whichever comes first wins
+	// Away is how long the tool may go on without a connection to Rogue. Zero
+	// means the usual time.
+	Away      time.Duration `json:"away,omitempty"`
+	LetFinish bool          `json:"let_finish,omitempty"` // however long Rogue is away
 }
 
 // Tool is a program on the tools host.
@@ -98,12 +112,16 @@ const (
 
 // Why an action ended.
 const (
-	Exited     = "exited"
-	TimedOut   = "time_limit"
-	Cancelled  = "cancelled"
-	TooMuch    = "too_much_output"
-	SaveFailed = "disk"
-	NoGateway  = "gateway" // it stopped working
+	Exited      = "exited"
+	TimedOut    = "time_limit"
+	Cancelled   = "cancelled"
+	TooMuch     = "too_much_output"
+	SaveFailed  = "disk"
+	NoGateway   = "gateway" // it stopped working
+	NoVPN       = "vpn"     // it dropped
+	Alone       = "disconnected"
+	Stopped     = "stopped"     // by the emergency stop
+	Interrupted = "interrupted" // the runner or its host stopped
 )
 
 // End says how an action ended.
@@ -132,11 +150,12 @@ type Finished struct {
 }
 
 var (
-	actionID  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
-	fileName  = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$`)
-	envName   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,99}$`)
-	reserved  = regexp.MustCompile(`^(PATH|HOME|TMPDIR|SHELLOPTS|BASHOPTS|BASH_.*|ENV|IFS|PS4|LD_.*|DYLD_.*|GCONV_PATH|PYTHON.*|RUBY.*|PERL.*|NMAP.*)$`)
-	maxLength = 24 * time.Hour
+	workspaceID = regexp.MustCompile(`^[a-z0-9]{16,64}$`)
+	actionID    = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+	fileName    = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$`)
+	envName     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,99}$`)
+	reserved    = regexp.MustCompile(`^(PATH|HOME|TMPDIR|SHELLOPTS|BASHOPTS|BASH_.*|ENV|IFS|PS4|LD_.*|DYLD_.*|GCONV_PATH|PYTHON.*|RUBY.*|PERL.*|NMAP.*)$`)
+	maxLength   = 24 * time.Hour
 )
 
 // check refuses anything malformed before the runner acts on it.
@@ -150,6 +169,8 @@ func (s *Start) check() error {
 		return errors.New("name the program without a path")
 	case s.TimeLimit <= 0 || s.TimeLimit > maxLength:
 		return errors.New("the time limit is missing or too long")
+	case s.Away < 0 || s.Away > maxLength:
+		return errors.New("the time it may go on alone makes no sense")
 	case s.Rate < 0 || s.Rate > maxRate:
 		return errors.New("the traffic limit makes no sense")
 	case len(s.Files) > 16 || len(s.Env) > 64:
@@ -178,6 +199,14 @@ type link struct {
 	mu  sync.Mutex
 	out io.Writer
 	in  *lineReader
+
+	closer func() error
+}
+
+func (l *link) close() {
+	if l.closer != nil {
+		_ = l.closer()
+	}
 }
 
 func newLink(in io.Reader, out io.Writer) *link { return &link{out: out, in: &lineReader{r: in}} }

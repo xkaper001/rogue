@@ -123,6 +123,12 @@ func (a *app) run(ctx context.Context, workspace string, ask engine.Ask) (err er
 	if err := a.allowUnprotected(ctx, e); err != nil {
 		return err
 	}
+	if err := a.agreeHost(ctx, e); err != nil {
+		return err
+	}
+	if err := a.connectVPN(ctx, e); err != nil {
+		return err
+	}
 	p, err := e.Preview(ctx, ask)
 	if err != nil {
 		return err
@@ -202,6 +208,27 @@ func (a *app) allowUnprotected(ctx context.Context, e *engine.Engine) error {
 		return errors.New("nothing was run")
 	}
 	return e.AllowUnprotected(ctx)
+}
+
+// agreeHost asks, once for each workspace, whether its tools may run on a remote
+// host.
+func (a *app) agreeHost(ctx context.Context, e *engine.Engine) error {
+	question, err := e.HostQuestion(ctx)
+	if err != nil || question == "" {
+		return err
+	}
+	if !a.terminal {
+		return fmt.Errorf("nobody has agreed to run the tools of this workspace on %s. %w", e.Remote().Name, errNobody)
+	}
+	a.say("%s", question)
+	ok, err := a.yes(ctx, "Run the tools of this workspace on "+e.Remote().Name+"?")
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("nothing was run")
+	}
+	return e.AgreeHost(ctx)
 }
 
 func (a *app) describe(command string, p engine.Proposal) {

@@ -21,6 +21,7 @@ type page struct {
 	get      func() string
 	set      func(string) error
 	optional bool
+	secret   bool // shown as dots
 
 	// one of several answers. pick may name the page to go to
 	choices []option
@@ -63,6 +64,7 @@ type form struct {
 	save    func(step string) func(context.Context) error // copies the answers, then writes them
 	finish  func(*Model) tea.Cmd
 	leave   func(*Model) tea.Cmd
+	done    func(*Model) tea.Cmd // instead of a review, for the page "done"
 }
 
 func (f *form) page() page {
@@ -93,6 +95,9 @@ func (f *form) show(m *Model, id string) {
 			value = t
 		}
 		f.field = newField(m.look, value, p.placeholder)
+		if p.secret {
+			f.field.secret()
+		}
 	case p.add != nil:
 		f.field = newField(m.look, f.typed[id], p.placeholder)
 	case p.chosen != nil:
@@ -129,6 +134,9 @@ func (f *form) goOn(m *Model, to string) tea.Cmd {
 		f.editing = false
 	}
 	from := f.at
+	if to == "done" {
+		return f.store(m, from, f.done)
+	}
 	return f.store(m, to, func(m *Model) tea.Cmd {
 		if f.at == from {
 			f.show(m, to)
@@ -370,7 +378,7 @@ func (f *form) draw(m *Model, w, h int) []string {
 	if len(after) > 0 {
 		body = append(append(body, ""), after...)
 	}
-	if f.saved && f.err == "" && p.review == nil && len(body)+2 < h-4 {
+	if f.saved && f.err == "" && p.review == nil && !p.secret && len(body)+2 < h-4 {
 		body = append(body, "", l.good.Render("✓ ")+l.dim.Render("Saved. You can leave and finish later."))
 	}
 	at := middle(w, h-4, bw, len(body))

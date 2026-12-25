@@ -46,5 +46,7 @@ Phase 4 repeats the attacks in the automatic checks, on every push. Each one mus
 |---|---|
 | Ubuntu 22.04 and 24.04, IPv4 and IPv6 | hand-made packets, fragments, faked senders, source routing, the last address of a range, scope changes during a flood, another program wiping the host's firewall, two workspaces with the same addresses, a killed runner |
 | Ubuntu's newest version on GitHub, with Docker running | sixteen attacks with real tools, mostly nmap, through the finished runner and sandbox. Docker is started again halfway. A tool tries to leave its sandbox, change its network, and reach the tools host. A scan of an allowed machine finds the same ports with and without the gateway |
+| The same newest version, with WireGuard and OpenVPN (phase 5) | two workspaces with their VPNs up at once, both clients and the network next to the tools host using the same addresses. nmap, fragments, pings, hand-made packets and faked senders against the excluded machine of each. One VPN server is killed during a scan |
+| The same newest version, through a real SSH server on that machine (phase 5) | connections and nmap against an excluded machine, on a runner that Rogue installed and started over SSH, after the connection was cut and came back |
 
-Attacks through a VPN come with VPNs in phase 5. A real client network and very large scans are still not tested.
+A real client network and very large scans are still not tested.

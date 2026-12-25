@@ -30,8 +30,26 @@ func (m *Model) offLimits(target string) string {
 // status is the right side of the header.
 func (m *Model) status(w int) []span {
 	l := m.look
-	out := []span{{"● ", l.good}, {"this computer", l.dim}, {"   ", l.dim}, m.firewall(), {"   ", l.dim}, {"Direct", l.mark}}
-	if w < twoPanes {
+	mark, host, away := span{"● ", l.good}, span{"this computer", l.dim}, false
+	if m.work != nil {
+		h := m.work.ws.Host()
+		if host.text = h.Name; h.Problem != "" {
+			mark, host, away = span{"× ", l.attention}, span{h.Name + ", no connection", l.attention}, true
+		}
+	}
+	out := []span{mark, host, {"   ", l.dim}, m.firewall(), {"   ", l.dim}, {"Direct", l.mark}}
+	vpn, broken, has := m.vpnStatus()
+	if has {
+		out = slices.Insert(out, 5, vpn, span{"   ", l.dim})
+	}
+	switch {
+	case w < twoPanes && away: // a problem comes first
+		return out[:2]
+	case w < twoPanes && broken:
+		return out[5:]
+	case w < twoPanes && has:
+		return append(out[3:5:5], out[7:]...)
+	case w < twoPanes:
 		return out[3:]
 	}
 	return out
@@ -86,13 +104,13 @@ func (w *work) draw(m *Model, width, height int) []string {
 func (w *work) drawLeft(m *Model, width, height int) []string {
 	l := m.look
 	lines := w.lines(l)
-	targets := len(lines) - len(navigation)
+	targets := len(lines) - len(w.navigation())
 	head := []string{"", paint(width, nil, span{"  Targets", l.dim})}
 	if w.filter.on || w.filter.text() != "" {
 		head[1] = "  " + w.filter.draw(l, width-3, "")
 	}
 	at := w.at(lines)
-	room := max(1, height-len(head)-len(navigation)-2)
+	room := max(1, height-len(head)-len(w.navigation())-2)
 	w.topLeft = window(w.topLeft, min(at, targets-1), targets, room)
 	out := head
 	draw := func(i int) {

@@ -140,14 +140,14 @@ func (j *jobs) drawList(m *Model, list []app.Job, w, h int) []string {
 		}
 		out = append(out, l.row(w, i == at, []span{jobMark(l, m, x), {jobName(x), l.plain}}, []span{{right, l.dim}}))
 	}
-	return append(block(out, w, h-1), l.dim.Render(" 3 can run at once on this computer"))
+	return append(block(out, w, h-1), l.dim.Render(" 3 can run at once on "+m.work.ws.Host().Name))
 }
 
 func (j *jobs) drawJob(m *Model, x app.Job, w, h int) []string {
 	l := m.look
 	out := append([]string{""}, wrap(jobName(x), w, l.bold)...)
 	out = append(out, wrapCommand(x.Command, w, l.dim)...)
-	out = append(out, "", l.fact(w, "Started by", span{x.By, l.plain}), l.fact(w, "State", span{x.State, l.plain}))
+	out = append(out, "", l.fact(w, "Started by", span{x.By, l.plain}), l.fact(w, "Runs on", span{x.Host, l.plain}), l.fact(w, "State", span{x.State, l.plain}))
 	if x.Reason != "" {
 		out = append(out, wrap(sentence(x.Reason), w, l.attention)...)
 	}
@@ -171,7 +171,11 @@ func (j *jobs) drawJob(m *Model, x app.Job, w, h int) []string {
 		}
 	}
 	if x.Running {
-		out = append(block(out, w, h-1), paint(w, nil, span{"Closing Rogue stops it. What it found is kept.", l.dim}))
+		text := "Closing Rogue stops it. What it found is kept."
+		if m.work.ws.Host().Remote {
+			text = "It goes on for a while if you close Rogue."
+		}
+		out = append(block(out, w, h-1), paint(w, nil, span{text, l.dim}))
 	}
 	return out
 }

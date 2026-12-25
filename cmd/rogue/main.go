@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"runtime"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -112,10 +113,30 @@ func (a *app) command() *cobra.Command {
 		RunE: func(*cobra.Command, []string) error { return runner.Watch(os.Stdin, os.Stdout) }},
 		&cobra.Command{Use: "sandbox", Hidden: true, Args: cobra.NoArgs,
 			RunE: func(*cobra.Command, []string) error { return runner.Sandbox() }},
+		&cobra.Command{Use: "start", Hidden: true, Args: cobra.ExactArgs(1),
+			RunE: func(_ *cobra.Command, args []string) error { return runner.Begin(args[0]) }},
+		&cobra.Command{Use: "stay", Hidden: true, Args: cobra.ExactArgs(2),
+			RunE: func(_ *cobra.Command, args []string) error { return runner.Stay(args[0], args[1]) }},
+		&cobra.Command{Use: "connect", Hidden: true, Args: cobra.ExactArgs(1),
+			RunE: func(_ *cobra.Command, args []string) error { return runner.Connect(args[0], os.Stdin, os.Stdout) }},
+		a.stopCommand(),
 		&cobra.Command{Use: "names", Hidden: true, Args: cobra.ExactArgs(2),
 			RunE: func(_ *cobra.Command, args []string) error { return gateway.NamesProcess(args[0], args[1]) }})
-	root.AddCommand(a.newCommand(), open, a.runCommand(), imports, inventory, version, run)
+	root.AddCommand(a.newCommand(), open, a.runCommand(), imports, a.vpnCommand(), inventory, version, run)
 	return root
+}
+
+func (a *app) stopCommand() *cobra.Command {
+	var all bool
+	c := &cobra.Command{Use: "stop --all", Short: "Stop every tool that your runners started on this computer", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			if !all {
+				return errors.New("this stops the tools of every workspace, so say: rogue runner stop --all")
+			}
+			return runner.StopAll(a.out)
+		}}
+	c.Flags().BoolVar(&all, "all", false, "in every workspace")
+	return c
 }
 
 // say writes a line for the person. Results go to a.out.
@@ -132,6 +153,12 @@ var errNobody = errors.New("this needs an answer from you, so run it in a termin
 
 // ask reads one answer. It never takes one from a pipe.
 func (a *app) ask(ctx context.Context, question string) (string, error) {
+	s, err := a.line(ctx, question)
+	return strings.TrimSpace(s), err
+}
+
+// line keeps the spaces around an answer, because a password may have them.
+func (a *app) line(ctx context.Context, question string) (string, error) {
 	if !a.terminal {
 		return "", errNobody
 	}
@@ -143,7 +170,7 @@ func (a *app) ask(ctx context.Context, question string) (string, error) {
 	got := make(chan answer, 1)
 	go func() {
 		s, err := a.in.ReadString('\n')
-		got <- answer{strings.TrimSpace(s), err}
+		got <- answer{strings.TrimRight(s, "\r\n"), err}
 	}()
 	select {
 	case r := <-got:
@@ -166,7 +193,7 @@ func (a *app) open(ctx context.Context, name string, events func(engine.Event)) 
 	if err != nil {
 		return nil, err
 	}
-	opts := a.opts
+	opts := a.link().WithHosts(a.opts, func() bool { return a.terminal })
 	opts.Events = events
 	e, err := engine.Open(ctx, dir, opts)
 	if errors.Is(err, casefile.ErrNotWorkspace) {
@@ -199,7 +226,7 @@ func (a *app) version() error {
 		v = info.Main.Version
 	}
 	if a.json {
-		return a.print(map[string]string{"version": v, "os": runtime.GOOS, "arch": runtime.GOARCH})
+		return a.print(map[string]string{"version": v, "os": runtime.GOOS, "arch": runtime.GOARCH, "runner": strconv.Itoa(runner.Version)})
 	}
 	fmt.Fprintf(a.out, "rogue %s %s/%s\n", v, runtime.GOOS, runtime.GOARCH)
 	return nil

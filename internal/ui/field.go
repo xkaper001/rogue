@@ -27,7 +27,19 @@ func newField(l look, value, placeholder string) *field {
 	return &field{in}
 }
 
-func (f *field) value() string { return strings.TrimSpace(f.in.Value()) }
+// secret shows dots in place of what is typed.
+func (f *field) secret() *field {
+	f.in.EchoMode = textinput.EchoPassword
+	f.in.EchoCharacter = '•'
+	return f
+}
+
+func (f *field) value() string {
+	if f.in.EchoMode == textinput.EchoPassword {
+		return f.in.Value() // a password may begin or end with a space
+	}
+	return strings.TrimSpace(f.in.Value())
+}
 
 func (f *field) set(s string) {
 	f.in.SetValue(s)

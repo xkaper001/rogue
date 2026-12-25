@@ -1,0 +1,30 @@
+  💀 ROGUE  Settings                                                            applies everywhere
+────────────────────────────────────────────────────────────────────────────────────────────────────
+     Tools hosts   While I’m away
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                 │
+ Where your tools run. Any Linux machine you can │  kali-cloud
+ reach over SSH.                                 │  Signs in      kali
+                                                 │  Firewall      starts with the first tool
+    this computer                                │  Tools         4 found
+    no SSH needed                                │  Its address   203.0.113.24
+  › kali-cloud                                   │  Disk          cannot tell if it is encrypted
+    checked just now, default                    │                it holds results for a moment
+                                                 │
+                                                 │  Host key, confirmed by you
+                                                 │  SHA256:7hQ2mZbXw1nTq0Vt5sLkE8rYpGd3uJcFo6iNaBv
+                                                 │  X9kT
+                                                 │
+                                                 │  Your case and your AI key are never sent
+                                                 │  there. Results are removed from it once they
+                                                 │  are copied here.
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  n add host   d make default   t test   x remove   tab next page                        esc close

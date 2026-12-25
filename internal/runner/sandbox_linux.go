@@ -36,6 +36,8 @@ type order struct {
 	UID   uint32   `json:"uid"`
 	Raw   bool     `json:"raw"`
 	Names []byte   `json:"names"` // the tool's resolv.conf
+	Tun   bool     `json:"tun"`   // it needs the VPN's network device
+	Third bool     `json:"third"` // it gets one more open file, as number 3
 }
 
 // word is what the first process says: that the tool started, or why not, and
@@ -115,6 +117,7 @@ func Sandbox() error {
 	}
 	syscall.CloseOnExec(3)
 	syscall.CloseOnExec(4)
+	syscall.CloseOnExec(5) // if there is one
 	says := json.NewEncoder(os.NewFile(4, "says"))
 	pid, err := beginTool(os.NewFile(3, "order"))
 	if err != nil {
@@ -168,7 +171,11 @@ func beginTool(in io.Reader) (pid int, err error) {
 			return 0, err
 		}
 	}
-	return syscall.ForkExec(o.Path, o.Argv, &syscall.ProcAttr{Dir: o.Home, Env: o.Env, Files: []uintptr{0, 1, 2}, Sys: attr})
+	files := []uintptr{0, 1, 2}
+	if o.Third {
+		files = append(files, 5)
+	}
+	return syscall.ForkExec(o.Path, o.Argv, &syscall.ProcAttr{Dir: o.Home, Env: o.Env, Files: files, Sys: attr})
 }
 
 // programs is what tools need of the computer. Anything not listed is missing,
@@ -218,7 +225,14 @@ func furnish(o order) error {
 			return fmt.Errorf("%s: %w", m.at, err)
 		}
 	}
-	for _, name := range []string{"null", "zero", "full", "random", "urandom"} {
+	devices := []string{"null", "zero", "full", "random", "urandom"}
+	if o.Tun {
+		if err := os.Mkdir(in("/dev/net"), 0o755); err != nil {
+			return err
+		}
+		devices = append(devices, "net/tun")
+	}
+	for _, name := range devices {
 		if err := os.WriteFile(in("/dev/"+name), nil, 0o600); err != nil {
 			return err
 		}
