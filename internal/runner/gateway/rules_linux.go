@@ -94,8 +94,10 @@ func (m match) not(s side, a netip.Addr) match {
 	return m.load(s, a.Is6()).and(&expr.Cmp{Op: expr.CmpOpNeq, Register: 1, Data: a.AsSlice()})
 }
 
-func (m match) tcpPort(p uint16) match {
-	return m.protocol(unix.IPPROTO_TCP).and(
+func (m match) tcpPort(p uint16) match { return m.port(unix.IPPROTO_TCP, p) }
+
+func (m match) port(protocol byte, p uint16) match {
+	return m.protocol(protocol).and(
 		&expr.Payload{DestRegister: 1, Base: expr.PayloadBaseTransportHeader, Offset: 2, Len: 2},
 		&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: binary.BigEndian.AppendUint16(nil, p)})
 }
@@ -201,6 +203,12 @@ func loadRouter(router netns.NsHandle, allowed scope.Gateway, own []netip.Addr, 
 		out(m, expr.VerdictAccept)
 		through(m, expr.VerdictDrop) // only a forged one would be on its way elsewhere
 	}
+
+	// Tools may ask the router for names, and nothing else.
+	for _, p := range []byte{unix.IPPROTO_UDP, unix.IPPROTO_TCP} {
+		into(tool.family(false).port(p, 53), expr.VerdictAccept)
+	}
+	out(match{}.toAny(actPrefix).established(), expr.VerdictAccept)
 
 	// Exclusions come first, also for connections that are already open.
 	block := slices.Clone(allowed.Block)

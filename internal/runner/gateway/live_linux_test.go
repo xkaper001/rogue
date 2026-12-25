@@ -40,6 +40,14 @@ func TestMain(m *testing.M) {
 		time.Sleep(time.Minute)
 		os.Exit(1)
 	}
+	// The gateway starts its name server from its own program, which here is this one.
+	if len(os.Args) == 5 && os.Args[2] == "names" {
+		if err := NamesProcess(os.Args[3], os.Args[4]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	os.Exit(m.Run())
 }
 

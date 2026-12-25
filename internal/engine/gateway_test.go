@@ -13,6 +13,7 @@ import (
 	"github.com/xkaper001/rogue/internal/action"
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/runner"
+	"github.com/xkaper001/rogue/internal/runner/gateway"
 	"github.com/xkaper001/rogue/internal/scope"
 )
 
@@ -151,5 +152,27 @@ func TestLoopbackIsNotTheToolsHost(t *testing.T) {
 		if p, err := w.Preview(ctx, command(c)); err != nil || p.Answer != action.Refuse || !strings.Contains(p.Reason, "private network") {
 			t.Errorf("%s: %+v, %v", c, p, err)
 		}
+	}
+}
+
+// A tool may look up a name in scope and find an address nobody has confirmed.
+func TestAddressesOfNamesWaitForAPerson(t *testing.T) {
+	w := guarded(t, "app.acme.test", "!10.0.0.10")
+	w.run.do = func(context.Context, string, io.Writer) (runner.End, error) {
+		return runner.End{Reason: runner.Exited, Found: []gateway.Found{{Name: "app.acme.test", Address: netip.MustParseAddr("10.0.0.77")}}}, nil
+	}
+	p, err := w.Propose(ctx, command("curl http://app.acme.test/"))
+	if err != nil || p.Answer != action.Run {
+		t.Fatalf("%+v, %v", p, err)
+	}
+	if a, err := w.Wait(ctx, p.ID); err != nil || a.State != casefile.StateDone {
+		t.Fatalf("%+v, %v", a, err)
+	}
+	all, err := w.c.Pending(ctx)
+	if err != nil || len(all) != 1 || all[0].Name != "app.acme.test" || all[0].Address != "10.0.0.77" {
+		t.Errorf("%+v, %v", all, err)
+	}
+	if g := w.run.starts["a-1"].Allow.Scope; slices.ContainsFunc(g.Allow, func(x scope.Way) bool { return x.Contains(netip.MustParseAddr("10.0.0.77")) }) {
+		t.Error("the new address may be reached before anyone confirmed it")
 	}
 }

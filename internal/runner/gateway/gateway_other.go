@@ -4,6 +4,7 @@ package gateway
 
 import (
 	"errors"
+	"net/netip"
 
 	"github.com/xkaper001/rogue/internal/scope"
 )
@@ -36,6 +37,18 @@ func (*Gateway) Lost() <-chan struct{} { return nil }
 
 // Close has nothing to do here.
 func (*Gateway) Close() error { return nil }
+
+// StartNames always fails here.
+func (*Gateway) StartNames(uint32, string) error { return errNoLinux }
+
+// NamesProcess always fails here.
+func NamesProcess(_, _ string) error { return errNoLinux }
+
+// NameServer is not valid here.
+func (*Namespace) NameServer() (none netip.Addr) { return none }
+
+// Found is empty here.
+func (*Namespace) Found() []Found { return nil }
 
 // Enter always fails here.
 func (*Namespace) Enter() error { return errNoLinux }

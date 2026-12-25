@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/xkaper001/rogue/internal/runner/gateway"
 )
 
 // These tests start and stop real programs. They run only on the throwaway
@@ -30,11 +32,13 @@ func live(t *testing.T, root bool) {
 
 func TestMain(m *testing.M) {
 	// The runner starts its watcher from its own program, which here is this one.
-	if len(os.Args) == 3 && os.Args[1] == "runner" {
+	if len(os.Args) >= 3 && os.Args[1] == "runner" {
 		var err error
 		switch os.Args[2] {
 		case "watch":
 			err = Watch(os.Stdin, os.Stdout)
+		case "names":
+			err = gateway.NamesProcess(os.Args[3], os.Args[4])
 		case "serve":
 			err = Serve(os.Stdin, os.Stdout)
 		}

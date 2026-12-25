@@ -44,6 +44,9 @@ type Gateway struct {
 	closed  bool
 
 	lost     chan struct{} // closed when the cable to the host is gone
+	losing   sync.Once
+	resolv   string        // the file where the host lists its name servers
+	names    *namesProcess // nil until StartNames
 	stopWait chan struct{}
 }
 
@@ -60,7 +63,7 @@ func Open() (*Gateway, error) {
 
 // open takes over the host handle.
 func open(host netns.NsHandle, state string, load func(*Gateway) error) (_ *Gateway, err error) {
-	g := &Gateway{host: hostLink{ns: host, state: state}, router: netns.None(), actions: map[int]cable{}, lost: make(chan struct{}), stopWait: make(chan struct{})}
+	g := &Gateway{host: hostLink{ns: host, state: state}, router: netns.None(), resolv: "/etc/resolv.conf", actions: map[int]cable{}, lost: make(chan struct{}), stopWait: make(chan struct{})}
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, g.Close())
@@ -132,12 +135,14 @@ func (g *Gateway) watch() error {
 				break
 			}
 		}
-		close(g.lost)
+		g.lose()
 		for range changes { // until the subscription ends
 		}
 	}()
 	return nil
 }
+
+func (g *Gateway) lose() { g.losing.Do(func() { close(g.lost) }) }
 
 // Lost is closed when the gateway stopped working.
 func (g *Gateway) Lost() <-chan struct{} { return g.lost }
@@ -175,6 +180,9 @@ func (g *Gateway) Allow(r scope.Gateway) error {
 	g.allowed = r
 	err := g.load()
 	if err == nil {
+		err = g.tellNames()
+	}
+	if err == nil {
 		err = g.host.open(g.upHost, g.up, r.Alone, g.v6 && needsV6(r))
 	}
 	if err != nil {
@@ -192,6 +200,9 @@ func (g *Gateway) Close() error {
 		return nil
 	}
 	g.closed = true
+	if g.names != nil {
+		_ = g.names.in.Close() // the process ends with it
+	}
 	close(g.stopWait)
 	var errs []error
 	if g.upHost != "" {
@@ -242,6 +253,7 @@ type Namespace struct {
 	g      *Gateway
 	number int
 	ns     netns.NsHandle
+	server netip.Addr
 	// The action's own addresses. Addr6 is not valid if the host has no IPv6.
 	Addr4, Addr6 netip.Addr
 }
@@ -261,11 +273,16 @@ func (g *Gateway) Attach() (_ *Namespace, err error) {
 		return nil, err
 	}
 	g.last++
-	n := &Namespace{g: g, number: g.last, ns: netns.None(), Addr4: c.far4.Addr()}
+	n := &Namespace{g: g, number: g.last, ns: netns.None(), Addr4: c.far4.Addr(), server: c.near4.Addr()}
 	if g.v6 {
 		n.Addr6 = c.far6.Addr()
 	}
 	g.actions[n.number] = c
+	if g.names != nil {
+		g.names.mu.Lock()
+		g.names.found[n.Addr4] = nil // from now on, it is known
+		g.names.mu.Unlock()
+	}
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, n.close())
@@ -316,6 +333,11 @@ func (n *Namespace) close() error {
 	var errs []error
 	if _, ok := n.g.actions[n.number]; ok && !n.g.closed {
 		delete(n.g.actions, n.number)
+		if n.g.names != nil {
+			n.g.names.mu.Lock()
+			delete(n.g.names.found, n.Addr4)
+			n.g.names.mu.Unlock()
+		}
 		errs = append(errs, remove(n.g.onRouter, actionCableName(n.number)), n.g.load())
 	}
 	if n.ns.IsOpen() {
