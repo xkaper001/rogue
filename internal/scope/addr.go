@@ -241,20 +241,35 @@ func (p *Pattern) blocks(visit func(block Range) step) {
 	walk(0, [4]byte{})
 }
 
-// Overlaps implements Addrs.
+// Overlaps implements Addrs. It follows only the two edges of the range, because
+// a command can hold thousands of patterns: anything between them is inside.
 func (p *Pattern) Overlaps(r Range) bool {
-	found := false
-	p.blocks(func(b Range) step {
-		if !b.Overlaps(r) {
-			return skip
+	if !r.First.Is4() || !r.Last.Is4() || r.Last.Less(r.First) {
+		return false
+	}
+	lo, hi := r.First.As4(), r.Last.As4()
+	var walk func(depth int, onLo, onHi bool) bool
+	walk = func(depth int, onLo, onHi bool) bool {
+		if depth == 4 {
+			return true
 		}
-		if r.Contains(b.First) && r.Contains(b.Last) {
-			found = true
-			return stop
+		first, last := 0, 255
+		if onLo {
+			first = int(lo[depth])
 		}
-		return split
-	})
-	return found
+		if onHi {
+			last = int(hi[depth])
+		}
+		for n := first; n <= last; n++ {
+			// Every part allows at least one number, so a block that is wholly
+			// inside the range holds an address of the pattern.
+			if p.octets[depth][n] && walk(depth+1, onLo && n == first, onHi && n == last) {
+				return true
+			}
+		}
+		return false
+	}
+	return walk(0, true, true)
 }
 
 // Within implements Addrs.
