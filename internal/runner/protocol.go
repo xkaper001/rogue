@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/xkaper001/rogue/internal/runner/gateway"
 	"github.com/xkaper001/rogue/internal/scope"
 )
 
@@ -103,6 +104,8 @@ type End struct {
 	Reason string          `json:"reason"`
 	Exit   int             `json:"exit"` // -1 if a signal ended it
 	Output map[string]Sums `json:"output"`
+	// Found holds the addresses that the names a tool looked up led to.
+	Found []gateway.Found `json:"found,omitempty"`
 }
 
 // Sums lets Rogue check that it has all of a stream.

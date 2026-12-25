@@ -111,12 +111,30 @@ func Serve(in io.Reader, out io.Writer) error {
 	if g, err := gateway.Open(); err != nil {
 		s.noGate = err.Error()
 	} else {
-		s.gate = g
 		if _, err := fmt.Fprintln(watch, gatewayLine+g.Name()); err != nil {
 			return errors.Join(err, g.Close())
 		}
+		if err := s.startNames(g); err != nil {
+			s.noGate = errors.Join(err, g.Close()).Error()
+		} else {
+			s.gate = g
+		}
 	}
 	return s.serve()
+}
+
+// startNames starts the name server for tools, as a user of its own.
+func (s *server) startNames(g *gateway.Gateway) error {
+	empty := filepath.Join(s.root, "empty")
+	if err := os.Mkdir(empty, 0o555); err != nil {
+		return err
+	}
+	uid := s.uid
+	s.uid++
+	if _, err := fmt.Fprintln(s.watch, uid); err != nil {
+		return err
+	}
+	return g.StartNames(uid, empty)
 }
 
 func randomUID() (uint32, error) {
@@ -394,14 +412,14 @@ func (s *server) run(ctx context.Context, id, folder, home string, uid uint32, t
 	cmd := s.command(tool.Path, home, uid, st)
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	enter := func() error { return nil }
+	enter, found := func() error { return nil }, func() []gateway.Found { return nil }
 	if s.gate != nil {
 		ns, err := s.gate.Attach()
 		if err != nil {
 			return end, fmt.Errorf("the gateway could not make a network for %s: %w", tool.Name, err)
 		}
 		defer func() { _ = ns.Close() }()
-		enter = ns.Enter
+		enter, found = ns.Enter, ns.Found
 		go func() {
 			select {
 			case <-s.gate.Lost():
@@ -487,6 +505,7 @@ func (s *server) run(ctx context.Context, id, folder, home string, uid uint32, t
 	s.killAll(uid, cmd.Process.Pid)
 	streams.Wait()
 	closeAll(readers)
+	end.Found = found()
 
 	end.Reason = Exited
 	if ctx.Err() != nil {

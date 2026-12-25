@@ -17,6 +17,7 @@ import (
 	"github.com/xkaper001/rogue/internal/evidence"
 	"github.com/xkaper001/rogue/internal/parse"
 	"github.com/xkaper001/rogue/internal/redact"
+	"github.com/xkaper001/rogue/internal/runner/gateway"
 	"github.com/xkaper001/rogue/internal/scope"
 )
 
@@ -28,11 +29,20 @@ var formats = map[action.Kind]parse.Format{
 
 // read turns saved evidence into facts. The evidence is already safe, so a
 // problem here is only a note.
-func (e *Engine) read(ctx context.Context, id, number int64, plan *action.Plan, h *redact.Hider) {
-	if plan == nil || number == 0 {
+func (e *Engine) read(ctx context.Context, id, number int64, plan *action.Plan, found []gateway.Found, h *redact.Hider) {
+	if number == 0 || plan == nil && len(found) == 0 {
 		return
 	}
 	problem := func(text string) { e.emit(Event{Action: id, Note: text}) }
+	if plan == nil { // a typed command: only the names it looked up are known
+		facts := casefile.Facts{Addresses: seen(found, h)}
+		if err := e.c.Record(ctx, number, facts); err != nil {
+			problem("the addresses that names led to could not be saved: " + err.Error())
+			return
+		}
+		e.emit(Event{Action: id, Facts: &facts})
+		return
+	}
 	f, err := evidence.Open(ctx, e.c, number)
 	if err != nil {
 		problem("the saved output could not be read: " + err.Error())
@@ -41,6 +51,11 @@ func (e *Engine) read(ctx context.Context, id, number int64, plan *action.Plan, 
 	defer f.Close()
 	facts := parse.Read(ctx, formats[plan.Kind], f, parse.Hint{Name: plan.Fields["name"], URL: plan.Fields["url"]})
 	facts.Change(func(s string) string { s, _ = h.Hide(s); return s })
+	for _, a := range seen(found, h) {
+		if !slices.Contains(facts.Addresses, a) {
+			facts.Addresses = append(facts.Addresses, a)
+		}
+	}
 	if err := e.c.Record(ctx, number, facts); err != nil {
 		problem("the results could not be saved, but the raw output is: " + err.Error())
 		return
@@ -49,6 +64,16 @@ func (e *Engine) read(ctx context.Context, id, number int64, plan *action.Plan, 
 	if facts.Incomplete {
 		problem("only part of the output could be read: " + facts.Problem)
 	}
+}
+
+// seen lists the addresses that a tool's name lookups led to. They wait for a
+// person, like any other new address.
+func seen(found []gateway.Found, h *redact.Hider) (out []casefile.AddressSeen) {
+	for _, f := range found {
+		name, _ := h.Hide(f.Name)
+		out = append(out, casefile.AddressSeen{Name: name, Address: f.Address.String()})
+	}
+	return out
 }
 
 // Imported says what an import did.

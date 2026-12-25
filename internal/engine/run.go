@@ -151,7 +151,7 @@ func (e *Engine) run(ctx context.Context, j *job) {
 		end(casefile.StateFailed, "the output could not be saved as evidence: "+saveErr.Error())
 		return
 	}
-	e.read(context.Background(), j.id, number, c.plan, hider)
+	e.read(context.Background(), j.id, number, c.plan, result.Found, hider)
 	if err == nil {
 		_ = r.Delete(id)
 	}

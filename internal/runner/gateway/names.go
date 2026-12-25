@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -11,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -111,24 +111,22 @@ func (q question) answers(p []byte, id uint16) bool {
 
 // nameServer answers tools.
 type nameServer struct {
-	servers []string // the host's own name servers, with a port
-	slots   chan struct{}
+	slots chan struct{}
 
-	mu      sync.RWMutex
-	allowed scope.Gateway
+	mu    sync.RWMutex
+	order namesOrder
+
+	writing sync.Mutex
+	out     *json.Encoder
 }
 
-func newNameServer(servers []string) *nameServer {
-	return &nameServer{servers: servers, slots: make(chan struct{}, asksAtOnce)}
+func (s *nameServer) report(r report) error {
+	s.writing.Lock()
+	defer s.writing.Unlock()
+	return s.out.Encode(r)
 }
 
-func (s *nameServer) allow(names []scope.Name) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.allowed = scope.Gateway{Names: names}
-}
-
-func (s *nameServer) answer(p []byte, network string) []byte {
+func (s *nameServer) answer(p []byte, network string, from net.Addr) []byte {
 	q, ok := readQuestion(p)
 	if !ok {
 		if len(p) < dnsHeader || p[2]&0x80 != 0 {
@@ -137,16 +135,25 @@ func (s *nameServer) answer(p []byte, network string) []byte {
 		return q.no(refused)
 	}
 	s.mu.RLock()
-	ok = s.allowed.AllowsName(q.name)
+	servers, ok := s.order.Servers, scope.Gateway{Names: s.order.Names}.AllowsName(q.name)
 	s.mu.RUnlock()
 	if !ok {
 		return q.no(refused)
 	}
-	for _, server := range s.servers {
-		if a, err := q.ask(network, server); err == nil {
-			binary.BigEndian.PutUint16(a, q.id)
-			return a
+	for _, server := range servers {
+		a, err := q.ask(network, server)
+		if err != nil {
+			continue
 		}
+		binary.BigEndian.PutUint16(a, q.id)
+		if found := q.found(a); len(found) > 0 {
+			// Reported before the tool gets it, so that it is known by the time
+			// the tool ends.
+			if at, err := netip.ParseAddrPort(from.String()); err != nil || s.report(report{at.Addr().Unmap(), found}) != nil {
+				return q.no(failed)
+			}
+		}
+		return a
 	}
 	return q.no(failed)
 }
@@ -219,7 +226,7 @@ func (s *nameServer) packets(c net.PacketConn) error {
 		s.slots <- struct{}{} // a flood waits here, and then in the kernel
 		go func() {
 			defer func() { <-s.slots }()
-			if a := s.answer(buf[:n], "udp"); a != nil {
+			if a := s.answer(buf[:n], "udp", from); a != nil {
 				_, _ = c.WriteTo(a, from)
 			}
 		}()
@@ -244,52 +251,98 @@ func (s *nameServer) connections(l net.Listener) error {
 			if err != nil {
 				return
 			}
-			if a := s.answer(p, "tcp"); a != nil {
+			if a := s.answer(p, "tcp", c.RemoteAddr()); a != nil {
 				_ = writeLong(c, a)
 			}
 		}()
 	}
 }
 
-// namesSetup is the first line the process gets. After it, each line is a new
-// list of names, and each gets an empty line back once it holds.
-type namesSetup struct {
-	Servers []string `json:"servers"`
+// namesOrder is a line the process gets: what holds from now on. The answer is
+// an empty report, so everything reported before it is known by then too.
+type namesOrder struct {
+	Servers []string     `json:"servers"` // the host's own, with a port
+	Names   []scope.Name `json:"names"`
+}
+
+// Found is an address that a name led to when a tool looked it up.
+type Found struct {
+	Name    string     `json:"name"`
+	Address netip.Addr `json:"address"`
+}
+
+// report is a line the process sends.
+type report struct {
+	From  netip.Addr `json:"from,omitzero"` // the tool's address
+	Found []Found    `json:"found,omitempty"`
 }
 
 // ServeNames is the name server's own process. It ends with its input.
 func ServeNames(in io.Reader, out io.Writer, udp net.PacketConn, tcp net.Listener) error {
-	lines := json.NewDecoder(bufio.NewReader(in))
-	var setup namesSetup
-	if err := lines.Decode(&setup); err != nil {
-		return err
-	}
-	s := newNameServer(setup.Servers)
-	go func() { _ = s.packets(udp) }()
-	go func() { _ = s.connections(tcp) }()
 	defer udp.Close()
 	defer tcp.Close()
-	for {
-		if _, err := out.Write([]byte{'\n'}); err != nil {
-			return err
-		}
-		var names []scope.Name
-		if err := lines.Decode(&names); errors.Is(err, io.EOF) {
+	s := &nameServer{out: json.NewEncoder(out), slots: make(chan struct{}, asksAtOnce)}
+	go func() { _ = s.packets(udp) }()
+	go func() { _ = s.connections(tcp) }()
+	for lines := json.NewDecoder(in); ; {
+		var o namesOrder
+		if err := lines.Decode(&o); errors.Is(err, io.EOF) {
 			return nil
 		} else if err != nil {
 			return err
 		}
-		s.allow(names)
+		s.mu.Lock()
+		s.order = o
+		s.mu.Unlock()
+		if err := s.report(report{}); err != nil {
+			return err
+		}
 	}
+}
+
+// found lists the addresses in an answer to q.
+func (q question) found(p []byte) (out []Found) {
+	at := dnsHeader + len(q.raw)
+	for range binary.BigEndian.Uint16(p[6:]) {
+		for { // the name, which may end in a pointer
+			if at >= len(p) {
+				return out
+			}
+			n := int(p[at])
+			if n >= 0xc0 {
+				at += 2
+				break
+			}
+			at += 1 + n
+			if n == 0 {
+				break
+			}
+		}
+		if at+10 > len(p) {
+			return out
+		}
+		kind, size := binary.BigEndian.Uint16(p[at:]), int(binary.BigEndian.Uint16(p[at+8:]))
+		at += 10
+		if at+size > len(p) {
+			return out
+		}
+		if a, ok := netip.AddrFromSlice(p[at : at+size]); ok && len(out) < 50 && (kind == 1 && size == 4 || kind == 28 && size == 16) {
+			out = append(out, Found{Name: strings.ToLower(strings.TrimSuffix(q.name, ".")), Address: a.Unmap()})
+		}
+		at += size
+	}
+	return out
 }
 
 // nameServers reads the servers a computer uses, from the text of its
 // resolv.conf.
-func nameServers(text string) (out []string) {
+func nameServers(text string, block []scope.Range) (out []string) {
 	for line := range strings.Lines(text) {
 		f := strings.Fields(line)
 		if len(f) >= 2 && f[0] == "nameserver" && len(out) < 3 {
-			if a, err := netip.ParseAddr(f[1]); err == nil {
+			a, err := netip.ParseAddr(f[1])
+			// Rogue does not contact an excluded machine for names either.
+			if err == nil && !slices.ContainsFunc(block, func(b scope.Range) bool { return b.Contains(a.WithZone("").Unmap()) }) {
 				out = append(out, net.JoinHostPort(a.String(), "53"))
 			}
 		}

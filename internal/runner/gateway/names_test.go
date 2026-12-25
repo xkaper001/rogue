@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -35,9 +36,9 @@ type upstream struct {
 	got  [][]byte
 }
 
-func newUpstream(t *testing.T) *upstream {
+func newUpstream(t *testing.T, at string) *upstream {
 	t.Helper()
-	udp, err := net.ListenPacket("udp", "127.0.0.1:0")
+	udp, err := net.ListenPacket("udp", at)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +54,11 @@ func newUpstream(t *testing.T) *upstream {
 		u.mu.Unlock()
 		a := bytes.Clone(p)
 		a[2] |= 0x80
-		return append(a, "answer"...)
+		// Another name for it, and then its addresses.
+		a[7] = 3
+		a = append(a[:dnsHeader+bytes.IndexByte(a[dnsHeader:], 0)+5], 0xc0, 12, 0, 5, 0, 1, 0, 0, 0, 9, 0, 3, 1, 'x', 0)
+		a = append(a, 0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 9, 0, 4, 10, 0, 0, 7)
+		return append(append(a, 1, 'x', 0, 0, 28, 0, 1, 0, 0, 0, 9, 0, 16), netip.MustParseAddr("fd00::7").AsSlice()...)
 	}
 	go func() {
 		b := make([]byte, 2000)
@@ -92,8 +97,29 @@ func (u *upstream) asked() [][]byte {
 	return out
 }
 
+func askAt(network, to string, p []byte) ([]byte, error) {
+	c, err := net.DialTimeout(network, to, 2*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(10 * time.Second))
+	if network == "tcp" {
+		if err := writeLong(c, p); err != nil {
+			return nil, err
+		}
+		return readLong(c)
+	}
+	if _, err := c.Write(p); err != nil {
+		return nil, err
+	}
+	b := make([]byte, 4096)
+	n, err := c.Read(b)
+	return b[:n], err
+}
+
 func TestNameServer(t *testing.T) {
-	u := newUpstream(t)
+	u := newUpstream(t, "127.0.0.1:0")
 	udp, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -106,60 +132,53 @@ func TestNameServer(t *testing.T) {
 	acks, out := io.Pipe()
 	done := make(chan error, 1)
 	go func() { done <- ServeNames(in, out, udp, tcp) }()
+	reports := json.NewDecoder(acks)
 	send := func(v any) {
 		t.Helper()
 		if err := json.NewEncoder(feed).Encode(v); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := io.ReadFull(acks, make([]byte, 1)); err != nil {
-			t.Fatal(err)
+		var r report
+		if err := reports.Decode(&r); err != nil || r.From.IsValid() || r.Found != nil {
+			t.Fatalf("%+v, %v", r, err)
 		}
 	}
-	send(namesSetup{Servers: []string{u.addr}})
+	servers := []string{"127.0.0.1:1", u.addr} // the first is out of order
+	send(namesOrder{Servers: servers})
 	ask := func(network string, p []byte) []byte {
 		t.Helper()
 		to := udp.LocalAddr().String()
 		if network == "tcp" {
 			to = tcp.Addr().String()
 		}
-		c, err := net.Dial(network, to)
+		a, err := askAt(network, to, p)
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer c.Close()
-		_ = c.SetDeadline(time.Now().Add(10 * time.Second))
-		if network == "tcp" {
-			if err := writeLong(c, p); err != nil {
-				t.Fatal(err)
-			}
-			a, err := readLong(c)
-			if err != nil {
-				t.Fatal(err)
-			}
-			return a
-		}
-		if _, err := c.Write(p); err != nil {
-			t.Fatal(err)
-		}
-		b := make([]byte, 4096)
-		n, err := c.Read(b)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return b[:n]
+		return a
 	}
 	if a := ask("udp", asks(7, 1, "shop.test")); a[3]&15 != refused || len(u.asked()) != 0 {
 		t.Errorf("answered before any name was allowed: %q", a)
 	}
-	send([]scope.Name{{Host: "shop.test"}, {Host: "acme.test", Under: true}, {Host: "old.acme.test", Block: true}})
+	send(namesOrder{servers, []scope.Name{{Host: "shop.test"}, {Host: "acme.test", Under: true}, {Host: "old.acme.test", Block: true}}})
 	for _, network := range []string{"udp", "tcp"} {
 		q := asks(7, 1, "Shop.test")
 		// Whatever else a tool puts in its question stays here.
 		smuggle := append(bytes.Clone(q), "\x00\x00\x29secret"...)
 		smuggle[11] = 1
+		told := make(chan report, 1)
+		go func() {
+			var r report
+			_ = reports.Decode(&r)
+			told <- r
+		}()
 		a := ask(network, smuggle)
-		if a[3]&15 != 0 || binary.BigEndian.Uint16(a) != 7 || !bytes.HasSuffix(a, []byte("answer")) {
+		if a[3]&15 != 0 || binary.BigEndian.Uint16(a) != 7 {
 			t.Errorf("%s: %q", network, a)
+		}
+		want := []Found{{"shop.test", netip.MustParseAddr("10.0.0.7")}, {"shop.test", netip.MustParseAddr("fd00::7")}}
+		if r := <-told; r.From.String() != "127.0.0.1" || !slices.Equal(r.Found, want) {
+			t.Errorf("%s: reported %+v", network, r)
 		}
 		got := u.asked()
 		if len(got) != 1 || bytes.Contains(got[0], []byte("secret")) || !bytes.Equal(got[0][dnsHeader:len(q)], q[dnsHeader:]) {
@@ -183,7 +202,7 @@ func TestNameServer(t *testing.T) {
 			}
 		}
 	}
-	send([]scope.Name{})
+	send(namesOrder{Servers: servers})
 	if a := ask("udp", asks(7, 1, "shop.test")); a[3]&15 != refused {
 		t.Errorf("a name that left the scope is still answered: %q", a)
 	}
@@ -194,10 +213,24 @@ func TestNameServer(t *testing.T) {
 }
 
 func TestReadsTheHostsNameServers(t *testing.T) {
-	got := nameServers("# hello\nnameserver 127.0.0.53\nsearch corp.test\nnameserver fe80::1%eth0\nnameserver bad\nnameserver 10.0.0.2\nnameserver 10.0.0.3\n")
+	got := nameServers("# hello\nnameserver 127.0.0.53\nsearch corp.test\nnameserver fe80::1%eth0\nnameserver bad\nnameserver 10.0.0.9\nnameserver ::1\nnameserver 10.0.0.2\nnameserver 10.0.0.3\n", []scope.Range{rng("10.0.0.9", "10.0.0.9"), rng("::1", "::1")})
 	if want := []string{"127.0.0.53:53", "[fe80::1%eth0]:53", "10.0.0.2:53"}; !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
+}
+
+func FuzzAnswer(f *testing.F) {
+	q, _ := readQuestion(asks(1, 1, "shop.test"))
+	f.Add([]byte{0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 9, 0, 4, 10, 0, 0, 7}, byte(1))
+	f.Fuzz(func(t *testing.T, rest []byte, n byte) {
+		p := append(asks(1, 1, "shop.test"), rest...)
+		p[7] = n
+		for _, x := range q.found(p) {
+			if x.Name != "shop.test" || !x.Address.IsValid() {
+				t.Errorf("%+v", x)
+			}
+		}
+	})
 }
 
 func FuzzQuestion(f *testing.F) {
