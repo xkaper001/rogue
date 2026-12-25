@@ -191,6 +191,9 @@ func (s *server) start(id string, st *Start) error {
 	if !st.Unprotected {
 		return s.fail(id, "no_gateway", "the gateway is not running, and nobody allowed running without it")
 	}
+	if !st.EndsAt.IsZero() && !time.Now().Round(0).Before(st.EndsAt) {
+		return s.fail(id, "too_late", "the time allowed for testing is over")
+	}
 	tool, err := s.find(st.Argv[0])
 	if err != nil {
 		return s.fail(id, "no_tool", err.Error())

@@ -192,10 +192,13 @@ func TestLiveCancelStopsTheWholeTree(t *testing.T) {
 
 func TestLiveTimeLimits(t *testing.T) {
 	c := sameUser(t, nil)
-	short, byClock := bash(`echo partial; sleep 100`), bash(`echo partial; sleep 100`)
-	short.TimeLimit = 500 * time.Millisecond
-	byClock.EndsAt = time.Now().Add(500 * time.Millisecond)
-	for id, st := range map[string]Start{"length": short, "clock": byClock} {
+	for _, id := range []string{"length", "clock"} {
+		st := bash(`echo partial; sleep 100`)
+		if id == "length" {
+			st.TimeLimit = time.Second
+		} else {
+			st.EndsAt = time.Now().Add(time.Second)
+		}
 		if out, _, end, err := run(c, id, st); err != nil || end.Reason != TimedOut || out != "partial\n" {
 			t.Errorf("%s: %q %+v %v", id, out, end, err)
 		}

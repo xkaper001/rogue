@@ -82,6 +82,7 @@ func TestAnswersWithoutTools(t *testing.T) {
 	s := idle(t, hello+
 		`{"type":"start","action":"a","start":{"argv":["nmap"],"time_limit":1000}}`+"\n"+
 		`{"type":"start","action":"b","start":{"argv":["nmap"],"time_limit":1000,"unprotected":true}}`+"\n"+
+		`{"type":"start","action":"d","start":{"argv":["nmap"],"time_limit":1000,"unprotected":true,"ends_at":"2020-01-01T00:00:00Z"}}`+"\n"+
 		`{"type":"cancel","action":"c"}`+"\n"+`{"type":"fetch","action":"c","stream":"stdout"}`+"\n"+
 		`{"type":"nonsense"}`+"\n", &out)
 	if err := s.serve(); err != nil {
@@ -96,7 +97,7 @@ func TestAnswersWithoutTools(t *testing.T) {
 		}
 		codes = append(codes, m.Type+":"+m.Code)
 	}
-	if got := strings.Join(codes, " "); got != "hello: error:no_gateway error:no_tool error:unknown_action error:unknown_action error:unknown" {
+	if got := strings.Join(codes, " "); got != "hello: error:no_gateway error:no_tool error:too_late error:unknown_action error:unknown_action error:unknown" {
 		t.Error(got)
 	}
 	if _, err := os.Stat(s.root); err == nil {
