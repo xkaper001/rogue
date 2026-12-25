@@ -39,6 +39,8 @@ func TestMain(m *testing.M) {
 			err = Watch(os.Stdin, os.Stdout)
 		case "names":
 			err = gateway.NamesProcess(os.Args[3], os.Args[4])
+		case "sandbox":
+			err = Sandbox()
 		case "serve":
 			err = Serve(os.Stdin, os.Stdout)
 		}

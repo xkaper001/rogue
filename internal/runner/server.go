@@ -390,6 +390,26 @@ func (s *server) find(name string) (Tool, error) {
 	return Tool{}, fmt.Errorf("%s is not installed on the tools host", name)
 }
 
+// process is a tool that can be started.
+type process struct {
+	*exec.Cmd
+	begin func() error         // finishes starting it
+	exit  func(wait error) int // -1 if a signal ended it
+	close func()
+}
+
+func plain(cmd *exec.Cmd) *process {
+	return &process{Cmd: cmd, begin: func() error { return nil }, close: func() {}, exit: func(wait error) int {
+		var exit *exec.ExitError
+		if wait == nil {
+			return 0
+		} else if errors.As(wait, &exit) {
+			return exit.ExitCode()
+		}
+		return -1
+	}}
+}
+
 func (s *server) command(path, home string, uid uint32, st *Start) *exec.Cmd {
 	cmd := &exec.Cmd{Path: path, Args: st.Argv, Dir: home, SysProcAttr: &syscall.SysProcAttr{}}
 	cmd.Env = []string{"PATH=" + strings.Join(s.path, ":"), "HOME=" + home, "TMPDIR=" + home, "LANG=C.UTF-8", "TERM=dumb"}
@@ -409,9 +429,10 @@ func (s *server) command(path, home string, uid uint32, st *Start) *exec.Cmd {
 // run starts the tool and waits for it and everything it started.
 func (s *server) run(ctx context.Context, id, folder, home string, uid uint32, tool Tool, st *Start) (*End, error) {
 	end := &End{Exit: -1, Reason: SaveFailed, Output: map[string]Sums{}}
-	cmd := s.command(tool.Path, home, uid, st)
+	cmd := plain(s.command(tool.Path, home, uid, st))
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
+	var names []byte
 	enter, found := func() error { return nil }, func() []gateway.Found { return nil }
 	if s.gate != nil {
 		ns, err := s.gate.Attach()
@@ -420,6 +441,7 @@ func (s *server) run(ctx context.Context, id, folder, home string, uid uint32, t
 		}
 		defer func() { _ = ns.Close() }()
 		enter, found = ns.Enter, ns.Found
+		names = fmt.Appendf(nil, "nameserver %s\n", ns.NameServer())
 		go func() {
 			select {
 			case <-s.gate.Lost():
@@ -428,6 +450,14 @@ func (s *server) run(ctx context.Context, id, folder, home string, uid uint32, t
 			}
 		}()
 	}
+	if !s.nobody {
+		var err error
+		o := order{Home: home, Stage: filepath.Join(folder, "stage"), UID: uid, Raw: st.RawSockets, Names: names}
+		if cmd, err = sandboxed(cmd.Cmd, o); err != nil {
+			return end, err
+		}
+	}
+	defer cmd.close()
 
 	var streams sync.WaitGroup
 	var readers, writers []*os.File
@@ -466,6 +496,12 @@ func (s *server) run(ctx context.Context, id, folder, home string, uid uint32, t
 			return
 		}
 		err := cmd.Start()
+		if err == nil {
+			if err = cmd.begin(); err != nil {
+				_ = cmd.Process.Kill()
+				_ = cmd.Wait()
+			}
+		}
 		started <- err
 		if err == nil {
 			exited <- cmd.Wait()
@@ -516,12 +552,7 @@ func (s *server) run(ctx context.Context, id, folder, home string, uid uint32, t
 			end.Reason = SaveFailed
 		}
 	}
-	var exit *exec.ExitError
-	if waitErr == nil {
-		end.Exit = 0
-	} else if errors.As(waitErr, &exit) {
-		end.Exit = exit.ExitCode()
-	}
+	end.Exit = cmd.exit(waitErr)
 	for name, sum := range sums {
 		if err := saved[name].Sync(); err != nil {
 			end.Reason = SaveFailed
