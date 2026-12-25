@@ -33,12 +33,26 @@ jobs:
           go test -race -count=1 -v -run Live ./cmd/rogue
           go test -c -o "$RUNNER_TEMP/runner.test" ./internal/runner
           sudo env CI=true ROGUE_LIVE_TESTS=1 "$RUNNER_TEMP/runner.test" -test.v -test.run Root -test.timeout 3m
-      # The gateway needs Linux. These build made-up networks and contact nothing.
-      - name: Test the gateway
-        if: runner.os == 'Linux'
-        run: |
-          go test -c -o "$RUNNER_TEMP/gateway.test" ./internal/runner/gateway
-          sudo env CI=true ROGUE_LIVE_TESTS=1 "$RUNNER_TEMP/gateway.test" -test.v -test.run Root -test.timeout 3m
+
+  # The gateway needs Linux. These build made-up networks and contact nothing.
+  gateway:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: uname -r
+      - run: |
+          go test -c -race -o "$RUNNER_TEMP/gateway.test" ./internal/runner/gateway
+          sudo env CI=true ROGUE_LIVE_TESTS=1 "$RUNNER_TEMP/gateway.test" -test.v -test.run Root -test.timeout 5m
 
   secrets:
     runs-on: ubuntu-latest
