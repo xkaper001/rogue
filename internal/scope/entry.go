@@ -196,3 +196,6 @@ func cleanPath(p string) (string, bool) {
 func underPage(p, page string) bool {
 	return page == "/" || p == page || strings.HasPrefix(p, page+"/")
 }
+
+// Range returns the addresses an entry was written with, if it has any.
+func (e Entry) Range() (Range, bool) { return e.addrs, e.addrs.First.IsValid() }
