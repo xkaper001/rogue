@@ -96,6 +96,9 @@ func (g *Gateway) StartNames(uid uint32, empty string) error {
 	}()
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	for _, c := range g.actions {
+		p.found[c.far4.Addr()] = nil
+	}
 	g.names = p
 	return g.tellNames()
 }
