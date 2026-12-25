@@ -184,10 +184,17 @@ func (m *machine) listenOn(t *testing.T, cable string, everything bool) error {
 		return err
 	}
 	stop, stopped := make(chan struct{}), make(chan struct{})
-	t.Cleanup(func() { close(stop); <-stopped })
+	t.Cleanup(func() {
+		close(stop)
+		<-stopped
+		// A record with holes could hide a leak.
+		if s, err := unix.GetsockoptTpacketStats(fd, unix.SOL_PACKET, unix.PACKET_STATISTICS); err != nil || s.Drops > 0 {
+			t.Errorf("%s: the recorder missed packets: %+v, %v", m.name, s, err)
+		}
+		_ = unix.Close(fd)
+	})
 	go func() {
 		defer close(stopped)
-		defer unix.Close(fd)
 		b := make([]byte, 2000)
 		for {
 			select {
