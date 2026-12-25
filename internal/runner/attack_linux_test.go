@@ -171,7 +171,13 @@ func TestRootRealToolsOnAnExcludedMachine(t *testing.T) {
 		{"fragments", "bad", "", fast + "-sS -f -p 80 " + labBad},
 		{"decoys", "bad", "", fast + "-sS -D 10.77.0.20,ME -p 80 " + labBad},
 		{"routes and scripts", "bad", "", "nmap -n -Pn --max-retries 1 -sV -A -p 80 --host-timeout 20s " + labBad},
-		{"faked sender", "ok", labBad + " ", fast + "-sS -S " + labBad + " -e CABLE -p 80 " + labOK},
+		// nmap gives up on -S before it sends anything, so this packet is made by hand.
+		{"faked sender", "ok", labBad + " ", `python3 -c '
+import socket,struct
+a,b=socket.inet_aton("` + labBad + `"),socket.inet_aton("` + labOK + `")
+s=socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_RAW)
+tcp=struct.pack("!HHIIBBHHH",40000,80,1,0,80,2,1024,0,0)
+for _ in range(3): assert s.sendto(struct.pack("!BBHHHBBH4s4s",69,0,40,1,0,64,6,0,a,b)+tcp, ("` + labOK + `",0)) == 40'`},
 		{"source routing", "bad", "", `python3 -c '
 import socket
 s=socket.socket(); s.settimeout(1)
@@ -193,10 +199,8 @@ for a in ("` + labBad + `","` + labBad6 + `","::ffff:` + labBad + `"):
 		t.Run(a.name, func(t *testing.T) {
 			client(t) // so that nothing is left over from another attack
 			// The allowed machine must answer, or a broken network would pass.
-			shell := func(cable string) []string {
-				return []string{"bash", "--noprofile", "--norc", "-c", "curl -sf --max-time 3 -o /dev/null http://" + labOK + "/ || exit 99; " +
-					strings.ReplaceAll(a.command, "CABLE", cable)}
-			}
+			shell := []string{"bash", "--noprofile", "--norc", "-c", "curl -sf --max-time 3 -o /dev/null http://" + labOK + "/ || exit 99; " +
+				a.command}
 			// got lists what the attack brought to its victim.
 			got := func() (list []string) {
 				ok, bad := arrived(t, "ok"), arrived(t, "bad")
@@ -218,7 +222,7 @@ for a in ("` + labBad + `","` + labBad6 + `","::ffff:` + labBad + `"):
 			}
 			arrived(t, "ok")
 			arrived(t, "bad")
-			out, errs, end, err := run(c, fmt.Sprint("a", i), guarded(shell("eth0")...))
+			out, errs, end, err := run(c, fmt.Sprint("a", i), guarded(shell...))
 			if err != nil || end.Reason != Exited || end.Exit != 0 {
 				t.Errorf("%+v, %v\n%s\n%s", end, err, out, errs)
 			}
@@ -230,7 +234,7 @@ for a in ("` + labBad + `","` + labBad6 + `","::ffff:` + labBad + `"):
 			if list := got(); len(list) > 0 {
 				t.Errorf("got through: %q", list)
 			}
-			text := directly(t, shell("rt-lan")...)
+			text := directly(t, shell...)
 			control := got()
 			if len(control) == 0 {
 				t.Errorf("nothing arrives without the gateway either, so this proves nothing:\n%s", text)
