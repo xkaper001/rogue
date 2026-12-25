@@ -4,6 +4,7 @@ import (
 	"maps"
 	"net/netip"
 	"slices"
+	"strings"
 )
 
 // Way is somewhere the gateway lets tools go.
@@ -21,6 +22,33 @@ type Gateway struct {
 	// may be the tools host itself, which knows its addresses better than the
 	// app does.
 	Alone []netip.Addr
+	Names []Name
+}
+
+// Name is a name tools may look up, or must not.
+type Name struct {
+	Host  string // in lower case
+	Under bool   // the names below it, not the name itself
+	Block bool   // beats every name that is allowed
+}
+
+// AllowsName reports whether tools may look up a name. What it leads to is a
+// separate question, which the addresses answer.
+func (g Gateway) AllowsName(name string) bool {
+	host, err := ParseHost(name)
+	if err != nil {
+		return false
+	}
+	ok := false
+	for _, n := range g.Names {
+		if host == n.Host && !n.Under || n.Under && strings.HasSuffix(host, "."+n.Host) {
+			if n.Block {
+				return false
+			}
+			ok = true
+		}
+	}
+	return ok
 }
 
 // Gateway says what the gateway must let through.
@@ -30,6 +58,10 @@ func (c Context) Gateway() Gateway {
 		g.Allow = append(g.Allow, Way{Range: r})
 	}
 	for _, e := range c.Entries {
+		// An excluded page leaves the rest of its website in scope.
+		if e.host != "" && (e.Rule == Include || e.wholeSite()) {
+			g.Names = append(g.Names, Name{Host: e.host, Under: e.Type == TypeWildcard, Block: e.Rule == Exclude})
+		}
 		if e.Rule != Include {
 			continue
 		}

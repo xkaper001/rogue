@@ -103,3 +103,28 @@ func TestGatewayFollowsTheScope(t *testing.T) {
 		t.Errorf("an empty scope allows %v", g.Allow)
 	}
 }
+
+func TestGatewayNames(t *testing.T) {
+	var c Context
+	for _, s := range []string{"10.0.0.0/24", "shop.test", "*.acme.test", "https://app.test/admin", "!old.acme.test", "!*.dev.acme.test", "!https://shop.test/private"} {
+		e, err := ParseEntry(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Entries = append(c.Entries, e)
+	}
+	g := c.Gateway()
+	for name, want := range map[string]bool{
+		"shop.test": true, "SHOP.test.": true, "app.test": true, "a.acme.test": true, "a.b.acme.test": true,
+		"acme.test": false, "old.acme.test": false, "x.dev.acme.test": false, "dev.acme.test": true,
+		"other.test": false, "notshop.test": false, "xacme.test": false, "shop.test.evil.test": false,
+		"": false, ".": false, "test": false, "a b.acme.test": false, "10.0.0.5": false,
+	} {
+		if got := g.AllowsName(name); got != want {
+			t.Errorf("%q: %v", name, got)
+		}
+		if got := (Gateway{}).AllowsName(name); got {
+			t.Errorf("%q: allowed by an empty scope", name)
+		}
+	}
+}
