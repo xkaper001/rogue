@@ -11,7 +11,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # Mac minutes cost about ten times as much, so they run only on dev and main.
+        os: ${{ fromJSON((github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') && '["ubuntu-latest", "macos-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -30,7 +31,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # Mac minutes cost about ten times as much, so they run only on dev and main.
+        os: ${{ fromJSON((github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') && '["ubuntu-latest", "macos-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
