@@ -67,7 +67,7 @@ type Brief struct {
 const PasswordChoice = "Password guessing: allowed if the agent finds it useful"
 
 // LockWarning is what the operator says yes to before a command that may try
-// many passwords.
+// many passwords, or one login on many machines.
 const LockWarning = "This may lock accounts. Does the client allow it?"
 
 // Request is everything the decision depends on.
@@ -163,7 +163,7 @@ func Decide(r Request) Decision {
 		if r.Effects&cmdscan.ManyPasswords != 0 {
 			d.Confirm = LockWarning
 			if d.Answer == Run {
-				d.Answer, d.Reason = Ask, "it may try many passwords"
+				d.Answer, d.Reason = Ask, "it may lock accounts"
 			}
 		}
 		return d

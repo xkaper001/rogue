@@ -7,17 +7,20 @@ import (
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
+
+	"github.com/xkaper001/rogue/internal/scope"
 )
 
-// This file tells one login from many. Many can lock accounts, so the operator
-// is asked first. When Rogue cannot tell, it counts as many.
+// This file tells one login from many: many passwords, or one login sent to many
+// machines that may share accounts. Many can lock accounts, so the operator is
+// asked first. When Rogue cannot tell, it counts as many.
 
 // loginLists says, for tools Rogue does not otherwise know, whether these words
 // make it try a list of passwords.
 var loginLists = map[string]func(args []string) bool{
 	"ncrack": always, "patator": always, "crowbar": always, "brutespray": always, "legba": always,
 	"kerbrute": func(args []string) bool { return !slices.Contains(args, "userenum") },
-	"medusa":   func(args []string) bool { return starts(args, "-P", "-U", "-C", "-e") },
+	"medusa":   func(args []string) bool { return starts(args, "-P", "-U", "-C", "-e", "-H") },
 	"wpscan":   func(args []string) bool { return starts(args, "-P", "--passwords") },
 }
 
@@ -32,14 +35,57 @@ func starts(args []string, names ...string) bool {
 // repeaters run another command once for each line they read.
 var repeaters = set("xargs parallel watch")
 
-// tries reports whether a command may try many passwords.
+// tries reports whether a command may lock accounts.
 func (s *scanner) tries(name string, args []string) bool {
+	return s.spreads(name, args) || s.guesses(name, args)
+}
+
+// spreads reports whether a command sends one login to more than one machine.
+func (s *scanner) spreads(name string, args []string) bool {
+	name = path.Base(name)
+	if name == "crackmapexec" || name == "cme" {
+		name = "netexec"
+	}
+	if !set("curl wget ssh smbclient hydra netexec nxc")[name] {
+		return false
+	}
+	quiet := &scanner{Env: s.Env}
+	networkTools[name](quiet, args)
+	if quiet.Effects&GuessesPasswords == 0 {
+		return false
+	}
+	names, addrs := map[string]bool{}, map[string]uint64{}
+	for _, t := range quiet.Targets {
+		if t.Host != "" {
+			names[t.Host] = true
+		} else if t.Addrs != nil {
+			addrs[t.Addrs.String()] = scope.Size(t.Addrs)
+		}
+	}
+	machines := uint64(len(names))
+	for _, n := range addrs {
+		machines += n
+	}
+	switch {
+	case slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "--resolve") || a == "-I" || a == "--ip-address" }):
+		machines -= min(1, uint64(len(names))) // these say where a name is
+	case machines == 0:
+		return name == "netexec" || name == "nxc" // its targets may be a range or a file
+	}
+	return machines > 1
+}
+
+// guesses reports whether a command may try many passwords.
+func (s *scanner) guesses(name string, args []string) bool {
 	quiet := &scanner{Env: s.Env} // reads the options again, and keeps nothing
 	name = path.Base(name)
 	switch name {
 	case "hydra":
 		opts, _ := quiet.read(name, hydraOptions, args)
 		one := false
+		if starts(args, "-M") { // a list of machines
+			return true
+		}
 		for _, o := range opts {
 			switch o.name {
 			case "-L", "-P", "-C", "-x", "-e":

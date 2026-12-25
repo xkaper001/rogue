@@ -44,8 +44,8 @@ const (
 	Exploits
 	// ChangesThings marks a web address with a word such as delete or logout.
 	ChangesThings
-	// ManyPasswords marks a command that may try more than one login, which can
-	// lock accounts. It always comes with GuessesPasswords.
+	// ManyPasswords marks a command that may try more than one login, or one
+	// login on many machines, which can lock accounts. It always comes with GuessesPasswords.
 	ManyPasswords
 )
 

@@ -91,5 +91,7 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 85 | `rogue new --without-gateway` answers the question from row 84 in advance | Scripts have no terminal to ask in. The operator still types it, and it is logged |
 | 86 | Before a command the operator types that may try many passwords, Rogue asks "This may lock accounts. Does the client allow it?" and waits for a yes. A single login does not ask | Locked accounts hurt the client, and are easy to cause by accident |
 | 87 | The Autonomous brief words the choice as "Password guessing: allowed if the agent finds it useful", off by default | It says who decides when to guess, so the operator knows what they are allowing |
+| 88 | The lock warning from row 86 also covers one login sent to more than one machine | Machines often share accounts, so one wrong password on a range can lock an account for everyone |
+| 89 | Until the gateway exists, the "Never touch" page says "Rogue refuses any command it sees would touch these." Phase 4 brings back "These are always blocked, for you and for the agent." | Nothing on the network blocks a tool that goes astray before phase 4, and the screens must not promise it |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.
