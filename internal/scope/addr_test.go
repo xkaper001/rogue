@@ -2,6 +2,7 @@ package scope
 
 import (
 	"errors"
+	"math"
 	"net/netip"
 	"testing"
 )
@@ -154,5 +155,18 @@ func TestBounds(t *testing.T) {
 		if got != want {
 			t.Errorf("Bounds(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestSize(t *testing.T) {
+	for in, want := range map[string]uint64{"10.0.0.0/24": 256, "10.0.0.0/8": 1 << 24, "0.0.0.0/0": 1 << 32, "2001:db8::/64": math.MaxUint64, "2001:db8::/120": 256} {
+		r, err := ParseCIDR(in)
+		if err != nil || Size(r) != want {
+			t.Errorf("Size(%s) = %d, %v", in, Size(r), err)
+		}
+	}
+	p, _ := ParsePattern("10.0,2.*.1-9")
+	if Size(p) != 2*256*9 {
+		t.Errorf("pattern: %d", Size(p))
 	}
 }
