@@ -42,14 +42,15 @@ func TestStaysQuick(t *testing.T) {
 		"statements":    repeat("nmap 10.0.0.5;"),
 		"pipes":         "echo " + repeat("|echo "),
 	} {
-		start := time.Now()
-		Scan(cmd, e)
-		took := time.Since(start)
-		t.Logf("%-14s %v", name, took.Round(time.Millisecond))
-		// Without the race detector each takes well under a second.
-		if took > 15*time.Second {
-			t.Errorf("%s took %v", name, took)
-		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			start := time.Now()
+			Scan(cmd, e)
+			// Without the race detector each takes well under a second.
+			if took := time.Since(start); took > 15*time.Second {
+				t.Errorf("took %v", took)
+			}
+		})
 	}
 	// Stopping early must not hide an exclusion further down.
 	if r := Scan("nmap -iL tail.txt", e); r.Verdict != scope.Refused {
