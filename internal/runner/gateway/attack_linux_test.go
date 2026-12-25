@@ -322,6 +322,9 @@ func serve(ns netns.NsHandle, name, port string) error {
 						return
 					}
 					go func() {
+						// Without this, Go ends the connection whenever it tidies
+						// up, and its last packets land in the middle of an attack.
+						defer c.Close()
 						_, _ = fmt.Fprint(c, name)
 						_, _ = io.Copy(c, c)
 					}()
