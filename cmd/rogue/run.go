@@ -126,6 +126,9 @@ func (a *app) run(ctx context.Context, workspace string, ask engine.Ask) (err er
 	if err := a.agreeHost(ctx, e); err != nil {
 		return err
 	}
+	if err := a.connectVPN(ctx, e); err != nil {
+		return err
+	}
 	p, err := e.Preview(ctx, ask)
 	if err != nil {
 		return err

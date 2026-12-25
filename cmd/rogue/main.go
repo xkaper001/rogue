@@ -122,7 +122,7 @@ func (a *app) command() *cobra.Command {
 		a.stopCommand(),
 		&cobra.Command{Use: "names", Hidden: true, Args: cobra.ExactArgs(2),
 			RunE: func(_ *cobra.Command, args []string) error { return gateway.NamesProcess(args[0], args[1]) }})
-	root.AddCommand(a.newCommand(), open, a.runCommand(), imports, inventory, version, run)
+	root.AddCommand(a.newCommand(), open, a.runCommand(), imports, a.vpnCommand(), inventory, version, run)
 	return root
 }
 
