@@ -263,6 +263,11 @@ func (c *Conn) Install(ctx context.Context, t *Terminal, p Program) error {
 	if at == nil {
 		return errors.New("copying the runner did not work")
 	}
+	defer func() { // it is still there if anything below said no
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		_, _ = c.script(ctx, nil, `rm -f "$1"`, at[1])
+	}()
 	if hex.EncodeToString(h.Sum(nil)) != p.SHA256 {
 		return errors.New("the runner beside Rogue changed while it was being copied")
 	}
