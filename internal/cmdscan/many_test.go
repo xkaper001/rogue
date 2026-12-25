@@ -100,3 +100,37 @@ func TestPasswordFileThatExists(t *testing.T) {
 		t.Error("this is one password")
 	}
 }
+
+func TestOneLoginOnManyMachines(t *testing.T) {
+	for want, commands := range map[bool][]string{
+		true: {
+			"netexec smb 10.0.0.0/28 -u admin -p x",
+			"netexec smb 10.0.0.1-3 -u admin -H aad3b435b51404ee",
+			"nxc smb 10.0.0.5 10.0.0.6 -u admin -p x",
+			"sudo nxc smb 10.0.0.0/28 -u admin -p x",
+			"bash -c 'nxc smb 10.0.0.0/28 -u admin -p x'",
+			"crackmapexec smb 10.0.0.0/28 -u admin -p x",
+			"nxc smb $HOSTS -u admin -p x",
+			"hydra -l admin -p x -M hosts.txt ssh",
+			"hydra -l admin -p x 10.0.0.0/28 ssh",
+			"medusa -H hosts.txt -u admin -p x -M ssh",
+			"curl -u {{cred:web}} http://10.0.0.5/ http://10.0.0.6/",
+			"for h in 10.0.0.5 10.0.0.6; do ssh root@$h; done",
+		},
+		false: {
+			"netexec smb 10.0.0.5 -u admin -p x",
+			"netexec smb 10.0.0.0/28",
+			"curl -u {{cred:web}} http://10.0.0.5/a http://10.0.0.5/b",
+			"curl -u {{cred:web}} --resolve app.test:80:10.0.0.5 http://app.test/",
+			"smbclient -L files -I 10.0.0.5 -U {{cred:web}}",
+			"curl http://10.0.0.5/ http://10.0.0.6/",
+			"nmap 10.0.0.0/28; curl -u {{cred:web}} http://10.0.0.5/",
+		},
+	} {
+		for _, c := range commands {
+			if got := Scan(c, env(t)).Effects&ManyPasswords != 0; got != want {
+				t.Errorf("%s: warns %v, want %v", c, got, want)
+			}
+		}
+	}
+}
