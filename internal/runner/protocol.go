@@ -48,6 +48,10 @@ type Message struct {
 	Position int64  `json:"position,omitempty"`
 	Data     []byte `json:"data,omitempty"`
 
+	// blocked
+	Blocked []gateway.Blocked `json:"blocked,omitempty"`
+	More    bool              `json:"more,omitempty"` // than fits in the list
+
 	End *End `json:"end,omitempty"`
 
 	Code string `json:"code,omitempty"` // error
@@ -109,6 +113,10 @@ type End struct {
 	Output map[string]Sums `json:"output"`
 	// Found holds the addresses that the names a tool looked up led to.
 	Found []gateway.Found `json:"found,omitempty"`
+
+	// What the gateway stopped comes in messages of its own, before this one.
+	Blocked     []gateway.Blocked `json:"-"`
+	MoreBlocked bool              `json:"-"`
 }
 
 // Sums lets Rogue check that it has all of a stream.

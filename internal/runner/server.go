@@ -436,9 +436,11 @@ func (s *server) run(ctx context.Context, id, folder, home string, uid uint32, t
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	var names []byte
+	var ns *gateway.Namespace
 	enter, found := func() error { return nil }, func() []gateway.Found { return nil }
 	if s.gate != nil {
-		ns, err := s.gate.Attach(cmp.Or(st.Rate, unknownRate))
+		var err error
+		ns, err = s.gate.Attach(cmp.Or(st.Rate, unknownRate))
 		if err != nil {
 			return end, fmt.Errorf("the gateway could not make a network for %s: %w", tool.Name, err)
 		}
@@ -545,6 +547,13 @@ func (s *server) run(ctx context.Context, id, folder, home string, uid uint32, t
 	streams.Wait()
 	closeAll(readers)
 	end.Found = found()
+	if ns != nil {
+		list, more, err := ns.Blocked()
+		// If the list cannot be read, nobody can say which ports were tested.
+		if len(list) > 0 || more || err != nil {
+			_ = s.link.send(Message{Type: "blocked", Action: id, Blocked: list, More: more || err != nil})
+		}
+	}
 
 	end.Reason = Exited
 	if ctx.Err() != nil {

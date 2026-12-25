@@ -8,15 +8,18 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"net/url"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/xkaper001/rogue/internal/action"
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/evidence"
 	"github.com/xkaper001/rogue/internal/parse"
 	"github.com/xkaper001/rogue/internal/redact"
+	"github.com/xkaper001/rogue/internal/runner"
 	"github.com/xkaper001/rogue/internal/runner/gateway"
 	"github.com/xkaper001/rogue/internal/scope"
 )
@@ -29,7 +32,8 @@ var formats = map[action.Kind]parse.Format{
 
 // read turns saved evidence into facts. The evidence is already safe, so a
 // problem here is only a note.
-func (e *Engine) read(ctx context.Context, id, number int64, plan *action.Plan, found []gateway.Found, h *redact.Hider) {
+func (e *Engine) read(ctx context.Context, id, number int64, plan *action.Plan, result runner.End, h *redact.Hider) {
+	found := result.Found
 	if number == 0 || plan == nil && len(found) == 0 {
 		return
 	}
@@ -51,6 +55,7 @@ func (e *Engine) read(ctx context.Context, id, number int64, plan *action.Plan, 
 	defer f.Close()
 	facts := parse.Read(ctx, formats[plan.Kind], f, parse.Hint{Name: plan.Fields["name"], URL: plan.Fields["url"]})
 	facts.Change(func(s string) string { s, _ = h.Hide(s); return s })
+	notTested(facts.Services, result)
 	for _, a := range seen(found, h) {
 		if !slices.Contains(facts.Addresses, a) {
 			facts.Addresses = append(facts.Addresses, a)
@@ -63,6 +68,52 @@ func (e *Engine) read(ctx context.Context, id, number int64, plan *action.Plan, 
 	e.emit(Event{Action: id, Facts: &facts})
 	if facts.Incomplete {
 		problem("only part of the output could be read: " + facts.Problem)
+	}
+}
+
+// saveBlocked writes down what the gateway stopped, and says so.
+func (e *Engine) saveBlocked(ctx context.Context, id int64, result runner.End) {
+	if len(result.Blocked) == 0 && !result.MoreBlocked {
+		return
+	}
+	var list []casefile.Blocked
+	var names []string
+	for _, b := range result.Blocked {
+		list = append(list, casefile.Blocked{Address: b.Address.String(), Protocol: b.Protocol, First: int(b.First), Last: int(b.Last)})
+		if len(names) < 3 {
+			names = append(names, b.String())
+		}
+	}
+	if err := e.c.AddBlocked(ctx, id, list); err != nil {
+		e.emit(Event{Action: id, Note: "what the gateway blocked could not be saved: " + err.Error()})
+	}
+	text := "the gateway blocked " + strings.Join(names, ", ")
+	if n := len(list) - len(names); n > 0 {
+		text += fmt.Sprintf(" and %d more", n)
+	}
+	if result.MoreBlocked {
+		if len(list) == 0 {
+			text = "the gateway may have blocked something, but its list could not be read"
+		} else {
+			text += ". There was more than it could list"
+		}
+	}
+	e.emit(Event{Action: id, Note: text})
+}
+
+// notTested corrects what a tool says about ports the gateway blocked. To the
+// tool they look filtered, but nothing reached them. An answer is proof that
+// something did.
+func notTested(services []casefile.ServiceSeen, result runner.End) {
+	for i := range services {
+		s := &services[i]
+		addr, err := netip.ParseAddr(s.Host)
+		silent := s.State == casefile.PortFiltered || s.State == casefile.PortOpenFiltered
+		blocked := err == nil && slices.ContainsFunc(result.Blocked, func(b gateway.Blocked) bool { return b.Holds(addr, s.Protocol, s.Port) })
+		// With only part of the list, nobody can tell which silence was the gateway.
+		if silent && (blocked || result.MoreBlocked) {
+			s.State, s.Product, s.Version = casefile.PortNotTested, "", ""
+		}
 	}
 }
 

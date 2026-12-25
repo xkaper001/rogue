@@ -131,7 +131,14 @@ func (m match) neighbours() []match {
 	return out
 }
 
-func verdict(k expr.VerdictKind) expr.Any { return &expr.Verdict{Kind: k} }
+// verdict is the end of a rule. Going to another chain means the one that notes
+// what it drops.
+func verdict(k expr.VerdictKind) expr.Any {
+	if k == expr.VerdictGoto {
+		return &expr.Verdict{Kind: k, Chain: stopped}
+	}
+	return &expr.Verdict{Kind: k}
+}
 
 // ruleset is one table that is always replaced as a whole, in one step.
 type ruleset struct {
@@ -202,6 +209,9 @@ func loadRouter(router netns.NsHandle, allowed scope.Gateway, own []netip.Addr, 
 		&expr.Exthdr{DestRegister: 1, Type: unix.IPPROTO_ROUTING, Len: 1, Flags: unix.NFT_EXTHDR_F_PRESENT, Op: expr.ExthdrOpIpv6},
 		&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{1}}), expr.VerdictDrop)
 
+	if err := r.noteStopped(); err != nil {
+		return err
+	}
 	into := r.chain("into", nftables.ChainTypeFilter, nftables.ChainHookInput, nftables.ChainPriorityFilter, drop)
 	out := r.chain("out", nftables.ChainTypeFilter, nftables.ChainHookOutput, nftables.ChainPriorityFilter, drop)
 	through := r.chain("through", nftables.ChainTypeFilter, nftables.ChainHookForward, nftables.ChainPriorityFilter, drop)
@@ -226,7 +236,7 @@ func loadRouter(router netns.NsHandle, allowed scope.Gateway, own []netip.Addr, 
 	}
 	block = append(block, prefixRange(hostSide))
 	for _, b := range block {
-		through(match{}.within(destination, b), expr.VerdictDrop)
+		through(match{}.within(destination, b), expr.VerdictGoto)
 	}
 	for _, b := range allowed.Block {
 		through(match{}.within(source, b), expr.VerdictDrop)
@@ -234,7 +244,7 @@ func loadRouter(router netns.NsHandle, allowed scope.Gateway, own []netip.Addr, 
 	through(match{}.from(upName).toAny(actPrefix).established(), expr.VerdictAccept)
 	// Too many open connections would fill the host's table. The tool tries a
 	// refused one again by itself.
-	through(tool.to(upName).starting().and(&expr.Connlimit{Count: most, Flags: expr.NFT_CONNLIMIT_F_INV}), expr.VerdictDrop)
+	through(tool.to(upName).starting().and(&expr.Connlimit{Count: most, Flags: expr.NFT_CONNLIMIT_F_INV}), expr.VerdictGoto)
 	for _, w := range allowed.Allow {
 		m := tool.to(upName).within(destination, w.Range)
 		if len(w.Ports) == 0 {
@@ -244,6 +254,7 @@ func loadRouter(router netns.NsHandle, allowed scope.Gateway, own []netip.Addr, 
 			through(m.tcpPort(p), expr.VerdictAccept)
 		}
 	}
+	through(nil, expr.VerdictGoto) // everything else
 	r.masquerade(match{}.to(upName))
 	return r.c.Flush()
 }

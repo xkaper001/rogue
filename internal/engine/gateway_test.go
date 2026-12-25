@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/netip"
 	"slices"
@@ -197,6 +198,44 @@ func TestTypedCommandsAreSlowedToo(t *testing.T) {
 		st, err := w.startFor(c, nil)
 		if err != nil || st.Rate != want.rate || st.RawSockets != want.raw {
 			t.Errorf("%s: rate %d, raw %v, %v", command, st.Rate, st.RawSockets, err)
+		}
+	}
+}
+
+// To nmap a blocked port looks filtered. Rogue knows better.
+func TestBlockedPortsAreNotTested(t *testing.T) {
+	const scan = `<?xml version="1.0"?><nmaprun scanner="nmap"><host><status state="up"/><address addr="10.0.0.5" addrtype="ipv4"/><ports>
+<port protocol="tcp" portid="22"><state state="open"/><service name="ssh" product="OpenSSH"/></port>
+<port protocol="tcp" portid="80"><state state="filtered"/></port>
+<port protocol="tcp" portid="443"><state state="filtered"/></port></ports></host><runstats><finished time="1"/></runstats></nmaprun>`
+	for more, want := range map[bool]string{false: "22 open, 80 filtered, 443 not_tested", true: "22 open, 80 not_tested, 443 not_tested"} {
+		w := guarded(t, "10.0.0.0/24")
+		w.run.do = func(_ context.Context, _ string, out io.Writer) (runner.End, error) {
+			_, _ = io.WriteString(out, scan)
+			return runner.End{Reason: runner.Exited, MoreBlocked: more, Blocked: []gateway.Blocked{
+				{Address: netip.MustParseAddr("10.0.0.5"), Protocol: "tcp", First: 440, Last: 450},
+				{Address: netip.MustParseAddr("10.0.0.5"), Protocol: "tcp", First: 22, Last: 22}, // but a later try was answered
+				{Address: netip.MustParseAddr("10.0.0.5"), Protocol: "udp", First: 80, Last: 80},
+				{Address: netip.MustParseAddr("10.0.0.10"), Protocol: "icmp"}}}, nil
+		}
+		p, err := w.Propose(ctx, builtin(action.ServiceScan, "target", "10.0.0.5"))
+		if err != nil || p.Answer != action.Run {
+			t.Fatalf("%+v, %v", p, err)
+		}
+		if a, err := w.Wait(ctx, p.ID); err != nil || a.State != casefile.StateDone {
+			t.Fatalf("%+v, %v", a, err)
+		}
+		ports, err := w.c.Ports(ctx)
+		var got []string
+		for _, p := range ports {
+			got = append(got, fmt.Sprint(p.Port, " ", p.State))
+		}
+		if err != nil || strings.Join(got, ", ") != want {
+			t.Errorf("more %v: %q, %v", more, got, err)
+		}
+		all, err := w.c.BlockedBy(ctx)
+		if err != nil || fmt.Sprint(all[p.ID]) != "[10.0.0.5 ports 440-450/tcp 10.0.0.5 port 22/tcp 10.0.0.5 port 80/udp 10.0.0.10 (icmp)]" {
+			t.Errorf("%v, %v", all, err)
 		}
 	}
 }

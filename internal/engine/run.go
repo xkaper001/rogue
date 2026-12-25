@@ -151,10 +151,12 @@ func (e *Engine) run(ctx context.Context, j *job) {
 		end(casefile.StateFailed, "the output could not be saved as evidence: "+saveErr.Error())
 		return
 	}
-	e.read(context.Background(), j.id, number, c.plan, result.Found, hider)
+	e.saveBlocked(context.Background(), j.id, result)
+	e.read(context.Background(), j.id, number, c.plan, result, hider)
 	if err == nil {
 		_ = r.Delete(id)
 	}
+	out.remove() // before anyone hears that this has ended
 	switch cause := context.Cause(ctx); {
 	case errors.Is(err, runner.ErrGone):
 		end(casefile.StateInterrupted, "the runner stopped before this finished")
