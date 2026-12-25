@@ -284,16 +284,7 @@ var ffufOptions = options{
 
 func (s *scanner) ffuf(args []string) {
 	opts, rest := s.read("ffuf", ffufOptions, args)
-	keywords := []string{"FUZZ"}
-	for _, o := range opts {
-		if o.name == "-w" {
-			for list := range strings.SplitSeq(o.value, ",") {
-				if i := strings.LastIndex(list, ":"); i >= 0 {
-					keywords = append(keywords, list[i+1:])
-				}
-			}
-		}
-	}
+	keywords := ffufKeywords(opts)
 	// A word list must never choose the machine or the site.
 	fixed := func(text string) bool {
 		if slices.ContainsFunc(keywords, func(k string) bool { return strings.Contains(text, k) }) {

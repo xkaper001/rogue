@@ -59,9 +59,16 @@ const (
 type Brief struct {
 	Kinds     []Kind // built-in actions
 	Commands  bool   // the agent's own commands
-	Passwords bool
+	Passwords bool   // off unless the operator turns it on: see PasswordChoice
 	Exploits  bool
 }
+
+// PasswordChoice is how the brief words Brief.Passwords.
+const PasswordChoice = "Password guessing: allowed if the agent finds it useful"
+
+// LockWarning is what the operator says yes to before a command that may try
+// many passwords.
+const LockWarning = "This may lock accounts. Does the client allow it?"
 
 // Request is everything the decision depends on.
 type Request struct {
@@ -101,13 +108,16 @@ func (r Request) Risk() Risk {
 type Decision struct {
 	Answer Answer
 	Reason string
+	// Confirm is a question that needs its own yes, besides anything else the
+	// answer asks for.
+	Confirm string
 }
 
 // Decide applies the rules in docs/02-safety.md. The order matters: what stops
 // everyone comes first, and permission to run comes last.
 func Decide(r Request) Decision {
 	say := func(a Answer, format string, args ...any) Decision {
-		return Decision{a, fmt.Sprintf(format, args...)}
+		return Decision{Answer: a, Reason: fmt.Sprintf(format, args...)}
 	}
 	why := func(fallback string) string {
 		if r.Why != "" {
@@ -143,13 +153,20 @@ func Decide(r Request) Decision {
 		return say(Hold, "the VPN is not up")
 	}
 	if r.Actor == Operator {
+		d := say(TypeHost, "%s", why("this is not in the scope"))
 		switch r.Verdict {
 		case scope.InScope:
-			return Decision{Answer: Run}
+			d = Decision{Answer: Run}
 		case scope.Unclear:
-			return say(Ask, "%s", why("Rogue cannot tell what this would reach"))
+			d = say(Ask, "%s", why("Rogue cannot tell what this would reach"))
 		}
-		return say(TypeHost, "%s", why("this is not in the scope"))
+		if r.Effects&cmdscan.ManyPasswords != 0 {
+			d.Confirm = LockWarning
+			if d.Answer == Run {
+				d.Answer, d.Reason = Ask, "it may try many passwords"
+			}
+		}
+		return d
 	}
 	switch r.Mode {
 	case Assist:
@@ -164,8 +181,8 @@ func Decide(r Request) Decision {
 }
 
 func (r Request) unattended() Decision {
-	hold := func(reason string) Decision { return Decision{Hold, reason} }
-	skip := func(reason string) Decision { return Decision{Skip, reason} }
+	hold := func(reason string) Decision { return Decision{Answer: Hold, Reason: reason} }
+	skip := func(reason string) Decision { return Decision{Answer: Skip, Reason: reason} }
 	switch b := r.Brief; {
 	case !r.Gateway:
 		return hold("Autonomous works only while the network gateway is on")

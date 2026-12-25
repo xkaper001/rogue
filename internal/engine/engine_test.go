@@ -245,7 +245,7 @@ func TestNothingRefusedEverRuns(t *testing.T) {
 	for _, text := range []string{"nmap 10.0.0.10", "nmap 10.0.0.0/24", "nmap $X 10.0.0.10"} {
 		p := w.propose(t, command(text), action.Refuse)
 		w.ends(t, p.ID, casefile.StateRefused)
-		if err := w.Approve(ctx, p.ID, "10.0.0.10"); !errors.Is(err, casefile.ErrWrongState) {
+		if err := w.Approve(ctx, p.ID, "10.0.0.10", false); !errors.Is(err, casefile.ErrWrongState) {
 			t.Errorf("a refused action was approved: %v", err)
 		}
 	}
@@ -274,10 +274,10 @@ func TestNeedsPermissionToRunWithoutTheGateway(t *testing.T) {
 func TestApproval(t *testing.T) {
 	w := newWorld(t)
 	p := w.propose(t, command("nmap 192.0.2.1"), action.TypeHost)
-	if err := w.Approve(ctx, p.ID, "yes"); !errors.Is(err, ErrWrongHost) {
+	if err := w.Approve(ctx, p.ID, "yes", false); !errors.Is(err, ErrWrongHost) {
 		t.Errorf("typed something else: %v", err)
 	}
-	if err := w.Approve(ctx, p.ID, "192.0.2.1"); err != nil {
+	if err := w.Approve(ctx, p.ID, "192.0.2.1", false); err != nil {
 		t.Fatal(err)
 	}
 	w.ends(t, p.ID, casefile.StateDone)
@@ -323,7 +323,7 @@ func TestScopeIsCheckedAgainBeforeRunning(t *testing.T) {
 	waiting := w.propose(t, command("nmap 10.0.0.5"), action.Run)
 	moved := w.propose(t, builtin(action.PageCheck, "url", "http://app.acme.test/"), action.Run)
 	outside := w.propose(t, command("nmap new.test"), action.TypeHost)
-	if err := w.Approve(ctx, outside.ID, "new.test"); err != nil {
+	if err := w.Approve(ctx, outside.ID, "new.test", false); err != nil {
 		t.Fatal(err)
 	}
 	w.dns.mu.Lock()
@@ -608,4 +608,33 @@ func TestImport(t *testing.T) {
 	if _, err := w.c.Evidence(ctx, 2); err == nil {
 		t.Error("a failed import left evidence behind")
 	}
+}
+
+func TestManyPasswordsNeedTheirOwnYes(t *testing.T) {
+	w := newWorld(t)
+	for _, c := range []struct {
+		command, typed string
+		want           action.Answer
+	}{
+		{"hydra -l admin -P /usr/share/wordlists/x.txt 10.0.0.5 ssh", "", action.Ask},
+		{"hydra -l admin -P /usr/share/wordlists/x.txt 192.0.2.1 ssh", "192.0.2.1", action.TypeHost},
+	} {
+		before := len(w.run.started())
+		p := w.propose(t, command(c.command), c.want)
+		if p.Confirm != action.LockWarning {
+			t.Errorf("%s: no warning", c.command)
+		}
+		if err := w.Approve(ctx, p.ID, c.typed, false); !errors.Is(err, ErrNotConfirmed) {
+			t.Errorf("%s: approved without the yes: %v", c.command, err)
+		}
+		if len(w.run.started()) != before {
+			t.Error("it ran before the yes")
+		}
+		if err := w.Approve(ctx, p.ID, c.typed, true); err != nil {
+			t.Fatal(err)
+		}
+		w.ends(t, p.ID, casefile.StateDone)
+	}
+	p := w.propose(t, command("hydra -l admin -p {{cred:x}} 10.0.0.5 ssh"), action.Run) // one login
+	w.ends(t, p.ID, casefile.StateFailed)                                               // there is no such credential
 }

@@ -280,3 +280,30 @@ func TestImportInventoryVersion(t *testing.T) {
 		t.Error("opened a folder that is not a workspace")
 	}
 }
+
+func TestLockWarning(t *testing.T) {
+	const warning = "This may lock accounts. Does the client allow it?"
+	s := newShell(t)
+	s.workspace()
+	for _, c := range []struct {
+		command    string
+		answers    []string
+		warn, runs bool
+	}{
+		{"hydra -l a -P /x/list.txt 10.0.0.5 ssh", nil, false, false}, // nobody to ask
+		{"hydra -l a -P /x/list.txt 10.0.0.5 ssh", []string{"n"}, true, false},
+		{"hydra -l a -P /x/list.txt 10.0.0.5 ssh", []string{""}, true, false},
+		{"hydra -l a -P /x/list.txt 10.0.0.5 ssh", []string{"y"}, true, true},
+		{"hydra -l a -P /x/list.txt 10.0.0.5 ssh", []string{"n"}, true, false}, // asked every time
+		{"hydra -l a -P /x/list.txt 192.0.2.1 ssh", []string{"y", "192.0.2.1"}, true, true},
+		{"hydra -l a -P /x/list.txt 192.0.2.1 ssh", []string{"n", "192.0.2.1"}, true, false},
+		{"sudo hydra -l a -P /x/list.txt 10.0.0.5 ssh", []string{"y", "n"}, true, false},
+		{"ssh root@10.0.0.5", nil, false, true},
+	} {
+		before := len(s.runner.starts)
+		_, errs, err := s.rogue(c.answers, "run", "acme", "command", c.command)
+		if ran := len(s.runner.starts) > before; ran != c.runs || strings.Contains(errs, warning) != c.warn {
+			t.Errorf("%s %q: ran %v, %v\n%s", c.command, c.answers, ran, err, errs)
+		}
+	}
+}
