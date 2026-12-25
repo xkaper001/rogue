@@ -77,5 +77,8 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 71 | Exclusions can be addresses, names or pages, each with its own protection. Rule 2 now says what the firewall can and cannot do | A firewall only understands addresses, and people should not rely on more than Rogue can deliver |
 | 72 | Exclusions are plain firewall rules, never address lists. The tools host's own addresses and both ends of a range are blocked. The runner adds its own rules on hosts such as Docker's that do not pass traffic on | Found by the [firewall test](16-firewall-test.md), which otherwise confirmed the design |
 | 73 | Ground rules for building: `main` for finished phases, `dev` always working, small commits, tests first for safety code, automatic checks. The repository stays private until phase 4 is done | Agreed before any code. The rules are in [AGENTS.md](../AGENTS.md#ground-rules) |
+| 74 | A command that shows an excluded address or name is always refused, even when the rest is unclear | An operator may confirm an unclear command, so `nmap $X 10.0.0.10` could have reached an excluded host |
+| 75 | A command that follows redirects is unclear until the gateway is on | One unclear part makes the whole command unclear, and a redirect can lead anywhere |
+| 76 | The ends of a range and the tools host's own addresses are not approved when named alone, and "not tested" in a larger scan | The scope check and the gateway now give the same answer |
 
-All of these were settled during planning, up to 24 December 2026.
+Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.
