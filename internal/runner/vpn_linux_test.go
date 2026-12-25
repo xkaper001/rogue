@@ -356,7 +356,7 @@ for _ in range(3): s.sendto(struct.pack("!BBHHHBBH4s4s",69,0,40,1,0,64,6,0,a,b)+
 		scans[k] = make(chan result, 1)
 		go func() {
 			st := guarded("bash", "--noprofile", "--norc", "-c", loop)
-			st.TimeLimit = 30 * time.Second
+			st.Allow, st.TimeLimit = &Allow{Number: 1, Scope: vpnScope()}, 45*time.Second
 			out, _, end, err := run(c[k], "scan", st)
 			scans[k] <- result{out, end, err}
 		}()
