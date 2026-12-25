@@ -33,6 +33,12 @@ jobs:
           go test -race -count=1 -v -run Live ./cmd/rogue
           go test -c -o "$RUNNER_TEMP/runner.test" ./internal/runner
           sudo env CI=true ROGUE_LIVE_TESTS=1 "$RUNNER_TEMP/runner.test" -test.v -test.run Root -test.timeout 3m
+      # The gateway needs Linux. These build made-up networks and contact nothing.
+      - name: Test the gateway
+        if: runner.os == 'Linux'
+        run: |
+          go test -c -o "$RUNNER_TEMP/gateway.test" ./internal/runner/gateway
+          sudo env CI=true ROGUE_LIVE_TESTS=1 "$RUNNER_TEMP/gateway.test" -test.v -test.run Root -test.timeout 3m
 
   secrets:
     runs-on: ubuntu-latest
