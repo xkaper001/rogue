@@ -178,16 +178,25 @@ func (m *machine) listenOn(t *testing.T, cable string, everything bool) error {
 		if err != nil {
 			return err
 		}
-		return errors.Join(unix.Bind(fd, &unix.SockaddrLinklayer{Protocol: all, Ifindex: eth.Index}),
+		// Room for a flood. The usual buffer holds a few hundred packets.
+		return errors.Join(unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_RCVBUFFORCE, 16<<20),
+			unix.Bind(fd, &unix.SockaddrLinklayer{Protocol: all, Ifindex: eth.Index}),
 			unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &unix.Timeval{Usec: 100_000}))
 	}); err != nil {
 		return err
 	}
 	stop, stopped := make(chan struct{}), make(chan struct{})
-	t.Cleanup(func() { close(stop); <-stopped })
+	t.Cleanup(func() {
+		close(stop)
+		<-stopped
+		// A record with holes could hide a leak.
+		if s, err := unix.GetsockoptTpacketStats(fd, unix.SOL_PACKET, unix.PACKET_STATISTICS); err != nil || s.Drops > 0 {
+			t.Errorf("%s: the recorder missed packets: %+v, %v", m.name, s, err)
+		}
+		_ = unix.Close(fd)
+	})
 	go func() {
 		defer close(stopped)
-		defer unix.Close(fd)
 		b := make([]byte, 2000)
 		for {
 			select {
