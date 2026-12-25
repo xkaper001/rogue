@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external       VPN not connected   Direct
+────────────────────────────────────────────────────────────
+
+  Targets
+ ╭────────────────────────────────────────────────────────╮
+ │  The VPN of this workspace is not connected            │
+ │                                                        │
+ │   › Connect it, then go on                             │
+ │     Nothing here runs without it                       │
+ │     Go on without connecting                           │
+ │     What you start waits until the VPN is up           │
+ │                                                        │
+ │  enter choose   ↑↓ move                     esc close  │
+ ╰────────────────────────────────────────────────────────╯
+
+
+
+
+  ✓ The VPN is added. Press c to connect it.
+  enter open   r run                 ^K search   ? explain

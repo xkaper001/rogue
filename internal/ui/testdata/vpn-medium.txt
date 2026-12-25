@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external                    ● kali-cloud   firewall on   VPN 10.10.14.37   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  VPN   Status   Log                                                       for this workspace only
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                           │
+ training-lab.ovpn                                         │  About this file
+ OpenVPN, runs on kali-cloud                               │  Connects to   vpn.lab.test, port 11…
+                                                           │  Rogue left out 2 lines that could
+ State         ● connected                                 │  run programs or change the tools
+ Up for        1h 06m                                      │  host:
+ Your address  10.10.14.37                                 │  up, script-security
+ Reaches       10.10.10.0/24, 10.10.11.0/24                │
+                                                           │  Sign-in
+ Being reachable doesn’t put something in scope.           │  Signs in as ana. The password is in
+                                                           │  your keychain.
+ Safety                                                    │
+  › If the VPN drops                      hold everything  │  Only for this workspace
+    Nothing goes out over the normal network               │  Other workspaces can use their own
+    Connect when I open this workspace                 on  │  VPN at the same time. Clients’
+    Names are looked up                  as without a VPN  │  networks never mix.
+    The tools host’s own name servers see them             │
+                                                           │
+    After a drop, Rogue tries again for 10 minutes and th… │
+                                                           │
+                                                           │
+                                                           │
+                                                           │
+                                                           │
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  d disconnect   r reconnect   o use another file   x remove      ^K search   ? explain   esc back

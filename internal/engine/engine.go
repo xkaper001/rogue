@@ -96,6 +96,14 @@ type Engine struct {
 	noGate    string       // why the gateway cannot run, or empty
 	changes   int64        // counts the lists of what may pass
 
+	vpn        *vpnSaved // nil without a VPN
+	wantVPN    bool      // the operator connected it
+	vpnRunner  VPNRunner // who looks after it
+	vpnNow     runner.VPNState
+	vpnUser    string
+	vpnRefused bool          // the server did not take the saved login
+	vpnChanged chan struct{} // closed with the next change
+
 	versions versions
 
 	mu     sync.Mutex
@@ -171,6 +179,9 @@ func connected(ctx context.Context, c *casefile.Case, opts Options) (*Engine, er
 	if remote != nil {
 		e.remote, e.addresses = remote, remote.Addresses
 	}
+	if err := e.loadVPN(ctx); err != nil {
+		return nil, err
+	}
 	return e, e.pickUp(ctx)
 }
 
@@ -195,7 +206,7 @@ func newEngine(c *casefile.Case, opts Options) *Engine {
 		opts.ToolsHost = runner.OwnAddresses
 	}
 	ctx, stop := context.WithCancelCause(context.Background())
-	return &Engine{c: c, opts: opts, ctx: ctx, stop: stop, jobs: map[int64]*job{}, noGate: noGate}
+	return &Engine{c: c, opts: opts, ctx: ctx, stop: stop, jobs: map[int64]*job{}, noGate: noGate, vpnChanged: make(chan struct{})}
 }
 
 const outputPrefix = "output-"
@@ -463,7 +474,7 @@ func (e *Engine) tighten(ctx context.Context, sc *scope.Context) error {
 // allow gives a scope to a gateway.
 func (e *Engine) allow(ctx context.Context, r Runner, sc *scope.Context) error {
 	number := e.nextChange()
-	found, fresh := lookUp(ctx, e.opts.Resolver, sc.Entries, sc.Lookups, nil)
+	found, fresh := lookUp(ctx, e.resolver(), sc.Entries, sc.Lookups, nil)
 	for name, l := range fresh {
 		if err := e.c.SaveLookup(ctx, name, l); err != nil {
 			return err
@@ -475,7 +486,9 @@ func (e *Engine) allow(ctx context.Context, r Runner, sc *scope.Context) error {
 	}
 	maps.Copy(all, found)
 	sc.Lookups = all
-	return r.Allow(ctx, runner.Allow{Number: number, Scope: sc.Gateway()})
+	pass := sc.Gateway()
+	pass.OnlyVPN = e.onlyVPN()
+	return r.Allow(ctx, runner.Allow{Number: number, Scope: pass})
 }
 
 // Cancel stops an action and returns once it has stopped.

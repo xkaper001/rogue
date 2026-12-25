@@ -1,0 +1,45 @@
+  💀 ROGUE  acme-external                                                                              ● kali-cloud   firewall on   VPN not connected   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                              │
+  Targets                     │  10.0.0.0/24 in scope
+ › ● 10.0.0.0/24              │
+   ● app.acme.test            │  No hosts found yet
+   × 10.0.0.10       excluded │  Press r to find which addresses answer.
+                              │
+  Case                        │
+   Findings                 0 │
+   Evidence                 0 │
+   Scope                      │
+   VPN          not connected │
+   Jobs                       │
+                              │              ╭────────────────────────────────────────────────────────────────────╮
+                              │              │  The VPN of this workspace is not connected                        │
+                              │              │                                                                    │
+                              │              │   › Connect it, then go on                                         │
+                              │              │     Nothing here runs without it                                   │
+                              │              │     Go on without connecting                                       │
+                              │              │     What you start waits until the VPN is up                       │
+                              │              │                                                                    │
+                              │              │  enter choose   ↑↓ move                                 esc close  │
+                              │              ╰────────────────────────────────────────────────────────────────────╯
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+  ✓ The VPN is added. Press c to connect it.
+  r run   f new finding   tab next pane   enter open   i import   / filter                                                               ^K search   ? explain

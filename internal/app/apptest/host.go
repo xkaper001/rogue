@@ -20,6 +20,7 @@ type Host struct {
 	Report   hosts.Report
 	Password bool // it needs one to sign in
 	Err      error
+	VPN      *Tunnel
 
 	w         *World
 	mu        sync.Mutex
@@ -49,7 +50,7 @@ const theirs = "aaaa"
 
 // Host makes a tools host that can be reached by any name.
 func (w *World) Host() *Host {
-	h := &Host{w: w, tools: map[string]*hostTool{}, Key: hosts.Key{Fingerprint: "SHA256:7hQ2mZbXw1nTq0Vt5sLkE8rYpGd3uJcFo6iNaBvX9kT", Kind: "ED25519"},
+	h := &Host{w: w, VPN: &Tunnel{}, tools: map[string]*hostTool{}, Key: hosts.Key{Fingerprint: "SHA256:7hQ2mZbXw1nTq0Vt5sLkE8rYpGd3uJcFo6iNaBvX9kT", Kind: "ED25519"},
 		Report: hosts.Report{System: "Linux", Kernel: "6.8.0", Arch: "amd64", User: "kali", Sudo: true, Tools: []string{"nmap", "ffuf", "nuclei", "whatweb"},
 			Address: "203.0.113.24", Encrypted: "unknown"}}
 	w.App.Reach = func(host hosts.Host) (app.HostLink, error) { return &hostLink{h: h, host: host}, nil }
@@ -90,6 +91,7 @@ func (h *Host) Finish() {
 // hostLink is one connection. It is the link and the runner in one.
 type hostLink struct {
 	fake
+	*Tunnel
 	h       *Host
 	host    hosts.Host
 	changed func(bool)
@@ -132,7 +134,7 @@ func (l *hostLink) Join(_ context.Context, _ string, changed func(bool)) (engine
 	if !l.h.up {
 		return nil, runner.ErrNone
 	}
-	r := &hostLink{fake: fake{l.h.w, make(chan struct{})}, h: l.h, changed: changed, up: true, over: make(chan struct{})}
+	r := &hostLink{Tunnel: l.h.VPN, fake: fake{l.h.w, make(chan struct{})}, h: l.h, changed: changed, up: true, over: make(chan struct{})}
 	l.h.links = append(l.h.links, r)
 	return r, nil
 }

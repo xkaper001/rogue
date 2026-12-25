@@ -224,8 +224,6 @@ func loadHost(host netns.NsHandle, name string, up cable, alone []netip.Addr, b 
 			through(match{}.family(v6).notFrom(hostPrefix).notTo(hostPrefix), expr.VerdictDrop)
 		}
 	}
-	r.masquerade(match{}.within(source, scope.Single(up.far4.Addr())))
-	r.c.AddRule(&nftables.Rule{Table: r.table, Chain: &nftables.Chain{Name: "nat", Table: r.table},
-		Exprs: match{}.within(source, scope.Single(up.far6.Addr())).and(&expr.Masq{})})
+	r.masquerade(match{}.within(source, scope.Single(up.far4.Addr())), match{}.within(source, scope.Single(up.far6.Addr())))
 	return r.c.Flush()
 }

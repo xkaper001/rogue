@@ -237,7 +237,7 @@ func (g *Gateway) keep() {
 		if g.allows && !g.closed {
 			ok := false
 			err := inside(g.host.ns, func() (err error) {
-				ok, err = g.host.whole(g.upHost, g.v6 && needsV6(g.allowed))
+				ok, err = g.host.whole(g.upHost, g.needsV6())
 				return err
 			})
 			if err == nil && !ok {
@@ -248,8 +248,13 @@ func (g *Gateway) keep() {
 	}
 }
 
+// needsV6 reports whether the host has to pass on IPv6.
+func (g *Gateway) needsV6() bool {
+	return g.v6 && (needsV6(g.allowed) || g.tunnel != nil && slices.ContainsFunc(g.tunnel.Servers, func(s Server) bool { return s.Addr.Addr().Is6() }))
+}
+
 func (g *Gateway) openHost() error {
-	return g.host.open(g.upHost, g.up, g.allowed.Alone, g.v6 && needsV6(g.allowed))
+	return g.host.open(g.upHost, g.up, g.allowed.Alone, g.needsV6())
 }
 
 // Note says what Rogue has to change on this host, or nothing.

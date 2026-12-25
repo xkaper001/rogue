@@ -14,7 +14,7 @@
                                                                                │  Host key, confirmed by you
                                                                                │  SHA256:7hQ2mZbXw1nTq0Vt5sLkE8rYpGd3uJcFo6iNaBvX9kT
                                                                                │
-                                                                               │  Your case and your keys are never sent there. Results are removed from it
+                                                                               │  Your case and your AI key are never sent there. Results are removed from it
                                                                                │  once they are copied here.
                                                                                │
                                                                                │

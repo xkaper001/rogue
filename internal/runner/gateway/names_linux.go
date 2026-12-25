@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,13 +11,17 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"runtime"
 	"slices"
 	"strconv"
 	"sync"
 	"syscall"
 	"time"
 
+	"github.com/vishvananda/netns"
 	"golang.org/x/sys/unix"
+
+	"github.com/xkaper001/rogue/internal/scope"
 )
 
 // maxFound limits what one action can make Rogue remember.
@@ -26,9 +31,11 @@ const maxFound = 1000
 type namesProcess struct {
 	in   io.WriteCloser
 	acks chan struct{} // closed when the process is gone
+	gone chan struct{}
 
 	mu    sync.Mutex
 	found map[netip.Addr][]Found // by the tool's address
+	asked map[string][]chan report
 }
 
 // StartNames starts the name server for tools, as a user of its own who sees
@@ -68,6 +75,12 @@ func (g *Gateway) StartNames(uid uint32, empty string) error {
 		return err
 	}
 	cmd := exec.Command("/proc/self/exe", "runner", "names", strconv.FormatUint(uint64(uid), 10), empty)
+	// And, for a VPN with name servers of its own, from the router's.
+	router, err := unix.FcntlInt(uintptr(g.router), unix.F_DUPFD_CLOEXEC, 0)
+	if err != nil {
+		return err
+	}
+	files = append(files, os.NewFile(uintptr(router), "router"))
 	cmd.Env, cmd.Dir, cmd.ExtraFiles = []string{}, "/", files
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	in, err := cmd.StdinPipe()
@@ -86,12 +99,13 @@ func (g *Gateway) StartNames(uid uint32, empty string) error {
 	}); err != nil {
 		return err
 	}
-	p := &namesProcess{in: in, acks: make(chan struct{}), found: map[netip.Addr][]Found{}}
+	p := &namesProcess{in: in, acks: make(chan struct{}), gone: make(chan struct{}), found: map[netip.Addr][]Found{}, asked: map[string][]chan report{}}
 	go func() {
 		p.read(out)
 		_ = in.Close()
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
+		close(p.gone)
 		g.lose()
 	}()
 	g.mu.Lock()
@@ -112,6 +126,15 @@ func (p *namesProcess) read(out io.Reader) {
 		var r report
 		if err := json.Unmarshal(lines.Bytes(), &r); err != nil {
 			return
+		}
+		if r.Asked != "" {
+			p.mu.Lock()
+			for _, ch := range p.asked[r.Asked] {
+				ch <- r // it has room
+			}
+			delete(p.asked, r.Asked)
+			p.mu.Unlock()
+			continue
 		}
 		if !r.From.IsValid() {
 			p.acks <- struct{}{}
@@ -141,7 +164,16 @@ func (g *Gateway) tellNames() error {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	line, err := json.Marshal(namesOrder{nameServers(string(text), g.allowed.Block), g.allowed.Names})
+	order := namesOrder{Servers: nameServers(string(text), g.allowed.Block), Names: g.allowed.Names}
+	if g.tunnel != nil && len(g.tunnel.Names) > 0 {
+		order.Tunnel, order.Servers = true, nil
+		for _, a := range g.tunnel.Names {
+			if !slices.ContainsFunc(g.allowed.Block, func(b scope.Range) bool { return b.Contains(a) }) {
+				order.Servers = append(order.Servers, net.JoinHostPort(a.String(), "53"))
+			}
+		}
+	}
+	line, err := json.Marshal(order)
 	if err != nil {
 		return err
 	}
@@ -156,6 +188,50 @@ func (g *Gateway) tellNames() error {
 		return errors.New("the name server for tools stopped")
 	case <-time.After(10 * time.Second):
 		return errors.New("the name server for tools does not answer")
+	}
+}
+
+// LookUp asks the name servers in force for the addresses of a name.
+func (g *Gateway) LookUp(ctx context.Context, name string) (scope.Lookup, error) {
+	g.mu.Lock()
+	p := g.names
+	if p == nil || g.closed {
+		g.mu.Unlock()
+		return scope.Lookup{}, errClosed
+	}
+	ch := make(chan report, 1)
+	p.mu.Lock()
+	first := len(p.asked[name]) == 0
+	p.asked[name] = append(p.asked[name], ch)
+	p.mu.Unlock()
+	var err error
+	if first {
+		var line []byte
+		if line, err = json.Marshal(namesOrder{Ask: name}); err == nil {
+			_, err = p.in.Write(append(line, '\n'))
+		}
+	}
+	g.mu.Unlock()
+	if err != nil {
+		return scope.Lookup{}, err
+	}
+	select {
+	case r := <-ch:
+		if r.Problem != "" {
+			return scope.Lookup{}, errors.New(r.Problem)
+		}
+		l := scope.Lookup{Alias: r.Alias}
+		for _, f := range r.Found {
+			if f.Address.IsValid() && !slices.Contains(l.Addrs, f.Address) {
+				l.Addrs = append(l.Addrs, f.Address)
+			}
+		}
+		slices.SortFunc(l.Addrs, netip.Addr.Compare)
+		return l, nil
+	case <-p.gone:
+		return scope.Lookup{}, errors.New("the name server for tools stopped")
+	case <-ctx.Done():
+		return scope.Lookup{}, ctx.Err()
 	}
 }
 
@@ -184,6 +260,10 @@ func NamesProcess(uid, empty string) error {
 	if err != nil || id == 0 || os.Geteuid() != 0 {
 		return errors.New("this is started by the runner")
 	}
+	through, err := dialIn(5)
+	if err != nil {
+		return err
+	}
 	if err := errors.Join(syscall.Chroot(empty), os.Chdir("/")); err != nil {
 		return err
 	}
@@ -199,5 +279,52 @@ func NamesProcess(uid, empty string) error {
 	if err != nil {
 		return err
 	}
-	return ServeNames(os.Stdin, os.Stdout, udp, tcp)
+	return ServeNames(os.Stdin, os.Stdout, udp, tcp, through)
+}
+
+// dialIn keeps a few threads in another network, which connect from there. It
+// must be called while this process may still change its network.
+func dialIn(fd int) (dialer, error) {
+	type job struct {
+		ctx             context.Context
+		network, server string
+		done            chan<- dialed
+	}
+	jobs, ready := make(chan job), make(chan error)
+	for range tunnelDials {
+		go func() {
+			runtime.LockOSThread() // never unlocked
+			err := netns.Set(netns.NsHandle(fd))
+			ready <- err
+			if err != nil {
+				return
+			}
+			for j := range jobs {
+				// One address, so the socket is made on this thread.
+				c, err := (&net.Dialer{}).DialContext(j.ctx, j.network, j.server)
+				j.done <- dialed{c, err}
+			}
+		}()
+	}
+	var errs []error
+	for range tunnelDials {
+		errs = append(errs, <-ready)
+	}
+	return func(ctx context.Context, network, server string) (net.Conn, error) {
+		done := make(chan dialed, 1)
+		select {
+		case jobs <- job{ctx, network, server, done}:
+			d := <-done
+			return d.c, d.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}, errors.Join(append(errs, unix.Close(fd))...)
+}
+
+const tunnelDials = 8 // at once
+
+type dialed struct {
+	c   net.Conn
+	err error
 }

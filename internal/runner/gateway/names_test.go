@@ -131,7 +131,7 @@ func TestNameServer(t *testing.T) {
 	in, feed := io.Pipe()
 	acks, out := io.Pipe()
 	done := make(chan error, 1)
-	go func() { done <- ServeNames(in, out, udp, tcp) }()
+	go func() { done <- ServeNames(in, out, udp, tcp, nil) }()
 	reports := json.NewDecoder(acks)
 	send := func(v any) {
 		t.Helper()
@@ -160,7 +160,7 @@ func TestNameServer(t *testing.T) {
 	if a := ask("udp", asks(7, 1, "shop.test")); a[3]&15 != refused || len(u.asked()) != 0 {
 		t.Errorf("answered before any name was allowed: %q", a)
 	}
-	send(namesOrder{servers, []scope.Name{{Host: "shop.test"}, {Host: "acme.test", Under: true}, {Host: "old.acme.test", Block: true}}})
+	send(namesOrder{Servers: servers, Names: []scope.Name{{Host: "shop.test"}, {Host: "acme.test", Under: true}, {Host: "old.acme.test", Block: true}}})
 	for _, network := range []string{"udp", "tcp"} {
 		q := asks(7, 1, "Shop.test")
 		// Whatever else a tool puts in its question stays here.
@@ -209,6 +209,34 @@ func TestNameServer(t *testing.T) {
 	_ = feed.Close()
 	if err := <-done; err != nil {
 		t.Error(err)
+	}
+}
+
+// Rogue checks a name before a tool may use it, so it must see every address.
+func TestLooksUpForRogue(t *testing.T) {
+	u := newUpstream(t, "127.0.0.1:0")
+	s := &nameServer{order: namesOrder{Servers: []string{u.addr}}}
+	got := s.look("DB.inside.test")
+	want := []netip.Addr{netip.MustParseAddr("10.0.0.7"), netip.MustParseAddr("fd00::7")}
+	for _, a := range want {
+		if !slices.ContainsFunc(got.Found, func(f Found) bool { return f.Address == a }) {
+			t.Errorf("%s is missing: %+v", a, got)
+		}
+	}
+	if got.Asked != "DB.inside.test" || got.Alias != "x" || got.Problem != "" {
+		t.Errorf("%+v", got)
+	}
+	if n := len(u.asked()); n != 2 {
+		t.Errorf("asked %d times", n)
+	}
+	s.order.Servers = nil
+	for _, name := range []string{"db.inside.test", "not a name"} {
+		if got := s.look(name); got.Problem == "" || len(got.Found) > 0 {
+			t.Errorf("%q: %+v", name, got)
+		}
+	}
+	if got := nameAt([]byte{0xc0, 0}, 0); got != "" { // it points to itself
+		t.Errorf("%q", got)
 	}
 }
 

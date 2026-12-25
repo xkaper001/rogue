@@ -50,8 +50,10 @@ var toolPath = []string{"/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin
 
 // server is one running copy of the runner.
 type server struct {
-	linking   sync.Mutex // guards the next four
+	linking   sync.Mutex // guards the next six
 	link      *link      // nil while Rogue is away
+	joins     int        // counts connections
+	turn      int        // the number of this one
 	lostAt    time.Time
 	left      bool   // Rogue said it was closing
 	ending    bool   // nobody can join any more
@@ -70,6 +72,9 @@ type server struct {
 
 	allowing sync.Mutex // held while the rules change
 	allowed  int64      // the newest list in force
+	onlyVPN  bool       // that list lets nothing out but through the VPN
+
+	vpn tunnel
 
 	mu      sync.Mutex
 	uid     uint32
@@ -84,6 +89,11 @@ type gate interface {
 	Attach(rate int) (*gateway.Namespace, error)
 	Lost() <-chan struct{}
 	Close() error
+	OpenTunnel(t gateway.Tunnel, wireGuard bool, user uint32) error
+	RouteTunnel(addresses []netip.Addr, routes []netip.Prefix) error
+	CloseTunnel() error
+	InRouter(f func() error) error
+	LookUp(ctx context.Context, name string) (scope.Lookup, error)
 }
 
 type running struct {
@@ -97,6 +107,8 @@ type running struct {
 	blocked []gateway.Blocked
 	more    bool
 	problem string // why it did not start
+
+	reaches bool // it may contact something
 }
 
 type stopReason string
@@ -156,6 +168,7 @@ func (s *server) openGate() error {
 			s.noGate = errors.Join(err, g.Close()).Error()
 		} else {
 			s.gate, s.note = g, g.Note()
+			s.vpn.drive = s.driveVPN
 		}
 	}
 	return nil
@@ -194,6 +207,7 @@ func (s *server) serve() error {
 	}
 	s.cancelAll(Cancelled)
 	s.wg.Wait()
+	s.stopVPN()
 	if s.gate != nil {
 		err = errors.Join(err, s.gate.Close())
 	}
@@ -243,7 +257,7 @@ func (s *server) hello(l *link, m Message) error {
 	s.allowing.Lock()
 	allowed := s.allowed
 	s.allowing.Unlock()
-	return l.send(Message{Type: "hello", Version: Version, Workspace: s.workspace, Gateway: s.gate != nil, Text: s.noGate + s.note, Now: time.Now(), Allowed: allowed, Addresses: OwnAddresses()})
+	return l.send(Message{Type: "hello", Version: Version, Workspace: s.workspace, Gateway: s.gate != nil, Text: s.noGate + s.note, Now: time.Now(), Allowed: allowed, Addresses: OwnAddresses(), VPN: s.vpn.now()})
 }
 
 // tell sends a message if Rogue is there. What it misses, it can ask for again.
@@ -280,6 +294,13 @@ func (s *server) answer(l *link) error {
 			err = s.tell(Message{Type: "status", Known: s.known("")})
 		case "follow":
 			err = s.follow(m.Action)
+		case "vpn_start":
+			err = s.startVPN(m.Connect)
+		case "vpn_stop":
+			s.stopVPN()
+			err = s.tell(Message{Type: "vpn_state", VPN: s.vpn.now()})
+		case "lookup":
+			s.lookUp(m.Text)
 		case "ping":
 			err = s.tell(Message{Type: "pong"})
 		case "bye":
@@ -336,7 +357,7 @@ func (s *server) permit(a *Allow) error {
 	if err := s.gate.Allow(a.Scope); err != nil {
 		return err
 	}
-	s.allowed = a.Number
+	s.allowed, s.onlyVPN = a.Number, a.Scope.OnlyVPN
 	return nil
 }
 
@@ -375,6 +396,9 @@ func (s *server) start(id string, st *Start) error {
 			return s.fail(id, "gateway", err.Error())
 		}
 	}
+	if st.Allow != nil && s.gate != nil && s.vpnMissing() {
+		return s.fail(id, "no_vpn", "the VPN of this workspace is not connected, so nothing may start")
+	}
 	if !st.EndsAt.IsZero() && !time.Now().Round(0).Before(st.EndsAt) {
 		return s.fail(id, "too_late", "the time allowed for testing is over")
 	}
@@ -408,6 +432,7 @@ func (s *server) start(id string, st *Start) error {
 		a.away = 0
 	}
 	s.actions[id] = a
+	a.reaches = st.Allow != nil
 	s.wg.Add(1) // here, so that the emergency stop waits for it
 	s.mu.Unlock()
 

@@ -97,5 +97,6 @@ Add `--json` where output is useful to scripts. If approval is needed and there 
 
 - `rogue new` asks one question at a time. With `--permission` it asks nothing and takes every answer from flags, for scripts.
 - `rogue`, `rogue <workspace>` and `rogue open` show the screens. Without a terminal, or with `--json`, the last two print the scope, ports and last actions instead.
+- `rogue run` connects the workspace's VPN first. `rogue vpn <workspace> connect` shows what the VPN reaches, and stays connected until you press Ctrl-C.
 - Built-in actions print what was found. Your own commands print their output, without control characters.
 - Every command that opens a workspace says **not enforced** while there is no gateway.

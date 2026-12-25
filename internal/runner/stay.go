@@ -85,6 +85,7 @@ func (s *server) stay(ln net.Listener, uid uint32) error {
 		s.link.close()
 	}
 	s.linking.Unlock()
+	s.stopVPN()
 	if s.gate != nil {
 		err = errors.Join(err, s.gate.Close())
 	}
@@ -157,18 +158,22 @@ func (s *server) join(l *link) {
 		_ = l.send(Message{Type: "error", Code: "refused", Text: "this runner answers only the Rogue that started it"})
 		return
 	}
+	s.linking.Lock()
+	s.joins++
+	turn := s.joins
+	s.linking.Unlock()
 	if err := s.hello(l, m); err != nil {
 		return
 	}
 	s.linking.Lock()
-	if s.ending {
+	if s.ending || turn < s.turn { // a newer one was faster
 		s.linking.Unlock()
 		return
 	}
 	if s.link != nil {
 		s.link.close()
 	}
-	s.link, s.left = l, false
+	s.link, s.turn, s.left = l, turn, false
 	s.linking.Unlock()
 	_ = s.answer(l)
 	s.linking.Lock()
@@ -185,6 +190,7 @@ func (s *server) stopEverything() {
 	s.mu.Unlock()
 	s.cancelAll(Stopped)
 	s.wg.Wait()
+	s.stopVPN()
 }
 
 // follow says again what happened to an action so far. Its output is fetched.

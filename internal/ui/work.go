@@ -36,10 +36,17 @@ const (
 	navFindings = "Findings"
 	navEvidence = "Evidence"
 	navScope    = "Scope"
+	navVPN      = "VPN"
 	navJobs     = "Jobs"
 )
 
-var navigation = []string{navFindings, navEvidence, navScope, navJobs}
+// navigation leaves out the VPN if there is none. Search can add one.
+func (w *work) navigation() []string {
+	if w.snap.VPN == nil {
+		return []string{navFindings, navEvidence, navScope, navJobs}
+	}
+	return []string{navFindings, navEvidence, navScope, navVPN, navJobs}
+}
 
 func newWork(m *Model, ws *app.Workspace, snap *app.Snapshot) *work {
 	w := &work{ws: ws, snap: snap, tails: map[int64][]string{}, docs: map[int64]app.Document{}, row: map[string]string{}}
@@ -72,6 +79,10 @@ func (w *work) changed(m *Model, u app.Update) tea.Cmd {
 		w.tails[id] = lines
 	}
 	for _, n := range u.Notes {
+		if n.Text == app.VPNIsUp {
+			cmds = append(cmds, m.say(sentence(n.Text)+"."))
+			continue
+		}
 		text := sentence(n.Text)
 		if n.Action != 0 {
 			text = w.jobName(n.Action) + ": " + n.Text
@@ -179,7 +190,7 @@ func (w *work) lines(l look) []line {
 		}
 		out = append(out, x)
 	}
-	for _, n := range navigation {
+	for _, n := range w.navigation() {
 		x := line{id: n, label: n}
 		switch n {
 		case navFindings:
@@ -190,6 +201,8 @@ func (w *work) lines(l look) []line {
 			if n := len(w.snap.Scope.Pending); n > 0 {
 				x.right = itoa(n) + " to review"
 			}
+		case navVPN:
+			x.right = w.ws.VPNNow().State
 		case navJobs:
 			if n := len(w.jobs(isBusy)); n > 0 {
 				x.right = itoa(n) + " working"
@@ -298,6 +311,8 @@ func (w *work) enter(m *Model, rows []row) tea.Cmd {
 		return m.showEvidence(0)
 	case navScope:
 		m.screen = &scopeEditor{}
+	case navVPN:
+		return m.openVPN()
 	case navJobs:
 		m.screen = &jobs{}
 	default:

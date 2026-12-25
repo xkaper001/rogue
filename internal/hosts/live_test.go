@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"os/user"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/xkaper001/rogue/internal/runner"
+	"github.com/xkaper001/rogue/internal/scope"
 )
 
 // These use a real SSH server that listens only on the machine they run on, and
@@ -181,6 +183,86 @@ func TestLiveSignIn(t *testing.T) {
 	}
 }
 
+// attackOverSSH checks that a gateway that was set up through SSH holds too. The
+// made-up client is one network namespace with an allowed and an excluded
+// address. It writes down who connects to the excluded one.
+func attackOverSSH(t *testing.T, cl *runner.Client) {
+	t.Helper()
+	const allowed, excluded = "10.76.0.5", "10.76.0.10"
+	seen := filepath.Join(t.TempDir(), "seen")
+	if err := os.WriteFile(seen, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = exec.Command("sudo", "bash", "-c", "ip netns pids rs-client | xargs -r kill; ip netns del rs-client; ip link del rs-lan").Run()
+	})
+	const recorder = `
+import socket, sys
+s = socket.socket(socket.AF_PACKET, socket.SOCK_DGRAM, socket.htons(0x0800))
+s.bind(("eth0", 0))
+f = open(sys.argv[1], "w", buffering=1)
+f.write("ready\n")
+while True:
+    p = s.recv(4000)
+    if p[16:20] == socket.inet_aton(sys.argv[2]): f.write("packet, protocol %d\n" % p[9])
+`
+	must(t, "sudo", "bash", "-euc", `
+ip netns add rs-client
+ip link add rs-lan type veth peer name eth0 netns rs-client
+ip addr add 10.76.0.1/24 dev rs-lan
+ip link set rs-lan up
+ip -n rs-client link set lo up
+ip -n rs-client addr add $2/24 dev eth0
+ip -n rs-client addr add $3/24 dev eth0
+ip -n rs-client link set eth0 up
+ip -n rs-client route add default via 10.76.0.1
+cd /mnt
+setsid ip netns exec rs-client python3 -m http.server 80 </dev/null >/dev/null 2>&1 &
+setsid ip netns exec rs-client python3 -c "$0" $1 $3 </dev/null >/dev/null 2>&1 &
+for i in $(seq 100); do
+  [ -s $1 ] && ip netns exec rs-client ss -Hltn | grep -q ':80 ' && exit 0; sleep 0.1
+done
+exit 1`, recorder, seen, allowed, excluded)
+	packets := func() int {
+		time.Sleep(300 * time.Millisecond)
+		b, err := os.ReadFile(seen)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Count(string(b), "packet")
+	}
+	all, _ := scope.ParseCIDR("10.76.0.0/24")
+	pass := scope.Gateway{Allow: []scope.Way{{Range: all}}, Block: []scope.Range{scope.Single(netip.MustParseAddr(excluded))}}
+	// The allowed address must answer, or a broken network would pass.
+	answers := "curl -sf --max-time 3 -o /dev/null http://" + allowed + "/ || exit 99; "
+	for i, attack := range []string{
+		"curl -s --max-time 3 http://" + excluded + "/; true",
+		"nmap -n -Pn --max-retries 1 --host-timeout 15s -sT -p 80 " + excluded,
+		"nmap -n -Pn --max-retries 1 --host-timeout 15s -sS -p 80 " + excluded,
+		"nmap -n -Pn --max-retries 1 --host-timeout 15s -sU -p 53 " + excluded,
+	} {
+		id := fmt.Sprint("attack-", i)
+		var out bytes.Buffer
+		end, err := cl.Run(ctx, id, runner.Start{
+			Argv: []string{"bash", "--norc", "-c", answers + attack}, RawSockets: true, Rate: 300, TimeLimit: 40 * time.Second,
+			Allow: &runner.Allow{Number: 1, Scope: pass},
+		}, &out, &out, nil)
+		if err != nil || end.Reason != runner.Exited || end.Exit != 0 {
+			t.Errorf("%s: %+v, %v\n%s", attack, end, err, out.String())
+		}
+		if len(end.Blocked) == 0 {
+			t.Errorf("%s: nothing is noted as blocked", attack)
+		}
+		if n := packets(); n > 0 {
+			t.Fatalf("%s: %d packets got through", attack, n)
+		}
+	}
+	must(t, "curl", "-sf", "--max-time", "3", "-o", "/dev/null", "http://"+excluded+"/")
+	if packets() == 0 {
+		t.Error("nothing arrives without the gateway either, so this proves nothing")
+	}
+}
+
 func TestLiveRunnerOnAHost(t *testing.T) {
 	s := serve(t)
 	c := conn(t, Host{Name: "rogue-test"})
@@ -290,6 +372,7 @@ func TestLiveRunnerOnAHost(t *testing.T) {
 	if back.Load() == 0 {
 		t.Error("nobody heard that the connection is back")
 	}
+	attackOverSSH(t, cl)
 	if err := errors.Join(cl.Delete("a-1"), cl.Close()); err != nil {
 		t.Error(err)
 	}

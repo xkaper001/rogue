@@ -178,7 +178,8 @@ const frame = 125 * time.Millisecond
 
 // animate keeps the working mark moving, only while something runs.
 func (m *Model) animate() tea.Cmd {
-	if m.ticking || m.busy == "" && (m.work == nil || !m.work.running()) {
+	_, counts := m.screen.(*vpnScreen) // it shows how long the VPN is up
+	if m.ticking || m.busy == "" && !counts && (m.work == nil || !m.work.running()) {
 		return nil
 	}
 	m.ticking = true
@@ -357,6 +358,7 @@ func (m *Model) open(name string) tea.Cmd {
 		type opened struct {
 			ws   *app.Workspace
 			snap *app.Snapshot
+			vpn  bool // it connects by itself
 		}
 		return task(m, func(ctx context.Context) (opened, error) {
 			ws, err := m.app.Open(ctx, name)
@@ -370,7 +372,7 @@ func (m *Model) open(name string) tea.Cmd {
 			if err != nil {
 				return opened{}, errors.Join(err, ws.Close())
 			}
-			return opened{ws, snap}, nil
+			return opened{ws, snap, ws.ConnectsVPN(ctx)}, nil
 		}, func(m *Model, o opened, err error) tea.Cmd {
 			m.busy = ""
 			if err != nil {
@@ -378,6 +380,9 @@ func (m *Model) open(name string) tea.Cmd {
 			}
 			m.work = newWork(m, o.ws, o.snap)
 			m.screen = m.work
+			if o.vpn {
+				return tea.Batch(m.work.listen(m), m.connectVPN(nil))
+			}
 			return m.work.listen(m)
 		})
 	})

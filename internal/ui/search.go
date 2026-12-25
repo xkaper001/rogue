@@ -170,6 +170,14 @@ func (m *Model) commands() (out []hit) {
 		add("Findings", "screen", goTo(func() screen { return &findings{} }))
 		add("Evidence", "screen", func(m *Model) tea.Cmd { return m.showEvidence(0) })
 		add("Scope", "screen", goTo(func() screen { return &scopeEditor{} }))
+		if v := w.snap.VPN; v == nil {
+			add("Add a VPN", "action", (*Model).addVPN)
+		} else {
+			add("VPN", "screen", (*Model).openVPN)
+			if st := w.ws.VPNNow(); !st.Up && !st.Trying {
+				add("Connect the VPN", "action", func(m *Model) tea.Cmd { return m.connectVPN(nil) })
+			}
+		}
 		add("Jobs", "screen", goTo(func() screen { return &jobs{} }))
 		if h := w.ws.Host(); h.Remote && !w.ws.Ready() {
 			add("Connect to "+h.Name, "tools host", func(m *Model) tea.Cmd {

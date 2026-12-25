@@ -214,7 +214,7 @@ func (w *Workspace) SetCovers(ctx context.Context, value string, whole bool) (st
 // LookUp finds the addresses of a name, for the operator to confirm. This asks
 // a name server and never contacts the target.
 func (w *Workspace) LookUp(ctx context.Context, name string) (addresses []string, alias string, err error) {
-	l, err := w.a.Options.Lookup(ctx, name)
+	l, err := w.e.Lookup(ctx, name)
 	for _, a := range l.Addrs {
 		addresses = append(addresses, a.String())
 	}

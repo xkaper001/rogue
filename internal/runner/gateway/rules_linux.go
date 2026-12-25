@@ -167,10 +167,12 @@ func (r *ruleset) chain(name string, kind nftables.ChainType, hook *nftables.Cha
 }
 
 // masquerade makes a range send with the router's address.
-func (r *ruleset) masquerade(m match) {
+func (r *ruleset) masquerade(from ...match) {
 	c := r.c.AddChain(&nftables.Chain{Name: "nat", Table: r.table, Type: nftables.ChainTypeNAT,
 		Hooknum: nftables.ChainHookPostrouting, Priority: nftables.ChainPriorityNATSource})
-	r.c.AddRule(&nftables.Rule{Table: r.table, Chain: c, Exprs: m.and(&expr.Masq{})})
+	for _, m := range from {
+		r.c.AddRule(&nftables.Rule{Table: r.table, Chain: c, Exprs: m.and(&expr.Masq{})})
+	}
 }
 
 func prefixRange(p netip.Prefix) scope.Range {
@@ -182,7 +184,11 @@ func prefixRange(p netip.Prefix) scope.Range {
 //
 // Every exclusion is a rule of its own. The firewall test saw excluded traffic
 // get through while an address list (a set) was being replaced.
-func loadRouter(router netns.NsHandle, allowed scope.Gateway, own []netip.Addr, actions map[int]cable, most uint32) error {
+//
+// With OnlyVPN, tools may leave through the tunnel's device and no other. If the
+// device goes away, the route falls back to the host's network, where nothing is
+// allowed out.
+func loadRouter(router netns.NsHandle, allowed scope.Gateway, tunnel *Tunnel, own []netip.Addr, actions map[int]cable, most uint32) error {
 	r, err := newRuleset(router, "rogue")
 	if err != nil {
 		return err
@@ -227,6 +233,32 @@ func loadRouter(router netns.NsHandle, allowed scope.Gateway, own []netip.Addr, 
 	}
 	out(match{}.toAny(actPrefix).established(), expr.VerdictAccept)
 
+	exit := upName
+	if allowed.OnlyVPN {
+		exit = TunnelDevice
+	}
+	if tunnel != nil {
+		// The router itself may talk to the VPN's server, and ask the chosen name
+		// servers through the tunnel. Tools can do neither.
+		for _, s := range tunnel.Servers {
+			at, p := scope.Single(s.Addr.Addr()), byte(unix.IPPROTO_UDP)
+			if s.TCP {
+				p = unix.IPPROTO_TCP
+			}
+			out(match{}.to(upName).within(destination, at).port(p, s.Addr.Port()), expr.VerdictAccept)
+			into(match{}.from(upName).within(source, at).established(), expr.VerdictAccept)
+		}
+		for _, a := range tunnel.Names {
+			if slices.ContainsFunc(allowed.Block, func(b scope.Range) bool { return b.Contains(a) }) {
+				continue
+			}
+			for _, p := range []byte{unix.IPPROTO_UDP, unix.IPPROTO_TCP} {
+				out(match{}.to(TunnelDevice).within(destination, scope.Single(a)).port(p, 53), expr.VerdictAccept)
+			}
+			into(match{}.from(TunnelDevice).within(source, scope.Single(a)).established(), expr.VerdictAccept)
+		}
+	}
+
 	// Exclusions come first, also for connections that are already open.
 	block := slices.Clone(allowed.Block)
 	for _, a := range own {
@@ -241,12 +273,12 @@ func loadRouter(router netns.NsHandle, allowed scope.Gateway, own []netip.Addr, 
 	for _, b := range allowed.Block {
 		through(match{}.within(source, b), expr.VerdictDrop)
 	}
-	through(match{}.from(upName).toAny(actPrefix).established(), expr.VerdictAccept)
+	through(match{}.from(exit).toAny(actPrefix).established(), expr.VerdictAccept)
 	// Too many open connections would fill the host's table. The tool tries a
 	// refused one again by itself.
-	through(tool.to(upName).starting().and(&expr.Connlimit{Count: most, Flags: expr.NFT_CONNLIMIT_F_INV}), expr.VerdictGoto)
+	through(tool.to(exit).starting().and(&expr.Connlimit{Count: most, Flags: expr.NFT_CONNLIMIT_F_INV}), expr.VerdictGoto)
 	for _, w := range allowed.Allow {
-		m := tool.to(upName).within(destination, w.Range)
+		m := tool.to(exit).within(destination, w.Range)
 		if len(w.Ports) == 0 {
 			through(m, expr.VerdictAccept)
 		}
@@ -255,6 +287,6 @@ func loadRouter(router netns.NsHandle, allowed scope.Gateway, own []netip.Addr, 
 		}
 	}
 	through(nil, expr.VerdictGoto) // everything else
-	r.masquerade(match{}.to(upName))
+	r.masquerade(match{}.to(upName), match{}.to(TunnelDevice))
 	return r.c.Flush()
 }

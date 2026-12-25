@@ -36,7 +36,7 @@ func (w *work) runMenu(m *Model) tea.Cmd {
 	if t.State == app.Excluded {
 		return m.tell(t.Name+" is excluded, so nothing may touch it. Exclusions apply to you as well.", true)
 	}
-	return m.withPermission(func(m *Model) tea.Cmd {
+	return m.beforeRun(func(m *Model) tea.Cmd {
 		return task(m, func(ctx context.Context) ([]app.Action, error) { return w.ws.Actions(ctx, t, p) }, func(m *Model, list []app.Action, err error) tea.Cmd {
 			if err != nil {
 				return m.problem(err)
@@ -54,7 +54,7 @@ func (w *work) runMenu(m *Model) tea.Cmd {
 
 // runCommand opens the menu with a command to check.
 func (m *Model) runCommand(command string) tea.Cmd {
-	return m.withPermission(func(m *Model) tea.Cmd {
+	return m.beforeRun(func(m *Model) tea.Cmd {
 		r := &runMenu{title: "Run a command", actions: []app.Action{{Kind: app.OwnCommand, Title: "Write my own command"}}, own: newField(m.look, command, "nmap -sV 10.0.0.5"), since: m.opts.Now()}
 		m.push(r)
 		if command == "" {
@@ -62,6 +62,10 @@ func (m *Model) runCommand(command string) tea.Cmd {
 		}
 		return r.look(m)
 	})
+}
+
+func (m *Model) beforeRun(next func(*Model) tea.Cmd) tea.Cmd {
+	return m.withPermission(func(m *Model) tea.Cmd { return m.withVPN(next) })
 }
 
 // withPermission asks, once for each workspace, whether tools may run without

@@ -3,6 +3,7 @@ package runner
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -405,6 +406,46 @@ func TestANewConnectionReplacesAnOldOne(t *testing.T) {
 	}
 	if _, err := c.Known(ctx); err != nil {
 		t.Error(err)
+	}
+	_ = c.Close()
+	h.over()
+}
+
+// slowLink says hello, and then takes its time.
+type slowLink struct {
+	io.Reader
+	said, goOn chan struct{}
+}
+
+func (l slowLink) Write(p []byte) (int, error) {
+	select {
+	case <-l.said:
+	default:
+		close(l.said)
+		<-l.goOn
+	}
+	return len(p), nil
+}
+
+func TestAnOldConnectionNeverReplacesANewOne(t *testing.T) {
+	t.Parallel()
+	h := staying(t, filepath.Join(t.TempDir(), "w"), nil)
+	hello, err := json.Marshal(Message{Type: "hello", Version: Version, Workspace: someWorkspace})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := slowLink{strings.NewReader(string(hello) + "\n"), make(chan struct{}), make(chan struct{})}
+	joined := make(chan struct{})
+	go func() { h.server.join(newLink(old, old)); close(joined) }()
+	<-old.said
+	c, _ := h.join()
+	if _, err := c.Known(ctx); err != nil {
+		t.Fatal(err)
+	}
+	close(old.goOn)
+	<-joined
+	if _, err := c.Known(ctx); err != nil {
+		t.Errorf("the old connection took over: %v", err)
 	}
 	_ = c.Close()
 	h.over()
