@@ -100,8 +100,7 @@ const operator = string(action.Operator)
 // SaveFinding adds a finding, or changes the one the draft is about, and drops
 // the draft.
 func (w *Workspace) SaveFinding(ctx context.Context, d FindingDraft) (id string, err error) {
-	f := casefile.FindingText{Title: strings.TrimSpace(d.Title), Summary: d.Summary, Severity: d.Severity, Uncertain: d.Uncertain, Fix: d.Fix,
-		Host: d.Host, Port: d.Port, Protocol: d.Protocol, Evidence: d.Evidence}
+	f := d.text()
 	if d.Number != 0 {
 		err = w.e.Case().EditFinding(ctx, operator, d.Number, f)
 	} else {
@@ -112,6 +111,19 @@ func (w *Workspace) SaveFinding(ctx context.Context, d FindingDraft) (id string,
 	}
 	return casefile.Finding{Number: d.Number}.ID(), w.e.Case().SaveFindingDraft(ctx, "")
 }
+
+// ChangeFinding changes a saved finding, and leaves an unfinished one alone.
+func (w *Workspace) ChangeFinding(ctx context.Context, d FindingDraft) error {
+	return w.e.Case().EditFinding(ctx, operator, d.Number, d.text())
+}
+
+func (d FindingDraft) text() casefile.FindingText {
+	return casefile.FindingText{Title: strings.TrimSpace(d.Title), Summary: d.Summary, Severity: d.Severity, Uncertain: d.Uncertain, Fix: d.Fix,
+		Host: d.Host, Port: d.Port, Protocol: d.Protocol, Evidence: d.Evidence}
+}
+
+// EvidenceID writes the number of a piece of evidence the way people see it.
+func EvidenceID(n int64) string { return casefile.Evidence{Number: n}.ID() }
 
 // KeepFindingDraft saves the answers so far. A draft without a title is dropped.
 func (w *Workspace) KeepFindingDraft(ctx context.Context, d FindingDraft) error {

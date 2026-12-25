@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"net"
 	"os"
 	"slices"
@@ -116,11 +118,14 @@ type Check struct {
 	Reasons   []string
 	Warnings  []string
 	Reaches   []Reach
-	NotTested int
+	NotTested []string // in the range, but the gateway blocks them
 	Names     []string // what to type for TypeHost
 	Estimate  time.Duration
 	Limit     time.Duration
 	Passwords int // written out in the command
+	// Instead is the same action without what is excluded, if this was refused.
+	Instead map[string]string
+	Safer   string // its command
 
 	ask       engine.Ask
 	passwords []string
@@ -129,11 +134,14 @@ type Check struct {
 func checkOf(ask engine.Ask, p engine.Proposal) Check {
 	c := Check{
 		Command: p.Command, Answer: string(p.Answer), Reason: p.Reason, Confirm: p.Confirm, Reasons: slices.Compact(slices.Clone(p.Reasons)),
-		Warnings: slices.Compact(slices.Clone(p.Warnings)), NotTested: len(p.NotTested), Names: p.Names, Estimate: p.Estimate, Limit: p.TimeLimit,
+		Warnings: slices.Compact(slices.Clone(p.Warnings)), Names: p.Names, Estimate: p.Estimate, Limit: p.TimeLimit,
 		Passwords: len(p.Passwords), ask: ask, passwords: p.Passwords,
 	}
+	for _, a := range p.NotTested {
+		c.NotTested = append(c.NotTested, a.String())
+	}
 	for _, t := range p.Targets {
-		c.Reaches = append(c.Reaches, Reach{t.Target.String(), t.Verdict.String(), t.Reason, t.Verdict == scope.InScope})
+		c.Reaches = append(c.Reaches, Reach{short(t.Target.String()), t.Verdict.String(), t.Reason, t.Verdict == scope.InScope})
 	}
 	return c
 }
@@ -165,7 +173,15 @@ func (w *Workspace) Check(ctx context.Context, kind string, fields map[string]st
 		return Check{}, err
 	}
 	p, err := w.e.Preview(ctx, ask)
-	return checkOf(ask, p), err
+	c := checkOf(ask, p)
+	if err == nil && p.Instead != nil {
+		other, err := w.e.Preview(ctx, *p.Instead)
+		if err != nil {
+			return c, err
+		}
+		c.Instead, c.Safer = p.Instead.Fields, other.Command
+	}
+	return c, err
 }
 
 // Changed means that what an action would do is no longer what was shown.
@@ -254,7 +270,9 @@ func (w *Workspace) LookAt(ctx context.Context, file string) (Imported, error) {
 		return Imported{}, err
 	}
 	got, err := w.e.LookAt(ctx, dir)
-	if err != nil {
+	if errors.Is(err, os.ErrNotExist) {
+		return Imported{}, errors.New("there is no file there")
+	} else if err != nil {
 		return Imported{}, err
 	}
 	return w.describe(ctx, got)
@@ -331,4 +349,31 @@ func (w *Workspace) describe(ctx context.Context, got engine.Imported) (Imported
 	slices.Sort(out.Review)
 	out.Hosts = len(hosts)
 	return out, nil
+}
+
+// Where writes a port with its host, such as 10.0.0.5:80.
+func Where(p Port) string { return where(p.Host, p.Number, p.Protocol) }
+
+// Option is a field of an action that has a default.
+type Option struct {
+	Name, Label, Default string
+	Most                 int
+	Choices              []string
+}
+
+// Options lists what can be changed about an action, besides its target.
+func Options(kind string) (out []Option) {
+	fields := action.Fields(action.Kind(kind))
+	for i, f := range fields {
+		if i > 0 {
+			out = append(out, Option{f.Name, f.Label, f.Default, f.Most, f.Choices})
+		}
+	}
+	return out
+}
+
+// ExplainSudo says why the terminal is about to ask for a password.
+func (a *App) ExplainSudo(out io.Writer) {
+	free := a.PasswordFree != nil && a.PasswordFree()
+	PrepareLaunch(func(s string) { fmt.Fprintln(out, "\n"+s) }, free)
 }

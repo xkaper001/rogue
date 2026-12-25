@@ -39,7 +39,8 @@ type Snapshot struct {
 	Evidence   []Evidence
 	Jobs       []Job
 	Scope      Scope
-	NoGateway  bool // tools may run without the gateway
+	Known      map[string]bool // every host and name that was seen
+	NoGateway  bool            // tools may run without the gateway
 }
 
 // Target is something in the list on the left.
@@ -120,6 +121,10 @@ func (w *Workspace) Load(ctx context.Context) (*Snapshot, error) {
 	keep(err)
 	assets, err := c.Assets(ctx)
 	keep(err)
+	s.Known = map[string]bool{}
+	for _, a := range assets {
+		s.Known[a.Value] = true
+	}
 	s.Ports = portViews(ports)
 	s.Targets = targetViews(sc, s.Ports, assets)
 	pages, err := c.Pages(ctx)
@@ -319,10 +324,10 @@ func jobView(a casefile.Action) Job {
 		j.Title = "Command"
 	}
 	for _, t := range a.Targets {
-		j.Reaches = append(j.Reaches, t.Target+" "+t.Verdict)
+		j.Reaches = append(j.Reaches, short(t.Target)+" "+t.Verdict)
 	}
 	if len(a.Targets) > 0 {
-		j.About = a.Targets[0].Target
+		j.About = short(a.Targets[0].Target)
 	}
 	return j
 }
@@ -346,4 +351,17 @@ func evidenceView(e casefile.EvidenceLine, about string) Evidence {
 		out.DeletedBy, out.DeletedOn = who(e.DeletedBy), e.DeletedAt.Local().Format("2 Jan 2006")
 	}
 	return out
+}
+
+// Search finds evidence that holds these words, by its ID. The best match
+// comes first.
+func (w *Workspace) Search(ctx context.Context, text string) ([]string, error) {
+	hits, err := w.e.Case().Search(ctx, text)
+	var out []string
+	for _, h := range hits {
+		if h.Kind == "evidence" && !slices.Contains(out, h.Record) {
+			out = append(out, h.Record)
+		}
+	}
+	return out, err
 }

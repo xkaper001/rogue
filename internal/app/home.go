@@ -19,7 +19,10 @@ import (
 // App is Rogue before a workspace is open.
 type App struct {
 	Options engine.Options
-	files   sync.Mutex // held while a file in the home folder changes
+	// PasswordFree reports whether sudo needs no password here.
+	PasswordFree func() bool
+
+	files sync.Mutex // held while a file in the home folder changes
 }
 
 const (
@@ -245,4 +248,14 @@ func (a *App) Open(ctx context.Context, name string) (*Workspace, error) {
 	}
 	w.folder = dir
 	return w, a.remember(dir, func(r *recent) { r.Used, r.Archived = time.Now(), false })
+}
+
+// FolderPath reads the path of a folder as someone types it or drops it on the
+// terminal. A name without a slash is a workspace.
+func FolderPath(s string) (string, error) {
+	p, err := path(s)
+	if err != nil {
+		return "", errors.New("type the path of a folder")
+	}
+	return Folder(p)
 }

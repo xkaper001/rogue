@@ -318,3 +318,11 @@ func PrepareLaunch(say func(string), withoutPassword bool) {
 	}
 	say("Each tool runs as its own user, so that it cannot read your files. Starting it that way needs sudo.")
 }
+
+// SingleName reports whether an entry is one name, which may be only a website
+// or a whole server.
+func SingleName(e scope.Entry) bool { return e.Rule == scope.Include && e.Type == scope.TypeDomain }
+
+// SingleAddress reports whether an entry is one address, whose machine may have
+// others.
+func SingleAddress(e scope.Entry) bool { return e.Type == scope.TypeIP }

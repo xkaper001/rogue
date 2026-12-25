@@ -1,6 +1,13 @@
 package app
 
-import "strings"
+import (
+	"net/netip"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/xkaper001/rogue/internal/scope"
+)
 
 // wellKnown names the usual service of a port, with what to say about it. Rogue
 // shows these without asking any model.
@@ -44,6 +51,15 @@ func (p Port) Service() string {
 	return wellKnown[p.Number].name
 }
 
+// Meaning says what usually runs on this port and why that matters, or "".
+func (p Port) Meaning() (means, matters string) {
+	if p.Service() == "" {
+		return "", ""
+	}
+	k := wellKnown[p.Number]
+	return k.means, k.matters
+}
+
 // Web is "http" or "https" if a website probably answers here, or "".
 func (p Port) Web() string {
 	name, product := p.Service(), strings.ToLower(p.Product)
@@ -61,4 +77,60 @@ func (p Port) Web() string {
 		}
 	}
 	return ""
+}
+
+// short writes a range such as 10.0.0.0-10.0.0.255 as 10.0.0.0/24, the way the
+// operator typed it. Anything else stays as it is.
+func short(text string) string {
+	first, last, ok := strings.Cut(text, "-")
+	a, err1 := netip.ParseAddr(first)
+	b, err2 := netip.ParseAddr(last)
+	if !ok || err1 != nil || err2 != nil {
+		return text
+	}
+	for bits := range a.BitLen() + 1 {
+		p := netip.PrefixFrom(a, bits)
+		if r, err := scope.ParseCIDR(p.String()); err == nil && p == p.Masked() && r.First == a && r.Last == b {
+			return p.String()
+		}
+	}
+	return text
+}
+
+// Within reports whether an address is in a range.
+func Within(host, network string) bool {
+	a, err1 := scope.ParseAddr(host)
+	r, err2 := scope.ParseCIDR(network)
+	return err1 == nil && err2 == nil && r.Contains(a)
+}
+
+// SameSite reports whether a website belongs to a target that is a name.
+func SameSite(site string, t Target) bool {
+	u, err := url.Parse(site)
+	if err != nil {
+		return false
+	}
+	name := t.Name
+	if t.URL != "" {
+		if v, err := url.Parse(t.URL); err == nil {
+			name = v.Hostname()
+		}
+	}
+	if rest, ok := strings.CutPrefix(name, "*"); ok {
+		return strings.HasSuffix(u.Hostname(), rest)
+	}
+	return u.Hostname() == name
+}
+
+// OnPort reports whether a website answers on this port.
+func OnPort(site string, p Port) bool {
+	u, err := url.Parse(site)
+	if err != nil || p.Protocol != "tcp" || u.Hostname() != p.Host {
+		return false
+	}
+	port := u.Port()
+	if port == "" {
+		port = map[string]string{"http": "80", "https": "443"}[u.Scheme]
+	}
+	return port == strconv.Itoa(p.Number)
 }
