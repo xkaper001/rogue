@@ -36,4 +36,15 @@ It ran in made-up networks on two Linux kernels: 6.18 (IPv4 only) and Ubuntu's 6
 - real Burp, a Mac, a real tools host or a real client network
 - Docker itself. The test only copied its rule that turns forwarding off
 - the controlled name lookups, traffic limits and very large scans
-- the finished runner. Phase 4 repeats all of this with Rogue's own code, on each Linux version Rogue supports
+- the finished runner. Phase 4 [repeats this with Rogue's own code](#repeated-with-rogues-own-code)
+
+## Repeated with Rogue's own code
+
+Phase 4 repeats the attacks in the automatic checks, on every push. Each one must fail with the gateway on, and must get through without it.
+
+| Where | What |
+|---|---|
+| Ubuntu 22.04 and 24.04, IPv4 and IPv6 | hand-made packets, fragments, faked senders, source routing, the last address of a range, scope changes during a flood, another program wiping the host's firewall, two workspaces with the same addresses, a killed runner |
+| Ubuntu's newest version on GitHub, with Docker running | sixteen attacks with real tools, mostly nmap, through the finished runner and sandbox. Docker is started again halfway. A tool tries to leave its sandbox, change its network, and reach the tools host. A scan of an allowed machine finds the same ports with and without the gateway |
+
+Attacks through a VPN come with VPNs in phase 5. A real client network and very large scans are still not tested.

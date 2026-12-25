@@ -157,11 +157,12 @@ one tool, own user    all of Rogue's rules, resolver, tunnel
 - **Where the rules live:** each action runs in its own network namespace, joined by a veth pair to a **router namespace** that belongs to the workspace. All filtering happens there, outside the tool's reach, so raw-socket tools such as `nmap -sS` cannot bypass it. A VPN tunnel starts inside it, after the filter, so traffic is checked before it is encrypted. Other programs on the host that reset the host's firewall do not touch these rules. If the router namespace goes away, traffic stops. Load the rules before connecting any cable, so there is never a moment without them.
 - **Default drop** for input, forward and output. Build the allow list from the approved scope. Exclusions are always dropped, and so is IPv6 that is not in scope. The tools host's own addresses are blocked even when a range in scope covers them, unless the operator adds that address on its own. The first and last address of a range are blocked too, because some networks pass those on to every machine. The one extra connection allowed out is the tunnel's own link to its VPN server, which tools cannot use.
 - **Changing rules:** write each exclusion as its own plain rule, never in an nftables address list (a set), and replace the rules in one step. The [firewall test](16-firewall-test.md) saw excluded traffic get through while lists were being replaced.
-- **Source check:** drop anything not sent from the action's own address, and drop IP source routing and IPv6 routing headers. This stops spoofed packets from making an in-scope host contact an excluded one.
+- **Source check:** drop anything not sent from the action's own address, and drop IP source routing and IPv6 routing headers. This stops spoofed packets from making an in-scope host contact an excluded one. No IPv4 packet with options passes.
+- **`localhost`** inside the gateway is the tool's own empty network, so Rogue refuses it as a target and says to use the computer's own address instead.
 - **Incoming connections** are dropped, apart from replies.
-- **Names:** resolve only in-scope names, through one controlled resolver that sends its queries only to the servers set for the workspace. Allow only confirmed addresses ([Scope](#scope)), never excluded ones, and only the web ports unless the whole server is in scope. Web ports are TCP. Record new addresses as pending.
-- **Slow down, never drop:** keep to the traffic limit by slowing the tool. Limit open connections for each workspace, so a large scan cannot fill the host's connection table.
-- **Honest results:** a port the gateway blocked is recorded as "not tested", never as filtered or closed.
+- **Names:** resolve only in-scope names, through one controlled resolver that sends its queries only to the servers set for the workspace. Allow only confirmed addresses ([Scope](#scope)), never excluded ones, and only the web ports unless the whole server is in scope. Web ports are TCP. Record new addresses as pending. The resolver is a small process of its own, without any rights. If it ends, the gateway counts as failed.
+- **Slow down, never drop:** keep to the traffic limit by slowing the tool. Limit open connections for each workspace, so a large scan cannot fill the host's connection table. That limit does drop new connections, and Rogue records them as blocked. Packets that only carry on an open connection count for a tenth.
+- **Honest results:** a port the gateway blocked is recorded as "not tested", never as filtered or closed. If the port did answer, on a later try, the answer counts.
 - Log blocked destinations and show them on the action.
 - Never pass user input to a root shell.
 
@@ -169,7 +170,7 @@ one tool, own user    all of Rogue's rules, resolver, tunnel
 
 - its own user, never the signed-in user, with no way to gain more rights (`no_new_privs`) and only the network capability its tool needs
 - its own mount and process namespaces, an empty temporary home and a clean environment
-- no access to `/run`, the Docker socket, the runner's socket, or any other action's or workspace's files
+- no access to `/run`, the Docker socket, the runner's socket, or any other action's or workspace's files. It sees the computer's installed programs, read-only, and its own home. Tools installed as snaps need more than that, so they do not run
 
 Each user is made up for one action and has no account, so stopping an action means ending everything that user runs. Namespaces need Linux. On a Mac, tools still run as a separate user, and the header shows **not enforced**.
 
