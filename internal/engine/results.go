@@ -102,7 +102,8 @@ func (e *Engine) saveBlocked(ctx context.Context, id int64, result runner.End) {
 }
 
 // notTested corrects what a tool says about ports the gateway blocked. To the
-// tool they look filtered, but nothing reached them.
+// tool they look filtered, but nothing reached them. An answer is proof that
+// something did.
 func notTested(services []casefile.ServiceSeen, result runner.End) {
 	for i := range services {
 		s := &services[i]
@@ -110,7 +111,7 @@ func notTested(services []casefile.ServiceSeen, result runner.End) {
 		silent := s.State == casefile.PortFiltered || s.State == casefile.PortOpenFiltered
 		blocked := err == nil && slices.ContainsFunc(result.Blocked, func(b gateway.Blocked) bool { return b.Holds(addr, s.Protocol, s.Port) })
 		// With only part of the list, nobody can tell which silence was the gateway.
-		if blocked || result.MoreBlocked && silent {
+		if silent && (blocked || result.MoreBlocked) {
 			s.State, s.Product, s.Version = casefile.PortNotTested, "", ""
 		}
 	}

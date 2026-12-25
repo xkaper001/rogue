@@ -158,7 +158,7 @@ func (j *jobs) drawJob(m *Model, x app.Job, w, h int) []string {
 		out = append(out, l.fact(w, "Time", span{t + " of at most " + clock(x.Limit), l.plain}))
 	}
 	if len(x.Blocked) > 0 {
-		out = append(out, wrap("The gateway blocked: "+few(x.Blocked)+". These were not tested.", w, l.attention)...)
+		out = append(out, wrap("The gateway blocked: "+few(x.Blocked)+". Ports there that did not answer were not tested.", w, l.attention)...)
 	}
 	if len(x.Evidence) > 0 {
 		out = append(out, l.fact(w, "Evidence", span{strings.Join(x.Evidence, ", "), l.plain}))

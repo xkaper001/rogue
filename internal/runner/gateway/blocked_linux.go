@@ -20,6 +20,9 @@ import (
 const (
 	stopped    = "stopped"
 	maxStopped = 100_000
+	// maxBlocked is how many different things one action can have stopped before
+	// Rogue only says that there were more.
+	maxBlocked = 2000
 )
 
 func stoppedSet(t *nftables.Table, v6 bool) *nftables.Set {

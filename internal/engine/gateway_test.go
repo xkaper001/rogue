@@ -214,6 +214,7 @@ func TestBlockedPortsAreNotTested(t *testing.T) {
 			_, _ = io.WriteString(out, scan)
 			return runner.End{Reason: runner.Exited, MoreBlocked: more, Blocked: []gateway.Blocked{
 				{Address: netip.MustParseAddr("10.0.0.5"), Protocol: "tcp", First: 440, Last: 450},
+				{Address: netip.MustParseAddr("10.0.0.5"), Protocol: "tcp", First: 22, Last: 22}, // but a later try was answered
 				{Address: netip.MustParseAddr("10.0.0.5"), Protocol: "udp", First: 80, Last: 80},
 				{Address: netip.MustParseAddr("10.0.0.10"), Protocol: "icmp"}}}, nil
 		}
@@ -233,7 +234,7 @@ func TestBlockedPortsAreNotTested(t *testing.T) {
 			t.Errorf("more %v: %q, %v", more, got, err)
 		}
 		all, err := w.c.BlockedBy(ctx)
-		if err != nil || fmt.Sprint(all[p.ID]) != "[10.0.0.5 ports 440-450/tcp 10.0.0.5 port 80/udp 10.0.0.10 (icmp)]" {
+		if err != nil || fmt.Sprint(all[p.ID]) != "[10.0.0.5 ports 440-450/tcp 10.0.0.5 port 22/tcp 10.0.0.5 port 80/udp 10.0.0.10 (icmp)]" {
 			t.Errorf("%v, %v", all, err)
 		}
 	}

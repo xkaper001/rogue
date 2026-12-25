@@ -5,10 +5,6 @@ import (
 	"net/netip"
 )
 
-// maxBlocked is how many different things one action can have stopped before
-// Rogue only says that there were more.
-const maxBlocked = 2000
-
 // Blocked is a run of ports the gateway stopped a tool from reaching.
 type Blocked struct {
 	Address  netip.Addr `json:"address"`
