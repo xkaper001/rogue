@@ -152,6 +152,15 @@ func Scan(command string, env Env) Result {
 	for _, st := range file.Stmts {
 		s.stmt(st, false)
 	}
+	if s.commands > 1 {
+		// Tools read hidden files such as .curlrc as settings, and another
+		// command on the line could have written them.
+		for _, w := range words {
+			if hiddenFile.MatchString(w) {
+				s.unclear("%s may be a settings file that changes what the next command does", w)
+			}
+		}
+	}
 	slices.Sort(words)
 	for _, w := range slices.Compact(words) {
 		if !s.leftOut[w] {
@@ -192,6 +201,8 @@ func (s *scanner) stmt(st *syntax.Stmt, piped bool) {
 		s.unclear("Rogue cannot follow loops, conditions or functions")
 	}
 }
+
+var hiddenFile = regexp.MustCompile(`(^|[^A-Za-z0-9.]|^-[A-Za-z]+)\.[A-Za-z_#]`)
 
 var bashNet = regexp.MustCompile(`^/dev/(tcp|udp)/([^/]+)/([^/]+)$`)
 

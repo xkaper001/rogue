@@ -1,6 +1,7 @@
 package cmdscan
 
 import (
+	"net/netip"
 	"regexp"
 	"strings"
 
@@ -9,17 +10,24 @@ import (
 
 // localTools only touch text and files on the tools host.
 var localTools = map[string]func(*scanner, []string){
-	"echo": nil, "printf": nil, "true": nil, "false": nil, ":": nil, "sleep": nil, "date": nil,
+	"echo": nil, "true": nil, "false": nil, ":": nil, "sleep": nil, "date": nil,
 	"grep": nil, "egrep": nil, "fgrep": nil, "head": nil, "tail": nil, "uniq": nil, "wc": nil,
 	"cut": nil, "tr": nil, "cat": nil, "jq": nil, "ls": nil,
+	"printf": func(s *scanner, args []string) {
+		if len(args) > 0 && strings.HasPrefix(args[0], "-v") {
+			s.unclear("setting a variable can change what a tool does")
+		}
+	},
 	"sort": func(s *scanner, args []string) {
 		for _, a := range args {
-			if strings.HasPrefix(a, "--") { // --compress-program runs a program
+			if strings.HasPrefix(a, "-") && !sortFlags.MatchString(a) { // --compress-program runs a program
 				s.unclear("Rogue does not know what sort does with %s", a)
 			}
 		}
 	},
 }
+
+var sortFlags = regexp.MustCompile(`^-[bdfghnrRsuVz]*$|^-[kt].*$`)
 
 // networkTools reach something. Each parser lists the options it understands.
 var networkTools map[string]func(*scanner, []string)
@@ -130,44 +138,52 @@ func (s *scanner) nmapScript(list string) {
 	}
 }
 
-// exclusions reads addresses the tool will leave out by itself.
+// exclusions reads addresses the tool will leave out by itself. This is the one
+// place where a mistake would let an exclusion through, so it only accepts
+// what the tools are known to honour.
 func (s *scanner) exclusions(opts []option, name string, patterns bool) []scope.Range {
 	var out []scope.Range
+	seen := false
 	for _, o := range opts {
 		if o.name != name {
 			continue
 		}
-		ok := true
+		if seen {
+			s.unclear("only the last %s counts. Put every address in one", name)
+			return nil
+		}
+		seen = true
 		for item := range strings.SplitSeq(o.value, ",") {
-			r, err := scope.ParseCIDR(item)
-			if err == nil {
-				out = append(out, r)
-			} else if a, err := scope.ParseAddr(item); err == nil {
-				out = append(out, scope.Single(a))
-			} else if r, found := lastPartRange(item); found && patterns {
-				out = append(out, r)
-			} else {
-				ok = false
-				s.unclear("Rogue cannot tell what %s leaves out", name)
+			r, ok := plainRange(item, patterns)
+			if !ok {
+				s.unclear("Rogue cannot tell what %s %s leaves out", name, item)
+				return nil
 			}
+			out = append(out, r)
 		}
-		if ok {
-			s.leftOut[o.value], s.leftOut[name+"="+o.value] = true, true
-		}
+		s.leftOut[o.value], s.leftOut[name+"="+o.value] = true, true
 	}
 	return out
 }
 
-// lastPartRange reads patterns such as 10.0.0.8-15, which are one plain range.
-func lastPartRange(s string) (scope.Range, bool) {
+// plainRange reads an address, a CIDR range, or a pattern such as 10.0.0.8-15,
+// in the usual spelling only. Nmap ignores others, such as 10.10.
+func plainRange(s string, patterns bool) (scope.Range, bool) {
+	if p, err := netip.ParsePrefix(s); err == nil && !p.Addr().Is4In6() {
+		r, err := scope.ParseCIDR(s)
+		return r, err == nil
+	}
+	if a, err := netip.ParseAddr(s); err == nil {
+		return scope.Single(a), !a.Is4In6() && a.Zone() == ""
+	}
 	i := strings.LastIndex(s, ".")
 	lo, hi, ok := strings.Cut(s[i+1:], "-")
-	if !ok || i < 0 || strings.Count(s, ".") != 3 {
+	if !ok || !patterns {
 		return scope.Range{}, false
 	}
-	a, err1 := scope.ParseAddr(s[:i+1] + lo)
-	b, err2 := scope.ParseAddr(s[:i+1] + hi)
-	return scope.Range{First: a, Last: b}, err1 == nil && err2 == nil && !b.Less(a)
+	a, err1 := netip.ParseAddr(s[:i+1] + lo)
+	b, err2 := netip.ParseAddr(s[:i+1] + hi)
+	return scope.Range{First: a, Last: b}, err1 == nil && err2 == nil && a.Is4() && b.Is4() && !b.Less(a)
 }
 
 var masscanOptions = options{
