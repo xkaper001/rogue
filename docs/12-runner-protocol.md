@@ -31,6 +31,7 @@ How Rogue on the operator's computer talks to the runner on the tools host. When
 | `bye` | Rogue is closing. Running tools go on for as long as they may |
 | `stop` | the [emergency stop](#rules), the only message a second connection may send |
 | `vpn_start`, `vpn_stop` | control the workspace's tunnel. `vpn_start` carries [what was kept of the profile](03-architecture.md#engagement-vpn), its keys, the addresses of its servers and the name servers the operator chose |
+| `lookup` | ask the name servers in force for the addresses of a name, through the VPN if the operator chose its name servers |
 
 | From the runner | Meaning |
 |---|---|
@@ -41,6 +42,7 @@ How Rogue on the operator's computer talks to the runner on the tools host. When
 | `blocked` | the addresses, protocols and ports the gateway stopped during an action, and whether there were more than it could list. Sent just before `ended` |
 | `ended` | exit code, reason, output size and SHA-256, and the new addresses that names led to |
 | `vpn_state` | off, connecting, up, retrying or down, and why. Also this side's address, what the server says it reaches, the name servers it offers, and the last lines of the VPN program |
+| `looked_up` | the addresses of that name, or why there are none |
 | `error` | what failed, in plain words, with a code |
 
 `start` carries the action ID, the command as a list of arguments, needed files, allowed addresses, excluded addresses, time limit, disconnect limit and traffic limit. If testing times are set, the time limit is cut to the time left. The limit is sent both as a length and as an end time, corrected for the clock difference measured at `hello`. Whichever comes first wins, so a paused or sleeping host cannot carry on after the agreed time. It never carries the AI key, findings or chats.

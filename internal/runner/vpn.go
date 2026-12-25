@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/xkaper001/rogue/internal/scope"
 	"github.com/xkaper001/rogue/internal/vpn"
 )
 
@@ -203,6 +204,39 @@ func (s *server) vpnMissing() bool {
 	only := s.onlyVPN
 	s.allowing.Unlock()
 	return only && s.vpn.now().State != VPNUp
+}
+
+const lookingUp = "looked_up "
+
+// lookUp answers what a name leads to, as seen through the VPN.
+func (s *server) lookUp(name string) {
+	go func() {
+		m := Message{Type: lookingUp + name}
+		if len(name) > 253 || s.gate == nil {
+			m = Message{Type: "error", Code: "refused", Text: "this name cannot be looked up here"}
+		} else {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			if l, err := s.gate.LookUp(ctx, name); err != nil {
+				m.Code, m.Text = "names", err.Error()
+			} else {
+				m.Lookup = &l
+			}
+		}
+		_ = s.tell(m)
+	}()
+}
+
+// Lookup asks the tools host for the addresses of a name.
+func (c *Client) Lookup(ctx context.Context, name string) (scope.Lookup, error) {
+	m, err := c.request(ctx, lookingUp+name, Message{Type: "lookup", Text: name})
+	if err != nil {
+		return scope.Lookup{}, err
+	}
+	if m.Code != "" || m.Lookup == nil {
+		return scope.Lookup{}, &Error{m.Code, cmp.Or(m.Text, "the tools host gave no answer")}
+	}
+	return *m.Lookup, nil
 }
 
 // Connect asks for the VPN to be connected. What becomes of it arrives through

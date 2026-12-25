@@ -46,6 +46,8 @@ type Message struct {
 	Connect *VPN      `json:"connect,omitempty"` // vpn_start
 	VPN     *VPNState `json:"vpn,omitempty"`     // vpn_state and hello
 
+	Lookup *scope.Lookup `json:"lookup,omitempty"` // looked_up
+
 	Start *Start     `json:"start,omitempty"`
 	Tool  *Tool      `json:"tool,omitempty"`  // started
 	Tools []Tool     `json:"tools,omitempty"` // inventory

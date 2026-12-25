@@ -146,9 +146,11 @@ ip -n rv-decoy addr add 10.66.0.10/24 dev eth0
 ip -n rv-decoy route add default via 10.66.0.2
 
 cd $DIR; umask 077
-for n in server me; do wg genkey > $n.wg; wg pubkey < $n.wg > $n.pub; done; wg genpsk > shared.wg
+# Newer systems let wg and openvpn use only their usual folders. Pipes are fine.
+for n in server me; do key=$(wg genkey); echo $key > $n.wg; pub=$(echo $key | wg pubkey); echo $pub > $n.pub; done
+shared=$(wg genpsk); echo $shared > shared.wg
 ip -n rv-wg link add wg0 type wireguard
-ip netns exec rv-wg wg set wg0 listen-port 51820 private-key server.wg peer "$(cat me.pub)" preshared-key shared.wg allowed-ips 10.67.1.2/32
+ip netns exec rv-wg wg set wg0 listen-port 51820 private-key <(cat server.wg) peer "$(cat me.pub)" preshared-key <(cat shared.wg) allowed-ips 10.67.1.2/32
 ip -n rv-wg addr add 10.67.1.1/24 dev wg0; ip -n rv-wg link set wg0 up
 
 cat > check.sh <<'END'
@@ -185,7 +187,8 @@ done; [ -e $LOGS/$n ]; done`)
 
 func serveOpenVPN(t *testing.T) {
 	t.Helper()
-	sh(t, `cd $DIR; setsid ip netns exec rv-ovpn openvpn --config server.conf --writepid server.pid >> server.log 2>&1 </dev/null &
+	sh(t, `cd $DIR; free=; [ -e /etc/apparmor.d/openvpn ] && free="aa-exec -p unconfined --" # this one is only the other side
+setsid ip netns exec rv-ovpn $free openvpn --config server.conf --writepid server.pid >> server.log 2>&1 </dev/null &
 for i in $(seq 100); do grep -q "Initialization Sequence Completed" $DIR/server.log && exit 0; sleep 0.1; done; cat $DIR/server.log; exit 1`)
 }
 
@@ -289,6 +292,11 @@ func TestRootVPNs(t *testing.T) {
 	}
 	if st := c[vpn.OpenVPN].VPN(); len(st.Addresses) != 1 || !strings.HasPrefix(st.Addresses[0].String(), "10.67.2.") || len(st.Reaches) != 1 || len(st.Names) != 1 {
 		t.Errorf("%+v", st)
+	}
+	for _, k := range kinds {
+		if l, err := c[k].Lookup(ctx, "inside.test"); err != nil || len(l.Addrs) != 1 || l.Addrs[0].String() != vpnOK {
+			t.Errorf("%s: %+v, %v", k, l, err)
+		}
 	}
 	// Both at once, with the same addresses. Names go through the tunnel too.
 	for _, k := range kinds {

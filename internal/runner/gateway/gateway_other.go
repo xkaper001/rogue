@@ -3,6 +3,7 @@
 package gateway
 
 import (
+	"context"
 	"errors"
 	"net/netip"
 
@@ -70,6 +71,11 @@ func (*Gateway) RouteTunnel([]netip.Addr, []netip.Prefix) error { return errNoLi
 
 // CloseTunnel has nothing to do here.
 func (*Gateway) CloseTunnel() error { return nil }
+
+// LookUp always fails here.
+func (*Gateway) LookUp(context.Context, string) (scope.Lookup, error) {
+	return scope.Lookup{}, errNoLinux
+}
 
 // InRouter always fails here.
 func (*Gateway) InRouter(func() error) error { return errNoLinux }

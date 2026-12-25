@@ -50,8 +50,10 @@ var toolPath = []string{"/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin
 
 // server is one running copy of the runner.
 type server struct {
-	linking   sync.Mutex // guards the next four
+	linking   sync.Mutex // guards the next six
 	link      *link      // nil while Rogue is away
+	joins     int        // counts connections
+	turn      int        // the number of this one
 	lostAt    time.Time
 	left      bool   // Rogue said it was closing
 	ending    bool   // nobody can join any more
@@ -91,6 +93,7 @@ type gate interface {
 	RouteTunnel(addresses []netip.Addr, routes []netip.Prefix) error
 	CloseTunnel() error
 	InRouter(f func() error) error
+	LookUp(ctx context.Context, name string) (scope.Lookup, error)
 }
 
 type running struct {
@@ -296,6 +299,8 @@ func (s *server) answer(l *link) error {
 		case "vpn_stop":
 			s.stopVPN()
 			err = s.tell(Message{Type: "vpn_state", VPN: s.vpn.now()})
+		case "lookup":
+			s.lookUp(m.Text)
 		case "ping":
 			err = s.tell(Message{Type: "pong"})
 		case "bye":

@@ -37,6 +37,7 @@ type order struct {
 	Raw   bool     `json:"raw"`
 	Names []byte   `json:"names"` // the tool's resolv.conf
 	Tun   bool     `json:"tun"`   // it needs the VPN's network device
+	Third bool     `json:"third"` // it gets one more open file, as number 3
 }
 
 // word is what the first process says: that the tool started, or why not, and
@@ -116,6 +117,7 @@ func Sandbox() error {
 	}
 	syscall.CloseOnExec(3)
 	syscall.CloseOnExec(4)
+	syscall.CloseOnExec(5) // if there is one
 	says := json.NewEncoder(os.NewFile(4, "says"))
 	pid, err := beginTool(os.NewFile(3, "order"))
 	if err != nil {
@@ -169,7 +171,11 @@ func beginTool(in io.Reader) (pid int, err error) {
 			return 0, err
 		}
 	}
-	return syscall.ForkExec(o.Path, o.Argv, &syscall.ProcAttr{Dir: o.Home, Env: o.Env, Files: []uintptr{0, 1, 2}, Sys: attr})
+	files := []uintptr{0, 1, 2}
+	if o.Third {
+		files = append(files, 5)
+	}
+	return syscall.ForkExec(o.Path, o.Argv, &syscall.ProcAttr{Dir: o.Home, Env: o.Env, Files: files, Sys: attr})
 }
 
 // programs is what tools need of the computer. Anything not listed is missing,

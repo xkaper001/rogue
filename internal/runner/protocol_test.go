@@ -170,7 +170,10 @@ func (g *fakeGate) Close() error          { g.closed = true; return nil }
 func (g *fakeGate) OpenTunnel(gateway.Tunnel, bool, uint32) error  { return nil }
 func (g *fakeGate) RouteTunnel([]netip.Addr, []netip.Prefix) error { return nil }
 func (g *fakeGate) CloseTunnel() error                             { return nil }
-func (g *fakeGate) InRouter(f func() error) error                  { return f() }
+func (g *fakeGate) LookUp(context.Context, string) (scope.Lookup, error) {
+	return scope.Lookup{Addrs: []netip.Addr{netip.MustParseAddr("10.0.0.7")}, Alias: "real.test"}, g.fail
+}
+func (g *fakeGate) InRouter(f func() error) error { return f() }
 
 func allowMessage(number int, first string) string {
 	return fmt.Sprintf(`{"type":"allow","allow":{"number":%d,"scope":{"Allow":[{"First":%q,"Last":%q,"Ports":null}],"Block":null,"Alone":null}}}`, number, first, first) + "\n"

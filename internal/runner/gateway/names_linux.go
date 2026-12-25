@@ -31,9 +31,11 @@ const maxFound = 1000
 type namesProcess struct {
 	in   io.WriteCloser
 	acks chan struct{} // closed when the process is gone
+	gone chan struct{}
 
 	mu    sync.Mutex
 	found map[netip.Addr][]Found // by the tool's address
+	asked map[string][]chan report
 }
 
 // StartNames starts the name server for tools, as a user of its own who sees
@@ -97,12 +99,13 @@ func (g *Gateway) StartNames(uid uint32, empty string) error {
 	}); err != nil {
 		return err
 	}
-	p := &namesProcess{in: in, acks: make(chan struct{}), found: map[netip.Addr][]Found{}}
+	p := &namesProcess{in: in, acks: make(chan struct{}), gone: make(chan struct{}), found: map[netip.Addr][]Found{}, asked: map[string][]chan report{}}
 	go func() {
 		p.read(out)
 		_ = in.Close()
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
+		close(p.gone)
 		g.lose()
 	}()
 	g.mu.Lock()
@@ -123,6 +126,15 @@ func (p *namesProcess) read(out io.Reader) {
 		var r report
 		if err := json.Unmarshal(lines.Bytes(), &r); err != nil {
 			return
+		}
+		if r.Asked != "" {
+			p.mu.Lock()
+			for _, ch := range p.asked[r.Asked] {
+				ch <- r // it has room
+			}
+			delete(p.asked, r.Asked)
+			p.mu.Unlock()
+			continue
 		}
 		if !r.From.IsValid() {
 			p.acks <- struct{}{}
@@ -176,6 +188,50 @@ func (g *Gateway) tellNames() error {
 		return errors.New("the name server for tools stopped")
 	case <-time.After(10 * time.Second):
 		return errors.New("the name server for tools does not answer")
+	}
+}
+
+// LookUp asks the name servers in force for the addresses of a name.
+func (g *Gateway) LookUp(ctx context.Context, name string) (scope.Lookup, error) {
+	g.mu.Lock()
+	p := g.names
+	if p == nil || g.closed {
+		g.mu.Unlock()
+		return scope.Lookup{}, errClosed
+	}
+	ch := make(chan report, 1)
+	p.mu.Lock()
+	first := len(p.asked[name]) == 0
+	p.asked[name] = append(p.asked[name], ch)
+	p.mu.Unlock()
+	var err error
+	if first {
+		var line []byte
+		if line, err = json.Marshal(namesOrder{Ask: name}); err == nil {
+			_, err = p.in.Write(append(line, '\n'))
+		}
+	}
+	g.mu.Unlock()
+	if err != nil {
+		return scope.Lookup{}, err
+	}
+	select {
+	case r := <-ch:
+		if r.Problem != "" {
+			return scope.Lookup{}, errors.New(r.Problem)
+		}
+		l := scope.Lookup{Alias: r.Alias}
+		for _, f := range r.Found {
+			if f.Address.IsValid() && !slices.Contains(l.Addrs, f.Address) {
+				l.Addrs = append(l.Addrs, f.Address)
+			}
+		}
+		slices.SortFunc(l.Addrs, netip.Addr.Compare)
+		return l, nil
+	case <-p.gone:
+		return scope.Lookup{}, errors.New("the name server for tools stopped")
+	case <-ctx.Done():
+		return scope.Lookup{}, ctx.Err()
 	}
 }
 

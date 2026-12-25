@@ -212,6 +212,34 @@ func TestNameServer(t *testing.T) {
 	}
 }
 
+// Rogue checks a name before a tool may use it, so it must see every address.
+func TestLooksUpForRogue(t *testing.T) {
+	u := newUpstream(t, "127.0.0.1:0")
+	s := &nameServer{order: namesOrder{Servers: []string{u.addr}}}
+	got := s.look("DB.inside.test")
+	want := []netip.Addr{netip.MustParseAddr("10.0.0.7"), netip.MustParseAddr("fd00::7")}
+	for _, a := range want {
+		if !slices.ContainsFunc(got.Found, func(f Found) bool { return f.Address == a }) {
+			t.Errorf("%s is missing: %+v", a, got)
+		}
+	}
+	if got.Asked != "DB.inside.test" || got.Alias != "x" || got.Problem != "" {
+		t.Errorf("%+v", got)
+	}
+	if n := len(u.asked()); n != 2 {
+		t.Errorf("asked %d times", n)
+	}
+	s.order.Servers = nil
+	for _, name := range []string{"db.inside.test", "not a name"} {
+		if got := s.look(name); got.Problem == "" || len(got.Found) > 0 {
+			t.Errorf("%q: %+v", name, got)
+		}
+	}
+	if got := nameAt([]byte{0xc0, 0}, 0); got != "" { // it points to itself
+		t.Errorf("%q", got)
+	}
+}
+
 func TestReadsTheHostsNameServers(t *testing.T) {
 	got := nameServers("# hello\nnameserver 127.0.0.53\nsearch corp.test\nnameserver fe80::1%eth0\nnameserver bad\nnameserver 10.0.0.9\nnameserver ::1\nnameserver 10.0.0.2\nnameserver 10.0.0.3\n", []scope.Range{rng("10.0.0.9", "10.0.0.9"), rng("::1", "::1")})
 	if want := []string{"127.0.0.53:53", "[fe80::1%eth0]:53", "10.0.0.2:53"}; !slices.Equal(got, want) {

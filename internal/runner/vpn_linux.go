@@ -107,32 +107,34 @@ func (s *server) wireGuard(ctx context.Context, wg string, v *VPN, t gateway.Tun
 }
 
 // openVPN runs OpenVPN as a user of its own, in the same sandbox as a tool. It
-// gets a network device that is already made, so it needs no rights at all.
+// gets a network device that is already made, so it needs no rights at all. Its
+// config and login come through pipes. So they are in no file, and a Linux that
+// lets OpenVPN read only its usual folders does not get in the way.
 func (s *server) openVPN(ctx context.Context, program string, v *VPN, t gateway.Tunnel, say func(VPNState)) error {
 	s.mu.Lock()
 	uid := s.uid
 	s.uid++
 	s.mu.Unlock()
 	folder := filepath.Join(s.root, strconv.FormatUint(uint64(uid), 10))
-	config, login := filepath.Join(folder, "home", "config"), filepath.Join(folder, "home", "login")
-	text, err := v.Profile.OpenVPNConfig(v.Secrets, v.Servers, gateway.TunnelDevice, login)
+	text, err := v.Profile.OpenVPNConfig(v.Secrets, v.Servers, gateway.TunnelDevice, "/proc/self/fd/3")
 	if err != nil {
 		return err
 	}
-	files := map[string][]byte{"config": []byte(text)}
-	if v.Profile.Login {
-		files["login"] = []byte(v.Secrets[vpn.User] + "\n" + v.Secrets[vpn.Password] + "\n")
+	login, err := loginPipe(v, uid)
+	if err != nil {
+		return err
 	}
+	defer login.Close()
 	defer os.RemoveAll(folder)
-	home, err := s.prepare(folder, uid, files)
+	home, err := s.prepare(folder, uid, nil)
 	if err != nil {
 		return err
 	}
 	if err := s.gate.OpenTunnel(t, false, uid); err != nil {
 		return err
 	}
-	cmd, err := sandboxed(&exec.Cmd{Path: program, Args: []string{"openvpn", "--config", config}, Env: []string{"PATH=/usr/bin:/bin", "LANG=C"}},
-		order{Home: home, Stage: filepath.Join(folder, "stage"), UID: uid, Names: []byte{}, Tun: true})
+	cmd, err := sandboxed(&exec.Cmd{Path: program, Args: []string{"openvpn", "--config", "stdin"}, Env: []string{"PATH=/usr/bin:/bin", "LANG=C"}},
+		order{Home: home, Stage: filepath.Join(folder, "stage"), UID: uid, Names: []byte{}, Tun: true, Third: true})
 	if err != nil {
 		return err
 	}
@@ -142,7 +144,8 @@ func (s *server) openVPN(ctx context.Context, program string, v *VPN, t gateway.
 		return err
 	}
 	defer r.Close()
-	cmd.Stdout, cmd.Stderr = w, w
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(text), w, w
+	cmd.ExtraFiles = append(cmd.ExtraFiles, login)
 	started, ended := make(chan error, 1), make(chan struct{})
 	go func() {
 		defer close(ended)
@@ -196,8 +199,28 @@ func (s *server) openVPN(ctx context.Context, program string, v *VPN, t gateway.
 		}
 	}()
 	return followOpenVPN(ctx, lines, say, func(st *VPNState) error {
-		_, _ = os.Remove(config), os.Remove(login) // it has read them
 		all := []netip.Prefix{netip.PrefixFrom(netip.IPv4Unspecified(), 0), netip.PrefixFrom(netip.IPv6Unspecified(), 0)}
 		return s.gate.RouteTunnel(st.Addresses, all)
 	})
+}
+
+// loginPipe holds the user name and password, for one user to read once.
+func loginPipe(v *VPN, uid uint32) (*os.File, error) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	err = r.Chown(int(uid), int(uid))
+	if err == nil && v.Profile.Login {
+		text := v.Secrets[vpn.User] + "\n" + v.Secrets[vpn.Password] + "\n"
+		if len(text) > 4096 { // it must fit, because nobody reads yet
+			err = errors.New("the user name and password are too long")
+		} else {
+			_, err = w.WriteString(text)
+		}
+	}
+	if err = errors.Join(err, w.Close()); err != nil {
+		return nil, errors.Join(err, r.Close())
+	}
+	return r, nil
 }
