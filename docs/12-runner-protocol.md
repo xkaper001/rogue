@@ -34,7 +34,7 @@ How Rogue on the operator's computer talks to the runner on the tools host. When
 
 | From the runner | Meaning |
 |---|---|
-| `hello` | version, the host's clock, the number of the list in force, whether the gateway and VPN are ready and if not, why, and anything the operator should know about the host |
+| `hello` | version, the host's clock, the number of the list in force, whether the gateway and VPN are ready and if not, why, the host's own addresses, and anything the operator should know about the host |
 | `allowed` | the new list is in place |
 | `started` | the gateway is up and the tool is running |
 | `output`, `fetched` | a piece of output and its position |

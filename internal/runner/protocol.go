@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"regexp"
 	"strings"
 	"sync"
@@ -33,11 +34,12 @@ type Message struct {
 	Action string `json:"action,omitempty"`
 
 	// hello
-	Version   int       `json:"version,omitempty"`
-	Workspace string    `json:"workspace,omitempty"`
-	Gateway   bool      `json:"gateway,omitempty"`
-	Now       time.Time `json:"now,omitzero"`      // the clock of the tools host
-	Allowed   int64     `json:"allowed,omitempty"` // the number of the list in force
+	Version   int          `json:"version,omitempty"`
+	Workspace string       `json:"workspace,omitempty"`
+	Gateway   bool         `json:"gateway,omitempty"`
+	Now       time.Time    `json:"now,omitzero"`        // the clock of the tools host
+	Addresses []netip.Addr `json:"addresses,omitempty"` // of the tools host
+	Allowed   int64        `json:"allowed,omitempty"`   // the number of the list in force
 
 	Allow *Allow `json:"allow,omitempty"`
 

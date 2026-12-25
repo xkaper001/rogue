@@ -12,6 +12,8 @@ import (
 	"hash"
 	"io"
 	"maps"
+	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -208,6 +210,18 @@ func (s *server) cancelAll(why stopReason) {
 	}
 }
 
+// OwnAddresses lists the addresses of the computer it runs on.
+func OwnAddresses() []netip.Addr {
+	var out []netip.Addr
+	all, _ := net.InterfaceAddrs()
+	for _, a := range all {
+		if p, err := netip.ParsePrefix(a.String()); err == nil {
+			out = append(out, p.Addr().Unmap())
+		}
+	}
+	return out
+}
+
 // greet waits for the first message and answers it.
 func (s *server) greet(l *link) error {
 	m, err := l.receive()
@@ -229,7 +243,7 @@ func (s *server) hello(l *link, m Message) error {
 	s.allowing.Lock()
 	allowed := s.allowed
 	s.allowing.Unlock()
-	return l.send(Message{Type: "hello", Version: Version, Workspace: s.workspace, Gateway: s.gate != nil, Text: s.noGate + s.note, Now: time.Now(), Allowed: allowed})
+	return l.send(Message{Type: "hello", Version: Version, Workspace: s.workspace, Gateway: s.gate != nil, Text: s.noGate + s.note, Now: time.Now(), Allowed: allowed, Addresses: OwnAddresses()})
 }
 
 // tell sends a message if Rogue is there. What it misses, it can ask for again.
