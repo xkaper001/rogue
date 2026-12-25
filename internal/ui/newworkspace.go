@@ -23,7 +23,8 @@ func (m *Model) newWorkspace(d *app.Draft) tea.Cmd {
 		},
 		leave: (*Model).goHome,
 	}
-	f.pages = func() []page { return workspacePages(d) }
+	guarded, _ := m.app.Options.Gateway()
+	f.pages = func() []page { return workspacePages(d, guarded) }
 	f.finish = func(m *Model) tea.Cmd {
 		copied := *d
 		return task(m, func(ctx context.Context) (string, error) { return m.app.Create(ctx, copied) }, func(m *Model, dir string, err error) tea.Cmd {
@@ -72,7 +73,11 @@ func addRule(list *[]app.Rule, text string, exclude bool) (name, address bool, e
 	return app.SingleName(e), app.SingleAddress(e), nil
 }
 
-func workspacePages(d *app.Draft) []page {
+func workspacePages(d *app.Draft, guarded bool) []page {
+	never := "Rogue refuses any command it sees would touch these."
+	if guarded {
+		never = "These are always blocked, for you and for the agent."
+	}
 	text := func(p *string, check func(string) error) func(string) error {
 		return func(s string) error {
 			if check != nil {
@@ -158,7 +163,7 @@ func workspacePages(d *app.Draft) []page {
 				}
 				return "targets"
 			}},
-		page{id: "exclude", step: "Never touch", title: "Is anything off limits?", help: "Rogue refuses any command it sees would touch these.", placeholder: "10.0.0.10",
+		page{id: "exclude", step: "Never touch", title: "Is anything off limits?", help: never, placeholder: "10.0.0.10",
 			tip: "An address, a name or a page. Leave this empty if there’s nothing.", items: func() []option { return ruleItems(d.Excludes, true) },
 			remove: remove(&d.Excludes), add: func(s string) (string, error) {
 				_, address, err := addRule(&d.Excludes, s, true)

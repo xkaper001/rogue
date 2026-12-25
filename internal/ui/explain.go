@@ -74,13 +74,13 @@ func (f *form) explain(*Model) explanation {
 	return explanation{title: p.title, kind: "question", text: p.help, next: "Every answer is saved, so you can leave and finish later. Nothing is contacted while you answer."}
 }
 
-func (w *work) explain(*Model) explanation {
+func (w *work) explain(m *Model) explanation {
 	t, p, _ := w.about()
 	switch {
 	case p.Number != 0:
 		return explainPort(p)
 	case t.Name != "":
-		return explainTarget(t)
+		return explainTarget(t, m.offLimits(t.Name))
 	}
 	return map[string]explanation{
 		navFindings: explainFindings, navEvidence: explainEvidence, navScope: explainScope, navJobs: explainJobs,
@@ -107,11 +107,11 @@ func explainPort(p app.Port) explanation {
 	return e
 }
 
-func explainTarget(t app.Target) explanation {
+func explainTarget(t app.Target, offLimits string) explanation {
 	e := explanation{title: t.Name, kind: t.Kind}
 	switch t.State {
 	case app.Excluded:
-		e.text = "This is off limits. Rogue refuses any command it sees would touch it, including yours."
+		e.text = "This is off limits. " + offLimits
 		e.matters = "Touching something the client left out can break the law and your contract"
 		e.next = "If this is a mistake, change it in Scope."
 		return e

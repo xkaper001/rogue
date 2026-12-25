@@ -9,10 +9,28 @@ import (
 	"github.com/xkaper001/rogue/internal/app"
 )
 
+// firewall says whether the gateway holds tools to the scope.
+func (m *Model) firewall() span {
+	if m.work != nil {
+		if on, _ := m.work.ws.Gateway(); on {
+			return span{"firewall on", m.look.good}
+		}
+	}
+	return span{"not enforced", m.look.attention}
+}
+
+// offLimits says what happens to an excluded target.
+func (m *Model) offLimits(target string) string {
+	if m.work != nil && m.work.ws.AlwaysBlocked(target) {
+		return "This is always blocked, for you and for the agent."
+	}
+	return "Rogue refuses any command it sees would touch this."
+}
+
 // status is the right side of the header.
 func (m *Model) status(w int) []span {
 	l := m.look
-	out := []span{{"● ", l.good}, {"this computer", l.dim}, {"   ", l.dim}, {"not enforced", l.attention}, {"   ", l.dim}, {"Direct", l.mark}}
+	out := []span{{"● ", l.good}, {"this computer", l.dim}, {"   ", l.dim}, m.firewall(), {"   ", l.dim}, {"Direct", l.mark}}
 	if w < twoPanes {
 		return out[3:]
 	}
@@ -150,7 +168,7 @@ func (w *work) centre(m *Model, width, height int) []string {
 	out := []string{ends(width, nil, []span{{t.Name + " ", l.bold}, {t.State, st}}, []span{{lastScan(t, m.opts.Now()), l.dim}}), ""}
 	rows := w.rows(l)
 	if len(rows) == 0 {
-		return append(out, w.empty(l, t, width)...)
+		return append(out, w.empty(m, t, width)...)
 	}
 	cols, titles := w.columns(t, width)
 	out = append(out, l.tableHead(width, cols, titles))
@@ -200,11 +218,12 @@ func (l look) tableHead(w int, cols []column, titles []string) string {
 }
 
 // empty says what to do when nothing is known yet.
-func (w *work) empty(l look, t app.Target, width int) []string {
+func (w *work) empty(m *Model, t app.Target, width int) []string {
+	l := m.look
 	title, help := "Nothing scanned yet", "A service scan shows what’s running here. Press r to run one."
 	switch {
 	case t.State == app.Excluded:
-		title, help = "This is excluded", "Rogue refuses any command it sees would touch it. Change that in Scope."
+		title, help = "This is excluded", m.offLimits(t.Name)+" Change that in Scope."
 	case t.State == app.NeedsReview:
 		title, help = "This is not in your scope", "Nothing runs here without your approval. If your permission covers it, add it in Scope."
 	case t.Kind == app.RangeTarget:

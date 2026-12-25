@@ -71,9 +71,10 @@ func (m *Model) withPermission(next func(*Model) tea.Cmd) tea.Cmd {
 	if w.snap.NoGateway {
 		return next(m)
 	}
+	_, why := w.ws.Gateway()
 	return m.ask(question{
 		title: "Run tools in this workspace without the gateway?",
-		help:  "The gateway that blocks everything outside your scope is not built yet. Until then Rogue only checks commands before they run, and it can misread one.",
+		help:  "The gateway that blocks everything outside your scope is not running: " + why + ". Without it Rogue only checks commands before they run, and it can misread one.",
 		yes:   "Yes, run them", no: "No",
 		then: func(m *Model) tea.Cmd {
 			return m.change(w.ws.AllowWithoutGateway, func(m *Model) tea.Cmd {
@@ -464,7 +465,7 @@ func (r *runMenu) drawCheck(m *Model, c app.Check, w, room int) []string {
 	if len(c.Reaches) == 0 {
 		add(l.fact(w, "Reaches", span{"nothing that Rogue can see", l.attention}))
 	}
-	add(l.fact(w, "Runs on", span{"this computer, ", l.plain}, span{"not enforced", l.attention}))
+	add(l.fact(w, "Runs on", span{"this computer, ", l.plain}, m.firewall()))
 	limit := "stopped after " + clock(c.Limit)
 	if c.Estimate > 0 {
 		limit = "about " + clock(c.Estimate) + ", " + limit

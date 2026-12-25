@@ -386,7 +386,7 @@ func (s *scopeEditor) drawDetails(m *Model, lines []scopeLine, w int) []string {
 	out := []string{paint(w, nil, span{e.Value, l.bold})}
 	switch {
 	case e.Excluded:
-		out = append(out, wrap("Rogue refuses any command it sees would touch this. An exclusion beats everything else.", w, l.dim)...)
+		out = append(out, wrap(m.offLimits(e.Value)+" An exclusion beats everything else.", w, l.dim)...)
 	case e.Name:
 		out = append(out, l.dim.Render(e.Covers), "")
 		addrs := "not confirmed yet"
