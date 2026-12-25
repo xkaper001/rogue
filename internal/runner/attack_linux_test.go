@@ -37,6 +37,7 @@ func sh(t *testing.T, script string) string {
 // first table a packet meets, before anything can drop it.
 func client(t *testing.T) {
 	t.Helper()
+	clear(before)
 	t.Cleanup(func() {
 		_ = exec.Command("bash", "-c", "for n in rt-ok rt-bad rt-switch; do ip netns pids $n | xargs -r kill; ip netns del $n; done").Run()
 	})
@@ -76,11 +77,13 @@ done; done`)
 
 var counted = regexp.MustCompile(`(?m)^\s*(\d+)\s.*/\* (any|faked) \*/`)
 
+var before = map[string]int{} // what each counter said last time
+
 // arrived counts the packets a machine got since the last call.
 func arrived(t *testing.T, machine, kind string) (n int) {
 	t.Helper()
 	time.Sleep(200 * time.Millisecond)
-	out := sh(t, fmt.Sprintf("for x in iptables ip6tables; do ip netns exec rt-%s $x -t raw -nvxL PREROUTING -Z; done", machine))
+	out := sh(t, fmt.Sprintf("for x in iptables ip6tables; do ip netns exec rt-%s $x -t raw -nvxL PREROUTING; done", machine))
 	found := false
 	for _, m := range counted.FindAllStringSubmatch(out, -1) {
 		if m[2] == kind {
@@ -92,7 +95,9 @@ func arrived(t *testing.T, machine, kind string) (n int) {
 	if !found {
 		t.Fatalf("no counter:\n%s", out)
 	}
-	return n
+	last := before[machine+kind]
+	before[machine+kind] = n
+	return n - last
 }
 
 func clientScope() scope.Gateway {
@@ -192,7 +197,7 @@ var openPorts = regexp.MustCompile(`(?m)^(\d+/(?:tcp|udp)\s+\S+)`)
 // after Docker rewrites the host's rules, and must leave the host as it was.
 func TestRootSameResultsWithTheGateway(t *testing.T) {
 	live(t, true)
-	before := sh(t, "iptables-save | grep -v '^[#:]'")
+	rules := sh(t, "iptables-save | grep -v '^[#:]'")
 	c := behindGateway(t)
 	scan := func(id string, guarded bool, args string) string {
 		t.Helper()
@@ -224,8 +229,8 @@ func TestRootSameResultsWithTheGateway(t *testing.T) {
 	if err := c.Close(); err != nil {
 		t.Error(err)
 	}
-	if after := sh(t, "iptables-save | grep -v '^[#:]'"); after != before {
-		t.Errorf("the host's rules changed:\n%s\n\nbefore:\n%s", after, before)
+	if after := sh(t, "iptables-save | grep -v '^[#:]'"); after != rules {
+		t.Errorf("the host's rules changed:\n%s\n\nbefore:\n%s", after, rules)
 	}
 }
 
