@@ -294,8 +294,11 @@ func TestLiveRunnerOnAHost(t *testing.T) {
 		t.Error(err)
 	}
 	for range 100 {
-		if _, err = runner.Join(ctx, ws, c.Dial(ws), nil); errors.Is(err, runner.ErrNone) {
+		var again *runner.Client
+		if again, err = runner.Join(ctx, ws, c.Dial(ws), nil); errors.Is(err, runner.ErrNone) {
 			break
+		} else if err == nil {
+			_ = again.Close() // it was just ending, and staying connected would keep it up
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
