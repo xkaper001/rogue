@@ -106,5 +106,7 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 100 | Tools see the computer's installed programs read-only and nothing else of its files. Tools installed as snaps do not run | Snaps need `/run`, the system's services and more rights, which the sandbox exists to keep away |
 | 101 | The Mac checks run only on `dev` and `main`. The Linux ones still run on every push | GitHub charges about ten times as much for a Mac minute, and Macs were about three quarters of the cost. A problem only Macs have can now reach `dev` before a check finds it |
 | 102 | The repository is public since 25 December 2026. Checks on code from outside contributors wait for the owner's approval | Phase 4 is done and Rogue is open source anyway. GitHub's standard machines are free for public repositories |
+| 103 | A script builds the Linux runners and puts them beside Rogue, until signed releases exist | Rogue on a Mac needs a Linux program to copy to the tools host, and no doc said where it comes from |
+| 104 | The automatic checks use a real SSH server on their own machine, as well as a fake `ssh` | A fake cannot show that the real program accepts what Rogue asks of it |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.
