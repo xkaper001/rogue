@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -30,7 +31,7 @@ const (
 )
 
 // unprotectedSetting is saved once the operator agrees to run tools without the
-// gateway, which does not exist yet.
+// gateway, where it cannot run.
 const unprotectedSetting = "run_without_gateway"
 
 // Runner starts tools. See package runner.
@@ -41,6 +42,10 @@ type Runner interface {
 	Inventory(ctx context.Context) ([]runner.Tool, error)
 	Gone() <-chan struct{}
 	Close() error
+	// Gateway reports whether the gateway runs, and if not, why.
+	Gateway() (on bool, why string)
+	// Allow changes what may pass it, and returns once that holds.
+	Allow(ctx context.Context, a runner.Allow) error
 }
 
 // Options are the parts of the world the engine depends on.
@@ -52,6 +57,7 @@ type Options struct {
 	OS        string
 	ToolsHost func() []netip.Addr
 	Templates string // accepted nuclei templates
+	NoGateway bool   // the tools host cannot run the gateway, which needs Linux
 }
 
 // Event tells the screens and the command line what happened.
@@ -78,6 +84,10 @@ type Engine struct {
 
 	launch sync.Mutex // held while the runner starts
 	runner Runner
+
+	gate    sync.Mutex
+	noGate  string // why the gateway cannot run, or empty
+	changes int64  // counts the lists of what may pass
 
 	versions versions
 
@@ -135,11 +145,12 @@ func newEngine(c *casefile.Case, opts Options) *Engine {
 	if opts.OS == "" {
 		opts.OS = runtime.GOOS
 	}
+	_, noGate := opts.Gateway()
 	if opts.ToolsHost == nil {
 		opts.ToolsHost = ownAddresses
 	}
 	ctx, stop := context.WithCancelCause(context.Background())
-	return &Engine{c: c, opts: opts, ctx: ctx, stop: stop, jobs: map[int64]*job{}}
+	return &Engine{c: c, opts: opts, ctx: ctx, stop: stop, jobs: map[int64]*job{}, noGate: noGate}
 }
 
 const outputPrefix = "output-"
@@ -152,6 +163,15 @@ func removeOutput(dir string) error {
 		errs = append(errs, os.Remove(f))
 	}
 	return errors.Join(errs...)
+}
+
+// Gateway reports whether the tools host can run the network gateway, and if
+// not, why.
+func (o Options) Gateway() (can bool, why string) {
+	if o.NoGateway || cmp.Or(o.OS, runtime.GOOS) != "linux" {
+		return false, "it needs Linux"
+	}
+	return true, ""
 }
 
 func ownAddresses() []netip.Addr {
@@ -240,7 +260,47 @@ func (e *Engine) getRunner(ctx context.Context) (Runner, error) {
 		return nil, err
 	}
 	e.runner = r
+	if on, why := r.Gateway(); !on {
+		e.setGateway(why)
+	} else if !e.opts.NoGateway {
+		e.setGateway("")
+	}
 	return r, nil
+}
+
+// dropRunner makes the next action start a new runner, because the gateway of
+// this one is lost.
+func (e *Engine) dropRunner(r Runner) {
+	e.launch.Lock()
+	defer e.launch.Unlock()
+	if e.runner == r {
+		_ = r.Close()
+		e.runner = nil
+	}
+}
+
+func (e *Engine) setGateway(why string) {
+	e.gate.Lock()
+	defer e.gate.Unlock()
+	e.noGate = why
+}
+
+// Gateway reports whether the network gateway holds tools to the scope, and if
+// not, why. On Linux it says so before the first tool runs: if the gateway then
+// does not start, nothing runs.
+func (e *Engine) Gateway() (on bool, why string) {
+	e.gate.Lock()
+	defer e.gate.Unlock()
+	return e.noGate == "", e.noGate
+}
+
+// nextChange numbers a list of what may pass. Take the number before reading
+// the scope, so that a list with a higher number is never older.
+func (e *Engine) nextChange() int64 {
+	e.gate.Lock()
+	defer e.gate.Unlock()
+	e.changes++
+	return e.changes
 }
 
 // Inventory lists the tools on a tools host, with their versions.
@@ -278,8 +338,9 @@ func (e *Engine) AllowUnprotected(ctx context.Context) error {
 	return e.c.SetSetting(ctx, string(operator), unprotectedSetting, "yes")
 }
 
-// SaveScope adds a scope revision, then stops every running action that the new
-// scope no longer allows. It returns once they have stopped.
+// SaveScope adds a scope revision and gives it to the gateway. Then it stops
+// every running action that the new scope no longer allows, and returns once
+// they have stopped.
 func (e *Engine) SaveScope(ctx context.Context, r casefile.Revision) (number int64, stopped []int64, err error) {
 	if number, err = e.c.SaveScope(ctx, string(operator), r); err != nil {
 		return 0, nil, err
@@ -289,6 +350,7 @@ func (e *Engine) SaveScope(ctx context.Context, r casefile.Revision) (number int
 		return number, nil, err
 	}
 	now := scope.Context{Entries: r.Entries, Lookups: last, ToolsHost: e.opts.ToolsHost()}
+	gateErr := e.tighten(ctx, &now)
 	_, notNow := r.Terms.Allowed(e.opts.Now())
 	var wait []*job
 	e.mu.Lock()
@@ -296,7 +358,7 @@ func (e *Engine) SaveScope(ctx context.Context, r casefile.Revision) (number int
 		if !j.running {
 			continue // it is checked again before it starts
 		}
-		worse := notNow != nil
+		worse := notNow != nil || gateErr != nil
 		for _, t := range j.request.Targets {
 			worse = worse || now.Check(t).Verdict > j.request.Verdict
 		}
@@ -315,7 +377,35 @@ func (e *Engine) SaveScope(ctx context.Context, r casefile.Revision) (number int
 		}
 	}
 	slices.Sort(stopped)
+	if gateErr != nil {
+		return number, stopped, fmt.Errorf("the gateway did not take the new scope, so everything was stopped: %w", gateErr)
+	}
 	return number, stopped, nil
+}
+
+// tighten gives a new scope to a gateway that is already running. A newly
+// excluded name is looked up first, so that its addresses are blocked too.
+func (e *Engine) tighten(ctx context.Context, sc *scope.Context) error {
+	e.launch.Lock()
+	r := e.runner
+	e.launch.Unlock()
+	if on, _ := e.Gateway(); r == nil || !on {
+		return nil
+	}
+	number := e.nextChange()
+	found, fresh := lookUp(ctx, e.opts.Resolver, sc.Entries, sc.Lookups, nil)
+	for name, l := range fresh {
+		if err := e.c.SaveLookup(ctx, name, l); err != nil {
+			return err
+		}
+	}
+	all := maps.Clone(sc.Lookups)
+	if all == nil {
+		all = map[string]scope.Lookup{}
+	}
+	maps.Copy(all, found)
+	sc.Lookups = all
+	return r.Allow(ctx, runner.Allow{Number: number, Scope: sc.Gateway()})
 }
 
 // Cancel stops an action and returns once it has stopped.

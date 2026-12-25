@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/vishvananda/netlink"
 	"github.com/vishvananda/netns"
@@ -41,6 +42,9 @@ type Gateway struct {
 	actions map[int]cable
 	allowed scope.Gateway
 	closed  bool
+
+	lost     chan struct{} // closed when the cable to the host is gone
+	stopWait chan struct{}
 }
 
 // Open builds a router namespace and its cable to the host network. The router
@@ -56,7 +60,7 @@ func Open() (*Gateway, error) {
 
 // open takes over the host handle.
 func open(host netns.NsHandle, state string, load func(*Gateway) error) (_ *Gateway, err error) {
-	g := &Gateway{host: hostLink{ns: host, state: state}, router: netns.None(), actions: map[int]cable{}}
+	g := &Gateway{host: hostLink{ns: host, state: state}, router: netns.None(), actions: map[int]cable{}, lost: make(chan struct{}), stopWait: make(chan struct{})}
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, g.Close())
@@ -103,8 +107,40 @@ func open(host netns.NsHandle, state string, load func(*Gateway) error) (_ *Gate
 		return nil, fmt.Errorf("connecting the router: %w", err)
 	}
 	g.upHost = name
+	if err := g.watch(); err != nil {
+		return nil, fmt.Errorf("watching the router: %w", err)
+	}
 	return g, nil
 }
+
+// watch notices when something else removes the router's cable. Traffic has
+// stopped by then, and what the tools report would be wrong.
+func (g *Gateway) watch() error {
+	link, err := g.host.h.LinkByName(g.upHost)
+	if err != nil {
+		return err
+	}
+	index := link.Attrs().Index
+	changes := make(chan netlink.LinkUpdate, 16)
+	if err := netlink.LinkSubscribeAt(g.host.ns, changes, g.stopWait); err != nil {
+		return err
+	}
+	go func() {
+		for c := range changes {
+			gone := c.Header.Type == unix.RTM_DELLINK || c.Attrs().Flags&net.FlagUp == 0
+			if c.Attrs().Index == index && gone {
+				break
+			}
+		}
+		close(g.lost)
+		for range changes { // until the subscription ends
+		}
+	}()
+	return nil
+}
+
+// Lost is closed when the gateway stopped working.
+func (g *Gateway) Lost() <-chan struct{} { return g.lost }
 
 // load replaces all rules in the router with what is true now.
 func (g *Gateway) load() error {
@@ -156,6 +192,7 @@ func (g *Gateway) Close() error {
 		return nil
 	}
 	g.closed = true
+	close(g.stopWait)
 	var errs []error
 	if g.upHost != "" {
 		// The kernel would do this too, but later.
@@ -174,8 +211,12 @@ func (g *Gateway) Close() error {
 	return errors.Join(errs...)
 }
 
+// Name is what the gateway is called on the host.
+func (g *Gateway) Name() string { return g.upHost }
+
 // Tidy clears away what a runner that was stopped by force left on the host.
-func Tidy() error {
+// It first waits until the kernel has removed the gateway with this name.
+func Tidy(name string) error {
 	ns, err := netns.Get()
 	if err != nil {
 		return err
@@ -186,6 +227,13 @@ func Tidy() error {
 		return err
 	}
 	defer h.Close()
+	for range 100 {
+		var missing netlink.LinkNotFoundError
+		if _, err := h.LinkByName(name); errors.As(err, &missing) {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 	return hostLink{ns, h, stateDir}.tidy()
 }
 

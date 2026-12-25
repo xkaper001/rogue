@@ -215,9 +215,14 @@ func (w *Workspace) Start(ctx context.Context, shown Check, typed string, agreed
 	return w.e.Approve(ctx, p.ID, typed, agreed)
 }
 
-// GatewayAllowed reports whether the operator agreed to run tools in this
-// workspace although the gateway is not built yet.
-func (w *Workspace) GatewayAllowed(ctx context.Context) (bool, error) { return w.e.Unprotected(ctx) }
+// GatewayAllowed reports whether tools may run: the gateway holds them to the
+// scope, or the operator agreed to run them without it in this workspace.
+func (w *Workspace) GatewayAllowed(ctx context.Context) (bool, error) {
+	if on, _ := w.e.Gateway(); on {
+		return true, nil
+	}
+	return w.e.Unprotected(ctx)
+}
 
 // AllowWithoutGateway saves that agreement.
 func (w *Workspace) AllowWithoutGateway(ctx context.Context) error { return w.e.AllowUnprotected(ctx) }

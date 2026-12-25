@@ -22,6 +22,9 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/xkaper001/rogue/internal/runner/gateway"
+	"github.com/xkaper001/rogue/internal/scope"
 )
 
 // Tool users have no account. systemd's list of user IDs marks this range as
@@ -48,11 +51,24 @@ type server struct {
 	watch  io.Writer // tells the watcher which users to clean up after
 	nobody bool      // tests only: run tools as the current user
 	limit  int64
+	gate   gate   // nil if it could not start
+	noGate string // why
+
+	allowing sync.Mutex // held while the rules change
+	allowed  int64      // the newest list in force
 
 	mu      sync.Mutex
 	uid     uint32
 	actions map[string]*running
 	wg      sync.WaitGroup
+}
+
+// gate is what the runner needs from the gateway.
+type gate interface {
+	Allow(scope.Gateway) error
+	Attach() (*gateway.Namespace, error)
+	Lost() <-chan struct{}
+	Close() error
 }
 
 type running struct {
@@ -92,6 +108,14 @@ func Serve(in io.Reader, out io.Writer) error {
 		return err
 	}
 	s := &server{link: newLink(in, out), root: root, path: toolPath, watch: watch, uid: uid, limit: maxOutput}
+	if g, err := gateway.Open(); err != nil {
+		s.noGate = err.Error()
+	} else {
+		s.gate = g
+		if _, err := fmt.Fprintln(watch, gatewayLine+g.Name()); err != nil {
+			return errors.Join(err, g.Close())
+		}
+	}
 	return s.serve()
 }
 
@@ -114,6 +138,9 @@ func (s *server) serve() error {
 	}
 	s.mu.Unlock()
 	s.wg.Wait()
+	if s.gate != nil {
+		err = errors.Join(err, s.gate.Close())
+	}
 	return errors.Join(err, os.RemoveAll(s.root))
 }
 
@@ -126,7 +153,7 @@ func (s *server) answer() error {
 		_ = s.fail("", "version", "this runner does not match this version of Rogue")
 		return errors.New("the versions differ")
 	}
-	if err := s.link.send(Message{Type: "hello", Version: Version}); err != nil {
+	if err := s.link.send(Message{Type: "hello", Version: Version, Gateway: s.gate != nil, Text: s.noGate}); err != nil {
 		return err
 	}
 	for {
@@ -142,6 +169,8 @@ func (s *server) answer() error {
 		switch m.Type {
 		case "start":
 			err = s.start(m.Action, m.Start)
+		case "allow":
+			err = s.allow(m.Allow)
 		case "cancel":
 			err = s.cancel(m.Action)
 		case "status":
@@ -159,6 +188,42 @@ func (s *server) answer() error {
 			return err
 		}
 	}
+}
+
+// allow changes what may pass, also for tools that are running.
+func (s *server) allow(a *Allow) error {
+	if a == nil {
+		return s.fail("", "refused", "there is no list of what may pass")
+	}
+	if err := s.permit(a); err != nil {
+		return s.send("allowed", err)
+	}
+	return s.send("allowed", nil)
+}
+
+// send answers a message that belongs to no action.
+func (s *server) send(kind string, err error) error {
+	m := Message{Type: kind}
+	if err != nil {
+		m.Code, m.Text = "gateway", err.Error()
+	}
+	return s.link.send(m)
+}
+
+func (s *server) permit(a *Allow) error {
+	if s.gate == nil {
+		return errors.New("the gateway is not running: " + s.noGate)
+	}
+	s.allowing.Lock()
+	defer s.allowing.Unlock()
+	if a.Number < s.allowed {
+		return nil // the newer list holds
+	}
+	if err := s.gate.Allow(a.Scope); err != nil {
+		return err
+	}
+	s.allowed = a.Number
+	return nil
 }
 
 func (s *server) fail(action, code, text string) error {
@@ -188,8 +253,13 @@ func (s *server) start(id string, st *Start) error {
 	if err := st.check(); err != nil {
 		return s.fail(id, "refused", err.Error())
 	}
-	if !st.Unprotected {
-		return s.fail(id, "no_gateway", "the gateway is not running, and nobody allowed running without it")
+	if s.gate == nil && !st.Unprotected {
+		return s.fail(id, "no_gateway", "the gateway could not start, and nobody allowed running without it: "+s.noGate)
+	}
+	if s.gate != nil && st.Allow != nil {
+		if err := s.permit(st.Allow); err != nil {
+			return s.fail(id, "gateway", err.Error())
+		}
 	}
 	if !st.EndsAt.IsZero() && !time.Now().Round(0).Before(st.EndsAt) {
 		return s.fail(id, "too_late", "the time allowed for testing is over")
@@ -324,6 +394,22 @@ func (s *server) run(ctx context.Context, id, folder, home string, uid uint32, t
 	cmd := s.command(tool.Path, home, uid, st)
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
+	enter := func() error { return nil }
+	if s.gate != nil {
+		ns, err := s.gate.Attach()
+		if err != nil {
+			return end, fmt.Errorf("the gateway could not make a network for %s: %w", tool.Name, err)
+		}
+		defer func() { _ = ns.Close() }()
+		enter = ns.Enter
+		go func() {
+			select {
+			case <-s.gate.Lost():
+				stop(stopReason(NoGateway))
+			case <-ctx.Done():
+			}
+		}()
+	}
 
 	var streams sync.WaitGroup
 	var readers, writers []*os.File
@@ -357,7 +443,7 @@ func (s *server) run(ctx context.Context, id, folder, home string, uid uint32, t
 		// The limits set on this thread pass to the tool. The thread must stay
 		// until the tool ends, because on Linux the tool is stopped with it.
 		runtime.LockOSThread()
-		if err := limitThread(); err != nil {
+		if err := errors.Join(enter(), limitThread()); err != nil {
 			started <- err
 			return
 		}

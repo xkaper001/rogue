@@ -8,8 +8,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
+
+	"github.com/xkaper001/rogue/internal/runner/gateway"
 )
 
 // The folder survives a restart of the computer, so output is not lost.
@@ -99,6 +102,10 @@ func startWatcher() (io.Writer, error) {
 	return in, nil
 }
 
+// gatewayLine starts the line that tells the watcher about the gateway. The
+// other lines are user IDs.
+const gatewayLine = "gateway "
+
 // Watch is the watcher. It must run as root.
 func Watch(in io.Reader, out io.Writer) error {
 	if os.Geteuid() != 0 {
@@ -108,13 +115,20 @@ func Watch(in io.Reader, out io.Writer) error {
 		return err
 	}
 	var users []uint32
+	gatewayName := ""
 	for lines := bufio.NewScanner(in); lines.Scan(); {
 		if uid, err := strconv.ParseUint(lines.Text(), 10, 32); err == nil {
 			users = append(users, uint32(uid))
+		} else if name, ok := strings.CutPrefix(lines.Text(), gatewayLine); ok {
+			gatewayName = name
 		}
 	}
 	for _, uid := range users {
 		killUser(uid)
 	}
-	return nil
+	if gatewayName == "" {
+		return nil
+	}
+	// Puts back the host's settings if the runner could not.
+	return gateway.Tidy(gatewayName)
 }

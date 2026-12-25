@@ -43,7 +43,7 @@ func New(t *testing.T) *World {
 	t.Setenv("TZ", "UTC")
 	w := &World{names: map[string]string{}}
 	w.App = &app.App{Options: engine.Options{
-		OS: "linux", Resolver: w, ToolsHost: func() []netip.Addr { return nil },
+		OS: "linux", NoGateway: true, Resolver: w, ToolsHost: func() []netip.Addr { return nil },
 		Launch: func(context.Context) (engine.Runner, error) {
 			if w.Failing != nil {
 				return nil, w.Failing
@@ -168,8 +168,10 @@ func (fake) Inventory(context.Context) ([]runner.Tool, error) {
 	}
 	return out, nil
 }
-func (f fake) Gone() <-chan struct{} { return f.gone }
-func (fake) Close() error            { return nil }
+func (f fake) Gone() <-chan struct{}                   { return f.gone }
+func (fake) Close() error                              { return nil }
+func (fake) Gateway() (bool, string)                   { return false, "there is none in this test" }
+func (fake) Allow(context.Context, runner.Allow) error { return nil }
 
 // NmapXML is made-up output of a scan of one host with these open ports.
 func NmapXML(host string, ports ...string) string {

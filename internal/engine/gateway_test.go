@@ -1,0 +1,155 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/netip"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/xkaper001/rogue/internal/action"
+	"github.com/xkaper001/rogue/internal/casefile"
+	"github.com/xkaper001/rogue/internal/runner"
+	"github.com/xkaper001/rogue/internal/scope"
+)
+
+// guarded is a world on a Linux tools host, where nobody allowed running
+// without the gateway.
+func guarded(t *testing.T, scopeText ...string) *world {
+	t.Helper()
+	w := newWorld(t, scopeText...)
+	w.opts.NoGateway = false
+	w.setGateway("")
+	if err := w.c.SetSetting(ctx, "operator", unprotectedSetting, ""); err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+func revision(t *testing.T, texts ...string) casefile.Revision {
+	t.Helper()
+	return casefile.Revision{Terms: scope.Terms{Permission: scope.OwnLab}, Entries: entries(t, texts...)}
+}
+
+func blocks(g scope.Gateway, a string) bool {
+	addr := netip.MustParseAddr(a)
+	return slices.ContainsFunc(g.Block, func(r scope.Range) bool { return r.Contains(addr) })
+}
+
+func TestGatewayGetsTheScopeWithEveryStart(t *testing.T) {
+	w := guarded(t, "10.0.0.0/24", "!10.0.0.10", "!app.acme.test")
+	p, err := w.Propose(ctx, command("curl -L http://10.0.0.5/"))
+	if err != nil || p.Answer != action.Run {
+		t.Fatalf("a redirect cannot leave the scope with the gateway on: %+v, %v", p, err)
+	}
+	if a, err := w.Wait(ctx, p.ID); err != nil || a.State != casefile.StateDone {
+		t.Fatalf("%+v, %v", a, err)
+	}
+	st := w.run.starts["a-1"]
+	if st.Unprotected || st.Allow == nil || st.Allow.Number < 1 {
+		t.Fatalf("%+v", st)
+	}
+	if g := st.Allow.Scope; len(g.Allow) != 1 || !blocks(g, "10.0.0.10") || !blocks(g, "203.0.113.5") || !blocks(g, "10.0.0.255") {
+		t.Errorf("%+v", g)
+	}
+}
+
+func TestNothingRunsWhenTheGatewayDoesNotStart(t *testing.T) {
+	w := guarded(t, "10.0.0.0/24")
+	w.run.noGate = "no nftables"
+	p, err := w.Propose(ctx, command("nmap 10.0.0.5"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := w.Wait(ctx, p.ID)
+	if err != nil || a.State != casefile.StateRefused || !strings.Contains(a.Reason, "no nftables") || len(w.run.started()) != 0 {
+		t.Fatalf("%+v, %v, %v", a, err, w.run.started())
+	}
+	// From now on it needs the operator's agreement, like anywhere without one.
+	if p, err := w.Preview(ctx, command("nmap 10.0.0.5")); err != nil || p.Answer != action.Refuse || !strings.Contains(p.Reason, "no nftables") {
+		t.Errorf("%+v, %v", p, err)
+	}
+	if err := w.AllowUnprotected(ctx); err != nil {
+		t.Fatal(err)
+	}
+	p, err = w.Propose(ctx, command("nmap 10.0.0.5"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, err := w.Wait(ctx, p.ID); err != nil || a.State != casefile.StateDone {
+		t.Errorf("%+v, %v", a, err)
+	}
+	if st := w.run.starts["a-2"]; !st.Unprotected || st.Allow != nil {
+		t.Errorf("%+v", st)
+	}
+	// A redirect is unclear again.
+	if p, err := w.Preview(ctx, command("curl -L http://10.0.0.5/")); err != nil || p.Answer == action.Run {
+		t.Errorf("%+v, %v", p, err)
+	}
+}
+
+func TestSmallerScopeReachesTheGatewayFirst(t *testing.T) {
+	w := guarded(t, "10.0.0.0/24", "10.0.1.0/24")
+	w.run.do = untilCancelled
+	stays, err1 := w.Propose(ctx, command("nmap 10.0.0.5"))
+	stops, err2 := w.Propose(ctx, command("nmap 10.0.1.5"))
+	if err := errors.Join(err1, err2); err != nil {
+		t.Fatal(err)
+	}
+	for len(w.run.started()) < 2 {
+		time.Sleep(time.Millisecond)
+	}
+	_, stopped, err := w.SaveScope(ctx, revision(t, "10.0.0.0/24", "!new.test"))
+	if err != nil || !slices.Equal(stopped, []int64{stops.ID}) {
+		t.Fatalf("%v, %v", stopped, err)
+	}
+	if len(w.run.allowed) != 1 {
+		t.Fatalf("%+v", w.run.allowed)
+	}
+	got := w.run.allowed[0]
+	for id, st := range w.run.starts {
+		if st.Allow != nil && st.Allow.Number >= got.Number {
+			t.Errorf("%s has a list as new as the change", id)
+		}
+	}
+	if len(got.Scope.Allow) != 1 || !blocks(got.Scope, "203.0.113.9") {
+		t.Errorf("the address of a name that was just excluded is not blocked: %+v", got.Scope)
+	}
+	// If the gateway does not take it, nothing may carry on under the old rules.
+	w.run.allowErr = errors.New("kernel said no")
+	_, stopped, err = w.SaveScope(ctx, revision(t, "10.0.0.0/24", "!10.0.0.200"))
+	if err == nil || !slices.Equal(stopped, []int64{stays.ID}) {
+		t.Errorf("%v, %v", stopped, err)
+	}
+}
+
+func TestLosingTheGatewayStopsTheAction(t *testing.T) {
+	w := guarded(t, "10.0.0.0/24")
+	w.run.do = func(_ context.Context, _ string, out io.Writer) (runner.End, error) {
+		_, _ = io.WriteString(out, "partial")
+		return ended(runner.NoGateway, -1)
+	}
+	p, err := w.Propose(ctx, command("nmap 10.0.0.5"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := w.Wait(ctx, p.ID)
+	if err != nil || a.State != casefile.StateFailed || !strings.Contains(a.Reason, "gateway stopped working") {
+		t.Errorf("%+v, %v", a, err)
+	}
+	if !w.run.closed {
+		t.Error("the runner without a gateway is still in use")
+	}
+}
+
+func TestLoopbackIsNotTheToolsHost(t *testing.T) {
+	w := guarded(t, "127.0.0.1", "::1", "10.0.0.0/24")
+	for _, c := range []string{"nmap 127.0.0.1", "curl 'http://[::1]/'"} {
+		if p, err := w.Preview(ctx, command(c)); err != nil || p.Answer != action.Refuse || !strings.Contains(p.Reason, "private network") {
+			t.Errorf("%s: %+v, %v", c, p, err)
+		}
+	}
+}

@@ -5,15 +5,35 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 )
+
+// ownAddress is this computer's address on its network. Inside the gateway,
+// 127.0.0.1 would be the tool's own private network.
+func ownAddress(t *testing.T) string {
+	t.Helper()
+	all, err := net.InterfaceAddrs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range all {
+		if p, err := netip.ParsePrefix(a.String()); err == nil && p.Addr().Is4() && !p.Addr().IsLoopback() && !p.Addr().IsLinkLocalUnicast() {
+			return p.Addr().String()
+		}
+	}
+	t.Fatal("this computer has no network address")
+	return ""
+}
 
 // TestLiveRogueRun runs the real program against a web server in this test. It
 // starts real tools through sudo, so it runs only on the machines that check
@@ -28,7 +48,12 @@ func TestLiveRogueRun(t *testing.T) {
 	}
 	t.Setenv("ROGUE_WORKSPACES", t.TempDir())
 	hit := make(chan string, 100)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	me := ownAddress(t)
+	listener, err := net.Listen("tcp", me+":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hit <- r.URL.Path
 		if r.URL.Path == "/slow" {
 			_, _ = fmt.Fprintln(w, "started")
@@ -38,6 +63,9 @@ func TestLiveRogueRun(t *testing.T) {
 		}
 		_, _ = fmt.Fprint(w, "<title>Practice target</title>")
 	}))
+	_ = srv.Listener.Close()
+	srv.Listener = listener
+	srv.Start()
 	defer srv.Close()
 
 	start := func(args ...string) (*exec.Cmd, *bytes.Buffer, *bytes.Buffer) {
@@ -59,11 +87,11 @@ func TestLiveRogueRun(t *testing.T) {
 		}
 		return out.String()
 	}
-	rogue(true, "new", "practice", "--permission", "own_lab", "--target", "127.0.0.1", "--never", "10.0.0.10", "--without-gateway")
+	rogue(true, "new", "practice", "--permission", "own_lab", "--target", me, "--never", "10.0.0.10", "--without-gateway")
 
 	out := rogue(true, "run", "practice", "page_check", srv.URL+"/", "--json")
 	var r Result
-	if err := json.Unmarshal([]byte(out), &r); err != nil || r.Found == nil || len(r.Found.Pages) != 1 || r.Found.Pages[0].Title != "Practice target" {
+	if err := json.Unmarshal([]byte(out), &r); err != nil || r.Found == nil || len(r.Found.Pages) != 1 || r.Found.Pages[0].Title != "Practice target" || r.Enforced != (runtime.GOOS == "linux") {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	if got := <-hit; got != "/" {

@@ -40,7 +40,7 @@ type Snapshot struct {
 	Jobs       []Job
 	Scope      Scope
 	Known      map[string]bool // every host and name that was seen
-	NoGateway  bool            // tools may run without the gateway
+	NoGateway  bool            // nobody needs to be asked about running without the gateway
 }
 
 // Target is something in the list on the left.
@@ -113,7 +113,7 @@ func (w *Workspace) Load(ctx context.Context) (*Snapshot, error) {
 	var err error
 	s.Goal, err = c.Setting(ctx, GoalSetting)
 	keep(err)
-	s.NoGateway, err = w.e.Unprotected(ctx)
+	s.NoGateway, err = w.GatewayAllowed(ctx)
 	keep(err)
 	sc, err := w.scopeNow(ctx)
 	keep(err)

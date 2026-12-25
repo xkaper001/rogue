@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -34,6 +35,8 @@ type Client struct {
 	mu      sync.Mutex
 	waiting map[string]chan Message // by action, or by type for the rest
 	gone    chan struct{}
+
+	noGate string // why there is no gateway, or empty
 }
 
 // Launch starts the runner on this computer. sudo asks for the password in the
@@ -108,6 +111,9 @@ func connect(ctx context.Context, in io.Reader, out io.Writer, closer func() err
 		if m.Version != Version {
 			return nil, errors.New("the runner is another version")
 		}
+		if !m.Gateway {
+			c.noGate = cmp.Or(m.Text, "it did not start")
+		}
 		return c, nil
 	case <-c.gone:
 		return nil, ErrGone
@@ -161,6 +167,29 @@ func (c *Client) listen() {
 			ch <- m
 		}
 		c.mu.Unlock()
+	}
+}
+
+// Gateway reports whether the gateway is running, and if not, why.
+func (c *Client) Gateway() (on bool, why string) { return c.noGate == "", c.noGate }
+
+// Allow changes what may pass the gateway, and returns once it holds.
+func (c *Client) Allow(ctx context.Context, a Allow) error {
+	ch := c.expect("allowed")
+	defer c.forget("allowed", ch)
+	if err := c.link.send(Message{Type: "allow", Allow: &a}); err != nil {
+		return errors.Join(ErrGone, err)
+	}
+	select {
+	case m := <-ch:
+		if m.Code != "" {
+			return &Error{m.Code, m.Text}
+		}
+		return nil
+	case <-c.gone:
+		return ErrGone
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 

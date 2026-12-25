@@ -14,10 +14,12 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/xkaper001/rogue/internal/scope"
 )
 
 // Version is the version of the messages. Both sides must match.
-const Version = 1
+const Version = 2
 
 const (
 	maxMessage = 8 << 20
@@ -32,6 +34,8 @@ type Message struct {
 	// hello
 	Version int  `json:"version,omitempty"`
 	Gateway bool `json:"gateway,omitempty"`
+
+	Allow *Allow `json:"allow,omitempty"`
 
 	Start *Start     `json:"start,omitempty"`
 	Tool  *Tool      `json:"tool,omitempty"`  // started
@@ -49,6 +53,13 @@ type Message struct {
 	Text string `json:"text,omitempty"`
 }
 
+// Allow says what may pass the gateway, for everything in the workspace.
+type Allow struct {
+	// Number grows with every change. An older list never replaces a newer one.
+	Number int64         `json:"number"`
+	Scope  scope.Gateway `json:"scope"`
+}
+
 // Start asks the runner to run one action.
 type Start struct {
 	Argv  []string          `json:"argv"`
@@ -57,6 +68,7 @@ type Start struct {
 	// Unprotected must be set to run without the gateway. Rogue sets it only
 	// when the operator allowed that.
 	Unprotected bool          `json:"unprotected"`
+	Allow       *Allow        `json:"allow,omitempty"`       // loaded before the tool starts
 	RawSockets  bool          `json:"raw_sockets,omitempty"` // Linux only
 	TimeLimit   time.Duration `json:"time_limit"`
 	EndsAt      time.Time     `json:"ends_at,omitzero"` // whichever comes first wins
@@ -83,6 +95,7 @@ const (
 	Cancelled  = "cancelled"
 	TooMuch    = "too_much_output"
 	SaveFailed = "disk"
+	NoGateway  = "gateway" // it stopped working
 )
 
 // End says how an action ended.
