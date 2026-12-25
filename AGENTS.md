@@ -2,7 +2,9 @@
 
 ## Where things stand
 
-Phases 1 and 2 of the [build order](docs/08-roadmap.md#build-order) are finished and on `main`: scope, command scanning, case database, evidence and migrations, then the engine, local runner, policy, approvals, credentials, result parsers and a basic command line. There are no screens yet. **Next is phase 3.**
+Phases 1 to 3 of the [build order](docs/08-roadmap.md#build-order) are finished and on `main`: scope, command scanning, case database, evidence and migrations, then the engine, local runner, policy, approvals, credentials, result parsers and a basic command line, then the screens for Direct mode. Nothing on the network enforces the scope yet. **Next is phase 4.**
+
+The screens in `internal/ui` talk only to `internal/app`. Their tests type into them with fake tools and compare saved pictures in `internal/ui/testdata`. After a change to a screen, look at the difference before saving it with `go test ./internal/ui -update`.
 
 **Do not start a phase until the owner says to start it.** Until then, setting up the repository is fine and application code is not.
 
