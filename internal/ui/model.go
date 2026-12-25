@@ -284,14 +284,49 @@ func (m *Model) askQuit() tea.Cmd {
 	if m.work == nil || m.work.ws.Busy() == 0 {
 		return m.quit()
 	}
-	return m.ask(question{
-		title: plural(m.work.ws.Busy(), "action is", "actions are") + " still working. Stop and quit?",
-		help:  "What arrived so far is kept and marked incomplete.", yes: "Stop and quit", no: "Keep working", quit: true,
-		then: (*Model).quit,
-	})
+	q := m.leaving("quit")
+	q.quit, q.then = true, (*Model).quit
+	return m.ask(q)
+}
+
+// leaving asks before work is left behind, and says what becomes of it.
+func (m *Model) leaving(does string) question {
+	w := m.work
+	busy := w.ws.Busy()
+	q := question{title: plural(busy, "action is", "actions are") + " still working. Stop and " + does + "?",
+		help: "What arrived so far is kept and marked incomplete.", yes: "Stop and " + does, no: "Keep working"}
+	host := w.ws.Host()
+	if !host.Remote {
+		return q
+	}
+	left, most, forever := w.ws.Leaving()
+	q.title, q.yes, q.no = plural(left, "action goes", "actions go")+" on without Rogue, on "+host.Name+". "+sentence(does)+" now?", sentence(does), "Stay here"
+	if left == 0 {
+		q.title = plural(busy, "action has", "actions have") + " not started. " + sentence(does) + " now?"
+		q.help = "They do not start by themselves later."
+		return q
+	}
+	q.help = "Rogue collects the results the next time you open this workspace."
+	if !forever {
+		q.help = "After " + long(most) + " without Rogue, what still runs is stopped. Open this workspace again before that to keep it going, or later to collect what was found."
+		for _, j := range w.jobs(isRunning) {
+			if j.Limit-m.opts.Now().Sub(j.Started) > most {
+				q.help = "This may need longer than the " + long(most) + " it goes on without Rogue, and would then be cut off. Open this workspace again before that to keep it going."
+			}
+		}
+	}
+	if busy > left {
+		q.help += " What has not started yet does not run."
+	}
+	q.help += " To stop everything from another computer: " + host.Stop
+	return q
 }
 
 func (m *Model) quit() tea.Cmd {
+	if s, ok := m.screen.(*hostSetup); ok {
+		m.screen = &home{}
+		return do(m, func(context.Context) error { _ = s.set.Close(); return nil }, (*Model).quit)
+	}
 	return m.leave("Closing…", func(m *Model) tea.Cmd {
 		m.cancel()
 		return tea.Quit

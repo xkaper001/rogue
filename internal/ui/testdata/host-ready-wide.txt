@@ -1,0 +1,45 @@
+  💀 ROGUE                                                                                                                      ✓ Tools host  ✓ User  3 Check
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+
+
+
+
+
+                                          kali-cloud is ready
+
+                                          Signed in as  kali
+                                          System        Linux 6.8.0
+                                          Tools found   nmap, ffuf, nuclei, whatweb
+                                          Firewall      starts with the first tool
+                                          Its address   203.0.113.24
+                                          Disk          cannot tell if it is encrypted
+                                                        it holds results for a moment
+
+                                          Your commands and what they print pass through this machine. Check that its
+                                          provider allows scanning. On client work, the client may need to agree.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ✓ The runner is in place.
+  enter yes, use it   t test again                                                                                                        ? explain   esc back

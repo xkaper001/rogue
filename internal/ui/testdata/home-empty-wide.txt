@@ -42,4 +42,4 @@
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  n new workspace   o open folder                                                                                                          ^K search   ^C quit
+  n new workspace   o open folder   s settings                                                                                             ^K search   ^C quit

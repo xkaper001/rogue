@@ -81,3 +81,11 @@ func codes(s string) string {
 	}
 	return b.String()
 }
+
+// long writes a round length of time in words.
+func long(d time.Duration) string {
+	if d >= time.Hour && d%time.Hour == 0 {
+		return plural(int(d.Hours()), "hour", "hours")
+	}
+	return plural(int(d.Minutes()), "minute", "minutes")
+}

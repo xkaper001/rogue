@@ -1,0 +1,30 @@
+  💀 ROGUE  Settings                                                            applies everywhere
+────────────────────────────────────────────────────────────────────────────────────────────────────
+     Tools hosts   While I’m away
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  Stop scans when disconnected
+  For tools on another machine, when Rogue closes or the connection drops. Tools
+  on this computer always stop with Rogue.
+
+     after 5 minutes
+     after 30 minutes
+   › after 2 hours                                                            now
+     after 8 hours
+     never, always let them finish
+
+  New scans     none start until Rogue is connected
+  Always        each scan’s own time limit and your agreed hours still hold
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  enter change   ↑↓ choose   tab next page                                               esc close

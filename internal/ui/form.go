@@ -63,6 +63,7 @@ type form struct {
 	save    func(step string) func(context.Context) error // copies the answers, then writes them
 	finish  func(*Model) tea.Cmd
 	leave   func(*Model) tea.Cmd
+	done    func(*Model) tea.Cmd // instead of a review, for the page "done"
 }
 
 func (f *form) page() page {
@@ -129,6 +130,9 @@ func (f *form) goOn(m *Model, to string) tea.Cmd {
 		f.editing = false
 	}
 	from := f.at
+	if to == "done" {
+		return f.store(m, from, f.done)
+	}
 	return f.store(m, to, func(m *Model) tea.Cmd {
 		if f.at == from {
 			f.show(m, to)

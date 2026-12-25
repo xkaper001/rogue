@@ -32,7 +32,8 @@ type World struct {
 	hold    chan struct{}
 	guarded bool
 	blocked []gateway.Blocked
-	Failing error // what starting the runner answers
+	SSH     []string // the names in the SSH settings
+	Failing error    // what starting the runner answers
 }
 
 type output struct{ part, text string }
@@ -45,7 +46,7 @@ func New(t *testing.T) *World {
 	t.Setenv("ROGUE_WORKSPACES", t.TempDir())
 	t.Setenv("TZ", "UTC")
 	w := &World{names: map[string]string{}}
-	w.App = &app.App{Options: engine.Options{
+	w.App = &app.App{SSHNames: func() []string { return w.SSH }, SSHUser: func(context.Context, string) string { return "kali" }, Options: engine.Options{
 		OS: "linux", NoGateway: true, Resolver: w, ToolsHost: func() []netip.Addr { return nil },
 		Launch: func(context.Context) (engine.Runner, error) {
 			if w.Failing != nil {
@@ -147,15 +148,9 @@ func (f fake) Run(ctx context.Context, _ string, st runner.Start, stdout, _ io.W
 		_, _ = io.WriteString(stdout, "version 1\n")
 		return end, nil
 	}
-	command := strings.Join(st.Argv, " ")
+	text, _ := f.w.answer(st)
 	f.w.mu.Lock()
-	f.w.started = append(f.w.started, command)
-	hold, text := f.w.hold, ""
-	for _, o := range f.w.outputs {
-		if strings.Contains(command, o.part) {
-			text = o.text
-		}
-	}
+	hold := f.w.hold
 	f.w.mu.Unlock()
 	started(runner.Tool{Name: st.Argv[0], Path: "/usr/bin/" + st.Argv[0], SHA256: strings.Repeat("a", 64)})
 	_, _ = io.WriteString(stdout, text)
@@ -181,6 +176,20 @@ func (f fake) Gone() <-chan struct{}                   { return f.gone }
 func (fake) Close() error                              { return nil }
 func (f fake) Gateway() (bool, string)                 { return f.w.guarded, "there is none in this test" }
 func (fake) Allow(context.Context, runner.Allow) error { return nil }
+
+// answer notes that a tool ran, and says what it prints and whether it goes on.
+func (w *World) answer(st runner.Start) (text string, hold bool) {
+	command := strings.Join(st.Argv, " ")
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.started = append(w.started, command)
+	for _, o := range w.outputs {
+		if strings.Contains(command, o.part) {
+			text = o.text
+		}
+	}
+	return text, w.hold != nil
+}
 
 // NmapXML is made-up output of a scan of one host with these open ports.
 func NmapXML(host string, ports ...string) string {

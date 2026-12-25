@@ -280,7 +280,16 @@ func newRemoteWorld(t *testing.T) *remoteWorld {
 	}
 	w.open(t)
 	t.Cleanup(func() { _ = w.Close() })
-	w.scope(t, scope.Terms{Permission: scope.OwnLab}, "10.0.0.0/24", "!10.0.0.10")
+	w.scope(t, scope.Terms{Permission: scope.Client}, "10.0.0.0/24", "!10.0.0.10")
+	if q, err := w.HostQuestion(ctx); err != nil || !strings.Contains(q, "cloud-1") || !strings.Contains(q, "client may need") {
+		t.Errorf("%q, %v", q, err)
+	}
+	if _, err := w.Propose(ctx, command("nmap 10.0.0.5")); !errors.Is(err, ErrHostNotAgreed) {
+		t.Errorf("%v", err)
+	}
+	if err := w.AgreeHost(ctx); err != nil {
+		t.Fatal(err)
+	}
 	return w
 }
 
@@ -519,7 +528,7 @@ func TestToolsHostIsGoneFromTheList(t *testing.T) {
 	w := newRemoteWorld(t)
 	p := w.propose(t, command("nmap 10.0.0.5"), action.Run)
 	w.h.running(t, "a-1")
-	if err := errors.Join(w.c.SetSetting(ctx, "operator", HostSetting, "old"), w.Close()); err != nil {
+	if err := errors.Join(w.c.SetSetting(ctx, "operator", HostSetting, "old"), w.c.SetSetting(ctx, "operator", agreedSetting, "old"), w.Close()); err != nil {
 		t.Fatal(err)
 	}
 	w.open(t) // it opens, so that another host can be chosen

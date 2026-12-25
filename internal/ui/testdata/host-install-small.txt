@@ -1,0 +1,20 @@
+  💀 ROGUE                                    3 of 3 Check
+────────────────────────────────────────────────────────────
+  Put Rogue’s runner on kali-cloud?
+  It starts your tools behind a firewall that keeps them
+  inside your scope. Rogue copies one file to /opt/rogue,
+  where only root can change it. It never listens on the
+  network, and runs only while you work.
+
+  Signed in as  kali
+  System        Linux 6.8.0
+  Tools found   nmap, ffuf, nuclei, whatweb
+  Firewall      starts with the first tool
+  Its address   203.0.113.24
+  Disk          cannot tell if it is encrypted
+                it holds results for a moment
+
+  Your commands and what they print pass through this
+  machine. Check that its provider allows scanning. On
+────────────────────────────────────────────────────────────
+  enter yes, install it               ? explain   esc back

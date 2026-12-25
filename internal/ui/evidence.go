@@ -288,7 +288,7 @@ func (e *evidence) drawText(m *Model, list []app.Evidence, w, h int) []string {
 	if x.Command != "" {
 		out = append(out, l.fact(w, "Command", span{codes(x.Command), l.plain}))
 	}
-	label, by := "Run by", span{x.By + ", on this computer", l.plain}
+	label, by := "Run by", span{x.By + ", on " + x.Host, l.plain}
 	if x.Command == "" {
 		label, by.text = "Added by", x.By+", from a file"
 	}

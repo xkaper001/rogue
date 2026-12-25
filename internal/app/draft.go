@@ -14,6 +14,7 @@ import (
 
 	"github.com/xkaper001/rogue/internal/action"
 	"github.com/xkaper001/rogue/internal/casefile"
+	"github.com/xkaper001/rogue/internal/engine"
 	"github.com/xkaper001/rogue/internal/scope"
 )
 
@@ -258,6 +259,9 @@ func (a *App) Create(ctx context.Context, d Draft) (dir string, err error) {
 	_, err = c.SaveScope(ctx, who, rev)
 	if err == nil && d.Goal != "" {
 		err = c.SetSetting(ctx, who, GoalSetting, d.Goal)
+	}
+	if host := a.defaultHost(); err == nil && host != "" {
+		err = c.SetSetting(ctx, who, engine.HostSetting, host)
 	}
 	if err = errors.Join(err, c.Close()); err != nil {
 		return dir, fmt.Errorf("the workspace at %s is not complete: %w", dir, err)

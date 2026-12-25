@@ -47,6 +47,47 @@ type RemoteRunner interface {
 // this computer.
 const HostSetting = "tools_host"
 
+// agreedSetting names the host the operator agreed to run this workspace on.
+const agreedSetting = "tools_host_agreed"
+
+// ErrHostNotAgreed means HostQuestion was not answered with yes.
+var ErrHostNotAgreed = errors.New("nobody has agreed yet to run the tools of this workspace on its tools host")
+
+// HostQuestion is what the operator must know before the first tool runs on a
+// remote host, or nothing if they know it already.
+func (e *Engine) HostQuestion(ctx context.Context) (string, error) {
+	if e.remote == nil {
+		return "", nil
+	}
+	agreed, err := e.c.Setting(ctx, agreedSetting)
+	if err != nil || agreed == e.remote.Name {
+		return "", err
+	}
+	rev, err := e.c.CurrentScope(ctx)
+	if err != nil && !errors.Is(err, casefile.ErrNoScope) {
+		return "", err
+	}
+	text := "Your commands and what they print pass through " + e.remote.Name + ", and stay there until they are copied here. The case and your keys are never sent."
+	if rev.Terms.Permission == scope.Client {
+		text += " This is client work: the client may need to agree to that."
+	}
+	return text, nil
+}
+
+// AgreeHost saves the yes to HostQuestion.
+func (e *Engine) AgreeHost(ctx context.Context) error {
+	return e.c.SetSetting(ctx, string(operator), agreedSetting, e.toolsHost())
+}
+
+// UseHost changes where tools run from the next time the workspace is opened.
+// Empty means this computer.
+func (e *Engine) UseHost(ctx context.Context, name string) error {
+	if len(e.Working()) > 0 {
+		return errors.New("wait until nothing is working, or stop it first")
+	}
+	return e.c.SetSetting(ctx, string(operator), HostSetting, name)
+}
+
 const defaultAway = 30 * time.Minute
 
 // Away is how long a tool on a remote host goes on without Rogue.

@@ -1,0 +1,45 @@
+  💀 ROGUE  Settings                                                                                                                        applies everywhere
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+     Tools hosts   While I’m away
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                                               │
+ Where your tools run. Any Linux machine you can reach over SSH.               │  kali-cloud
+                                                                               │  Signs in      kali
+    this computer                                                              │  Firewall      starts with the first tool
+    no SSH needed                                                              │  Tools         4 found
+  › kali-cloud                                                                 │  Its address   203.0.113.24
+    checked just now, default                                                  │  Disk          cannot tell if it is encrypted
+                                                                               │                it holds results for a moment
+                                                                               │
+                                                                               │  Host key, confirmed by you
+                                                                               │  SHA256:7hQ2mZbXw1nTq0Vt5sLkE8rYpGd3uJcFo6iNaBvX9kT
+                                                                               │
+                                                                               │  Your case and your keys are never sent there. Results are removed from it
+                                                                               │  once they are copied here.
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  n add host   d make default   t test   x remove   tab next page                                                                                    esc close

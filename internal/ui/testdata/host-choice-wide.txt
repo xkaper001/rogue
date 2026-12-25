@@ -1,0 +1,45 @@
+  💀 ROGUE                                                                                                                      1 Tools host  2 User  3 Check
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+
+
+
+
+
+
+                                          Where do your tools run?
+                                          Any Linux machine you can reach over SSH.
+
+                                           › kali-cloud
+                                             From your SSH settings
+
+                                             kali-vm
+                                             From your SSH settings
+
+                                             Another machine
+                                             Type its address
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  enter save and continue   ↑↓ choose                                                                                                     ? explain   esc back

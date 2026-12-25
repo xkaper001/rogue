@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external      × kali-cloud, no connection
+────────────────────────────────────────────────────────────
+
+  Targets
+ › ● 10.0.0.0/24
+   ● app.acme.test
+   × 10.0.0.10                                     excluded
+
+  Case
+   Findings                                               0
+   Evidence                                               0
+   Scope
+   Jobs                                           1 working
+
+
+  ! There is no connection to kali-cloud. What runs there
+    goes on for up to 30 minutes, and Rogue keeps trying
+    to reconnect. To stop it from another computer: ssh
+    kali@kali-cloud /opt/rogue/rogue runner stop --all
+  x stop   enter open   r run        ^K search   ? explain

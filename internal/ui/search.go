@@ -171,10 +171,16 @@ func (m *Model) commands() (out []hit) {
 		add("Evidence", "screen", func(m *Model) tea.Cmd { return m.showEvidence(0) })
 		add("Scope", "screen", goTo(func() screen { return &scopeEditor{} }))
 		add("Jobs", "screen", goTo(func() screen { return &jobs{} }))
+		if h := w.ws.Host(); h.Remote && !w.ws.Ready() {
+			add("Connect to "+h.Name, "tools host", func(m *Model) tea.Cmd {
+				return m.prepare("", func(m *Model) tea.Cmd { return m.say("Connected to " + h.Name + ".") })
+			})
+		}
 		add("Close this workspace", "home", func(m *Model) tea.Cmd {
 			if n := w.ws.Busy(); n > 0 {
-				return m.ask(question{title: plural(n, "action is", "actions are") + " still working. Stop and close?", help: "What arrived so far is kept and marked incomplete.",
-					yes: "Stop and close", no: "Keep working", then: (*Model).goHome})
+				q := m.leaving("close")
+				q.then = (*Model).goHome
+				return m.ask(q)
 			}
 			return m.goHome()
 		})
@@ -188,6 +194,8 @@ func (m *Model) commands() (out []hit) {
 			return do(m, func(context.Context) error { return m.app.SetTheme(t.Name) }, nil)
 		})
 	}
+	add("Tools hosts", "settings", func(m *Model) tea.Cmd { return m.openSettings(0) })
+	add("While I’m away", "settings", func(m *Model) tea.Cmd { return m.openSettings(1) })
 	add("Quit", "rogue", (*Model).askQuit)
 	return out
 }

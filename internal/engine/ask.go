@@ -339,6 +339,11 @@ func (e *Engine) Propose(ctx context.Context, ask Ask) (Proposal, error) {
 	if err != nil {
 		return Proposal{}, err
 	}
+	if question, err := e.HostQuestion(ctx); err != nil {
+		return Proposal{}, err
+	} else if question != "" && c.Answer != action.Refuse {
+		return Proposal{}, ErrHostNotAgreed
+	}
 	if ask.Agree != nil {
 		if err := ask.Agree(c.Proposal); err != nil {
 			return Proposal{}, err

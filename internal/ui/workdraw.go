@@ -30,8 +30,18 @@ func (m *Model) offLimits(target string) string {
 // status is the right side of the header.
 func (m *Model) status(w int) []span {
 	l := m.look
-	out := []span{{"● ", l.good}, {"this computer", l.dim}, {"   ", l.dim}, m.firewall(), {"   ", l.dim}, {"Direct", l.mark}}
-	if w < twoPanes {
+	mark, host, away := span{"● ", l.good}, span{"this computer", l.dim}, false
+	if m.work != nil {
+		h := m.work.ws.Host()
+		if host.text = h.Name; h.Problem != "" {
+			mark, host, away = span{"× ", l.attention}, span{h.Name + ", no connection", l.attention}, true
+		}
+	}
+	out := []span{mark, host, {"   ", l.dim}, m.firewall(), {"   ", l.dim}, {"Direct", l.mark}}
+	switch {
+	case w < twoPanes && away: // a problem comes first
+		return out[:2]
+	case w < twoPanes:
 		return out[3:]
 	}
 	return out
