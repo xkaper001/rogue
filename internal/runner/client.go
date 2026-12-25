@@ -46,9 +46,11 @@ type Client struct {
 	ctx  context.Context // ends with Close
 	stop context.CancelFunc
 
-	mu     sync.Mutex
-	pipe   *pipe // nil while there is no connection
-	closed bool
+	mu      sync.Mutex
+	pipe    *pipe // nil while there is no connection
+	closed  bool
+	problem error // why the last attempt to connect failed
+	hurry   chan struct{}
 
 	// Apart from mu, because handing over a message can wait for someone who is
 	// just sending one.
@@ -146,8 +148,81 @@ func WithoutPassword(ctx context.Context) bool {
 	return exec.CommandContext(ctx, "sudo", "-k", "-n", "true").Run() == nil
 }
 
+// Wire is a way to reach a runner that stays: the input and output of Connect on
+// the tools host.
+type Wire struct {
+	From  io.Reader
+	To    io.Writer
+	Close func() error
+}
+
+// Join talks to a workspace's runner on a remote host. It fails with ErrNone if
+// that is not running. When the connection is lost it calls dial again, and tells
+// changed about both.
+func Join(ctx context.Context, workspace string, dial func(context.Context) (Wire, error), changed func(up bool)) (*Client, error) {
+	c := newClient(workspace)
+	c.changed = changed
+	c.dial = func(ctx context.Context) (*pipe, error) {
+		w, err := dial(ctx)
+		if err != nil {
+			c.trouble(err)
+			return nil, err
+		}
+		type answer struct {
+			there bool
+			err   error
+		}
+		got := make(chan answer, 1)
+		go func() {
+			there, err := awaitMarker(w.From)
+			got <- answer{there, err}
+		}()
+		var a answer
+		select {
+		case a = <-got:
+		case <-ctx.Done():
+			a.err = ctx.Err()
+		}
+		if a.err != nil || !a.there {
+			_ = w.Close()
+			if a.err == nil {
+				a.err = ErrNone
+			}
+			c.trouble(a.err)
+			return nil, a.err
+		}
+		c.trouble(nil)
+		return newPipe(w.From, w.To, w.Close), nil
+	}
+	if err := c.join(ctx); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func (c *Client) trouble(err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.problem = err
+}
+
+// Trouble says why there is no connection, as far as Rogue knows.
+func (c *Client) Trouble() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.problem
+}
+
+// Hurry tries to connect again now, instead of after the usual gap.
+func (c *Client) Hurry() {
+	select {
+	case c.hurry <- struct{}{}:
+	default:
+	}
+}
+
 func newClient(workspace string) *Client {
-	c := &Client{workspace: workspace, silence: silence, beat: heartbeat, waiting: map[string]waiter{}, gone: make(chan struct{}),
+	c := &Client{workspace: workspace, silence: silence, beat: heartbeat, waiting: map[string]waiter{}, gone: make(chan struct{}), hurry: make(chan struct{}, 1),
 		gaps: []time.Duration{time.Second, 2 * time.Second, 5 * time.Second, 10 * time.Second, 30 * time.Second, time.Minute}}
 	c.ctx, c.stop = context.WithCancel(context.Background())
 	return c
@@ -167,8 +242,8 @@ func connect(ctx context.Context, in io.Reader, out io.Writer, closer func() err
 	return c, nil
 }
 
-// errNone means that the workspace has no runner on the tools host.
-var errNone = errors.New("the runner is not there any more")
+// ErrNone means that the workspace has no runner on the tools host.
+var ErrNone = errors.New("the runner is not there any more")
 
 // join talks to a runner that stays, and connects again whenever the connection
 // is lost.
@@ -383,6 +458,7 @@ func (c *Client) reconnect() {
 	for try := 0; ; try++ {
 		select {
 		case <-time.After(c.gaps[min(try, len(c.gaps)-1)]):
+		case <-c.hurry:
 		case <-c.ctx.Done():
 			c.finish()
 			return
@@ -391,7 +467,7 @@ func (c *Client) reconnect() {
 		p, _, err := c.reach(ctx)
 		cancel()
 		var refused *Error
-		if errors.Is(err, errNone) || errors.As(err, &refused) {
+		if errors.Is(err, ErrNone) || errors.As(err, &refused) {
 			c.finish()
 			return
 		} else if err != nil {

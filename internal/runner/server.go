@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -789,6 +790,11 @@ func (s *server) inventory() []Tool {
 	}
 	slices.SortFunc(out, func(a, b Tool) int { return strings.Compare(a.Name, b.Name) })
 	return out
+}
+
+// ToolNames lists the tools Rogue knows, and where a runner looks for them.
+func ToolNames() (names, folders []string) {
+	return slices.Sorted(maps.Keys(versionArgs)), slices.Clone(toolPath)
 }
 
 // VersionCommand is the command that shows a tool's version, or nil.

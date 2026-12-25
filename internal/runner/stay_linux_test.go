@@ -68,7 +68,7 @@ func asPerson(t *testing.T, ws string) (*Client, error) {
 		stop := func() error { _ = in.Close(); _ = cmd.Process.Kill(); return cmd.Wait() }
 		if there, err := awaitMarker(out); err != nil || !there {
 			_ = stop()
-			return nil, errors.Join(errNone, err)
+			return nil, errors.Join(ErrNone, err)
 		}
 		return newPipe(out, in, stop), nil
 	}
@@ -78,7 +78,7 @@ func asPerson(t *testing.T, ws string) (*Client, error) {
 func TestRootARunnerThatStays(t *testing.T) {
 	live(t, true)
 	ws := freshWorkspace(t)
-	if _, err := asPerson(t, ws); !errors.Is(err, errNone) {
+	if _, err := asPerson(t, ws); !errors.Is(err, ErrNone) {
 		t.Fatalf("a runner was there before it was started: %v", err)
 	}
 	begin(t, ws)

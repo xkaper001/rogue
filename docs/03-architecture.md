@@ -66,11 +66,11 @@ docs/decisions.md
 
 Treat every host the same way, whether it is a VM, a cloud server or a spare computer. For remote hosts, show the address targets will see, and remind the operator to check their cloud provider's rules on scanning.
 
-- This computer, an address, or an `~/.ssh/config` entry. Never edit the user's SSH files. Install or update the runner only with consent, over SSH, to a folder only root can change, and always start it by its full path.
-- Always turn off agent, X11 and port forwarding and local commands (`ForwardAgent=no`, `ForwardX11=no`, `ClearAllForwardings=yes`, `PermitLocalCommand=no`), whatever the user's SSH settings say, so a hacked tools host cannot sign in elsewhere as the operator. Use Rogue's own shared connection, never one the user already has open.
+- This computer, an address, or an `~/.ssh/config` entry. Never edit the user's SSH files. Install or update the runner only with consent, over SSH, to a folder only root can change (`/opt/rogue`), and always start it by its full path.
+- Always turn off agent, X11 and port forwarding and local commands (`ForwardAgent=no`, `ForwardX11=no`, `ClearAllForwardings=yes`, `PermitLocalCommand=no`), as well as tunnels, passing on Kerberos sign-ins and changes to the user's list of known hosts, whatever the user's SSH settings say, so a hacked tools host cannot sign in elsewhere as the operator. Use Rogue's own shared connection, never one the user already has open.
 - The runner for a Linux host is a file that comes beside Rogue, one for each kind of processor. Until there are [signed releases](#releases-and-updates), `scripts/runners.sh` builds them. Rogue compares the file's SHA-256 before and after copying it.
 - Honour jump hosts, agents, `HostKeyAlias` and custom known-hosts files.
-- Show the SHA-256 host key fingerprint on first connection. A changed key fails with Cancel as the default.
+- Show the SHA-256 host key fingerprint on first connection, and say whether the user's own SSH files already know it. Rogue keeps the confirmed key in its own folder, and from then on accepts only that one. A changed key fails with Cancel as the default.
 - Let `ssh` ask for passwords itself. Rogue never sees them.
 - Reuse connections with ControlMaster. Keep socket paths short enough for macOS.
 - Take a read-only inventory of installed tools and versions. If a tool is missing, explain how to get it. Rogue never includes or installs nmap.
