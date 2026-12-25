@@ -1,0 +1,45 @@
+  💀 ROGUE  acme-external                                                                                              ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                              │
+  Targets                     │  10.0.0.0/24 in scope
+ › ● 10.0.0.0/24              │
+   ● app.acme.test            │  No hosts found yet
+   × 10.0.0.10       excluded │  Press r to find which addresses answer.
+                              │
+  Case                        │
+   Findings                 0 │
+   Evidence                 0 │
+   Scope                      │   ╭──────────────────────────────────────────────────────────────────────────────────────────╮
+   Jobs                       │   │  Run on 10.0.0.0/24                                                                      │
+                              │   │                                                                                          │
+                              │   │   › Find live hosts                                                             active   │
+                              │   │     Finds which addresses answer                                                         │
+                              │   │     Service scan                                                                active   │
+                              │   │     Write my own command                                                                 │
+                              │   │  ──────────────────────────────────────────────────────────────────────────────────────  │
+                              │   │  nmap -n --privileged --max-rate 300 -sn --exclude 10.0.0.10 -oX - 10.0.0.0/24           │
+                              │   │                                                                                          │
+                              │   │  Reaches       10.0.0.0/24 in scope                                                      │
+                              │   │  Runs on       this computer, not enforced                                               │
+                              │   │  Time          about 7s, stopped after 10m 00s                                           │
+                              │   │  Not tested    10.0.0.0, 10.0.0.255                                                      │
+                              │   │  ──────────────────────────────────────────────────────────────────────────────────────  │
+                              │   │  enter run   e edit command   o options   ↑↓ choose                           esc close  │
+                              │   ╰──────────────────────────────────────────────────────────────────────────────────────────╯
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  r run   f new finding   tab next pane   enter open   i import   / filter                                                               ^K search   ? explain

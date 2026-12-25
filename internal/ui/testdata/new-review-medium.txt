@@ -1,0 +1,30 @@
+  💀 ROGUE                       ✓ Name  ✓ Goal  ✓ Permission  ✓ Targets  ✓ Never touch  6 Review
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+            Ready to create
+            Choose any line to change it.
+
+             › Name                                                       acme-external
+               Goal                                            Check the public systems
+               Permission                                A client asked me to, ACME-114
+               When                                             2030-01-15, 22:00-06:00
+               Targets                                                          2 added
+               Never touch                                                      1 added
+
+             ^S  Create workspace   Nothing is contacted yet.
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  ^S create workspace   enter change   ↑↓ choose                              ? explain   esc back

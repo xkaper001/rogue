@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Direct
+────────────────────────────────────────────────────────────
+  Scope   Current   History                      Version 1
+────────────────────────────────────────────────────────────
+
+    Target                Rule           Covers
+  › 203.0.113.9           ◌ needs review from DNS
+
+────────────────────────────────────────────────────────────
+  203.0.113.9
+  waiting for your decision
+
+  Found in      E-001
+  Linked to     app.acme.test
+
+  Allowing it covers the website at this address, as far
+  as app.acme.test is allowed.
+
+  ✓ DNS lookup on app.acme.test is done.
+  ↑↓ choose   n add   y allow         ? explain   esc back

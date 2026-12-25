@@ -22,9 +22,9 @@ The built-in actions a person or the agent can pick instead of writing a command
 
 | Action | Fields | Time limit | Saved to the case |
 |---|---|---|---|
-| Find live hosts | address or range | 10 min | which hosts answered |
+| Find live hosts | address or range, what to leave out | 10 min | which hosts answered |
 | DNS lookup | name, record type | 1 min | addresses found, as associations waiting for review |
-| Service scan | address or range, number of ports (default 1,000) | 30 min | open ports, services, versions |
+| Service scan | address or range, number of ports (default 1,000), what to leave out | 30 min | open ports, services, versions |
 | Full port scan | one address | 4 hours | open ports |
 | UDP scan | one address, number of ports (default 100) | 1 hour | open ports, or "open or filtered" when unclear |
 | Web fingerprint | web address | 5 min | technologies and versions, page title |

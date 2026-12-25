@@ -373,3 +373,16 @@ func TestWriteFileAtomic(t *testing.T) {
 		t.Errorf("temporary files left behind: %v", left)
 	}
 }
+
+func TestReadingAfterCloseIsAnError(t *testing.T) {
+	c := newCase(t)
+	if err := errors.Join(c.Close(), c.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Setting(ctx, "goal"); err == nil {
+		t.Error("it reads from a closed case")
+	}
+	if err := c.SetSetting(ctx, "operator", "goal", "x"); err == nil {
+		t.Error("it writes to a closed case")
+	}
+}

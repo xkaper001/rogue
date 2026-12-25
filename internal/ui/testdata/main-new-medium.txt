@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external                                  ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                      │
+  Targets             │  10.0.0.0/24 in scope
+ › ● 10.0.0.0/24      │
+   ● app.acme.test    │  No hosts found yet
+   × 10.0.0… excluded │  Press r to find which addresses answer.
+                      │
+  Case                │
+   Findings         0 │
+   Evidence         0 │
+   Scope              │
+   Jobs               │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  r run   f new finding   tab next pane   enter open   i import   / filter   ^K search   ? explain

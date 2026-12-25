@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external                                  ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                      │
+  Targets             │  10.0.0.5 in scope                                      Last scan just now
+ › ● 10.0.0.5       1 │
+   ● 10.0.0.0/24      │     Port       Service     Product           State             Evidence
+   ● app.acme.╭──────────────────────────────────────────────────────────────────────╮ E-001
+   × 10.0.0… e│  8080/tcp                                                      port  │
+              │                                                                      │────────────
+  Case        │  A port is a numbered door into a computer. 8080: often a web app,   │
+   Findings   │  a test site or an admin page. Here, Apache Tomcat is answering.     │
+   Evidence   │                                                                      │
+   Scope      │  Why it matters                                                      │────────────
+   Jobs       │  Admin pages sometimes sit here by mistake                           │nes 1–3 of 3
+              │                                                                      │
+              │  Next step                                                           │
+              │  Run a web fingerprint, then look for pages that aren’t linked.      │
+              │                                                                      │
+              │  ──────────────────────────────────────────────────────────────────  │
+              │  ? all keys                                               esc close  │
+              ╰──────────────────────────────────────────────────────────────────────╯
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+  ✓ Imported as E-001.
+  r run   f new finding   tab next pane   enter open   i import   / filter   ^K search   ? explain

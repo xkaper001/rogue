@@ -1,0 +1,124 @@
+package engine
+
+import (
+	"context"
+	"io"
+	"strings"
+
+	"github.com/xkaper001/rogue/internal/action"
+	"github.com/xkaper001/rogue/internal/casefile"
+	"github.com/xkaper001/rogue/internal/evidence"
+	"github.com/xkaper001/rogue/internal/parse"
+	"github.com/xkaper001/rogue/internal/redact"
+)
+
+// maxShown is how much of one piece of evidence is read for a screen.
+const maxShown = 4 << 20
+
+// Content is saved evidence as it may be shown.
+type Content struct {
+	Text   string          // the original, with known credentials hidden
+	Hidden bool            // something was hidden
+	Cut    bool            // there is more in the file
+	Facts  *casefile.Facts // what Rogue reads in it, if it knows the format
+}
+
+// Content reads evidence, after checking that nobody changed it.
+func (e *Engine) Content(ctx context.Context, number int64) (Content, error) {
+	record, err := e.c.Evidence(ctx, number)
+	if err != nil {
+		return Content{}, err
+	}
+	f, err := evidence.Open(ctx, e.c, number)
+	if err != nil {
+		return Content{}, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxShown+1))
+	if err != nil {
+		return Content{}, err
+	}
+	out := Content{Cut: len(b) > maxShown}
+	b = b[:min(len(b), maxShown)]
+	values, err := e.credentials(ctx)
+	if err != nil {
+		return Content{}, err
+	}
+	h := redact.NewHider(values)
+	out.Text, out.Hidden = h.Hide(string(b))
+	if out.Cut {
+		return out, nil // half a file cannot be read as a format
+	}
+	var format parse.Format
+	text := b
+	if record.Action != 0 {
+		a, err := e.c.Action(ctx, record.Action)
+		if err != nil {
+			return out, err
+		}
+		format = formats[action.Kind(a.Kind)]
+	} else if record.Kind == casefile.Import {
+		if format, text, err = parse.Sniff(b); err != nil {
+			format = ""
+		}
+	}
+	if format == "" {
+		return out, nil
+	}
+	facts := parse.Read(ctx, format, strings.NewReader(string(text)), parse.Hint{})
+	facts.Change(func(s string) string { s, _ = h.Hide(s); return s })
+	if !facts.Incomplete {
+		out.Facts = &facts
+	}
+	return out, nil
+}
+
+// Ready reports whether tools can start without asking sudo for a password.
+func (e *Engine) Ready() bool {
+	e.launch.Lock()
+	defer e.launch.Unlock()
+	if e.runner == nil {
+		return false
+	}
+	select {
+	case <-e.runner.Gone():
+		return false
+	default:
+		return true
+	}
+}
+
+// Prepare starts the part that runs tools, which may ask for a password in the
+// terminal. The first action does this by itself if nobody did before.
+func (e *Engine) Prepare(ctx context.Context) error {
+	_, err := e.getRunner(ctx)
+	return err
+}
+
+// Missing lists the built-in actions that cannot run here, and why. Before the
+// runner has started, it cannot know which tools are missing.
+func (e *Engine) Missing(ctx context.Context) (map[action.Kind]string, error) {
+	installed := func(string) bool { return true }
+	if e.Ready() {
+		e.launch.Lock()
+		r := e.runner
+		e.launch.Unlock()
+		tools, err := r.Inventory(ctx)
+		if err != nil {
+			return nil, err
+		}
+		names := map[string]bool{}
+		for _, t := range tools {
+			names[t.Name] = true
+		}
+		installed = func(name string) bool { return names[name] }
+	}
+	host := action.Setup{OS: e.opts.OS, RawSockets: e.opts.OS == "linux", Templates: e.opts.Templates}
+	out := map[action.Kind]string{}
+	for _, k := range action.Kinds() {
+		if why := k.Unavailable(host, installed); why != "" {
+			out[k] = why
+		}
+	}
+	return out, nil
+}

@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external                                  ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Scope   Current   History                                                   Version 1   any time
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                             │
+    Target                 Rule           Covers             │  203.0.113.9
+    10.0.0.0/24            ● allowed      256 addresses      │  waiting for your decision
+    app.acme.test          ● allowed      website only       │
+    10.0.0.10              × excluded     always wins        │  Found in      E-001
+  › 203.0.113.9            ◌ needs review from DNS           │  Linked to     app.acme.test
+                                                             │
+  Press n to add. Every change saves a new version.          │  Allowing it covers the website at
+                                                             │  this address, as far as
+                                                             │  app.acme.test is allowed.
+                                                             │
+                                                             │  Is this included in your
+                                                             │  permission?
+                                                             │  y allow   x exclude   l later
+                                                             │
+                                                             │
+                                                             │
+                                                             │
+                                                             │
+                                                             │
+                                                             │
+                                                             │
+                                                             │
+                                                             │
+  ✓ DNS lookup on app.acme.test is done.
+  ↑↓ choose   n add   y allow   x exclude   l later   tab history             ? explain   esc back

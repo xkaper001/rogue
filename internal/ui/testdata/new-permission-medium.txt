@@ -1,0 +1,30 @@
+  💀 ROGUE                       ✓ Name  ✓ Goal  3 Permission  4 Targets  5 Never touch  6 Review
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+            Who said you can test this?
+            Testing without permission can be illegal.
+
+             › It's my own lab
+
+               It's a training platform
+               They say what you may test
+
+               A client asked me to
+               You'll add their reference next
+
+               I don't have permission yet
+               You can prepare, but nothing will run
+
+            ✓ Saved. You can leave and finish later.
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  enter save and continue   ↑↓ choose                                         ? explain   esc back

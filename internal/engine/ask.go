@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -28,6 +29,9 @@ type Ask struct {
 	Command   string            // for a Command
 	TimeLimit time.Duration     // 0 for the usual limit
 	Folder    string            // where files named in a command are
+	// Agree sees the request right before it is saved. An error stops it, for
+	// example because it is no longer what the operator was shown.
+	Agree func(Proposal) error
 }
 
 // Proposal is an action that was checked and saved.
@@ -46,6 +50,9 @@ type Proposal struct {
 	Estimate  time.Duration
 	TimeLimit time.Duration
 	Passwords []string // written out in the command. Never save or log these
+	// Instead is the same scan without the excluded part, if this was refused
+	// because of an exclusion. Nobody runs it unless the operator asks for it.
+	Instead *Ask
 }
 
 // checked is everything known about a request at one moment.
@@ -53,10 +60,12 @@ type checked struct {
 	Proposal
 	request action.Request
 	plan    *action.Plan // for a built-in action
-	saved   string       // the command as it may be written down
-	rate    int
-	files   []cmdscan.File
-	endsAt  time.Time
+	// leaveOut is what a refused scan of a range must not touch.
+	leaveOut []string
+	saved    string // the command as it may be written down
+	rate     int
+	files    []cmdscan.File
+	endsAt   time.Time
 }
 
 // seen describes what an approval covers. When any of it changes, the operator
@@ -132,6 +141,9 @@ func (e *Engine) check(ctx context.Context, ask Ask) (checked, error) {
 				out.Reasons = append(out.Reasons, d.Reason)
 			}
 			r.Verdict = max(r.Verdict, d.Verdict)
+			if _, can := plan.Fields["without"]; can && d.Verdict == scope.Refused && t.Addrs != nil {
+				out.leaveOut = sc.LeaveOut(t.Addrs)
+			}
 		}
 		if limit == 0 {
 			limit = plan.TimeLimit
@@ -264,7 +276,16 @@ func hidePasswords(command string, passwords []string) (string, error) {
 // Preview checks a request without saving or starting anything.
 func (e *Engine) Preview(ctx context.Context, ask Ask) (Proposal, error) {
 	c, err := e.check(ctx, ask)
-	return c.Proposal, err
+	if err != nil || c.Answer != action.Refuse || len(c.leaveOut) == 0 {
+		return c.Proposal, err
+	}
+	other := ask
+	other.Fields = maps.Clone(ask.Fields)
+	other.Fields["without"] = strings.Join(c.leaveOut, ",")
+	if o, err := e.check(ctx, other); err == nil && o.Answer != action.Refuse && o.Answer != action.TypeHost {
+		c.Instead = &other
+	}
+	return c.Proposal, nil
 }
 
 // Propose checks a request and saves it as an action. If nobody needs to be
@@ -273,6 +294,11 @@ func (e *Engine) Propose(ctx context.Context, ask Ask) (Proposal, error) {
 	c, err := e.check(ctx, ask)
 	if err != nil {
 		return Proposal{}, err
+	}
+	if ask.Agree != nil {
+		if err := ask.Agree(c.Proposal); err != nil {
+			return Proposal{}, err
+		}
 	}
 	state := map[action.Answer]casefile.State{
 		action.Run: casefile.StateQueued, action.Ask: casefile.StateWaiting, action.TypeHost: casefile.StateWaiting,

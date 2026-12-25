@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Direct
+─╭────────────────────────────────────────────────────────╮─
+ │  8080/tcp                                        port  │
+ │                                                        │
+ │  A port is a numbered door into a computer. 8080:      │
+ │  often a web app, a test site or an admin page. Here,  │
+ │  Apache Tomcat is answering.                           │
+ │                                                        │
+ │  Why it matters                                        │
+ │  Admin pages sometimes sit here by mistake             │
+ │                                                        │
+ │  Next step                                             │
+ │  Run a web fingerprint, then look for pages that       │
+ │  aren’t linked.                                        │
+ │                                                        │
+ │  ────────────────────────────────────────────────────  │
+ │  ? all keys                                 esc close  │
+ ╰────────────────────────────────────────────────────────╯
+  ✓ Imported as E-001.
+  r run   f new finding              ^K search   ? explain

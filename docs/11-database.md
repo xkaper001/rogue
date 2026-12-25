@@ -65,6 +65,7 @@ The monthly spending limit covers every workspace, so its total is kept in `~/.r
 | `findings` | `F-` number, written by, title, summary, severity, state, discarded, what is uncertain, fix, asset, service, scope revision |
 | `finding_evidence` | finding, evidence, lines |
 | `finding_revisions` | finding, what changed, who, when |
+| `finding_draft` | the answers of the one finding that is not finished |
 | `reports` | `R-` number, title |
 | `report_revisions` | report, text, saved at |
 | `report_findings` | report revision, finding, finding revision |

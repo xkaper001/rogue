@@ -1,0 +1,45 @@
+  💀 ROGUE                                                                                   ✓ Name  ✓ Goal  ✓ Permission  4 Targets  5 Never touch  6 Review
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+
+
+
+
+
+                                          What may you test at app.acme.test?
+                                          Other companies’ websites may share the same server.
+
+                                           › Only the website
+                                             Rogue won’t scan the rest of the server
+
+                                             The whole server
+                                             Choose this only if your permission covers it
+
+                                          Not sure? Choose the website. You can change this later.
+
+                                          ✓ Saved. You can leave and finish later.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  enter save and continue   ↑↓ choose                                                                                                     ? explain   esc back

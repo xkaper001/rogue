@@ -107,12 +107,17 @@ func list[T any](v []T) string {
 
 // CurrentScope returns the newest revision.
 func (c *Case) CurrentScope(ctx context.Context) (Revision, error) {
+	return c.scope(ctx, sql.NullInt64{})
+}
+
+// scope returns one revision, or the newest if there is no number.
+func (c *Case) scope(ctx context.Context, wanted sql.NullInt64) (Revision, error) {
 	var r Revision
 	var id, created int64
 	var expires, days, start, end sql.NullInt64
 	var zone sql.NullString
 	err := c.db.QueryRowContext(ctx, `SELECT id, number, created_at, created_by, permission, client_reference, expires_at,
-		hours_days, hours_start, hours_end, hours_zone FROM scope_revisions ORDER BY number DESC LIMIT 1`).Scan(
+		hours_days, hours_start, hours_end, hours_zone FROM scope_revisions WHERE number = coalesce(?, number) ORDER BY number DESC LIMIT 1`, wanted).Scan(
 		&id, &r.Number, &created, &r.CreatedBy, &r.Terms.Permission, &r.Reference, &expires, &days, &start, &end, &zone)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Revision{}, ErrNoScope

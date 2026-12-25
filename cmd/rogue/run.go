@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/xkaper001/rogue/internal/action"
+	link "github.com/xkaper001/rogue/internal/app"
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/engine"
 	"github.com/xkaper001/rogue/internal/redact"
@@ -73,7 +74,7 @@ type watcher struct {
 	a        *app
 	live     bool // show output as it arrives
 	mu       sync.Mutex
-	out, err screen
+	out, err link.Screen
 	saved    []string
 	notes    []string
 	facts    *casefile.Facts
@@ -84,16 +85,16 @@ func (w *watcher) event(ev engine.Event) {
 	defer w.mu.Unlock()
 	switch {
 	case ev.Text != "" && w.live && ev.Stream == runner.Stdout:
-		w.out.add(ev.Text)
+		w.out.Add(ev.Text)
 	case ev.Text != "" && w.live:
-		w.err.add(ev.Text)
+		w.err.Add(ev.Text)
 	case ev.Saved != "":
 		w.saved = append(w.saved, ev.Saved)
 	case ev.Facts != nil:
 		w.facts = ev.Facts
 	case ev.Note != "":
 		w.notes = append(w.notes, ev.Note)
-		w.a.say("Note: %s", escape(ev.Note))
+		w.a.say("Note: %s", link.Escape(ev.Note))
 	case ev.State == casefile.StateRunning:
 		w.a.say("Running. Press Ctrl-C to stop it.")
 	}
@@ -112,7 +113,7 @@ type Result struct {
 }
 
 func (a *app) run(ctx context.Context, workspace string, ask engine.Ask) (err error) {
-	w := &watcher{a: a, live: ask.Kind == action.Command && !a.json, out: screen{w: a.out}, err: screen{w: a.err}}
+	w := &watcher{a: a, live: ask.Kind == action.Command && !a.json, out: link.Screen{W: a.out}, err: link.Screen{W: a.err}}
 	e, err := a.open(ctx, workspace, w.event)
 	if err != nil {
 		return err
@@ -199,15 +200,15 @@ func (a *app) allowUnprotected(ctx context.Context, e *engine.Engine) error {
 }
 
 func (a *app) describe(command string, p engine.Proposal) {
-	a.say("\n  %s\n", escape(command))
+	a.say("\n  %s\n", link.Escape(command))
 	for i, t := range p.Targets {
 		if i == 10 {
 			a.say("  and %d more", len(p.Targets)-i)
 			break
 		}
-		line := "  " + escape(t.Target.String()) + ": " + t.Verdict.String()
+		line := "  " + link.Escape(t.Target.String()) + ": " + t.Verdict.String()
 		if t.Verdict != scope.InScope {
-			line += ", " + escape(t.Reason)
+			line += ", " + link.Escape(t.Reason)
 		}
 		a.say("%s", line)
 	}
@@ -215,7 +216,7 @@ func (a *app) describe(command string, p engine.Proposal) {
 		a.say("  not tested: %d addresses the scope leaves out", n)
 	}
 	for _, s := range slices.Compact(p.Warnings) {
-		a.say("  note: %s", escape(s))
+		a.say("  note: %s", link.Escape(s))
 	}
 }
 
@@ -225,7 +226,7 @@ func (a *app) decide(ctx context.Context, e *engine.Engine, p engine.Proposal) e
 		return nil
 	}
 	for _, s := range p.Reasons {
-		a.say("  %s", escape(s))
+		a.say("  %s", link.Escape(s))
 	}
 	if !a.terminal {
 		return e.Refuse(ctx, p.ID, "it needs an answer, and there is no terminal to ask in")
@@ -249,7 +250,7 @@ func (a *app) decide(ctx context.Context, e *engine.Engine, p engine.Proposal) e
 	if p.Answer == action.Ask {
 		return e.Approve(ctx, p.ID, "", len(questions) > 0)
 	}
-	names := escape(strings.Join(p.Names, " "))
+	names := link.Escape(strings.Join(p.Names, " "))
 	typed, err := a.ask(ctx, fmt.Sprintf("This is outside your scope. To run it once, type %s:", names))
 	if err != nil {
 		return errors.Join(err, e.Cancel(context.WithoutCancel(ctx), p.ID))
@@ -281,7 +282,7 @@ func (a *app) keepPasswords(ctx context.Context, e *engine.Engine, command strin
 				break
 			}
 			if err := e.AddKeychainCredential(ctx, name, p); err != nil {
-				a.say("%s", escape(err.Error()))
+				a.say("%s", link.Escape(err.Error()))
 				continue
 			}
 			command = strings.ReplaceAll(command, p, redact.Placeholder(name))
@@ -300,7 +301,7 @@ func (a *app) facts(f casefile.Facts) {
 		fmt.Fprintf(a.out, format+"\n", args...)
 	}
 	for _, s := range f.Services {
-		line("%s %d/%s %s %s", s.Host, s.Port, s.Protocol, s.State, strings.TrimSpace(escape(s.Product+" "+s.Version)))
+		line("%s %d/%s %s %s", s.Host, s.Port, s.Protocol, s.State, strings.TrimSpace(link.Escape(s.Product+" "+s.Version)))
 	}
 	for _, p := range f.Pages {
 		text := fmt.Sprintf("%d %s", p.Status, p.URL)
@@ -312,17 +313,17 @@ func (a *app) facts(f casefile.Facts) {
 				text += " · " + s
 			}
 		}
-		line("%s", escape(text))
+		line("%s", link.Escape(text))
 	}
 	for _, l := range f.Leads {
-		line("%s, not confirmed: %s", l.Severity, escape(l.Title))
+		line("%s, not confirmed: %s", l.Severity, link.Escape(l.Title))
 	}
 	for _, s := range f.Addresses {
-		line("%s is at %s", escape(s.Name), s.Address)
+		line("%s is at %s", link.Escape(s.Name), s.Address)
 	}
 	if len(f.Services)+len(f.Pages) == 0 {
 		for _, s := range f.Assets {
-			line("%s answered", escape(s.Value))
+			line("%s answered", link.Escape(s.Value))
 		}
 	}
 	if n == 0 {

@@ -10,8 +10,6 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
-	"regexp"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -20,9 +18,11 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/sys/unix"
 
+	link "github.com/xkaper001/rogue/internal/app"
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/engine"
 	"github.com/xkaper001/rogue/internal/runner"
+	"github.com/xkaper001/rogue/internal/ui"
 )
 
 const notEnforced = "NOT ENFORCED: Rogue checks each command, but nothing on the network stops a tool that goes elsewhere."
@@ -32,11 +32,11 @@ func main() {
 	defer stop()
 	a := &app{
 		in: bufio.NewReader(os.Stdin), out: os.Stdout, err: os.Stderr,
-		terminal: isTerminal(os.Stdin) && isTerminal(os.Stderr),
+		terminal: isTerminal(os.Stdin) && isTerminal(os.Stderr), screens: isTerminal(os.Stdin) && isTerminal(os.Stdout),
 	}
 	a.opts.Launch = a.launch
 	if err := a.command().ExecuteContext(ctx); err != nil {
-		fmt.Fprintln(os.Stderr, "rogue: "+escape(err.Error()))
+		fmt.Fprintln(os.Stderr, "rogue: "+link.Escape(err.Error()))
 		stop()
 		os.Exit(1)
 	}
@@ -51,6 +51,7 @@ type app struct {
 	in       *bufio.Reader
 	out, err io.Writer
 	terminal bool // someone is there to answer
+	screens  bool // there is a terminal to draw in
 	json     bool
 	opts     engine.Options
 }
@@ -60,17 +61,20 @@ func (a *app) command() *cobra.Command {
 		Use: "rogue [workspace]", Short: "A terminal app for authorised penetration testing",
 		Args: cobra.MaximumNArgs(1), SilenceUsage: true, SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if len(args) == 0 {
+			if len(args) > 0 {
+				return a.show(cmd.Context(), args[0])
+			}
+			if !a.screens {
 				return cmd.Help()
 			}
-			return a.show(cmd.Context(), args[0])
+			return a.draw(cmd.Context(), "")
 		},
 	}
 	root.CompletionOptions.DisableDefaultCmd = true
 	root.SetOut(a.out)
 	root.SetErr(a.err)
 	root.PersistentFlags().BoolVar(&a.json, "json", false, "write the result as JSON")
-	open := &cobra.Command{Use: "open <workspace>", Short: "Show what a workspace holds", Args: cobra.ExactArgs(1),
+	open := &cobra.Command{Use: "open <workspace>", Short: "Open a workspace, or print what it holds if there is no terminal", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error { return a.show(cmd.Context(), args[0]) }}
 	imports := &cobra.Command{Use: "import <workspace> <file>", Short: "Add the results of a scan made elsewhere", Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error { return a.importFile(cmd.Context(), args[0], args[1]) }}
@@ -128,25 +132,10 @@ func (a *app) yes(ctx context.Context, question string) (bool, error) {
 	return strings.EqualFold(s, "y") || strings.EqualFold(s, "yes"), err
 }
 
-var goodName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
-
-// folder finds a workspace by its name, or by a path with a slash in it.
-func folder(name string) (string, error) {
-	if strings.ContainsRune(name, filepath.Separator) {
-		return filepath.Abs(name)
-	}
-	if !goodName.MatchString(name) {
-		return "", errors.New("a workspace name has only letters, digits, dots, - and _")
-	}
-	if dir := os.Getenv("ROGUE_WORKSPACES"); dir != "" {
-		return filepath.Abs(filepath.Join(dir, name))
-	}
-	home, err := os.UserHomeDir()
-	return filepath.Join(home, "Rogue", "Workspaces", name), err
-}
+func (a *app) link() *link.App { return &link.App{Options: a.opts} }
 
 func (a *app) open(ctx context.Context, name string, events func(engine.Event)) (*engine.Engine, error) {
-	dir, err := folder(name)
+	dir, err := link.Folder(name)
 	if err != nil {
 		return nil, err
 	}
@@ -159,15 +148,21 @@ func (a *app) open(ctx context.Context, name string, events func(engine.Event)) 
 	return e, err
 }
 
+// draw shows the screens.
+func (a *app) draw(ctx context.Context, workspace string) error {
+	opts := a.opts
+	opts.Launch = func(ctx context.Context) (engine.Runner, error) { return runner.Launch(ctx) }
+	screens := &link.App{Options: opts, PasswordFree: func() bool { return runner.WithoutPassword(ctx) }}
+	return ui.Run(ctx, screens, ui.Options{Open: workspace, NoEmoji: os.Getenv("ROGUE_NO_EMOJI") != "", NoAnim: os.Getenv("ROGUE_NO_ANIM") != ""})
+}
+
 // launch starts the runner, after saying why it needs sudo.
 func (a *app) launch(ctx context.Context) (engine.Runner, error) {
-	if runner.WithoutPassword(ctx) {
-		a.say("Note: sudo needs no password here, so any program you start can take over this computer.")
-	} else if !a.terminal {
+	free := runner.WithoutPassword(ctx)
+	if !free && !a.terminal {
 		return nil, errors.New("sudo needs your password to start the runner, so run this in a terminal")
-	} else {
-		a.say("Each tool runs as its own user, so that it cannot read your files. Starting it that way needs sudo.")
 	}
+	link.PrepareLaunch(func(s string) { a.say("%s", s) }, free)
 	return runner.Launch(ctx)
 }
 
