@@ -6,11 +6,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/zalando/go-keyring"
@@ -306,6 +308,28 @@ func TestLockWarning(t *testing.T) {
 		_, errs, err := s.rogue(c.answers, "run", "acme", "command", c.command)
 		if ran := len(s.runner.starts) > before; ran != c.runs || strings.Contains(errs, warning) != c.warn {
 			t.Errorf("%s %q: ran %v, %v\n%s", c.command, c.answers, ran, err, errs)
+		}
+	}
+}
+
+// A tool prints while Rogue writes its own lines, often to one terminal.
+func TestOutputTakesTurns(t *testing.T) {
+	var both bytes.Buffer
+	a := &app{out: &both, err: &both}
+	a.command()
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			for range 200 {
+				a.say("from Rogue")
+				_, _ = fmt.Fprintln(a.out, "from a tool")
+			}
+		})
+	}
+	wg.Wait()
+	for line := range strings.Lines(both.String()) {
+		if line != "from Rogue\n" && line != "from a tool\n" {
+			t.Fatalf("mixed up: %q", line)
 		}
 	}
 }

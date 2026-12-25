@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/spf13/cobra"
@@ -56,7 +57,22 @@ type app struct {
 	opts     engine.Options
 }
 
+// inTurn lets one writer finish before the next starts. What a tool prints
+// arrives while Rogue writes its own lines, often to the same terminal.
+type inTurn struct {
+	mu *sync.Mutex
+	w  io.Writer
+}
+
+func (t inTurn) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.w.Write(p)
+}
+
 func (a *app) command() *cobra.Command {
+	var mu sync.Mutex
+	a.out, a.err = inTurn{&mu, a.out}, inTurn{&mu, a.err}
 	root := &cobra.Command{
 		Use: "rogue [workspace]", Short: "A terminal app for authorised penetration testing",
 		Args: cobra.MaximumNArgs(1), SilenceUsage: true, SilenceErrors: true,
