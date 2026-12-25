@@ -85,6 +85,7 @@ func (s *server) stay(ln net.Listener, uid uint32) error {
 		s.link.close()
 	}
 	s.linking.Unlock()
+	s.stopVPN()
 	if s.gate != nil {
 		err = errors.Join(err, s.gate.Close())
 	}
@@ -185,6 +186,7 @@ func (s *server) stopEverything() {
 	s.mu.Unlock()
 	s.cancelAll(Stopped)
 	s.wg.Wait()
+	s.stopVPN()
 }
 
 // follow says again what happened to an action so far. Its output is fetched.

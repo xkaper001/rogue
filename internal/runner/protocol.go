@@ -21,7 +21,7 @@ import (
 )
 
 // Version is the version of the messages. Both sides must match.
-const Version = 3
+const Version = 4
 
 const (
 	maxMessage = 8 << 20
@@ -42,6 +42,9 @@ type Message struct {
 	Allowed   int64        `json:"allowed,omitempty"`   // the number of the list in force
 
 	Allow *Allow `json:"allow,omitempty"`
+
+	Connect *VPN      `json:"connect,omitempty"` // vpn_start
+	VPN     *VPNState `json:"vpn,omitempty"`     // vpn_state and hello
 
 	Start *Start     `json:"start,omitempty"`
 	Tool  *Tool      `json:"tool,omitempty"`  // started
@@ -113,6 +116,7 @@ const (
 	TooMuch     = "too_much_output"
 	SaveFailed  = "disk"
 	NoGateway   = "gateway" // it stopped working
+	NoVPN       = "vpn"     // it dropped
 	Alone       = "disconnected"
 	Stopped     = "stopped"     // by the emergency stop
 	Interrupted = "interrupted" // the runner or its host stopped

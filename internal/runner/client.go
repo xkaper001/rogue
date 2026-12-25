@@ -63,8 +63,10 @@ type Client struct {
 	noGate    string // why there is no gateway, or empty
 	note      string
 	addresses []netip.Addr
-	base      int64         // the number of the list in force when Rogue came
-	ahead     time.Duration // how far the clock of the tools host is ahead
+	vpn       VPNState       // guarded by mu
+	onVPN     func(VPNState) // the same
+	base      int64          // the number of the list in force when Rogue came
+	ahead     time.Duration  // how far the clock of the tools host is ahead
 }
 
 type waiter struct {
@@ -239,6 +241,7 @@ func connect(ctx context.Context, in io.Reader, out io.Writer, closer func() err
 		return nil, err
 	}
 	c.meet(hello)
+	c.heardVPN(hello.VPN)
 	c.pipe = p
 	go c.listen(p)
 	return c, nil
@@ -256,6 +259,7 @@ func (c *Client) join(ctx context.Context) error {
 		return err
 	}
 	c.meet(hello)
+	c.heardVPN(hello.VPN)
 	c.pipe = p
 	go c.listen(p)
 	return nil
@@ -406,6 +410,9 @@ func (c *Client) listen(p *pipe) {
 // hand gives a message to whoever waits for it. The lock is held meanwhile, so
 // that forget can be sure nothing more arrives.
 func (c *Client) hand(m Message) {
+	if m.Type == "vpn_state" {
+		c.heardVPN(m.VPN)
+	}
 	c.handing.Lock()
 	defer c.handing.Unlock()
 	key := m.Action
@@ -466,7 +473,7 @@ func (c *Client) reconnect() {
 			return
 		}
 		ctx, cancel := context.WithTimeout(c.ctx, c.silence)
-		p, _, err := c.reach(ctx)
+		p, hello, err := c.reach(ctx)
 		cancel()
 		var refused *Error
 		if errors.Is(err, ErrNone) || errors.As(err, &refused) {
@@ -484,6 +491,7 @@ func (c *Client) reconnect() {
 		}
 		c.pipe = p
 		c.mu.Unlock()
+		c.heardVPN(hello.VPN)
 		go c.listen(p)
 		// First whoever knows the scope, then the actions.
 		if c.changed != nil {

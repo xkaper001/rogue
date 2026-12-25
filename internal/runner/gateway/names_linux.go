@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,13 +11,17 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"runtime"
 	"slices"
 	"strconv"
 	"sync"
 	"syscall"
 	"time"
 
+	"github.com/vishvananda/netns"
 	"golang.org/x/sys/unix"
+
+	"github.com/xkaper001/rogue/internal/scope"
 )
 
 // maxFound limits what one action can make Rogue remember.
@@ -68,6 +73,12 @@ func (g *Gateway) StartNames(uid uint32, empty string) error {
 		return err
 	}
 	cmd := exec.Command("/proc/self/exe", "runner", "names", strconv.FormatUint(uint64(uid), 10), empty)
+	// And, for a VPN with name servers of its own, from the router's.
+	router, err := unix.FcntlInt(uintptr(g.router), unix.F_DUPFD_CLOEXEC, 0)
+	if err != nil {
+		return err
+	}
+	files = append(files, os.NewFile(uintptr(router), "router"))
 	cmd.Env, cmd.Dir, cmd.ExtraFiles = []string{}, "/", files
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	in, err := cmd.StdinPipe()
@@ -141,7 +152,16 @@ func (g *Gateway) tellNames() error {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	line, err := json.Marshal(namesOrder{nameServers(string(text), g.allowed.Block), g.allowed.Names})
+	order := namesOrder{Servers: nameServers(string(text), g.allowed.Block), Names: g.allowed.Names}
+	if g.tunnel != nil && len(g.tunnel.Names) > 0 {
+		order.Tunnel, order.Servers = true, nil
+		for _, a := range g.tunnel.Names {
+			if !slices.ContainsFunc(g.allowed.Block, func(b scope.Range) bool { return b.Contains(a) }) {
+				order.Servers = append(order.Servers, net.JoinHostPort(a.String(), "53"))
+			}
+		}
+	}
+	line, err := json.Marshal(order)
 	if err != nil {
 		return err
 	}
@@ -184,6 +204,10 @@ func NamesProcess(uid, empty string) error {
 	if err != nil || id == 0 || os.Geteuid() != 0 {
 		return errors.New("this is started by the runner")
 	}
+	through, err := dialIn(5)
+	if err != nil {
+		return err
+	}
 	if err := errors.Join(syscall.Chroot(empty), os.Chdir("/")); err != nil {
 		return err
 	}
@@ -199,5 +223,52 @@ func NamesProcess(uid, empty string) error {
 	if err != nil {
 		return err
 	}
-	return ServeNames(os.Stdin, os.Stdout, udp, tcp)
+	return ServeNames(os.Stdin, os.Stdout, udp, tcp, through)
+}
+
+// dialIn keeps a few threads in another network, which connect from there. It
+// must be called while this process may still change its network.
+func dialIn(fd int) (dialer, error) {
+	type job struct {
+		ctx             context.Context
+		network, server string
+		done            chan<- dialed
+	}
+	jobs, ready := make(chan job), make(chan error)
+	for range tunnelDials {
+		go func() {
+			runtime.LockOSThread() // never unlocked
+			err := netns.Set(netns.NsHandle(fd))
+			ready <- err
+			if err != nil {
+				return
+			}
+			for j := range jobs {
+				// One address, so the socket is made on this thread.
+				c, err := (&net.Dialer{}).DialContext(j.ctx, j.network, j.server)
+				j.done <- dialed{c, err}
+			}
+		}()
+	}
+	var errs []error
+	for range tunnelDials {
+		errs = append(errs, <-ready)
+	}
+	return func(ctx context.Context, network, server string) (net.Conn, error) {
+		done := make(chan dialed, 1)
+		select {
+		case jobs <- job{ctx, network, server, done}:
+			d := <-done
+			return d.c, d.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}, errors.Join(append(errs, unix.Close(fd))...)
+}
+
+const tunnelDials = 8 // at once
+
+type dialed struct {
+	c   net.Conn
+	err error
 }

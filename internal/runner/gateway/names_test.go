@@ -131,7 +131,7 @@ func TestNameServer(t *testing.T) {
 	in, feed := io.Pipe()
 	acks, out := io.Pipe()
 	done := make(chan error, 1)
-	go func() { done <- ServeNames(in, out, udp, tcp) }()
+	go func() { done <- ServeNames(in, out, udp, tcp, nil) }()
 	reports := json.NewDecoder(acks)
 	send := func(v any) {
 		t.Helper()
@@ -160,7 +160,7 @@ func TestNameServer(t *testing.T) {
 	if a := ask("udp", asks(7, 1, "shop.test")); a[3]&15 != refused || len(u.asked()) != 0 {
 		t.Errorf("answered before any name was allowed: %q", a)
 	}
-	send(namesOrder{servers, []scope.Name{{Host: "shop.test"}, {Host: "acme.test", Under: true}, {Host: "old.acme.test", Block: true}}})
+	send(namesOrder{Servers: servers, Names: []scope.Name{{Host: "shop.test"}, {Host: "acme.test", Under: true}, {Host: "old.acme.test", Block: true}}})
 	for _, network := range []string{"udp", "tcp"} {
 		q := asks(7, 1, "Shop.test")
 		// Whatever else a tool puts in its question stays here.

@@ -45,7 +45,7 @@ jobs:
       # Real attacks on a made-up network, on a computer that also runs Docker, and
       # an SSH server that only this computer can reach.
       - if: runner.os == 'Linux'
-        run: sudo apt-get install -y --no-install-recommends nmap openssh-server
+        run: sudo apt-get install -y --no-install-recommends nmap openssh-server openvpn wireguard-tools
       # These start and stop real programs, also as root, so they run only here.
       - name: Test the runner with real programs
         env:

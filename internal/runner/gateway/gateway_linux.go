@@ -42,7 +42,8 @@ type Gateway struct {
 	actions map[int]cable
 	allowed scope.Gateway
 	closed  bool
-	allows  bool // the host passes traffic on
+	allows  bool    // the host passes traffic on
+	tunnel  *Tunnel // nil without a VPN
 
 	lost     chan struct{} // closed when the cable to the host is gone
 	losing   sync.Once
@@ -162,7 +163,7 @@ func (g *Gateway) load() error {
 			own = append(own, ip.Unmap())
 		}
 	}
-	return loadRouter(g.router, g.allowed, own, g.actions, g.most)
+	return loadRouter(g.router, g.allowed, g.tunnel, own, g.actions, g.most)
 }
 
 var errClosed = errors.New("the gateway is closed")

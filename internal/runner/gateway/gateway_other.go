@@ -61,3 +61,15 @@ func (*Namespace) Enter() error { return errNoLinux }
 
 // Close has nothing to do here.
 func (*Namespace) Close() error { return nil }
+
+// OpenTunnel always fails here.
+func (*Gateway) OpenTunnel(Tunnel, bool, uint32) error { return errNoLinux }
+
+// RouteTunnel always fails here.
+func (*Gateway) RouteTunnel([]netip.Addr, []netip.Prefix) error { return errNoLinux }
+
+// CloseTunnel has nothing to do here.
+func (*Gateway) CloseTunnel() error { return nil }
+
+// InRouter always fails here.
+func (*Gateway) InRouter(func() error) error { return errNoLinux }

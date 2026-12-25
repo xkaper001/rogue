@@ -36,6 +36,7 @@ type order struct {
 	UID   uint32   `json:"uid"`
 	Raw   bool     `json:"raw"`
 	Names []byte   `json:"names"` // the tool's resolv.conf
+	Tun   bool     `json:"tun"`   // it needs the VPN's network device
 }
 
 // word is what the first process says: that the tool started, or why not, and
@@ -218,7 +219,14 @@ func furnish(o order) error {
 			return fmt.Errorf("%s: %w", m.at, err)
 		}
 	}
-	for _, name := range []string{"null", "zero", "full", "random", "urandom"} {
+	devices := []string{"null", "zero", "full", "random", "urandom"}
+	if o.Tun {
+		if err := os.Mkdir(in("/dev/net"), 0o755); err != nil {
+			return err
+		}
+		devices = append(devices, "net/tun")
+	}
+	for _, name := range devices {
 		if err := os.WriteFile(in("/dev/"+name), nil, 0o600); err != nil {
 			return err
 		}

@@ -111,7 +111,8 @@ func (q question) answers(p []byte, id uint16) bool {
 
 // nameServer answers tools.
 type nameServer struct {
-	slots chan struct{}
+	slots   chan struct{}
+	through dialer // connects through the VPN
 
 	mu    sync.RWMutex
 	order namesOrder
@@ -135,13 +136,13 @@ func (s *nameServer) answer(p []byte, network string, from net.Addr) []byte {
 		return q.no(refused)
 	}
 	s.mu.RLock()
-	servers, ok := s.order.Servers, scope.Gateway{Names: s.order.Names}.AllowsName(q.name)
+	servers, dial, ok := s.order.Servers, s.dial(), scope.Gateway{Names: s.order.Names}.AllowsName(q.name)
 	s.mu.RUnlock()
 	if !ok {
 		return q.no(refused)
 	}
 	for _, server := range servers {
-		a, err := q.ask(network, server)
+		a, err := q.ask(dial, network, server)
 		if err != nil {
 			continue
 		}
@@ -158,7 +159,18 @@ func (s *nameServer) answer(p []byte, network string, from net.Addr) []byte {
 	return q.no(failed)
 }
 
-func (q question) ask(network, server string) ([]byte, error) {
+// dialer connects to a name server.
+type dialer func(ctx context.Context, network, server string) (net.Conn, error)
+
+// dial is how the servers in force are reached. The caller holds s.mu.
+func (s *nameServer) dial() dialer {
+	if s.order.Tunnel {
+		return s.through
+	}
+	return (&net.Dialer{}).DialContext
+}
+
+func (q question) ask(dial dialer, network, server string) ([]byte, error) {
 	var b [2]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return nil, err
@@ -166,7 +178,7 @@ func (q question) ask(network, server string) ([]byte, error) {
 	id := binary.BigEndian.Uint16(b[:])
 	ctx, cancel := context.WithTimeout(context.Background(), askTime)
 	defer cancel()
-	c, err := (&net.Dialer{}).DialContext(ctx, network, server)
+	c, err := dial(ctx, network, server)
 	if err != nil {
 		return nil, err
 	}
@@ -261,7 +273,8 @@ func (s *nameServer) connections(l net.Listener) error {
 // namesOrder is a line the process gets: what holds from now on. The answer is
 // an empty report, so everything reported before it is known by then too.
 type namesOrder struct {
-	Servers []string     `json:"servers"` // the host's own, with a port
+	Servers []string     `json:"servers"` // the host's own, or the VPN's, with a port
+	Tunnel  bool         `json:"tunnel"`  // they are reached through the VPN
 	Names   []scope.Name `json:"names"`
 }
 
@@ -278,10 +291,10 @@ type report struct {
 }
 
 // ServeNames is the name server's own process. It ends with its input.
-func ServeNames(in io.Reader, out io.Writer, udp net.PacketConn, tcp net.Listener) error {
+func ServeNames(in io.Reader, out io.Writer, udp net.PacketConn, tcp net.Listener, through dialer) error {
 	defer udp.Close()
 	defer tcp.Close()
-	s := &nameServer{out: json.NewEncoder(out), slots: make(chan struct{}, asksAtOnce)}
+	s := &nameServer{out: json.NewEncoder(out), slots: make(chan struct{}, asksAtOnce), through: through}
 	go func() { _ = s.packets(udp) }()
 	go func() { _ = s.connections(tcp) }()
 	for lines := json.NewDecoder(in); ; {

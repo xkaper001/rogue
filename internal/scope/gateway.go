@@ -23,6 +23,9 @@ type Gateway struct {
 	// app does.
 	Alone []netip.Addr
 	Names []Name
+	// OnlyVPN sends everything through the workspace's VPN. Without a tunnel,
+	// nothing passes at all.
+	OnlyVPN bool `json:",omitempty"`
 }
 
 // Name is a name tools may look up, or must not.
