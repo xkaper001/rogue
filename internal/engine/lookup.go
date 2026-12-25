@@ -102,7 +102,7 @@ func (SystemResolver) Lookup(ctx context.Context, name string) (scope.Lookup, er
 	slices.SortFunc(l.Addrs, netip.Addr.Compare)
 	real, err := net.DefaultResolver.LookupCNAME(ctx, full)
 	if err != nil {
-		return scope.Lookup{}, errors.Join(errors.New("Rogue could not tell whether this name points to another"), err)
+		return scope.Lookup{}, errors.Join(errors.New("this name may point to another, but that could not be checked"), err)
 	}
 	if real = strings.ToLower(strings.TrimSuffix(real, ".")); real != strings.ToLower(strings.TrimSuffix(name, ".")) {
 		l.Alias = real

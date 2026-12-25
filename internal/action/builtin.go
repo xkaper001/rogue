@@ -382,7 +382,7 @@ func contentDiscovery(p *Plan, s Setup) error {
 	list := commonWords
 	if name := p.Fields["words"]; name != commonList {
 		if s.ReadFile == nil {
-			return errors.New("Rogue cannot read word lists here")
+			return errors.New("word lists cannot be read here")
 		}
 		if list, err = s.ReadFile(name); err != nil {
 			return fmt.Errorf("reading the word list: %w", err)
