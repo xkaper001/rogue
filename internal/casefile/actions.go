@@ -368,6 +368,16 @@ type Blocked struct {
 	First, Last       int // 0 if the protocol has no ports
 }
 
+func (b Blocked) String() string {
+	switch {
+	case b.First == 0:
+		return fmt.Sprintf("%s (%s)", b.Address, b.Protocol)
+	case b.First == b.Last:
+		return fmt.Sprintf("%s port %d/%s", b.Address, b.First, b.Protocol)
+	}
+	return fmt.Sprintf("%s ports %d-%d/%s", b.Address, b.First, b.Last, b.Protocol)
+}
+
 // AddBlocked saves what the gateway stopped.
 func (c *Case) AddBlocked(ctx context.Context, action int64, list []Blocked) error {
 	return c.Tx(ctx, func(tx *Tx) error {
