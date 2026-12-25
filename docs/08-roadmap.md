@@ -1,6 +1,6 @@
 # Roadmap
 
-The docs are agreed. Build one phase at a time, by the ground rules in [AGENTS.md](../AGENTS.md#ground-rules). **Phase 1 is built** and waits for the owner's OK.
+The docs are agreed. Build one phase at a time, by the ground rules in [AGENTS.md](../AGENTS.md#ground-rules). **Phase 1 is finished.** Phase 2 is next.
 
 ## Still to define
 

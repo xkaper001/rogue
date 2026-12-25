@@ -2,7 +2,7 @@
 
 ## Where things stand
 
-Phase 1 of the [build order](docs/08-roadmap.md#build-order) is built and on `dev`: scope, command scanning, case database, evidence and migrations. **It waits for the owner's OK** before it joins `main`. There is no app to run yet. Next is phase 2.
+Phase 1 of the [build order](docs/08-roadmap.md#build-order) is finished and on `main`: scope, command scanning, case database, evidence and migrations. There is no app to run yet. **Next is phase 2.**
 
 **Do not start a phase until the owner says to start it.** Until then, setting up the repository is fine and application code is not.
 
