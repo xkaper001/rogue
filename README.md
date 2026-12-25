@@ -2,7 +2,7 @@
 
 A terminal app for **authorised** penetration testing. A tool and an AI harness that share one case, for everyone from first-day beginners to working professionals.
 
-**Status: phase 4 finished, Direct mode only.** Run `rogue` to set up a workspace, scan, read the evidence and confirm findings, all by hand. On Linux, the [gateway](docs/02-safety.md#the-gateway) keeps every tool inside your scope. On a Mac nothing on the network does, and the header says **not enforced**. There is no AI yet: that is phase 6 of the [build order](docs/08-roadmap.md#build-order).
+**Status: phase 5 finished, Direct mode only.** Run `rogue` to set up a workspace, scan, read the evidence and confirm findings, all by hand. Tools run on this computer or on a Linux machine you reach over SSH, and each workspace can use its own VPN there. On Linux, the [gateway](docs/02-safety.md#the-gateway) keeps every tool inside your scope. On a Mac nothing on the network does, and the header says **not enforced**. There is no AI yet: that is phase 6 of the [build order](docs/08-roadmap.md#build-order).
 
 | Read | For |
 |---|---|
