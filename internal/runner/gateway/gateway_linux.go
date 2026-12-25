@@ -289,6 +289,11 @@ func (g *Gateway) connect(near *netlink.Handle, nearName string, far *netlink.Ha
 			err = errors.Join(err, remove(near, nearName))
 		}
 	}()
+	if g.v6 && near == g.host.h {
+		if err := inside(g.host.ns, func() error { return set("ipv6/conf/"+nearName+"/accept_dad", "0") }); err != nil {
+			return err
+		}
+	}
 	ends := []struct {
 		h      *netlink.Handle
 		name   string
@@ -304,7 +309,8 @@ func (g *Gateway) connect(near *netlink.Handle, nearName string, far *netlink.Ha
 		}
 		if g.v6 {
 			// Nobody else is on the cable, so there is no need to look for a
-			// second user of the address, which takes a second.
+			// second user of the address. The kernel drops packets while it
+			// looks, and a tool would report open ports as filtered.
 			if err := e.h.AddrAdd(link, &netlink.Addr{IPNet: ipNet(e.v6), Flags: unix.IFA_F_NODAD}); err != nil {
 				return err
 			}
@@ -431,6 +437,7 @@ func settings(v6, router bool) error {
 				option{"ipv6/conf/" + k + "/disable_ipv6", "0"},
 				option{"ipv6/conf/" + k + "/forwarding", forward},
 				option{"ipv6/conf/" + k + "/accept_ra", "0"},
+				option{"ipv6/conf/" + k + "/accept_dad", "0"}, // see connect
 				option{"ipv6/conf/" + k + "/accept_source_route", "-1"},
 				option{"ipv6/conf/" + k + "/accept_redirects", "0"})
 		}

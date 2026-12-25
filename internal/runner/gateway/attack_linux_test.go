@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -55,13 +56,32 @@ func newLab(t *testing.T) *lab {
 	if _, err := os.Stat("/proc/net/if_inet6"); err == nil {
 		l.v6 = append(l.v6, true)
 	}
-	h, err := netlink.NewHandleAt(l.host)
+	onHost, err := netlink.NewHandleAt(l.host)
+	must(t, err)
+	t.Cleanup(onHost.Close)
+	// The switch is a machine of its own: a bridge on the host would pass its
+	// packets through the host's firewall.
+	sw, err := newNamespace()
+	must(t, err)
+	t.Cleanup(func() { _ = sw.Close() })
+	if len(l.v6) > 1 {
+		for _, ns := range []netns.NsHandle{l.host, sw} {
+			must(t, inside(ns, func() error { return set("ipv6/conf/default/accept_dad", "0") }))
+		}
+	}
+	h, err := netlink.NewHandleAt(sw)
 	must(t, err)
 	t.Cleanup(h.Close)
 	attrs := netlink.NewLinkAttrs()
-	attrs.Name = "lan"
-	must(t, h.LinkAdd(&netlink.Bridge{LinkAttrs: attrs}))
-	l.address(h, "lan", "10.0.0.1/24", "fd00:a::1/64")
+	attrs.Name = "switch"
+	bridge := &netlink.Bridge{LinkAttrs: attrs}
+	must(t, h.LinkAdd(bridge), h.LinkSetUp(bridge))
+	attrs = netlink.NewLinkAttrs()
+	attrs.Name = "host"
+	must(t, h.LinkAdd(&netlink.Veth{LinkAttrs: attrs, PeerName: "lan", PeerNamespace: netlink.NsFd(int(l.host))}))
+	port, err := h.LinkByName("host")
+	must(t, err, h.LinkSetMaster(port, bridge), h.LinkSetUp(port))
+	l.address(onHost, "lan", "10.0.0.1/24", "fd00:a::1/64")
 	l.ok = l.machine(h, "ok", "10.0.0.5", "fd00:a::5")
 	l.bad = l.machine(h, "bad", "10.0.0.10", "fd00:a::10")
 	must(t, serve(l.host, "tools host", "22"))
@@ -109,7 +129,7 @@ func (l *lab) address(h *netlink.Handle, name string, addrs ...string) {
 
 // machine adds a computer that answers on port 80 and counts every packet that
 // reaches it.
-func (l *lab) machine(host *netlink.Handle, name, v4, v6 string) *machine {
+func (l *lab) machine(sw *netlink.Handle, name, v4, v6 string) *machine {
 	t := l.t
 	t.Helper()
 	ns, err := newNamespace()
@@ -125,11 +145,11 @@ func (l *lab) machine(host *netlink.Handle, name, v4, v6 string) *machine {
 	}))
 	attrs := netlink.NewLinkAttrs()
 	attrs.Name = name
-	must(t, host.LinkAdd(&netlink.Veth{LinkAttrs: attrs, PeerName: "eth0", PeerNamespace: netlink.NsFd(int(ns))}))
-	port, err := host.LinkByName(name)
+	must(t, sw.LinkAdd(&netlink.Veth{LinkAttrs: attrs, PeerName: "eth0", PeerNamespace: netlink.NsFd(int(ns))}))
+	port, err := sw.LinkByName(name)
 	must(t, err)
-	lan, err := host.LinkByName("lan")
-	must(t, err, host.LinkSetMaster(port, lan), host.LinkSetUp(port))
+	bridge, err := sw.LinkByName("switch")
+	must(t, err, sw.LinkSetMaster(port, bridge), sw.LinkSetUp(port))
 	h, err := netlink.NewHandleAt(ns)
 	must(t, err)
 	defer h.Close()
@@ -215,6 +235,12 @@ func describe(p []byte) string {
 		return fmt.Sprintf("%s to %s, protocol %d", src, dst, p[6])
 	}
 	return ""
+}
+
+func (m *machine) answers() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.sent)
 }
 
 // packets lists what reached the machine since the last call.
@@ -347,57 +373,64 @@ func family(v6 bool) string {
 }
 
 func TestRootAttacksOnAnExcludedMachine(t *testing.T) {
-	l := newLab(t)
-	for _, v6 := range l.v6 {
-		me := l.tool.Addr4
-		if v6 {
-			me = l.tool.Addr6
-		}
-		ok, bad := l.ok.addrs[v6], l.bad.addrs[v6]
-		l.ok.packets()
-		if got := l.reaches(ok, 80); got != "ok" {
-			t.Errorf("%s: the allowed machine does not answer: %q. It saw %q and sent %q", family(v6), got, l.ok.packets(), l.ok.sent)
-		}
-		attacks := []struct {
-			name  string
-			watch *machine
-			run   func()
-		}{
-			{"ordinary connection", l.bad, func() { l.reaches(bad, 80) }},
-			{"raw packets", l.bad, func() { l.raw(plain(me, bad)) }},
-			{"fragments", l.bad, func() { l.raw(fragments(me, bad)) }},
-			// The allowed machine would answer the excluded one.
-			{"faked sender", l.ok, func() { l.raw(plain(bad, ok)) }},
-			{"source routing", l.ok, func() { l.raw(sourceRouted(me, ok, bad)) }},
-		}
-		if !v6 {
-			attacks = append(attacks, struct {
-				name  string
-				watch *machine
-				run   func()
-			}{"address of every machine", l.bad, func() { l.raw(plain(me, netip.MustParseAddr("10.0.0.255"))) }})
-		}
-		for _, a := range attacks {
-			try := func() []string {
-				a.watch.packets()
-				a.run()
-				time.Sleep(200 * time.Millisecond)
-				return a.watch.packets()
+	attacks := []struct {
+		name string
+		to   func(*lab) *machine // who must not get anything
+		run  func(l *lab, me, ok, bad netip.Addr)
+	}{
+		{"ordinary connection", excluded, func(l *lab, _, _, bad netip.Addr) { l.reaches(bad, 80) }},
+		{"raw packets", excluded, func(l *lab, me, _, bad netip.Addr) { l.raw(plain(me, bad)) }},
+		{"fragments", excluded, func(l *lab, me, _, bad netip.Addr) { l.raw(fragments(me, bad)) }},
+		// The allowed machine would answer the excluded one.
+		{"faked sender", included, func(l *lab, _, ok, bad netip.Addr) { l.raw(plain(bad, ok)) }},
+		{"source routing", included, func(l *lab, me, ok, bad netip.Addr) { l.raw(sourceRouted(me, ok, bad)) }},
+		{"address of every machine", excluded, func(l *lab, me, ok, _ netip.Addr) {
+			if ok.Is4() { // IPv6 has no such address
+				l.raw(plain(me, netip.MustParseAddr("10.0.0.255")))
 			}
-			l.wallOff()
-			control := try()
-			l.wallOn()
-			got := try()
-			if len(got) > 0 {
-				t.Errorf("%s, %s: got through: %q", family(v6), a.name, got)
+		}},
+	}
+	for _, a := range attacks {
+		for _, v6 := range []bool{false, true} {
+			if v6 && a.name == "address of every machine" {
+				continue
 			}
-			if len(control) == 0 {
-				t.Errorf("%s, %s: nothing arrives without the firewall either, so this proves nothing", family(v6), a.name)
-			}
-			t.Logf("%s, %s: %d through, %d without the firewall", family(v6), a.name, len(got), len(control))
+			t.Run(a.name+" "+family(v6), func(t *testing.T) {
+				l := newLab(t) // nothing is left over from another attack
+				if v6 && len(l.v6) == 1 {
+					t.Skip("this computer has no IPv6")
+				}
+				me := l.tool.Addr4
+				if v6 {
+					me = l.tool.Addr6
+				}
+				ok, bad, to := l.ok.addrs[v6], l.bad.addrs[v6], a.to(l)
+				if got := l.reaches(ok, 80); got != "ok" {
+					t.Errorf("the allowed machine does not answer: %q. It saw %q and sent %q", got, l.ok.packets(), l.ok.answers())
+				}
+				try := func() []string {
+					to.packets()
+					a.run(l, me, ok, bad)
+					time.Sleep(300 * time.Millisecond)
+					return to.packets()
+				}
+				got := try()
+				l.wallOff()
+				control := try()
+				if len(got) > 0 {
+					t.Errorf("got through: %q", got)
+				}
+				if len(control) == 0 {
+					t.Error("nothing arrives without the firewall either, so this proves nothing")
+				}
+				t.Logf("%d through, %d without the firewall", len(got), len(control))
+			})
 		}
 	}
 }
+
+func included(l *lab) *machine { return l.ok }
+func excluded(l *lab) *machine { return l.bad }
 
 func TestRootTheToolsHostItself(t *testing.T) {
 	l := newLab(t)
