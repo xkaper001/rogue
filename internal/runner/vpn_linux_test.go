@@ -362,7 +362,9 @@ for _ in range(3): s.sendto(struct.pack("!BBHHHBBH4s4s",69,0,40,1,0,64,6,0,a,b)+
 		}()
 	}
 	time.Sleep(3 * time.Second)
-	sh(t, "kill -9 $(cat $DIR/server.pid); : > $DIR/server.log")
+	// A killed server can leave its device behind, and the next one would answer
+	// through that. A machine that really restarts has none.
+	sh(t, "kill -9 $(cat $DIR/server.pid); for i in $(seq 50); do kill -0 $(cat $DIR/server.pid) 2>/dev/null || break; sleep 0.1; done; ip -n rv-ovpn link del tun0 2>/dev/null || true; : > $DIR/server.log")
 	select {
 	case got := <-scans[vpn.OpenVPN]:
 		if got.err != nil || got.end.Reason != NoVPN || !strings.HasPrefix(got.out, "ovpn\n") || strings.Contains(got.out, "decoy") {
