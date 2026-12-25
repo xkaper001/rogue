@@ -34,7 +34,7 @@ The screens in `internal/ui` talk only to `internal/app`. Their tests type into 
 **Quality**
 
 7. In safety code (`scope/`, `cmdscan/`, `runner/`, `redact/`, approvals), write the test first. Never delete or loosen a test just to make it pass.
-8. Every push is checked automatically: formatting, `go vet`, linting, tests with the race detector, known security holes (`govulncheck`) and leaked secrets. Run the same checks before pushing.
+8. Every push is checked automatically: formatting, `go vet`, linting, tests with the race detector, known security holes (`govulncheck`) and leaked secrets. The Mac jobs run only on `dev` and `main`. Run the same checks before pushing.
 9. Ask before adding a library that is not in the [stack](docs/03-architecture.md) or [licences](docs/14-licences.md). Fix its version, and add its licence to the list.
 
 **Working with the owner**
