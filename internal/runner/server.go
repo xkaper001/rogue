@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -35,9 +36,10 @@ const (
 )
 
 const (
-	maxRunning = 16
-	maxOutput  = 512 << 20
-	gentle     = 3 * time.Second // between asking a tool to stop and making it
+	maxRunning  = 16
+	maxOutput   = 512 << 20
+	unknownRate = 50              // packets a second, if Rogue did not say
+	gentle      = 3 * time.Second // between asking a tool to stop and making it
 )
 
 // toolPath is where tools are looked for, whatever the caller's own PATH says.
@@ -53,6 +55,7 @@ type server struct {
 	limit  int64
 	gate   gate   // nil if it could not start
 	noGate string // why
+	note   string // what the gateway changes on this host
 
 	allowing sync.Mutex // held while the rules change
 	allowed  int64      // the newest list in force
@@ -66,7 +69,7 @@ type server struct {
 // gate is what the runner needs from the gateway.
 type gate interface {
 	Allow(scope.Gateway) error
-	Attach() (*gateway.Namespace, error)
+	Attach(rate int) (*gateway.Namespace, error)
 	Lost() <-chan struct{}
 	Close() error
 }
@@ -117,7 +120,7 @@ func Serve(in io.Reader, out io.Writer) error {
 		if err := s.startNames(g); err != nil {
 			s.noGate = errors.Join(err, g.Close()).Error()
 		} else {
-			s.gate = g
+			s.gate, s.note = g, g.Note()
 		}
 	}
 	return s.serve()
@@ -171,7 +174,7 @@ func (s *server) answer() error {
 		_ = s.fail("", "version", "this runner does not match this version of Rogue")
 		return errors.New("the versions differ")
 	}
-	if err := s.link.send(Message{Type: "hello", Version: Version, Gateway: s.gate != nil, Text: s.noGate}); err != nil {
+	if err := s.link.send(Message{Type: "hello", Version: Version, Gateway: s.gate != nil, Text: s.noGate + s.note}); err != nil {
 		return err
 	}
 	for {
@@ -435,7 +438,7 @@ func (s *server) run(ctx context.Context, id, folder, home string, uid uint32, t
 	var names []byte
 	enter, found := func() error { return nil }, func() []gateway.Found { return nil }
 	if s.gate != nil {
-		ns, err := s.gate.Attach()
+		ns, err := s.gate.Attach(cmp.Or(st.Rate, unknownRate))
 		if err != nil {
 			return end, fmt.Errorf("the gateway could not make a network for %s: %w", tool.Name, err)
 		}

@@ -176,3 +176,27 @@ func TestAddressesOfNamesWaitForAPerson(t *testing.T) {
 		t.Error("the new address may be reached before anyone confirmed it")
 	}
 }
+
+func TestTypedCommandsAreSlowedToo(t *testing.T) {
+	w := guarded(t, "10.0.0.0/24", "app.acme.test")
+	for command, want := range map[string]struct {
+		rate int
+		raw  bool
+	}{
+		"nmap -sS 10.0.0.5":            {50, true},
+		"nmap 10.0.0.0/24":             {300, true},
+		"nmap 10.0.0.5 10.0.0.6":       {100, true},
+		"curl http://app.acme.test/":   {50, false},
+		"curl http://10.0.0.5/ # nmap": {50, false},
+	} {
+		c, err := w.check(ctx, Ask{Actor: action.Operator, Kind: action.Command, Command: command})
+		if err != nil || c.Answer == action.Refuse {
+			t.Errorf("%s: %+v, %v", command, c.Proposal, err)
+			continue
+		}
+		st, err := w.startFor(c, nil)
+		if err != nil || st.Rate != want.rate || st.RawSockets != want.raw {
+			t.Errorf("%s: rate %d, raw %v, %v", command, st.Rate, st.RawSockets, err)
+		}
+	}
+}

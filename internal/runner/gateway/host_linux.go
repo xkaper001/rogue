@@ -3,6 +3,7 @@ package gateway
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/netip"
 	"os"
@@ -102,6 +103,9 @@ func (l hostLink) open(name string, up cable, alone []netip.Addr, v6 bool) error
 			if err := loadHost(l.ns, name, up, alone, *b); err != nil {
 				return err
 			}
+			if err := l.letThrough(name); err != nil {
+				return fmt.Errorf("the host's own firewall: %w", err)
+			}
 			if !on4 {
 				if err := set("ipv4/ip_forward", "1"); err != nil {
 					return err
@@ -152,6 +156,9 @@ func (l hostLink) tidy() error {
 		}
 		c, err := nftables.New(nftables.WithNetNSFd(int(l.ns)))
 		if err != nil {
+			return err
+		}
+		if err := inside(l.ns, func() error { return l.clearThrough(c, live) }); err != nil {
 			return err
 		}
 		tables, err := c.ListTablesOfFamily(nftables.TableFamilyINet)

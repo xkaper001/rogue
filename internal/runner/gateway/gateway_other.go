@@ -26,11 +26,14 @@ func Tidy(string) error { return nil }
 // Name is empty here.
 func (*Gateway) Name() string { return "" }
 
+// Note is empty here.
+func (*Gateway) Note() string { return "" }
+
 // Allow always fails here.
 func (*Gateway) Allow(scope.Gateway) error { return errNoLinux }
 
 // Attach always fails here.
-func (*Gateway) Attach() (*Namespace, error) { return nil, errNoLinux }
+func (*Gateway) Attach(int) (*Namespace, error) { return nil, errNoLinux }
 
 // Lost never happens here.
 func (*Gateway) Lost() <-chan struct{} { return nil }

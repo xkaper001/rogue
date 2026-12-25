@@ -95,7 +95,7 @@ func newLab(t *testing.T) *lab {
 		}
 	})
 	must(t, l.g.Allow(labScope()))
-	l.tool, err = l.g.Attach()
+	l.tool, err = l.g.Attach(0)
 	must(t, err)
 	t.Cleanup(func() { _ = l.tool.Close() })
 	return l

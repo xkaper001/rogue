@@ -160,9 +160,11 @@ func (g *fakeGate) Allow(r scope.Gateway) error {
 	g.allowed = append(g.allowed, r)
 	return nil
 }
-func (g *fakeGate) Attach() (*gateway.Namespace, error) { return nil, errors.New("no network today") }
-func (g *fakeGate) Lost() <-chan struct{}               { return g.lost }
-func (g *fakeGate) Close() error                        { g.closed = true; return nil }
+func (g *fakeGate) Attach(int) (*gateway.Namespace, error) {
+	return nil, errors.New("no network today")
+}
+func (g *fakeGate) Lost() <-chan struct{} { return g.lost }
+func (g *fakeGate) Close() error          { g.closed = true; return nil }
 
 func allowMessage(number int, first string) string {
 	return fmt.Sprintf(`{"type":"allow","allow":{"number":%d,"scope":{"Allow":[{"First":%q,"Last":%q,"Ports":null}],"Block":null,"Alone":null}}}`, number, first, first) + "\n"

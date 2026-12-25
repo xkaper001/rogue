@@ -27,6 +27,7 @@ const (
 	thisComputer = "this computer"
 	atOnce       = 3   // actions running on one tools host
 	allRates     = 300 // packets or requests a second, for the whole workspace
+	targetRate   = 50  // the same, for each target
 	commandLimit = 10 * time.Minute
 )
 
@@ -264,6 +265,9 @@ func (e *Engine) getRunner(ctx context.Context) (Runner, error) {
 		e.setGateway(why)
 	} else if !e.opts.NoGateway {
 		e.setGateway("")
+	}
+	if n, ok := r.(interface{ Note() string }); ok && n.Note() != "" {
+		e.emit(Event{Note: n.Note()})
 	}
 	return r, nil
 }
