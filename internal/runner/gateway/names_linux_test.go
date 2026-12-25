@@ -9,12 +9,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vishvananda/netlink"
+
 	"github.com/xkaper001/rogue/internal/scope"
 )
 
 func TestRootNames(t *testing.T) {
 	l := newLab(t)
 	const user = 1879048999
+	h, err := netlink.NewHandleAt(l.host)
+	must(t, err)
+	defer h.Close()
+	lo, err := h.LinkByName("lo") // a host can always reach its own name server
+	must(t, err, h.LinkSetUp(lo))
 	var u *upstream
 	must(t, inside(l.host, func() error { u = newUpstream(t, "10.0.0.1:53"); return nil }))
 	l.g.resolv = filepath.Join(t.TempDir(), "resolv.conf")
