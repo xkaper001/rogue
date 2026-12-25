@@ -3,8 +3,11 @@
 package scope
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
+	"math/bits"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -305,4 +308,31 @@ func Bounds(s string) (Range, bool) {
 		}
 	}
 	return Range{netip.AddrFrom4(first), netip.AddrFrom4(last)}, true
+}
+
+// Size counts the addresses in a set. A count too large for the type becomes
+// the largest number it holds.
+func Size(a Addrs) uint64 {
+	switch a := a.(type) {
+	case Range:
+		first, last := a.First.As16(), a.Last.As16()
+		hi := binary.BigEndian.Uint64(last[:8]) - binary.BigEndian.Uint64(first[:8])
+		lo, borrow := bits.Sub64(binary.BigEndian.Uint64(last[8:]), binary.BigEndian.Uint64(first[8:]), 0)
+		if hi-borrow == 0 && lo < math.MaxUint64 {
+			return lo + 1
+		}
+	case *Pattern:
+		n := uint64(1)
+		for i := range a.octets {
+			set := uint64(0)
+			for _, in := range a.octets[i] {
+				if in {
+					set++
+				}
+			}
+			n *= set
+		}
+		return n
+	}
+	return math.MaxUint64
 }
