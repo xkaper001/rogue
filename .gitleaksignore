@@ -2,3 +2,10 @@
 # {{cred:...}} placeholder. Each line covers one line of one commit only.
 83c63ba8854a36ad7919c9ffb864d8c59be9659d:internal/cmdscan/cmdscan_test.go:curl-auth-user:407
 83c63ba8854a36ad7919c9ffb864d8c59be9659d:internal/cmdscan/cmdscan_test.go:curl-auth-user:433
+# More made-up passwords and placeholders, in the tests that check Rogue
+# notices and hides them.
+164f46a603cd19a67504915aac3b154d4465c898:internal/cmdscan/cmdscan_test.go:curl-auth-user:488
+164f46a603cd19a67504915aac3b154d4465c898:internal/cmdscan/cmdscan_test.go:curl-auth-user:489
+164f46a603cd19a67504915aac3b154d4465c898:internal/cmdscan/cmdscan_test.go:curl-auth-user:490
+50302e21c6c02d8eafa9c626a196c830c38e6394:internal/engine/engine_test.go:curl-auth-user:462
+50302e21c6c02d8eafa9c626a196c830c38e6394:internal/engine/engine_test.go:curl-auth-user:476

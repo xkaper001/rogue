@@ -13,10 +13,10 @@ States: `proposed`, `waiting_approval`, `queued`, `held`, `running`, `done`, `fa
 - **Typed actions first.** Provide the built-in actions in the [action catalogue](10-action-catalogue.md), which build an argument list from validated fields. Their targets are known, not guessed. Pass arguments as an array locally, and quote each one safely for SSH.
 - **Raw shell second.** Free-form commands are allowed but go through `cmdscan`.
 - Check scope again after any edit, and again immediately before running.
-- An approval covers one exact command on one host. If either changes, ask again. "Always allow" is [narrower than it sounds](02-safety.md#agent).
+- An approval covers one exact command on one host. If either changes, or a name now leads elsewhere, the action is refused with the reason and has to be started again. "Always allow" is [narrower than it sounds](02-safety.md#agent).
 - Several actions can run at once. Limit concurrency per tools host (default 3) and queue the rest.
 - Cancelling must stop the whole process tree, including on the SSH host. Killing only the local `ssh` client is not enough.
-- Commands get no stdin. Default time limit for hand-written commands: 10 minutes, configurable. Built-in actions have [their own](10-action-catalogue.md#fields-time-limits-and-results).
+- Commands get no stdin, and run in an empty folder as another user. A target file named in a command is copied there, so it must be in the current folder and named without a path. Default time limit for hand-written commands: 10 minutes, configurable. Built-in actions have [their own](10-action-catalogue.md#fields-time-limits-and-results).
 - If evidence cannot be saved, mark the action failed and say so clearly. Never drop it silently.
 
 Who is asked before an action runs is defined in [Safety](02-safety.md#who-gets-asked).

@@ -1,0 +1,351 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"net"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/xkaper001/rogue/internal/action"
+	"github.com/xkaper001/rogue/internal/casefile"
+	"github.com/xkaper001/rogue/internal/evidence"
+	"github.com/xkaper001/rogue/internal/runner"
+	"github.com/xkaper001/rogue/internal/scope"
+)
+
+const (
+	thisComputer = "this computer"
+	atOnce       = 3   // actions running on one tools host
+	allRates     = 300 // packets or requests a second, for the whole workspace
+	commandLimit = 10 * time.Minute
+)
+
+// unprotectedSetting is saved once the operator agrees to run tools without the
+// gateway, which does not exist yet.
+const unprotectedSetting = "run_without_gateway"
+
+// Runner starts tools. See package runner.
+type Runner interface {
+	Run(ctx context.Context, id string, st runner.Start, stdout, stderr io.Writer, started func(runner.Tool)) (runner.End, error)
+	Fetch(ctx context.Context, id, stream string, want runner.Sums, w io.Writer) error
+	Delete(id string) error
+	Inventory(ctx context.Context) ([]runner.Tool, error)
+	Gone() <-chan struct{}
+	Close() error
+}
+
+// Options are the parts of the world the engine depends on.
+type Options struct {
+	Resolver  Resolver
+	Launch    func(context.Context) (Runner, error)
+	Events    func(Event) // called for one event at a time. It must not call the engine
+	Now       func() time.Time
+	OS        string
+	ToolsHost func() []netip.Addr
+	Templates string // accepted nuclei templates
+}
+
+// Event tells the screens and the command line what happened.
+type Event struct {
+	Action int64
+	State  casefile.State // set when the state changed
+	Reason string
+	Stream string // set with Text, for output with credentials hidden
+	Text   string
+	Saved  string // set when evidence was saved, such as E-014
+	Note   string // something the operator should know
+}
+
+// Engine is one open workspace.
+type Engine struct {
+	c    *casefile.Case
+	opts Options
+	ctx  context.Context
+	stop context.CancelCauseFunc
+	wg   sync.WaitGroup
+
+	events sync.Mutex
+
+	launch sync.Mutex // held while the runner starts
+	runner Runner
+
+	versions sync.Map // by hash of the program
+
+	mu     sync.Mutex
+	closed bool
+	jobs   map[int64]*job
+	queue  []int64
+}
+
+// job is an action the engine still has to finish.
+type job struct {
+	id       int64
+	ask      Ask
+	command  string // exactly what was shown
+	seen     string // what the operator agreed to, if they were asked
+	approved bool
+	rate     int
+	need     action.Answer // while it waits: Ask or TypeHost
+	names    []string      // what the operator may type to approve it once
+	request  action.Request
+	running  bool
+	cancel   context.CancelCauseFunc
+	done     chan struct{}
+}
+
+var (
+	errClosing    = errors.New("closing Rogue stopped it")
+	errByOperator = errors.New("the operator stopped it")
+	errScope      = errors.New("the scope got smaller")
+)
+
+// Open opens a workspace and finishes what a crash interrupted.
+func Open(ctx context.Context, dir string, opts Options) (*Engine, error) {
+	c, err := casefile.Open(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	if err := errors.Join(evidence.Clean(ctx, c), removeOutput(dir)); err != nil {
+		return nil, errors.Join(err, c.Close())
+	}
+	return newEngine(c, opts), nil
+}
+
+func newEngine(c *casefile.Case, opts Options) *Engine {
+	if opts.Resolver == nil {
+		opts.Resolver = SystemResolver{}
+	}
+	if opts.Launch == nil {
+		opts.Launch = func(ctx context.Context) (Runner, error) { return runner.Launch(ctx) }
+	}
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
+	if opts.OS == "" {
+		opts.OS = runtime.GOOS
+	}
+	if opts.ToolsHost == nil {
+		opts.ToolsHost = ownAddresses
+	}
+	ctx, stop := context.WithCancelCause(context.Background())
+	return &Engine{c: c, opts: opts, ctx: ctx, stop: stop, jobs: map[int64]*job{}}
+}
+
+const outputPrefix = "output-"
+
+// removeOutput clears raw output that was still arriving when Rogue crashed.
+func removeOutput(dir string) error {
+	left, err := filepath.Glob(filepath.Join(dir, ".rogue", outputPrefix+"*"))
+	errs := []error{err}
+	for _, f := range left {
+		errs = append(errs, os.Remove(f))
+	}
+	return errors.Join(errs...)
+}
+
+func ownAddresses() []netip.Addr {
+	var out []netip.Addr
+	all, _ := net.InterfaceAddrs()
+	for _, a := range all {
+		if p, err := netip.ParsePrefix(a.String()); err == nil {
+			out = append(out, p.Addr().Unmap())
+		}
+	}
+	return out
+}
+
+// Case gives read access to the records.
+func (e *Engine) Case() *casefile.Case { return e.c }
+
+func (e *Engine) emit(ev Event) {
+	if e.opts.Events == nil {
+		return
+	}
+	e.events.Lock()
+	defer e.events.Unlock()
+	e.opts.Events(ev)
+}
+
+// Close stops everything that runs, and waits until it has stopped.
+func (e *Engine) Close() error {
+	e.mu.Lock()
+	e.closed = true
+	e.mu.Unlock()
+	e.stop(errClosing)
+	e.wg.Wait()
+	e.mu.Lock()
+	left := slices.Sorted(maps.Keys(e.jobs))
+	e.mu.Unlock()
+	var errs []error
+	for _, id := range left {
+		errs = append(errs, e.finish(id, casefile.StateInterrupted, "Rogue closed before this started"))
+	}
+	e.launch.Lock()
+	defer e.launch.Unlock()
+	if e.runner != nil {
+		errs = append(errs, e.runner.Close())
+		e.runner = nil
+	}
+	return errors.Join(append(errs, e.c.Close())...)
+}
+
+// Working lists the actions that run or wait.
+func (e *Engine) Working() []int64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return slices.Sorted(maps.Keys(e.jobs))
+}
+
+// Wait returns once an action has ended, or needs an answer again.
+func (e *Engine) Wait(ctx context.Context, id int64) (casefile.Action, error) {
+	e.mu.Lock()
+	j := e.jobs[id]
+	e.mu.Unlock()
+	if j != nil {
+		select {
+		case <-j.done:
+		case <-ctx.Done():
+			return casefile.Action{}, ctx.Err()
+		}
+	}
+	return e.c.Action(ctx, id)
+}
+
+// getRunner starts the runner the first time a tool is needed.
+func (e *Engine) getRunner(ctx context.Context) (Runner, error) {
+	e.launch.Lock()
+	defer e.launch.Unlock()
+	if e.runner != nil {
+		select {
+		case <-e.runner.Gone():
+			_ = e.runner.Close()
+			e.runner = nil
+		default:
+			return e.runner, nil
+		}
+	}
+	r, err := e.opts.Launch(ctx)
+	if err != nil {
+		return nil, err
+	}
+	e.runner = r
+	return r, nil
+}
+
+// Inventory lists the tools on the tools host.
+func (e *Engine) Inventory(ctx context.Context) ([]runner.Tool, error) {
+	r, err := e.getRunner(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tools, err := r.Inventory(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range tools {
+		tools[i].Version = e.version(ctx, r, tools[i])
+	}
+	return tools, nil
+}
+
+// Unprotected reports whether the operator allowed running tools without the
+// gateway in this workspace.
+func (e *Engine) Unprotected(ctx context.Context) (bool, error) {
+	v, err := e.c.Setting(ctx, unprotectedSetting)
+	return v == "yes", err
+}
+
+// AllowUnprotected saves that the operator allowed it.
+func (e *Engine) AllowUnprotected(ctx context.Context) error {
+	return e.c.SetSetting(ctx, string(operator), unprotectedSetting, "yes")
+}
+
+// SaveScope adds a scope revision, then stops every running action that the new
+// scope no longer allows. It returns once they have stopped.
+func (e *Engine) SaveScope(ctx context.Context, r casefile.Revision) (number int64, stopped []int64, err error) {
+	if number, err = e.c.SaveScope(ctx, string(operator), r); err != nil {
+		return 0, nil, err
+	}
+	last, err := e.c.LastLookups(ctx)
+	if err != nil {
+		return number, nil, err
+	}
+	now := scope.Context{Entries: r.Entries, Lookups: last, ToolsHost: e.opts.ToolsHost()}
+	_, notNow := r.Terms.Allowed(e.opts.Now())
+	var wait []*job
+	e.mu.Lock()
+	for _, j := range e.jobs {
+		if !j.running {
+			continue // it is checked again before it starts
+		}
+		worse := notNow != nil
+		for _, t := range j.request.Targets {
+			worse = worse || now.Check(t).Verdict > j.request.Verdict
+		}
+		if worse {
+			j.cancel(errScope)
+			wait = append(wait, j)
+		}
+	}
+	e.mu.Unlock()
+	for _, j := range wait {
+		select {
+		case <-j.done:
+			stopped = append(stopped, j.id)
+		case <-ctx.Done():
+			return number, stopped, fmt.Errorf("some actions have not confirmed that they stopped: %w", ctx.Err())
+		}
+	}
+	slices.Sort(stopped)
+	return number, stopped, nil
+}
+
+// Cancel stops an action and returns once it has stopped.
+func (e *Engine) Cancel(ctx context.Context, id int64) error {
+	e.mu.Lock()
+	j := e.jobs[id]
+	if j == nil {
+		e.mu.Unlock()
+		return casefile.ErrWrongState
+	}
+	if j.running {
+		j.cancel(errByOperator)
+		e.mu.Unlock()
+		select {
+		case <-j.done:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	// Marked as running, so that nothing else starts or answers it meanwhile.
+	j.running, j.cancel = true, func(error) {}
+	e.queue = slices.DeleteFunc(e.queue, func(q int64) bool { return q == id })
+	e.mu.Unlock()
+	return e.finish(id, casefile.StateCancelled, errByOperator.Error())
+}
+
+// finish saves the last state of an action and lets the next one start.
+func (e *Engine) finish(id int64, state casefile.State, reason string) error {
+	// Not the caller's context: the result must be saved even while closing.
+	err := e.c.MoveAction(context.Background(), "rogue", id, state, reason)
+	e.mu.Lock()
+	if j := e.jobs[id]; j != nil {
+		delete(e.jobs, id)
+		close(j.done)
+	}
+	e.queue = slices.DeleteFunc(e.queue, func(q int64) bool { return q == id })
+	e.mu.Unlock()
+	e.emit(Event{Action: id, State: state, Reason: reason})
+	e.startNext()
+	return err
+}
