@@ -96,6 +96,7 @@ type job struct {
 	approved bool
 	rate     int
 	need     action.Answer // while it waits: Ask or TypeHost
+	confirm  string        // a warning that needs its own yes
 	names    []string      // what the operator may type to approve it once
 	request  action.Request
 	running  bool

@@ -230,22 +230,31 @@ func (a *app) decide(ctx context.Context, e *engine.Engine, p engine.Proposal) e
 	if !a.terminal {
 		return e.Refuse(ctx, p.ID, "it needs an answer, and there is no terminal to ask in")
 	}
-	if p.Answer == action.Ask {
-		ok, err := a.yes(ctx, "Run it anyway?")
+	var questions []string
+	if p.Answer == action.Ask && (len(p.Reasons) > 0 || p.Confirm == "") {
+		questions = append(questions, "Run it anyway?")
+	}
+	if p.Confirm != "" {
+		questions = append(questions, p.Confirm)
+	}
+	for _, q := range questions {
+		ok, err := a.yes(ctx, q)
 		if err != nil {
 			return errors.Join(err, e.Cancel(context.WithoutCancel(ctx), p.ID))
 		}
 		if !ok {
 			return e.Decline(ctx, p.ID)
 		}
-		return e.Approve(ctx, p.ID, "")
+	}
+	if p.Answer == action.Ask {
+		return e.Approve(ctx, p.ID, "", len(questions) > 0)
 	}
 	names := escape(strings.Join(p.Names, " "))
 	typed, err := a.ask(ctx, fmt.Sprintf("This is outside your scope. To run it once, type %s:", names))
 	if err != nil {
 		return errors.Join(err, e.Cancel(context.WithoutCancel(ctx), p.ID))
 	}
-	if err := e.Approve(ctx, p.ID, typed); errors.Is(err, engine.ErrWrongHost) {
+	if err := e.Approve(ctx, p.ID, typed, p.Confirm != ""); errors.Is(err, engine.ErrWrongHost) {
 		return e.Decline(ctx, p.ID)
 	} else if err != nil {
 		return err

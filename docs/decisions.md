@@ -89,5 +89,7 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 83 | A password typed into a command is replaced by `[hidden]` in everything that is saved | Rogue promises never to write down a credential the operator gave it |
 | 84 | Rogue asks once for each workspace before it runs tools without the gateway, and refuses until then | The gateway comes in phase 4, and the safety doc allows running without it only when the operator said so |
 | 85 | `rogue new --without-gateway` answers the question from row 84 in advance | Scripts have no terminal to ask in. The operator still types it, and it is logged |
+| 86 | Before a command the operator types that may try many passwords, Rogue asks "This may lock accounts. Does the client allow it?" and waits for a yes. A single login does not ask | Locked accounts hurt the client, and are easy to cause by accident |
+| 87 | The Autonomous brief words the choice as "Password guessing: allowed if the agent finds it useful", off by default | It says who decides when to guess, so the operator knows what they are allowing |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

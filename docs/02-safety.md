@@ -41,7 +41,7 @@ These come before features, looks and speed.
 - Hosts that are not approved are refused in every mode.
 - "Always allow" may skip the card only in Assist, for in-scope, non-intrusive built-in actions. It covers one action, on one target, within set field limits, in one workspace and one scope revision, and ends after 24 hours. It is never offered for raw commands.
 - A declined action is recorded by target and kind. Rogue refuses the same kind on that target from the agent, whatever tool it picks, until the operator asks for it.
-- Password guessing and exploitation are always separate choices, off by default.
+- Password guessing and exploitation are always separate choices, off by default. The Autonomous brief words the first one as "Password guessing: allowed if the agent finds it useful".
 
 ### The Autonomous brief
 
@@ -53,6 +53,7 @@ The brief is approved before work starts and saved with the job: goal, scope rev
 - Host not in scope yet: offer to add it as a new scope revision, or approve it once by typing the host name. Log either.
 - Host excluded: refuse and link to the scope editor.
 - Command not fully understood: show what is unclear and ask for confirmation.
+- Command that may try many passwords, such as hydra with a list, an nmap `brute` script or a login inside a loop: ask "This may lock accounts. Does the client allow it?" and wait for a yes, every time, besides any other question. A single login does not ask. When Rogue cannot tell whether it is one or many, it asks.
 
 ## Scope
 

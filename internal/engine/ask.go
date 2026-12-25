@@ -37,6 +37,7 @@ type Proposal struct {
 	Risk      action.Risk
 	Answer    action.Answer
 	Reason    string
+	Confirm   string   // a question that needs its own yes
 	Reasons   []string // everything the scanner noticed
 	Warnings  []string
 	NotTested []netip.Addr
@@ -62,7 +63,7 @@ type checked struct {
 // is asked again.
 func (c checked) seen() string {
 	var b strings.Builder
-	fmt.Fprintln(&b, c.Command, c.request.Verdict, c.Reason, c.request.Effects)
+	fmt.Fprintln(&b, c.Command, c.request.Verdict, c.Reason, c.Confirm, c.request.Effects)
 	for _, t := range c.Targets {
 		fmt.Fprintln(&b, t.Target, t.Verdict, t.Reason, c.request.Resolved[t.Host])
 	}
@@ -168,7 +169,7 @@ func (e *Engine) check(ctx context.Context, ask Ask) (checked, error) {
 		d = action.Decision{Answer: action.Refuse, Reason: "the operator has not allowed tools to run without the network gateway, which is not built yet"}
 	}
 	out.request, out.TimeLimit = r, limit
-	out.Risk, out.Answer, out.Reason = r.Risk(), d.Answer, d.Reason
+	out.Risk, out.Answer, out.Reason, out.Confirm = r.Risk(), d.Answer, d.Reason, d.Confirm
 	return out, nil
 }
 
@@ -308,7 +309,7 @@ func (e *Engine) Propose(ctx context.Context, ask Ask) (Proposal, error) {
 	case casefile.StateQueued, casefile.StateWaiting:
 		e.jobs[c.ID] = &job{
 			id: c.ID, ask: ask, command: c.Command, seen: c.seen(), rate: c.rate,
-			need: c.Answer, names: c.Names, request: c.request, done: make(chan struct{}),
+			need: c.Answer, confirm: c.Confirm, names: c.Names, request: c.request, done: make(chan struct{}),
 		}
 		if state == casefile.StateQueued {
 			e.queue = append(e.queue, c.ID)
@@ -323,9 +324,13 @@ func (e *Engine) Propose(ctx context.Context, ask Ask) (Proposal, error) {
 // ErrWrongHost means the typed name is not the one that needs approving.
 var ErrWrongHost = errors.New("that is not the host this action would reach")
 
+// ErrNotConfirmed means Proposal.Confirm was not answered.
+var ErrNotConfirmed = errors.New("the warning needs its own yes first")
+
 // Approve lets a waiting action run once. For a host outside the scope, typed
-// must be its name.
-func (e *Engine) Approve(ctx context.Context, id int64, typed string) error {
+// must be its name. Confirmed says that the operator answered yes to
+// Proposal.Confirm, if there was one.
+func (e *Engine) Approve(ctx context.Context, id int64, typed string, confirmed bool) error {
 	e.mu.Lock()
 	j := e.jobs[id]
 	if j == nil || j.running || j.approved {
@@ -335,6 +340,10 @@ func (e *Engine) Approve(ctx context.Context, id int64, typed string) error {
 	if j.need == action.TypeHost && !slices.Equal(j.names, strings.Fields(typed)) {
 		e.mu.Unlock()
 		return ErrWrongHost
+	}
+	if j.confirm != "" && !confirmed {
+		e.mu.Unlock()
+		return ErrNotConfirmed
 	}
 	if err := e.c.Answer(ctx, string(operator), id, true, nil); err != nil {
 		e.mu.Unlock()

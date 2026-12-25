@@ -401,8 +401,8 @@ func TestOtherTools(t *testing.T) {
 func TestEffects(t *testing.T) {
 	for cmd, want := range map[string]Effect{
 		"nmap -sV 10.0.0.5":                                 0,
-		"nmap --script brute 10.0.0.5":                      GuessesPasswords,
-		"nmap --script ftp-brute 10.0.0.5":                  GuessesPasswords,
+		"nmap --script brute 10.0.0.5":                      GuessesPasswords | ManyPasswords,
+		"nmap --script ftp-brute 10.0.0.5":                  GuessesPasswords | ManyPasswords,
 		"nmap --script exploit 10.0.0.5":                    Exploits,
 		"curl http://10.0.0.5/":                             0,
 		"curl -u admin:admin http://10.0.0.5/":              GuessesPasswords,
@@ -417,7 +417,8 @@ func TestEffects(t *testing.T) {
 		"sqlmap -u http://10.0.0.5/ --ignore-redirects":     Exploits,
 		"hydra -l a -p b 10.0.0.5 ssh":                      GuessesPasswords,
 		"netexec smb 10.0.0.5 -u a -p b":                    GuessesPasswords,
-		"nuclei -u http://10.0.0.5 -ni -duc -dr":            Exploits,
+		"nuclei -u http://10.0.0.5 -ni -duc -dr":            Exploits | GuessesPasswords | ManyPasswords, // its default logins
+		"nuclei -u http://10.0.0.5 -tags cve -ni -duc -dr":  Exploits,
 		"ffuf -u http://10.0.0.5/ -d a=FUZZ -w x":           Exploits,
 		"wget --post-data a=b --max-redirect=0 10.0.0.5":    Exploits,
 		"ssh root@10.0.0.5":                                 GuessesPasswords,
