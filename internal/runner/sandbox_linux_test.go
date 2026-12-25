@@ -84,9 +84,11 @@ func TestRootSandboxFiles(t *testing.T) {
 		}
 	}
 	// What one action leaves behind is not there for the next.
-	out, _, _, err := run(c, "after", bash(`ls -A /tmp $HOME /run | grep -v :; ls -d /proc/[0-9]* | wc -l`))
-	if n := strings.TrimSpace(out); err != nil || len(n) > 1 || n > "5" {
+	out, _, _, err := run(c, "after", bash(`ls -A /tmp; ls -A $HOME; echo "$(ls -d /proc/[0-9]* | wc -l) processes"; ls /run`))
+	if f := strings.Fields(out); err != nil || len(f) < 2 || f[1] != "processes" || f[0] > "5" || len(f[0]) != 1 {
 		t.Errorf("the next tool sees %q, %v", out, err)
+	} else if rest := strings.Join(f[2:], " "); rest != "names" && rest != "names systemd" { // only its own resolv.conf
+		t.Errorf("the next tool sees %q in /run", rest)
 	}
 	if err := c.Close(); err != nil {
 		t.Error(err)
