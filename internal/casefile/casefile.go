@@ -120,11 +120,13 @@ func Open(ctx context.Context, dir string) (_ *Case, err error) {
 }
 
 // Close closes the database and lets another copy of Rogue open the workspace.
+//
+// Reading or writing afterwards is an error, not a crash: a screen may still be
+// loading when its workspace closes.
 func (c *Case) Close() error {
 	var errs []error
 	if c.db != nil {
 		errs = append(errs, c.db.Close())
-		c.db = nil
 	}
 	if c.lock != nil {
 		errs = append(errs, c.lock.Close()) // this also drops the lock
