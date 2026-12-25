@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -225,7 +226,7 @@ func describe(p []byte, everything bool) string {
 		if !everything && p[9] == unix.IPPROTO_IGMP && dst.IsMulticast() {
 			return ""
 		}
-		return fmt.Sprintf("%s to %s, protocol %d", src, dst, p[9])
+		return fmt.Sprintf("%s to %s, protocol %d", src, dst, p[9]) + tcpDetails(p[9], p[min(int(p[0]&15)*4, len(p)):])
 	case len(p) >= 48 && p[0]>>4 == 6:
 		src, _ := netip.AddrFromSlice(p[8:24])
 		dst, _ := netip.AddrFromSlice(p[24:40])
@@ -239,9 +240,18 @@ func describe(p []byte, everything bool) string {
 		if !everything && (p[6] == unix.IPPROTO_ICMPV6 || p[6] == 0) && (kind >= 130 && kind <= 136 || kind == 143) && (dst.IsMulticast() || p[7] == 255) {
 			return ""
 		}
-		return fmt.Sprintf("%s to %s, protocol %d", src, dst, p[6])
+		return fmt.Sprintf("%s to %s, protocol %d", src, dst, p[6]) + tcpDetails(p[6], p[40:])
 	}
 	return ""
+}
+
+// tcpDetails tells the hand-made packets, which only open a connection and have
+// number 1, from the rest of an earlier connection.
+func tcpDetails(protocol byte, p []byte) string {
+	if protocol != unix.IPPROTO_TCP || len(p) < 14 {
+		return ""
+	}
+	return fmt.Sprintf(", port %d to %d, number %d, flags %#x", binary.BigEndian.Uint16(p), binary.BigEndian.Uint16(p[2:]), binary.BigEndian.Uint32(p[4:]), p[13])
 }
 
 func (m *machine) answers() []string {
