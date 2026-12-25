@@ -68,6 +68,7 @@ type Result struct {
 	Effects     Effect
 	Files       []File
 	Credentials []string // names of the credential placeholders used
+	Programs    []string // what the command starts, apart from harmless local tools
 }
 
 type scanner struct {
@@ -374,6 +375,9 @@ func (s *scanner) call(c *syntax.CallExpr, input bool) {
 			check(s, args)
 		}
 		return
+	}
+	if !slices.Contains(s.Programs, name) {
+		s.Programs = append(s.Programs, name)
 	}
 	check, ok := networkTools[name]
 	if !ok {

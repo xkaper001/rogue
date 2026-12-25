@@ -274,3 +274,35 @@ func (p *Pattern) Within(ranges []Range) bool {
 	})
 	return ok
 }
+
+// Bounds returns the smallest range that holds everything the text names: an
+// address, a range or a pattern, as Addrs.String writes them.
+func Bounds(s string) (Range, bool) {
+	if r, err := ParseCIDR(s); err == nil {
+		return r, true
+	}
+	if a, err := ParseAddr(s); err == nil {
+		return Single(a), true
+	}
+	if first, last, ok := strings.Cut(s, "-"); ok {
+		a, err1 := netip.ParseAddr(first)
+		b, err2 := netip.ParseAddr(last)
+		if err1 == nil && err2 == nil && a.BitLen() == b.BitLen() && !b.Less(a) {
+			return Range{a, b}, true
+		}
+	}
+	p, err := ParsePattern(s)
+	if err != nil {
+		return Range{}, false
+	}
+	var first, last [4]byte
+	for i := range p.octets {
+		first[i] = byte(slices.Index(p.octets[i][:], true))
+		for n, set := range p.octets[i] {
+			if set {
+				last[i] = byte(n)
+			}
+		}
+	}
+	return Range{netip.AddrFrom4(first), netip.AddrFrom4(last)}, true
+}

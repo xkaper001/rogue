@@ -48,6 +48,8 @@ The current state of a service is its newest observation. Older ones stay as his
 | `actions` | job, plan step, actor, kind, exact command or MCP call, tools host, asset, risk, state, scope revision, time limit, tool path, version and hash, started, ended, reason |
 | `action_targets` | action, address or name, scope result |
 | `approvals` | action, exact command, tools host, answer, answered by, answered at |
+| `declines` | target, kind, the name it came from, who, when, and when the operator [asked for it again](02-safety.md#agent) |
+| `always_allowed` | kind, target, fields, field limits, scope revision, who, when, ends at |
 | `blocked_connections` | action, address, port, time |
 | `ai_usage` | job, provider, model, tokens, cost, time |
 

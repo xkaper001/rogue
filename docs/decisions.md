@@ -82,5 +82,6 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 76 | The ends of a range and the tools host's own addresses are not approved when named alone, and "not tested" in a larger scan | The scope check and the gateway now give the same answer |
 | 77 | The database keeps the last known addresses of each name, and which evidence each tool call quoted. "Always allow" and declined actions get their tables in the phases that use them | Excluded names must still be blocked when a lookup fails, and deleting evidence must find every copy |
 | 78 | Phase 1 is judged by its tests alone | It holds only the parts under the app, so there is nothing to run until phase 2 |
+| 79 | A declined action is matched by group: a command typed by hand counts as the same kind as any built-in action its program could do, and a declined name covers its address too | The agent must not get round a "no" by picking another tool or spelling |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

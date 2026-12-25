@@ -475,3 +475,10 @@ func TestBypassesFoundByTryingRealTools(t *testing.T) {
 		{"ffuf -u http://10.0.0.5/FUZZ -w x -e .php,.html", in},
 	})
 }
+
+func TestProgramsAreListed(t *testing.T) {
+	r := Scan("echo x; nmap 10.0.0.5 && curl http://10.0.0.5/ | thing; nmap 10.0.0.6", env(t))
+	if got := strings.Join(r.Programs, " "); got != "nmap curl thing" {
+		t.Errorf("programs: %q", got)
+	}
+}
