@@ -41,7 +41,9 @@ func testSetup(t *testing.T, entries ...string) Setup {
 		ReadFile: func(string) ([]byte, error) { return []byte("admin\nlogin\n"), nil }}
 }
 
-func fieldsFor(k Kind, target string) map[string]string { return map[string]string{Fields(k)[0].Name: target} }
+func fieldsFor(k Kind, target string) map[string]string {
+	return map[string]string{Fields(k)[0].Name: target}
+}
 
 func TestEveryBuiltInActionBuilds(t *testing.T) {
 	for _, k := range Kinds() {
