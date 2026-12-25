@@ -260,13 +260,22 @@ func (r Request) targetDeclines(k Kind, t scope.Target) []Decline {
 }
 
 func (r Request) declined() (Decline, bool) {
+	if all := r.DeclinedBefore(); len(all) > 0 {
+		return all[0], true
+	}
+	return Decline{}, false
+}
+
+// DeclinedBefore lists the declines that cover this request.
+func (r Request) DeclinedBefore() []Decline {
+	var out []Decline
 	for _, d := range r.Declined {
 		sameKind := slices.ContainsFunc(r.kinds(), func(k Kind) bool { return sameKind(k, d.Kind) })
 		if sameKind && slices.ContainsFunc(r.Targets, func(t scope.Target) bool { return d.covers(t, r.Resolved[t.Host]) }) {
-			return d, true
+			out = append(out, d)
 		}
 	}
-	return Decline{}, false
+	return out
 }
 
 // covers reports whether t reaches any part of what was declined.

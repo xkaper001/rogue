@@ -87,5 +87,6 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 81 | Each action gets a made-up user ID without an account, instead of one shared `rogue` user | Two tools cannot touch each other, and nothing a tool starts can hide from being stopped |
 | 82 | Tests that start or stop real programs run only on the machines that check every push | A mistake there could end the programs of the person building Rogue |
 | 83 | A password typed into a command is replaced by `[hidden]` in everything that is saved | Rogue promises never to write down a credential the operator gave it |
+| 84 | Rogue asks once for each workspace before it runs tools without the gateway, and refuses until then | The gateway comes in phase 4, and the safety doc allows running without it only when the operator said so |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.
