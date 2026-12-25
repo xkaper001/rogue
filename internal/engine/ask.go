@@ -17,6 +17,7 @@ import (
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/cmdscan"
 	"github.com/xkaper001/rogue/internal/redact"
+	"github.com/xkaper001/rogue/internal/runner"
 	"github.com/xkaper001/rogue/internal/scope"
 )
 
@@ -64,8 +65,11 @@ type checked struct {
 	leaveOut []string
 	saved    string // the command as it may be written down
 	rate     int
+	raw      bool
 	files    []cmdscan.File
 	endsAt   time.Time
+	enforced bool         // the gateway is expected to hold it to the scope
+	allow    runner.Allow // what the gateway lets pass
 }
 
 // seen describes what an approval covers. When any of it changes, the operator
@@ -88,6 +92,8 @@ const hiddenPassword = "[hidden]"
 // name lookups.
 func (e *Engine) check(ctx context.Context, ask Ask) (checked, error) {
 	var out checked
+	out.enforced, _ = e.Gateway()
+	out.allow.Number = e.nextChange()
 	rev, err := e.c.CurrentScope(ctx)
 	if err != nil {
 		return out, err
@@ -111,13 +117,21 @@ func (e *Engine) check(ctx context.Context, ask Ask) (checked, error) {
 	}
 	sc := scope.Context{Entries: rev.Entries, Lookups: lookups, ToolsHost: e.opts.ToolsHost()}
 
-	r := action.Request{Actor: ask.Actor, Mode: ask.Mode, Kind: ask.Kind, Resolved: map[string][]netip.Addr{}}
+	out.allow.Scope = sc.Gateway()
+
+	r := action.Request{Gateway: out.enforced, Actor: ask.Actor, Mode: ask.Mode, Kind: ask.Kind, Resolved: map[string][]netip.Addr{}}
 	limit := ask.TimeLimit
 	if ask.Kind == action.Command {
-		s := cmdscan.Scan(ask.Command, cmdscan.Env{Scope: sc, ReadFile: e.reader(ask.Folder)})
+		s := cmdscan.Scan(ask.Command, cmdscan.Env{Scope: sc, ReadFile: e.reader(ask.Folder), Gateway: out.enforced})
 		r.Verdict, r.Effects, r.Programs = s.Verdict, s.Effects, s.Programs
 		out.Reasons, out.Warnings, out.NotTested, out.Targets, out.files = s.Reasons, s.Warnings, s.NotTested, s.Targets, s.Files
 		out.Command, out.Passwords = ask.Command, s.Passwords
+		if out.enforced { // without the gateway nothing can slow it
+			out.rate = commandRate(s.Targets)
+		}
+		// Raw scans need the right to write their own packets. The gateway checks
+		// each one, whoever wrote it.
+		out.raw = out.enforced && slices.Contains(s.Programs, "nmap")
 		if out.saved, err = hidePasswords(ask.Command, s.Passwords); err != nil {
 			return out, err
 		}
@@ -154,6 +168,10 @@ func (e *Engine) check(ctx context.Context, ask Ask) (checked, error) {
 		if t.Host != "" {
 			r.Resolved[t.Host] = lookups[t.Host].Addrs
 		}
+		if out.enforced && t.Addrs != nil && slices.ContainsFunc(loopback, t.Addrs.Overlaps) {
+			r.Verdict = scope.Refused
+			out.Reasons = slices.Insert(out.Reasons, 0, fmt.Sprintf("%s means the tool's own private network, not this computer. Use this computer's network address, added to the scope on its own", t.Addrs))
+		}
 		if t.Verdict != scope.InScope && !slices.Contains(out.Names, t.Target.String()) {
 			out.Names = append(out.Names, t.Target.String())
 		}
@@ -177,12 +195,38 @@ func (e *Engine) check(ctx context.Context, ask Ask) (checked, error) {
 	if err != nil {
 		return out, err
 	}
-	if !allowed && d.Answer != action.Refuse && r.Risk() != action.Passive {
-		d = action.Decision{Answer: action.Refuse, Reason: "the operator has not allowed tools to run without the network gateway, which is not built yet"}
+	if !out.enforced && !allowed && d.Answer != action.Refuse && r.Risk() != action.Passive {
+		d = action.Decision{Answer: action.Refuse, Reason: "the network gateway is not running here (" + e.whyNoGateway() + "), and the operator has not allowed tools to run without it"}
 	}
 	out.request, out.TimeLimit = r, limit
 	out.Risk, out.Answer, out.Reason, out.Confirm = r.Risk(), d.Answer, d.Reason, d.Confirm
 	return out, nil
+}
+
+// commandRate is how many packets a second a typed command may send: as many to
+// each target as a built-in scan. One that is unclear counts as one target.
+func commandRate(targets []cmdscan.Reached) int {
+	var count uint64
+	for _, t := range targets {
+		if t.Addrs != nil {
+			count += min(scope.Size(t.Addrs), allRates)
+		} else {
+			count++
+		}
+	}
+	return int(min(max(count, 1)*targetRate, allRates))
+}
+
+// loopback is a computer's own address for itself. Inside the gateway each tool
+// has a private network, so there it never means the tools host.
+var loopback = []scope.Range{
+	{First: netip.MustParseAddr("127.0.0.0"), Last: netip.MustParseAddr("127.255.255.255")},
+	scope.Single(netip.IPv6Loopback()),
+}
+
+func (e *Engine) whyNoGateway() string {
+	_, why := e.Gateway()
+	return why
 }
 
 // answers adds what the operator said earlier.

@@ -157,6 +157,9 @@ func (j *jobs) drawJob(m *Model, x app.Job, w, h int) []string {
 	if t := jobTime(m, x); t != "" {
 		out = append(out, l.fact(w, "Time", span{t + " of at most " + clock(x.Limit), l.plain}))
 	}
+	if len(x.Blocked) > 0 {
+		out = append(out, l.fact(w, "Blocked", span{few(x.Blocked), l.attention}), l.fact(w, "", span{"what did not answer there was not tested", l.dim}))
+	}
 	if len(x.Evidence) > 0 {
 		out = append(out, l.fact(w, "Evidence", span{strings.Join(x.Evidence, ", "), l.plain}))
 	}

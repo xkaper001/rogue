@@ -3,12 +3,17 @@ package runner
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/xkaper001/rogue/internal/runner/gateway"
+	"github.com/xkaper001/rogue/internal/scope"
 )
 
 var ctx = context.Background()
@@ -57,7 +62,7 @@ func idle(t *testing.T, in string, out io.Writer) *server {
 	return &server{link: newLink(strings.NewReader(in), out), root: root, nobody: true, limit: 1000}
 }
 
-const hello = `{"type":"hello","version":1}` + "\n"
+const hello = `{"type":"hello","version":2}` + "\n"
 
 func TestHostileMessagesEndTheConnection(t *testing.T) {
 	for name, text := range map[string]string{
@@ -66,7 +71,7 @@ func TestHostileMessagesEndTheConnection(t *testing.T) {
 		"two objects":     hello + `{"type":"status"}{"type":"status"}` + "\n",
 		"a path as ID":    hello + `{"type":"delete","action":"../../etc"}` + "\n",
 		"no hello":        `{"type":"status"}` + "\n",
-		"another version": `{"type":"hello","version":2}` + "\n",
+		"another version": `{"type":"hello","version":1}` + "\n",
 		"no version":      `{"type":"hello"}` + "\n",
 		"cut off":         hello + `{"type":"sta`,
 		"endless line":    hello + strings.Repeat("a", maxMessage+1<<20),
@@ -138,4 +143,85 @@ func FuzzMessage(f *testing.F) {
 			t.Errorf("left behind: %v", left)
 		}
 	})
+}
+
+// fakeGate stands in for the gateway. It never makes a network, so nothing starts.
+type fakeGate struct {
+	allowed []scope.Gateway
+	lost    chan struct{}
+	fail    error
+	closed  bool
+}
+
+func (g *fakeGate) Allow(r scope.Gateway) error {
+	if g.fail != nil {
+		return g.fail
+	}
+	g.allowed = append(g.allowed, r)
+	return nil
+}
+func (g *fakeGate) Attach(int) (*gateway.Namespace, error) {
+	return nil, errors.New("no network today")
+}
+func (g *fakeGate) Lost() <-chan struct{} { return g.lost }
+func (g *fakeGate) Close() error          { g.closed = true; return nil }
+
+func allowMessage(number int, first string) string {
+	return fmt.Sprintf(`{"type":"allow","allow":{"number":%d,"scope":{"Allow":[{"First":%q,"Last":%q,"Ports":null}],"Block":null,"Alone":null}}}`, number, first, first) + "\n"
+}
+
+func TestNothingStartsWithoutItsNetwork(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "nmap"), []byte("not a program"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	start := `{"type":"start","action":"a","start":{"argv":["nmap"],"time_limit":1000000000,"unprotected":true}}` + "\n"
+	var out bytes.Buffer
+	s := idle(t, hello+start, &out)
+	g := &fakeGate{}
+	s.gate, s.path = g, []string{bin}
+	if err := s.serve(); err != nil {
+		t.Fatal(err)
+	}
+	// Even when the operator allowed running without the gateway: it is there.
+	if got := out.String(); !strings.Contains(got, "no network today") || strings.Contains(got, "started") {
+		t.Error(got)
+	}
+	if !g.closed {
+		t.Error("the gateway stayed open")
+	}
+	// A list that does not load stops the start as well.
+	out.Reset()
+	s = idle(t, hello+strings.Replace(start, `"unprotected":true`, `"allow":{"number":1,"scope":{"Allow":null,"Block":null,"Alone":null}}`, 1), &out)
+	s.gate, s.path = &fakeGate{fail: errors.New("bad list")}, []string{bin}
+	if err := s.serve(); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "bad list") || strings.Contains(got, "no network today") {
+		t.Error(got)
+	}
+}
+
+func TestAnOlderListNeverReplacesANewerOne(t *testing.T) {
+	var out bytes.Buffer
+	s := idle(t, hello+allowMessage(5, "10.0.0.5")+allowMessage(4, "10.0.0.4")+allowMessage(6, "10.0.0.6")+`{"type":"allow"}`+"\n", &out)
+	g := &fakeGate{}
+	s.gate = g
+	if err := s.serve(); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.allowed) != 2 || g.allowed[0].Allow[0].First.String() != "10.0.0.5" || g.allowed[1].Allow[0].First.String() != "10.0.0.6" {
+		t.Errorf("%+v", g.allowed)
+	}
+	if got := out.String(); strings.Count(got, `"type":"allowed"`) != 3 || strings.Count(got, `"code":"refused"`) != 1 {
+		t.Error(got)
+	}
+	// Without a gateway, nobody may think that a list is in force.
+	out.Reset()
+	if err := idle(t, hello+allowMessage(1, "10.0.0.5"), &out).serve(); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, `"code":"gateway"`) {
+		t.Error(got)
+	}
 }

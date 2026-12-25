@@ -105,6 +105,11 @@ func (e *Engine) run(ctx context.Context, j *job) {
 		stopped(err)
 		return
 	}
+	if on, why := r.Gateway(); c.enforced && !on {
+		// It was checked and shown as held to the scope. Nothing runs on less.
+		end(casefile.StateRefused, "the gateway could not start, so nothing ran: "+why)
+		return
+	}
 	hider := redact.NewHider(values)
 	out, err := newCollector(e, j.id, hider)
 	if err != nil {
@@ -131,6 +136,9 @@ func (e *Engine) run(ctx context.Context, j *job) {
 			e.emit(Event{Action: j.id, Note: "the program that ran could not be recorded: " + err.Error()})
 		}
 	}
+	if result.Reason == runner.NoGateway {
+		e.dropRunner(r)
+	}
 	incomplete := err != nil || result.Reason != runner.Exited
 	if errors.Is(err, runner.ErrIncomplete) {
 		// Ask for it once more.
@@ -143,10 +151,12 @@ func (e *Engine) run(ctx context.Context, j *job) {
 		end(casefile.StateFailed, "the output could not be saved as evidence: "+saveErr.Error())
 		return
 	}
-	e.read(context.Background(), j.id, number, c.plan, hider)
+	e.saveBlocked(context.Background(), j.id, result)
+	e.read(context.Background(), j.id, number, c.plan, result, hider)
 	if err == nil {
 		_ = r.Delete(id)
 	}
+	out.remove() // before anyone hears that this has ended
 	switch cause := context.Cause(ctx); {
 	case errors.Is(err, runner.ErrGone):
 		end(casefile.StateInterrupted, "the runner stopped before this finished")
@@ -158,6 +168,8 @@ func (e *Engine) run(ctx context.Context, j *job) {
 		end(casefile.StateFailed, "part of the output is missing. What arrived is saved, marked incomplete")
 	case err != nil:
 		end(casefile.StateFailed, err.Error())
+	case result.Reason == runner.NoGateway:
+		end(casefile.StateFailed, "the gateway stopped working, so this was stopped. What arrived is saved, marked incomplete")
 	case result.Reason == runner.TimedOut:
 		end(casefile.StateFailed, "the time limit was reached. What arrived is saved, marked incomplete")
 	case result.Reason == runner.TooMuch:
@@ -174,7 +186,10 @@ func (e *Engine) run(ctx context.Context, j *job) {
 // startFor makes the message for the runner. The credentials go in as
 // variables, never as part of the command.
 func (e *Engine) startFor(c checked, values map[string]string) (runner.Start, error) {
-	st := runner.Start{Unprotected: true, TimeLimit: c.TimeLimit, EndsAt: c.endsAt, Files: map[string][]byte{}}
+	st := runner.Start{Unprotected: !c.enforced, TimeLimit: c.TimeLimit, Rate: c.rate, EndsAt: c.endsAt, Files: map[string][]byte{}}
+	if c.enforced {
+		st.Allow = &c.allow
+	}
 	for _, f := range c.files {
 		if f.Name != filepath.Base(f.Name) || strings.HasPrefix(f.Name, ".") {
 			return st, fmt.Errorf("copy %s to the folder you are in and name it without a path, because the tool runs as another user", f.Name)
@@ -190,6 +205,7 @@ func (e *Engine) startFor(c checked, values map[string]string) (runner.Start, er
 	if err != nil {
 		return st, err
 	}
+	st.RawSockets = c.raw
 	st.Argv, st.Env = []string{"bash", "--noprofile", "--norc", "-c", script}, env
 	return st, nil
 }

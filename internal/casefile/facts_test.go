@@ -89,3 +89,18 @@ func TestRecordKeepsEverythingOrNothing(t *testing.T) {
 		t.Error("facts were recorded from deleted evidence")
 	}
 }
+
+// A blocked port says nothing, so it does not hide what was seen before.
+func TestNotTestedHidesNothing(t *testing.T) {
+	c := newCase(t)
+	now := time.Now()
+	for i, state := range []PortState{PortOpen, PortNotTested} {
+		at := now.Add(time.Duration(i-10) * time.Minute)
+		if err := c.Record(ctx, saved(t, c, string(state)), Facts{SeenAt: at, Services: []ServiceSeen{{Host: "10.0.0.5", Port: 80, Protocol: "tcp", State: state}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if p, err := c.Ports(ctx); err != nil || len(p) != 1 || p[0].State != PortOpen {
+		t.Errorf("%+v, %v", p, err)
+	}
+}

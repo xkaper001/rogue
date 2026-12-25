@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external             firewall on   Direct
+────────────────────────────────────────────────────────────
+  Jobs                                0 running, 0 waiting
+────────────────────────────────────────────────────────────
+
+  › ✓ Find live hosts on 10.0.0.0/24                    0s
+
+
+
+
+
+
+
+
+
+
+
+  3 can run at once on this computer
+  ✓ Find live hosts on 10.0.0.0/24 is done.
+  ↑↓ choose               ^K search   ? explain   esc back

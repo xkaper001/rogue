@@ -52,8 +52,10 @@ func (f *fakeRunner) Delete(string) error                                       
 func (f *fakeRunner) Inventory(context.Context) ([]runner.Tool, error) {
 	return []runner.Tool{{Name: "nmap", Path: "/usr/bin/nmap", SHA256: strings.Repeat("a", 64)}}, nil
 }
-func (f *fakeRunner) Gone() <-chan struct{} { return make(chan struct{}) }
-func (f *fakeRunner) Close() error          { return nil }
+func (f *fakeRunner) Gone() <-chan struct{}                     { return make(chan struct{}) }
+func (f *fakeRunner) Close() error                              { return nil }
+func (f *fakeRunner) Gateway() (bool, string)                   { return false, "there is none in this test" }
+func (f *fakeRunner) Allow(context.Context, runner.Allow) error { return nil }
 
 type names map[string]string
 
@@ -83,7 +85,7 @@ func (s *shell) rogue(answers []string, args ...string) (stdout, stderr string, 
 	var out, errs bytes.Buffer
 	a := &app{in: bufio.NewReader(strings.NewReader(strings.Join(answers, "\n") + "\n")), out: &out, err: &errs, terminal: answers != nil}
 	a.opts = engine.Options{
-		OS: "linux", Resolver: names{"app.acme.test": "203.0.113.5"},
+		OS: "linux", NoGateway: true, Resolver: names{"app.acme.test": "203.0.113.5"},
 		Launch:    func(context.Context) (engine.Runner, error) { return s.runner, nil },
 		ToolsHost: func() []netip.Addr { return nil },
 	}

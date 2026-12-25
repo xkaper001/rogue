@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -22,6 +23,9 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/xkaper001/rogue/internal/runner/gateway"
+	"github.com/xkaper001/rogue/internal/scope"
 )
 
 // Tool users have no account. systemd's list of user IDs marks this range as
@@ -32,9 +36,10 @@ const (
 )
 
 const (
-	maxRunning = 16
-	maxOutput  = 512 << 20
-	gentle     = 3 * time.Second // between asking a tool to stop and making it
+	maxRunning  = 16
+	maxOutput   = 512 << 20
+	unknownRate = 50              // packets a second, if Rogue did not say
+	gentle      = 3 * time.Second // between asking a tool to stop and making it
 )
 
 // toolPath is where tools are looked for, whatever the caller's own PATH says.
@@ -48,11 +53,25 @@ type server struct {
 	watch  io.Writer // tells the watcher which users to clean up after
 	nobody bool      // tests only: run tools as the current user
 	limit  int64
+	gate   gate   // nil if it could not start
+	noGate string // why
+	note   string // what the gateway changes on this host
+
+	allowing sync.Mutex // held while the rules change
+	allowed  int64      // the newest list in force
 
 	mu      sync.Mutex
 	uid     uint32
 	actions map[string]*running
 	wg      sync.WaitGroup
+}
+
+// gate is what the runner needs from the gateway.
+type gate interface {
+	Allow(scope.Gateway) error
+	Attach(rate int) (*gateway.Namespace, error)
+	Lost() <-chan struct{}
+	Close() error
 }
 
 type running struct {
@@ -92,7 +111,33 @@ func Serve(in io.Reader, out io.Writer) error {
 		return err
 	}
 	s := &server{link: newLink(in, out), root: root, path: toolPath, watch: watch, uid: uid, limit: maxOutput}
+	if g, err := gateway.Open(); err != nil {
+		s.noGate = err.Error()
+	} else {
+		if _, err := fmt.Fprintln(watch, gatewayLine+g.Name()); err != nil {
+			return errors.Join(err, g.Close())
+		}
+		if err := s.startNames(g); err != nil {
+			s.noGate = errors.Join(err, g.Close()).Error()
+		} else {
+			s.gate, s.note = g, g.Note()
+		}
+	}
 	return s.serve()
+}
+
+// startNames starts the name server for tools, as a user of its own.
+func (s *server) startNames(g *gateway.Gateway) error {
+	empty := filepath.Join(s.root, "empty")
+	if err := os.Mkdir(empty, 0o555); err != nil {
+		return err
+	}
+	uid := s.uid
+	s.uid++
+	if _, err := fmt.Fprintln(s.watch, uid); err != nil {
+		return err
+	}
+	return g.StartNames(uid, empty)
 }
 
 func randomUID() (uint32, error) {
@@ -114,6 +159,9 @@ func (s *server) serve() error {
 	}
 	s.mu.Unlock()
 	s.wg.Wait()
+	if s.gate != nil {
+		err = errors.Join(err, s.gate.Close())
+	}
 	return errors.Join(err, os.RemoveAll(s.root))
 }
 
@@ -126,7 +174,7 @@ func (s *server) answer() error {
 		_ = s.fail("", "version", "this runner does not match this version of Rogue")
 		return errors.New("the versions differ")
 	}
-	if err := s.link.send(Message{Type: "hello", Version: Version}); err != nil {
+	if err := s.link.send(Message{Type: "hello", Version: Version, Gateway: s.gate != nil, Text: s.noGate + s.note}); err != nil {
 		return err
 	}
 	for {
@@ -142,6 +190,8 @@ func (s *server) answer() error {
 		switch m.Type {
 		case "start":
 			err = s.start(m.Action, m.Start)
+		case "allow":
+			err = s.allow(m.Allow)
 		case "cancel":
 			err = s.cancel(m.Action)
 		case "status":
@@ -159,6 +209,42 @@ func (s *server) answer() error {
 			return err
 		}
 	}
+}
+
+// allow changes what may pass, also for tools that are running.
+func (s *server) allow(a *Allow) error {
+	if a == nil {
+		return s.fail("", "refused", "there is no list of what may pass")
+	}
+	if err := s.permit(a); err != nil {
+		return s.send("allowed", err)
+	}
+	return s.send("allowed", nil)
+}
+
+// send answers a message that belongs to no action.
+func (s *server) send(kind string, err error) error {
+	m := Message{Type: kind}
+	if err != nil {
+		m.Code, m.Text = "gateway", err.Error()
+	}
+	return s.link.send(m)
+}
+
+func (s *server) permit(a *Allow) error {
+	if s.gate == nil {
+		return errors.New("the gateway is not running: " + s.noGate)
+	}
+	s.allowing.Lock()
+	defer s.allowing.Unlock()
+	if a.Number < s.allowed {
+		return nil // the newer list holds
+	}
+	if err := s.gate.Allow(a.Scope); err != nil {
+		return err
+	}
+	s.allowed = a.Number
+	return nil
 }
 
 func (s *server) fail(action, code, text string) error {
@@ -188,8 +274,13 @@ func (s *server) start(id string, st *Start) error {
 	if err := st.check(); err != nil {
 		return s.fail(id, "refused", err.Error())
 	}
-	if !st.Unprotected {
-		return s.fail(id, "no_gateway", "the gateway is not running, and nobody allowed running without it")
+	if s.gate == nil && !st.Unprotected {
+		return s.fail(id, "no_gateway", "the gateway could not start, and nobody allowed running without it: "+s.noGate)
+	}
+	if s.gate != nil && st.Allow != nil {
+		if err := s.permit(st.Allow); err != nil {
+			return s.fail(id, "gateway", err.Error())
+		}
 	}
 	if !st.EndsAt.IsZero() && !time.Now().Round(0).Before(st.EndsAt) {
 		return s.fail(id, "too_late", "the time allowed for testing is over")
@@ -302,6 +393,26 @@ func (s *server) find(name string) (Tool, error) {
 	return Tool{}, fmt.Errorf("%s is not installed on the tools host", name)
 }
 
+// process is a tool that can be started.
+type process struct {
+	*exec.Cmd
+	begin func() error         // finishes starting it
+	exit  func(wait error) int // -1 if a signal ended it
+	close func()
+}
+
+func plain(cmd *exec.Cmd) *process {
+	return &process{Cmd: cmd, begin: func() error { return nil }, close: func() {}, exit: func(wait error) int {
+		var exit *exec.ExitError
+		if wait == nil {
+			return 0
+		} else if errors.As(wait, &exit) {
+			return exit.ExitCode()
+		}
+		return -1
+	}}
+}
+
 func (s *server) command(path, home string, uid uint32, st *Start) *exec.Cmd {
 	cmd := &exec.Cmd{Path: path, Args: st.Argv, Dir: home, SysProcAttr: &syscall.SysProcAttr{}}
 	cmd.Env = []string{"PATH=" + strings.Join(s.path, ":"), "HOME=" + home, "TMPDIR=" + home, "LANG=C.UTF-8", "TERM=dumb"}
@@ -321,9 +432,37 @@ func (s *server) command(path, home string, uid uint32, st *Start) *exec.Cmd {
 // run starts the tool and waits for it and everything it started.
 func (s *server) run(ctx context.Context, id, folder, home string, uid uint32, tool Tool, st *Start) (*End, error) {
 	end := &End{Exit: -1, Reason: SaveFailed, Output: map[string]Sums{}}
-	cmd := s.command(tool.Path, home, uid, st)
+	cmd := plain(s.command(tool.Path, home, uid, st))
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
+	var names []byte
+	var ns *gateway.Namespace
+	enter, found := func() error { return nil }, func() []gateway.Found { return nil }
+	if s.gate != nil {
+		var err error
+		ns, err = s.gate.Attach(cmp.Or(st.Rate, unknownRate))
+		if err != nil {
+			return end, fmt.Errorf("the gateway could not make a network for %s: %w", tool.Name, err)
+		}
+		defer func() { _ = ns.Close() }()
+		enter, found = ns.Enter, ns.Found
+		names = fmt.Appendf(nil, "nameserver %s\n", ns.NameServer())
+		go func() {
+			select {
+			case <-s.gate.Lost():
+				stop(stopReason(NoGateway))
+			case <-ctx.Done():
+			}
+		}()
+	}
+	if !s.nobody {
+		var err error
+		o := order{Home: home, Stage: filepath.Join(folder, "stage"), UID: uid, Raw: st.RawSockets, Names: names}
+		if cmd, err = sandboxed(cmd.Cmd, o); err != nil {
+			return end, err
+		}
+	}
+	defer cmd.close()
 
 	var streams sync.WaitGroup
 	var readers, writers []*os.File
@@ -357,11 +496,17 @@ func (s *server) run(ctx context.Context, id, folder, home string, uid uint32, t
 		// The limits set on this thread pass to the tool. The thread must stay
 		// until the tool ends, because on Linux the tool is stopped with it.
 		runtime.LockOSThread()
-		if err := limitThread(); err != nil {
+		if err := errors.Join(enter(), limitThread()); err != nil {
 			started <- err
 			return
 		}
 		err := cmd.Start()
+		if err == nil {
+			if err = cmd.begin(); err != nil {
+				_ = cmd.Process.Kill()
+				_ = cmd.Wait()
+			}
+		}
 		started <- err
 		if err == nil {
 			exited <- cmd.Wait()
@@ -401,6 +546,14 @@ func (s *server) run(ctx context.Context, id, folder, home string, uid uint32, t
 	s.killAll(uid, cmd.Process.Pid)
 	streams.Wait()
 	closeAll(readers)
+	end.Found = found()
+	if ns != nil {
+		list, more, err := ns.Blocked()
+		// If the list cannot be read, nobody can say which ports were tested.
+		if len(list) > 0 || more || err != nil {
+			_ = s.link.send(Message{Type: "blocked", Action: id, Blocked: list, More: more || err != nil})
+		}
+	}
 
 	end.Reason = Exited
 	if ctx.Err() != nil {
@@ -411,12 +564,7 @@ func (s *server) run(ctx context.Context, id, folder, home string, uid uint32, t
 			end.Reason = SaveFailed
 		}
 	}
-	var exit *exec.ExitError
-	if waitErr == nil {
-		end.Exit = 0
-	} else if errors.As(waitErr, &exit) {
-		end.Exit = exit.ExitCode()
-	}
+	end.Exit = cmd.exit(waitErr)
 	for name, sum := range sums {
 		if err := saved[name].Sync(); err != nil {
 			end.Reason = SaveFailed

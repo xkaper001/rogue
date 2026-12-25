@@ -16,6 +16,7 @@ import (
 	"github.com/xkaper001/rogue/internal/app"
 	"github.com/xkaper001/rogue/internal/engine"
 	"github.com/xkaper001/rogue/internal/runner"
+	"github.com/xkaper001/rogue/internal/runner/gateway"
 	"github.com/xkaper001/rogue/internal/scope"
 )
 
@@ -29,6 +30,8 @@ type World struct {
 	outputs []output
 	names   map[string]string
 	hold    chan struct{}
+	guarded bool
+	blocked []gateway.Blocked
 	Failing error // what starting the runner answers
 }
 
@@ -43,7 +46,7 @@ func New(t *testing.T) *World {
 	t.Setenv("TZ", "UTC")
 	w := &World{names: map[string]string{}}
 	w.App = &app.App{Options: engine.Options{
-		OS: "linux", Resolver: w, ToolsHost: func() []netip.Addr { return nil },
+		OS: "linux", NoGateway: true, Resolver: w, ToolsHost: func() []netip.Addr { return nil },
 		Launch: func(context.Context) (engine.Runner, error) {
 			if w.Failing != nil {
 				return nil, w.Failing
@@ -59,6 +62,12 @@ func (w *World) Answer(part, text string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.outputs = append(w.outputs, output{part, text})
+}
+
+// Guard gives the world a gateway, which stops every tool at these ports.
+func (w *World) Guard(address, protocol string, first, last uint16) {
+	w.App.Options.NoGateway = false
+	w.guarded, w.blocked = true, []gateway.Blocked{{Address: netip.MustParseAddr(address), Protocol: protocol, First: first, Last: last}}
 }
 
 // Name gives a name an address.
@@ -133,7 +142,7 @@ type fake struct {
 }
 
 func (f fake) Run(ctx context.Context, _ string, st runner.Start, stdout, _ io.Writer, started func(runner.Tool)) (runner.End, error) {
-	end := runner.End{Reason: runner.Exited}
+	end := runner.End{Reason: runner.Exited, Blocked: f.w.blocked}
 	if started == nil {
 		_, _ = io.WriteString(stdout, "version 1\n")
 		return end, nil
@@ -168,8 +177,10 @@ func (fake) Inventory(context.Context) ([]runner.Tool, error) {
 	}
 	return out, nil
 }
-func (f fake) Gone() <-chan struct{} { return f.gone }
-func (fake) Close() error            { return nil }
+func (f fake) Gone() <-chan struct{}                   { return f.gone }
+func (fake) Close() error                              { return nil }
+func (f fake) Gateway() (bool, string)                 { return f.w.guarded, "there is none in this test" }
+func (fake) Allow(context.Context, runner.Allow) error { return nil }
 
 // NmapXML is made-up output of a scan of one host with these open ports.
 func NmapXML(host string, ports ...string) string {

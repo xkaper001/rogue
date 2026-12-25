@@ -57,11 +57,13 @@ type PortSeen struct {
 	FirstEvidence string
 }
 
-// Ports lists every port in its newest state, with its beginning.
+// Ports lists every port in its newest state, with its beginning. "Not tested"
+// says nothing about a port, so anything else counts more.
 func (c *Case) Ports(ctx context.Context) ([]PortSeen, error) {
 	return query(ctx, c, `SELECT a.value, s.port, s.protocol, o.state, o.product, o.version, o.seen_at, e.number, f.seen_at, fe.number
 		FROM services s JOIN assets a ON a.id = s.asset
-		JOIN service_observations o ON o.id = (SELECT id FROM service_observations WHERE service = s.id ORDER BY seen_at DESC, id DESC LIMIT 1)
+		JOIN service_observations o ON o.id = (SELECT id FROM service_observations WHERE service = s.id
+			ORDER BY state = 'not_tested', seen_at DESC, id DESC LIMIT 1)
 		JOIN service_observations f ON f.id = (SELECT id FROM service_observations WHERE service = s.id ORDER BY seen_at, id LIMIT 1)
 		JOIN evidence e ON e.id = o.evidence JOIN evidence fe ON fe.id = f.evidence ORDER BY a.value, s.protocol, s.port`, nil,
 		func(scan func(...any) error, p *PortSeen) error {

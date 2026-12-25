@@ -40,7 +40,7 @@ type Snapshot struct {
 	Jobs       []Job
 	Scope      Scope
 	Known      map[string]bool // every host and name that was seen
-	NoGateway  bool            // tools may run without the gateway
+	NoGateway  bool            // nobody needs to be asked about running without the gateway
 }
 
 // Target is something in the list on the left.
@@ -102,6 +102,7 @@ type Job struct {
 	Limit            time.Duration
 	Evidence         []string
 	Reaches          []string
+	Blocked          []string // what the gateway stopped it from reaching
 }
 
 // Load reads the case.
@@ -113,7 +114,7 @@ func (w *Workspace) Load(ctx context.Context) (*Snapshot, error) {
 	var err error
 	s.Goal, err = c.Setting(ctx, GoalSetting)
 	keep(err)
-	s.NoGateway, err = w.e.Unprotected(ctx)
+	s.NoGateway, err = w.GatewayAllowed(ctx)
 	keep(err)
 	sc, err := w.scopeNow(ctx)
 	keep(err)
@@ -141,6 +142,8 @@ func (w *Workspace) Load(ctx context.Context) (*Snapshot, error) {
 	keep(err)
 	actions, err := c.LastActions(ctx, 200)
 	keep(err)
+	blocked, err := c.BlockedBy(ctx)
+	keep(err)
 	about := map[int64]string{}
 	for _, a := range actions {
 		j := jobView(a)
@@ -151,6 +154,9 @@ func (w *Workspace) Load(ctx context.Context) (*Snapshot, error) {
 			}
 		}
 		slices.Sort(j.Evidence)
+		for _, b := range blocked[a.ID] {
+			j.Blocked = append(j.Blocked, b.String())
+		}
 		s.Jobs = append(s.Jobs, j)
 	}
 	for _, e := range evidence {

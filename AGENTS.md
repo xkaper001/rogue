@@ -2,7 +2,9 @@
 
 ## Where things stand
 
-Phases 1 to 3 of the [build order](docs/08-roadmap.md#build-order) are finished and on `main`: scope, command scanning, case database, evidence and migrations, then the engine, local runner, policy, approvals, credentials, result parsers and a basic command line, then the screens for Direct mode. Nothing on the network enforces the scope yet. **Next is phase 4.**
+Phases 1 to 4 of the [build order](docs/08-roadmap.md#build-order) are finished: scope, command scanning, case database, evidence and migrations, then the engine, local runner, policy, approvals, credentials, result parsers and a basic command line, then the screens for Direct mode, then the gateway and the tool sandbox. The gateway needs Linux. On a Mac nothing on the network enforces the scope. **Next is phase 5.**
+
+The gateway is in `internal/runner/gateway`. Tests whose names start with `TestRoot` build networks and run tools as root. They run only in the automatic checks, never on the owner's computer.
 
 The screens in `internal/ui` talk only to `internal/app`. Their tests type into them with fake tools and compare saved pictures in `internal/ui/testdata`. After a change to a screen, look at the difference before saving it with `go test ./internal/ui -update`.
 

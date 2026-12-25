@@ -31,7 +31,7 @@ These become part of the Rogue program, so they must work with AGPL version 3. A
 | Cobra | 1.10.2 | Apache 2.0 |
 | go-keyring | 0.2.9 | MIT |
 | Go's own x/sys | 0.50.0 | BSD 3-clause |
-| nftables, netlink | 0.3.0, 1.3.1 | Apache 2.0 |
+| nftables, netlink (with its own netns, 0.0.5) | 0.3.0, 1.3.1 | Apache 2.0 |
 
 **Libraries they bring in:** these list 185 more between them. The real number in Rogue will be smaller, because some are only for tests or unused parts.
 

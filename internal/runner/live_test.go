@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/xkaper001/rogue/internal/runner/gateway"
 )
 
 // These tests start and stop real programs. They run only on the throwaway
@@ -30,11 +32,15 @@ func live(t *testing.T, root bool) {
 
 func TestMain(m *testing.M) {
 	// The runner starts its watcher from its own program, which here is this one.
-	if len(os.Args) == 3 && os.Args[1] == "runner" {
+	if len(os.Args) >= 3 && os.Args[1] == "runner" {
 		var err error
 		switch os.Args[2] {
 		case "watch":
 			err = Watch(os.Stdin, os.Stdout)
+		case "names":
+			err = gateway.NamesProcess(os.Args[3], os.Args[4])
+		case "sandbox":
+			err = Sandbox()
 		case "serve":
 			err = Serve(os.Stdin, os.Stdout)
 		}
@@ -257,8 +263,27 @@ func TestRootEachToolIsItsOwnUser(t *testing.T) {
 // user ID still finds it.
 const escape = `python3 -c 'import os,time
 pid = os.fork()
-if pid: print(pid, flush=True); os._exit(0)
+if pid: print(os.getuid(), flush=True); os._exit(0)
 os.setsid(); os.close(1); os.close(2); time.sleep(100)'; `
+
+// userGone waits until a tool's user runs nothing any more. In a sandbox the
+// process IDs are its own, so a tool cannot say which ones to look for.
+func userGone(t *testing.T, user string) {
+	t.Helper()
+	uid, err := strconv.ParseUint(user, 10, 32)
+	if err != nil || !toolUser(uint32(uid)) {
+		t.Errorf("no user of a tool: %q", user)
+		return
+	}
+	var left []int
+	for range 200 {
+		if left, err = userProcesses(uint32(uid)); err == nil && len(left) == 0 {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Errorf("still running: %v, %v", left, err)
+}
 
 func TestRootNothingEscapes(t *testing.T) {
 	c, _ := asRoot(t)
@@ -266,8 +291,7 @@ func TestRootNothingEscapes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%+v, %v", end, err)
 	}
-	pid, _ := strconv.Atoi(strings.TrimSpace(out))
-	gone(t, pid)
+	userGone(t, strings.TrimSpace(out))
 
 	cancelled, cancel := context.WithCancel(ctx)
 	line, wait := firstLine(c, cancelled, "cancelled", bash(escape+`sleep 100`))
@@ -275,8 +299,7 @@ func TestRootNothingEscapes(t *testing.T) {
 	if end, err := wait(); err != nil || end.Reason != Cancelled {
 		t.Errorf("%+v, %v", end, err)
 	}
-	pid, _ = strconv.Atoi(line)
-	gone(t, pid)
+	userGone(t, line)
 	if err := c.Close(); err != nil {
 		t.Error(err)
 	}
@@ -285,18 +308,16 @@ func TestRootNothingEscapes(t *testing.T) {
 func TestRootToolsEndWithTheRunner(t *testing.T) {
 	c, cmd := asRoot(t)
 	line, _ := firstLine(c, ctx, "x", bash(escape+`sleep 100`))
-	pid, _ := strconv.Atoi(line)
 	if err := cmd.Process.Kill(); err != nil {
 		t.Fatal(err)
 	}
 	_ = cmd.Wait()
-	gone(t, pid) // the watcher did this
+	userGone(t, line) // the watcher did this
 
 	c, _ = asRoot(t)
 	line, _ = firstLine(c, ctx, "x", bash(escape+`sleep 100`))
-	pid, _ = strconv.Atoi(line)
 	if err := c.Close(); err != nil { // as when Rogue closes
 		t.Error(err)
 	}
-	gone(t, pid)
+	userGone(t, line)
 }

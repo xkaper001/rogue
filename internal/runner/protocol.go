@@ -14,10 +14,13 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/xkaper001/rogue/internal/runner/gateway"
+	"github.com/xkaper001/rogue/internal/scope"
 )
 
 // Version is the version of the messages. Both sides must match.
-const Version = 1
+const Version = 2
 
 const (
 	maxMessage = 8 << 20
@@ -33,6 +36,8 @@ type Message struct {
 	Version int  `json:"version,omitempty"`
 	Gateway bool `json:"gateway,omitempty"`
 
+	Allow *Allow `json:"allow,omitempty"`
+
 	Start *Start     `json:"start,omitempty"`
 	Tool  *Tool      `json:"tool,omitempty"`  // started
 	Tools []Tool     `json:"tools,omitempty"` // inventory
@@ -43,10 +48,21 @@ type Message struct {
 	Position int64  `json:"position,omitempty"`
 	Data     []byte `json:"data,omitempty"`
 
+	// blocked
+	Blocked []gateway.Blocked `json:"blocked,omitempty"`
+	More    bool              `json:"more,omitempty"` // than fits in the list
+
 	End *End `json:"end,omitempty"`
 
 	Code string `json:"code,omitempty"` // error
 	Text string `json:"text,omitempty"`
+}
+
+// Allow says what may pass the gateway, for everything in the workspace.
+type Allow struct {
+	// Number grows with every change. An older list never replaces a newer one.
+	Number int64         `json:"number"`
+	Scope  scope.Gateway `json:"scope"`
 }
 
 // Start asks the runner to run one action.
@@ -56,10 +72,14 @@ type Start struct {
 	Env   map[string]string `json:"env,omitempty"`
 	// Unprotected must be set to run without the gateway. Rogue sets it only
 	// when the operator allowed that.
-	Unprotected bool          `json:"unprotected"`
-	RawSockets  bool          `json:"raw_sockets,omitempty"` // Linux only
-	TimeLimit   time.Duration `json:"time_limit"`
-	EndsAt      time.Time     `json:"ends_at,omitzero"` // whichever comes first wins
+	Unprotected bool   `json:"unprotected"`
+	Allow       *Allow `json:"allow,omitempty"` // loaded before the tool starts
+	// Rate is how many packets a second the tool may send. Packets of a
+	// connection that is already open count for a tenth.
+	Rate       int           `json:"rate,omitempty"`
+	RawSockets bool          `json:"raw_sockets,omitempty"` // Linux only
+	TimeLimit  time.Duration `json:"time_limit"`
+	EndsAt     time.Time     `json:"ends_at,omitzero"` // whichever comes first wins
 }
 
 // Tool is a program on the tools host.
@@ -83,6 +103,7 @@ const (
 	Cancelled  = "cancelled"
 	TooMuch    = "too_much_output"
 	SaveFailed = "disk"
+	NoGateway  = "gateway" // it stopped working
 )
 
 // End says how an action ended.
@@ -90,6 +111,12 @@ type End struct {
 	Reason string          `json:"reason"`
 	Exit   int             `json:"exit"` // -1 if a signal ended it
 	Output map[string]Sums `json:"output"`
+	// Found holds the addresses that the names a tool looked up led to.
+	Found []gateway.Found `json:"found,omitempty"`
+
+	// What the gateway stopped comes in messages of its own, before this one.
+	Blocked     []gateway.Blocked `json:"-"`
+	MoreBlocked bool              `json:"-"`
 }
 
 // Sums lets Rogue check that it has all of a stream.
@@ -113,6 +140,8 @@ var (
 )
 
 // check refuses anything malformed before the runner acts on it.
+const maxRate = 300 // the most a whole workspace may send
+
 func (s *Start) check() error {
 	switch {
 	case s == nil || len(s.Argv) == 0 || len(s.Argv) > 10000:
@@ -121,6 +150,8 @@ func (s *Start) check() error {
 		return errors.New("name the program without a path")
 	case s.TimeLimit <= 0 || s.TimeLimit > maxLength:
 		return errors.New("the time limit is missing or too long")
+	case s.Rate < 0 || s.Rate > maxRate:
+		return errors.New("the traffic limit makes no sense")
 	case len(s.Files) > 16 || len(s.Env) > 64:
 		return errors.New("there are too many files or variables")
 	}

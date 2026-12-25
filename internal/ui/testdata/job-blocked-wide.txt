@@ -1,0 +1,45 @@
+  💀 ROGUE  acme-external                                                                                               ● this computer   firewall on   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Jobs                                                                                                                                    0 running, 0 waiting
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                                               │
+  › ✓ Find live hosts on 10.0.0.0/24                                       0s  │  Find live hosts on 10.0.0.0/24
+                                                                               │  nmap -n --privileged --max-rate 300 -sn --exclude 10.0.0.10 -oX -
+                                                                               │  10.0.0.0/24
+                                                                               │
+                                                                               │  Started by    you
+                                                                               │  State         done
+                                                                               │  Reaches       10.0.0.0/24 in scope
+                                                                               │  Time          0s of at most 10m 00s
+                                                                               │  Blocked       10.0.0.10 ports 1-1000/tcp
+                                                                               │                what did not answer there was not tested
+                                                                               │  Evidence      E-001
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+  3 can run at once on this computer                                           │
+  ✓ Find live hosts on 10.0.0.0/24 is done.
+  ↑↓ choose   enter evidence   r run again                                                                                    ^K search   ? explain   esc back

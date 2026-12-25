@@ -23,10 +23,17 @@ import (
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/engine"
 	"github.com/xkaper001/rogue/internal/runner"
+	"github.com/xkaper001/rogue/internal/runner/gateway"
 	"github.com/xkaper001/rogue/internal/ui"
 )
 
-const notEnforced = "NOT ENFORCED: Rogue checks each command, but nothing on the network stops a tool that goes elsewhere."
+// enforcement says what holds tools to the scope.
+func enforcement(on bool, why string) string {
+	if on {
+		return "The network gateway holds every tool to your scope."
+	}
+	return "NOT ENFORCED: Rogue checks each command, but nothing on the network stops a tool that goes elsewhere. The gateway is not running: " + why + "."
+}
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
@@ -98,11 +105,15 @@ func (a *app) command() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error { return a.inventory(cmd.Context()) }}
 	version := &cobra.Command{Use: "version", Short: "Show the version", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error { return a.version() }}
-	// Rogue starts these two itself, as root.
+	// Rogue starts these itself, as root.
 	run := &cobra.Command{Use: "runner", Hidden: true, Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error { return runner.Serve(os.Stdin, os.Stdout) }}
 	run.AddCommand(&cobra.Command{Use: "watch", Hidden: true, Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error { return runner.Watch(os.Stdin, os.Stdout) }})
+		RunE: func(*cobra.Command, []string) error { return runner.Watch(os.Stdin, os.Stdout) }},
+		&cobra.Command{Use: "sandbox", Hidden: true, Args: cobra.NoArgs,
+			RunE: func(*cobra.Command, []string) error { return runner.Sandbox() }},
+		&cobra.Command{Use: "names", Hidden: true, Args: cobra.ExactArgs(2),
+			RunE: func(_ *cobra.Command, args []string) error { return gateway.NamesProcess(args[0], args[1]) }})
 	root.AddCommand(a.newCommand(), open, a.runCommand(), imports, inventory, version, run)
 	return root
 }
