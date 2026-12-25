@@ -9,8 +9,8 @@
   Case           ╭────────────────────────────────────────────────────────────────╮
    Findings      │  Run tools in this workspace without the gateway?              │
    Evidence      │  The gateway that blocks everything outside your scope is not  │
-   Scope         │  built yet. Until then Rogue only checks commands before they  │
-   Jobs          │  run, and it can misread one.                                  │
+   Scope         │  running: it needs Linux. Without it Rogue only checks         │
+   Jobs          │  commands before they run, and it can misread one.             │
                  │                                                                │
                  │   No     Yes, run them                                         │
                  │                                                                │

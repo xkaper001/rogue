@@ -99,3 +99,5 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 93 | A command that does not fit in the window scrolls, and Enter shows the rest of it before it can run | In a small window a warning could otherwise stay out of sight |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.
+| 94 | With the gateway on, "This is always blocked, for you and for the agent." appears for excluded addresses. For a single excluded name or page the screens keep saying that Rogue refuses commands it sees | The gateway sees addresses. Names and pages on a shared address are only checked before a run |
+| 95 | A blocked port becomes "not tested" only if it never answered. "Not tested" does not replace an older result | An answer proves that something reached the port, and "not tested" says nothing about it |
