@@ -113,6 +113,9 @@ func Open(ctx context.Context, dir string) (_ *Case, err error) {
 	if err = migrate(ctx, c.db, migrations, c.internal("backups")); err != nil {
 		return nil, err
 	}
+	if err = c.interrupt(ctx); err != nil {
+		return nil, err
+	}
 	return c, nil
 }
 
