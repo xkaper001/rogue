@@ -1,0 +1,334 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"net"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/xkaper001/rogue/internal/action"
+	"github.com/xkaper001/rogue/internal/casefile"
+	"github.com/xkaper001/rogue/internal/engine"
+	"github.com/xkaper001/rogue/internal/redact"
+	"github.com/xkaper001/rogue/internal/scope"
+)
+
+// OwnCommand is the kind of an action the operator writes.
+const OwnCommand = string(action.Command)
+
+// Action is something that can be run on the selection.
+type Action struct {
+	Kind, Title, Help string
+	Risk              string
+	Unavailable       string // why it cannot run here
+	Fields            map[string]string
+}
+
+var actionHelp = map[action.Kind]string{
+	action.FindHosts: "Finds which addresses answer", action.DNSLookup: "Finds the addresses behind a name",
+	action.ServiceScan: "Finds common open ports and what runs on them", action.FullPortScan: "Checks all 65,535 TCP ports. This takes long",
+	action.UDPScan: "Checks the most common UDP ports", action.WebFingerprint: "Finds what a website is built with",
+	action.PageCheck: "Fetches one page, without following redirects", action.ContentDiscovery: "Finds pages and folders that aren't linked",
+	action.KnownIssues: "Tests for known weaknesses",
+}
+
+// Actions lists what fits a target and, if port is not 0, a port of it.
+func (w *Workspace) Actions(ctx context.Context, target Target, port Port) ([]Action, error) {
+	missing, err := w.e.Missing(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var kinds []action.Kind
+	web := []action.Kind{action.WebFingerprint, action.PageCheck, action.ContentDiscovery, action.KnownIssues}
+	switch {
+	case target.State == Excluded:
+		return nil, errors.New("this is excluded, so nothing may touch it")
+	case port.Number != 0 && port.Protocol == "tcp" && port.Web() != "":
+		kinds = append(web, action.ServiceScan)
+	case port.Number != 0:
+		kinds = []action.Kind{action.ServiceScan}
+	case target.Kind == RangeTarget:
+		kinds = []action.Kind{action.FindHosts, action.ServiceScan}
+	case target.Kind == NameTarget && target.Whole:
+		kinds = append([]action.Kind{action.DNSLookup, action.ServiceScan, action.FullPortScan}, web...)
+	case target.Kind == NameTarget:
+		kinds = append([]action.Kind{action.DNSLookup}, web...)
+	default:
+		kinds = []action.Kind{action.ServiceScan, action.FullPortScan, action.UDPScan, action.PageCheck}
+	}
+	var out []Action
+	for _, k := range kinds {
+		value := target.Name
+		if slices.Contains(web, k) {
+			if value = target.URL; value == "" || port.Number != 0 {
+				value = address(target.Name, port)
+			}
+		}
+		out = append(out, Action{
+			Kind: string(k), Title: k.Title(), Help: actionHelp[k], Risk: string(action.Active), Unavailable: missing[k],
+			Fields: map[string]string{action.Fields(k)[0].Name: value},
+		})
+	}
+	return append(out, Action{Kind: OwnCommand, Title: "Write my own command", Help: "Rogue checks what it reaches before it runs"}), nil
+}
+
+// address is the web address of a port.
+func address(host string, p Port) string {
+	scheme := p.Web()
+	switch {
+	case p.Number == 0, scheme == "http" && p.Number == 80, scheme == "https" && p.Number == 443:
+		if strings.Contains(host, ":") {
+			host = "[" + host + "]"
+		}
+	default:
+		host = net.JoinHostPort(host, strconv.Itoa(p.Number))
+	}
+	if scheme == "" {
+		scheme = "http"
+	}
+	return scheme + "://" + host + "/"
+}
+
+// Reach is something an action would contact.
+type Reach struct {
+	Name, Verdict, Reason string
+	InScope               bool
+}
+
+// What has to happen before an action runs.
+const (
+	RunNow   = string(action.Run)
+	AskFirst = string(action.Ask)
+	TypeHost = string(action.TypeHost)
+	Refused  = string(action.Refuse)
+)
+
+// Check is everything the operator sees before an action runs.
+type Check struct {
+	Command   string
+	Answer    string // one of the values above
+	Reason    string
+	Confirm   string // a question that needs its own yes
+	Reasons   []string
+	Warnings  []string
+	Reaches   []Reach
+	NotTested int
+	Names     []string // what to type for TypeHost
+	Estimate  time.Duration
+	Limit     time.Duration
+	Passwords int // written out in the command
+
+	ask       engine.Ask
+	passwords []string
+}
+
+func checkOf(ask engine.Ask, p engine.Proposal) Check {
+	c := Check{
+		Command: p.Command, Answer: string(p.Answer), Reason: p.Reason, Confirm: p.Confirm, Reasons: slices.Compact(slices.Clone(p.Reasons)),
+		Warnings: slices.Compact(slices.Clone(p.Warnings)), NotTested: len(p.NotTested), Names: p.Names, Estimate: p.Estimate, Limit: p.TimeLimit,
+		Passwords: len(p.Passwords), ask: ask, passwords: p.Passwords,
+	}
+	for _, t := range p.Targets {
+		c.Reaches = append(c.Reaches, Reach{t.Target.String(), t.Verdict.String(), t.Reason, t.Verdict == scope.InScope})
+	}
+	return c
+}
+
+// same reports whether the operator has already seen everything in o.
+func (c Check) same(o Check) bool {
+	return c.Command == o.Command && c.Answer == o.Answer && c.Reason == o.Reason && c.Confirm == o.Confirm &&
+		slices.Equal(c.Reasons, o.Reasons) && slices.Equal(c.Reaches, o.Reaches) && slices.Equal(c.Names, o.Names)
+}
+
+func askFor(kind string, fields map[string]string, command string) (engine.Ask, error) {
+	ask := engine.Ask{Actor: action.Operator, Mode: action.Direct, Kind: action.Kind(kind), Fields: fields}
+	if kind != OwnCommand {
+		return ask, nil
+	}
+	if strings.TrimSpace(command) == "" {
+		return ask, errors.New("type a command first")
+	}
+	var err error
+	ask.Command, ask.Fields = command, nil
+	ask.Folder, err = os.Getwd()
+	return ask, err
+}
+
+// Check says what an action would do. It starts nothing.
+func (w *Workspace) Check(ctx context.Context, kind string, fields map[string]string, command string) (Check, error) {
+	ask, err := askFor(kind, fields, command)
+	if err != nil {
+		return Check{}, err
+	}
+	p, err := w.e.Preview(ctx, ask)
+	return checkOf(ask, p), err
+}
+
+// Changed means that what an action would do is no longer what was shown.
+type Changed struct{ Now Check }
+
+func (*Changed) Error() string { return "something changed since this was shown. Look at it again" }
+
+// Start runs what was shown. Typed is the host name for TypeHost, and agreed
+// says that every question was answered with yes.
+func (w *Workspace) Start(ctx context.Context, shown Check, typed string, agreed bool) error {
+	if shown.Answer == Refused {
+		return errors.New(shown.Reason)
+	}
+	if shown.Answer != RunNow && (shown.Answer != TypeHost || shown.Confirm != "") && !agreed {
+		return errors.New("this needs a yes first")
+	}
+	if shown.Answer == TypeHost && !slices.Equal(shown.Names, strings.Fields(typed)) {
+		return engine.ErrWrongHost
+	}
+	ask := shown.ask
+	ask.Agree = func(p engine.Proposal) error {
+		if now := checkOf(shown.ask, p); !shown.same(now) {
+			return &Changed{now}
+		}
+		return nil
+	}
+	p, err := w.e.Propose(ctx, ask)
+	if err != nil || p.Answer == action.Run {
+		return err
+	}
+	return w.e.Approve(ctx, p.ID, typed, agreed)
+}
+
+// GatewayAllowed reports whether the operator agreed to run tools in this
+// workspace although the gateway is not built yet.
+func (w *Workspace) GatewayAllowed(ctx context.Context) (bool, error) { return w.e.Unprotected(ctx) }
+
+// AllowWithoutGateway saves that agreement.
+func (w *Workspace) AllowWithoutGateway(ctx context.Context) error { return w.e.AllowUnprotected(ctx) }
+
+// Ready reports whether tools can start without asking for a password.
+func (w *Workspace) Ready() bool { return w.e.Ready() }
+
+// Prepare starts the part that runs tools. Call it only while the terminal is
+// free, because sudo may ask for a password there.
+func (w *Workspace) Prepare(ctx context.Context) error {
+	w.terminal.Store(true)
+	defer w.terminal.Store(false)
+	return w.e.Prepare(ctx)
+}
+
+// KeepPassword moves the first password in a command to the keychain, and
+// returns the command with a placeholder in its place.
+func (w *Workspace) KeepPassword(ctx context.Context, c Check, name string) (command string, err error) {
+	for _, p := range c.passwords {
+		if !strings.Contains(c.Command, p) {
+			continue
+		}
+		if err := w.e.AddKeychainCredential(ctx, name, p); err != nil {
+			return "", err
+		}
+		return strings.ReplaceAll(c.Command, p, redact.Placeholder(name)), nil
+	}
+	return c.Command, nil
+}
+
+// Imported says what a file holds.
+type Imported struct {
+	Format   string
+	Evidence string // empty if it is not imported yet
+	Before   bool   // the same file is already here
+	Scanned  time.Time
+	Hosts    int
+	Open     int
+	New      int      // open ports that were not known
+	Review   []string // hosts outside the scope
+	Excluded []string // kept in the original only
+	Pages    int
+	Leads    int
+}
+
+// LookAt reads a file without importing it.
+func (w *Workspace) LookAt(ctx context.Context, file string) (Imported, error) {
+	dir, err := path(file)
+	if err != nil {
+		return Imported{}, err
+	}
+	got, err := w.e.LookAt(ctx, dir)
+	if err != nil {
+		return Imported{}, err
+	}
+	return w.describe(ctx, got)
+}
+
+// Import adds a file to the case.
+func (w *Workspace) Import(ctx context.Context, file string) (Imported, error) {
+	dir, err := path(file)
+	if err != nil {
+		return Imported{}, err
+	}
+	got, err := w.e.Import(ctx, dir)
+	if err != nil {
+		return Imported{}, err
+	}
+	return Imported{Format: string(got.Format), Evidence: got.Evidence, Before: got.Before}, nil
+}
+
+// path understands what terminals paste when a file is dropped on them.
+func path(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if len(s) > 1 && (s[0] == '\'' || s[0] == '"') && s[len(s)-1] == s[0] {
+		s = s[1 : len(s)-1]
+	} else {
+		s = strings.ReplaceAll(s, `\ `, " ")
+	}
+	if s == "" {
+		return "", errors.New("type the name of a file")
+	}
+	if rest, ok := strings.CutPrefix(s, "~/"); ok {
+		dir, err := os.UserHomeDir()
+		return dir + "/" + rest, err
+	}
+	return s, nil
+}
+
+func (w *Workspace) describe(ctx context.Context, got engine.Imported) (Imported, error) {
+	out := Imported{Format: string(got.Format), Evidence: got.Evidence, Before: got.Before, Scanned: got.Facts.SeenAt, Excluded: got.Excluded,
+		Pages: len(got.Facts.Pages), Leads: len(got.Facts.Leads)}
+	known, err := w.e.Case().Ports(ctx)
+	if err != nil {
+		return out, err
+	}
+	sc, err := w.scopeNow(ctx)
+	if err != nil {
+		return out, err
+	}
+	open := map[string]bool{}
+	for _, p := range known {
+		if p.State == casefile.PortOpen {
+			open[p.Host+" "+strconv.Itoa(p.Port)+p.Protocol] = true
+		}
+	}
+	hosts := map[string]bool{}
+	for _, a := range got.Facts.Assets {
+		if a.Kind == casefile.HostAsset {
+			hosts[a.Value] = true
+		}
+	}
+	for _, s := range got.Facts.Services {
+		hosts[s.Host] = true
+		if s.State == casefile.PortOpen {
+			out.Open++
+			if !open[s.Host+" "+strconv.Itoa(s.Port)+s.Protocol] {
+				out.New++
+			}
+		}
+	}
+	for h := range hosts {
+		if stateOf(sc, h) != InScope {
+			out.Review = append(out.Review, h)
+		}
+	}
+	slices.Sort(out.Review)
+	out.Hosts = len(hosts)
+	return out, nil
+}

@@ -10,8 +10,6 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
-	"regexp"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -20,6 +18,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/sys/unix"
 
+	link "github.com/xkaper001/rogue/internal/app"
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/engine"
 	"github.com/xkaper001/rogue/internal/runner"
@@ -36,7 +35,7 @@ func main() {
 	}
 	a.opts.Launch = a.launch
 	if err := a.command().ExecuteContext(ctx); err != nil {
-		fmt.Fprintln(os.Stderr, "rogue: "+escape(err.Error()))
+		fmt.Fprintln(os.Stderr, "rogue: "+link.Escape(err.Error()))
 		stop()
 		os.Exit(1)
 	}
@@ -128,25 +127,10 @@ func (a *app) yes(ctx context.Context, question string) (bool, error) {
 	return strings.EqualFold(s, "y") || strings.EqualFold(s, "yes"), err
 }
 
-var goodName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
-
-// folder finds a workspace by its name, or by a path with a slash in it.
-func folder(name string) (string, error) {
-	if strings.ContainsRune(name, filepath.Separator) {
-		return filepath.Abs(name)
-	}
-	if !goodName.MatchString(name) {
-		return "", errors.New("a workspace name has only letters, digits, dots, - and _")
-	}
-	if dir := os.Getenv("ROGUE_WORKSPACES"); dir != "" {
-		return filepath.Abs(filepath.Join(dir, name))
-	}
-	home, err := os.UserHomeDir()
-	return filepath.Join(home, "Rogue", "Workspaces", name), err
-}
+func (a *app) link() *link.App { return &link.App{Options: a.opts} }
 
 func (a *app) open(ctx context.Context, name string, events func(engine.Event)) (*engine.Engine, error) {
-	dir, err := folder(name)
+	dir, err := link.Folder(name)
 	if err != nil {
 		return nil, err
 	}
@@ -161,13 +145,11 @@ func (a *app) open(ctx context.Context, name string, events func(engine.Event)) 
 
 // launch starts the runner, after saying why it needs sudo.
 func (a *app) launch(ctx context.Context) (engine.Runner, error) {
-	if runner.WithoutPassword(ctx) {
-		a.say("Note: sudo needs no password here, so any program you start can take over this computer.")
-	} else if !a.terminal {
+	free := runner.WithoutPassword(ctx)
+	if !free && !a.terminal {
 		return nil, errors.New("sudo needs your password to start the runner, so run this in a terminal")
-	} else {
-		a.say("Each tool runs as its own user, so that it cannot read your files. Starting it that way needs sudo.")
 	}
+	link.PrepareLaunch(func(s string) { a.say("%s", s) }, free)
 	return runner.Launch(ctx)
 }
 

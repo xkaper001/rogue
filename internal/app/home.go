@@ -1,0 +1,248 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/xkaper001/rogue/internal/casefile"
+	"github.com/xkaper001/rogue/internal/engine"
+)
+
+// App is Rogue before a workspace is open.
+type App struct {
+	Options engine.Options
+	files   sync.Mutex // held while a file in the home folder changes
+}
+
+const (
+	privateDir  = 0o700
+	privateFile = 0o600
+)
+
+// home is the folder for files that belong to no workspace.
+func home() (string, error) {
+	if dir := os.Getenv("ROGUE_HOME"); dir != "" {
+		return filepath.Abs(dir)
+	}
+	dir, err := os.UserHomeDir()
+	return filepath.Join(dir, ".rogue"), err
+}
+
+func workspaces() (string, error) {
+	if dir := os.Getenv("ROGUE_WORKSPACES"); dir != "" {
+		return filepath.Abs(dir)
+	}
+	dir, err := os.UserHomeDir()
+	return filepath.Join(dir, "Rogue", "Workspaces"), err
+}
+
+var goodName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
+// Folder finds a workspace by its name, or by a path with a slash in it.
+func Folder(name string) (string, error) {
+	if strings.ContainsRune(name, filepath.Separator) {
+		if rest, ok := strings.CutPrefix(name, "~/"); ok {
+			dir, err := os.UserHomeDir()
+			return filepath.Join(dir, rest), err
+		}
+		return filepath.Abs(name)
+	}
+	if !goodName.MatchString(name) {
+		return "", errors.New("a workspace name has only letters, digits, dots, - and _")
+	}
+	dir, err := workspaces()
+	return filepath.Join(dir, name), err
+}
+
+// readFile reads a JSON file from the home folder. A missing one changes
+// nothing.
+func readFile(name string, v any) error {
+	dir, err := home()
+	if err != nil {
+		return err
+	}
+	b, err := os.ReadFile(filepath.Join(dir, name))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, v)
+}
+
+// writeFile replaces a JSON file in the home folder in one step, so a crash
+// never leaves half of it.
+func writeFile(name string, v any) error {
+	dir, err := home()
+	if err != nil {
+		return err
+	}
+	name = filepath.Join(dir, name)
+	if err := os.MkdirAll(filepath.Dir(name), privateDir); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(name), ".new-*") // mode 600
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(append(b, '\n'))
+	if err = errors.Join(err, f.Sync(), f.Close()); err == nil {
+		err = os.Rename(f.Name(), name)
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+	}
+	return err
+}
+
+const (
+	recentFile   = "recent.json"
+	settingsFile = "settings.json"
+)
+
+// recent is what Home knows about a workspace without opening it.
+type recent struct {
+	Folder   string    `json:"folder"`
+	Used     time.Time `json:"used"`
+	Review   int       `json:"to_review,omitempty"`
+	Archived bool      `json:"archived,omitempty"`
+}
+
+// Listed is a line on Home: a workspace, or one that is not finished yet.
+type Listed struct {
+	Name, Folder string
+	Used         time.Time
+	Review       int
+	Draft        string // its ID, if it is a draft
+	Archived     bool
+}
+
+// List returns the drafts and workspaces, newest first.
+func (a *App) List() ([]Listed, error) {
+	a.files.Lock()
+	defer a.files.Unlock()
+	var known []recent
+	if err := readFile(recentFile, &known); err != nil {
+		return nil, err
+	}
+	var out []Listed
+	add := func(r recent) {
+		info, err := os.Stat(filepath.Join(r.Folder, ".rogue", "workspace.json"))
+		if err != nil || slices.ContainsFunc(out, func(l Listed) bool { return l.Folder == r.Folder }) {
+			return
+		}
+		if r.Used.IsZero() {
+			r.Used = info.ModTime()
+		}
+		out = append(out, Listed{Name: filepath.Base(r.Folder), Folder: r.Folder, Used: r.Used, Review: r.Review, Archived: r.Archived})
+	}
+	for _, r := range known {
+		add(r)
+	}
+	dir, err := workspaces()
+	if err != nil {
+		return nil, err
+	}
+	found, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	for _, f := range found {
+		add(recent{Folder: filepath.Join(dir, f.Name())})
+	}
+	drafts, err := listDrafts()
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range drafts {
+		name := d.Name
+		if name == "" {
+			name = "New workspace"
+		}
+		out = append(out, Listed{Name: name, Used: d.Saved, Draft: d.ID})
+	}
+	slices.SortStableFunc(out, func(x, y Listed) int { return y.Used.Compare(x.Used) })
+	return out, nil
+}
+
+func (a *App) remember(folder string, change func(*recent)) error {
+	a.files.Lock()
+	defer a.files.Unlock()
+	var known []recent
+	if err := readFile(recentFile, &known); err != nil {
+		return err
+	}
+	i := slices.IndexFunc(known, func(r recent) bool { return r.Folder == folder })
+	if i < 0 {
+		i, known = len(known), append(known, recent{Folder: folder})
+	}
+	change(&known[i])
+	return writeFile(recentFile, known)
+}
+
+// Archive hides a workspace on Home, or shows it again. It moves and deletes
+// nothing.
+func (a *App) Archive(folder string, hide bool) error {
+	return a.remember(folder, func(r *recent) {
+		r.Archived = hide
+		if r.Used.IsZero() {
+			r.Used = time.Now()
+		}
+	})
+}
+
+type settings struct {
+	Theme string `json:"theme,omitempty"`
+}
+
+// Theme is the name of the chosen theme, or "".
+func (a *App) Theme() string {
+	var s settings
+	_ = readFile(settingsFile, &s) // colours are not worth an error
+	return s.Theme
+}
+
+// SetTheme saves the chosen theme.
+func (a *App) SetTheme(name string) error {
+	a.files.Lock()
+	defer a.files.Unlock()
+	return writeFile(settingsFile, settings{Theme: name})
+}
+
+// Open opens a workspace by name or path.
+func (a *App) Open(ctx context.Context, name string) (*Workspace, error) {
+	dir, err := Folder(name)
+	if err != nil {
+		return nil, err
+	}
+	w := newWorkspace(a)
+	opts := a.Options
+	opts.Events = w.event
+	launch := opts.Launch
+	opts.Launch = func(ctx context.Context) (engine.Runner, error) {
+		if !w.terminal.Load() {
+			return nil, errors.New("the part that starts tools has stopped. Run the action again to start it")
+		}
+		return launch(ctx)
+	}
+	if w.e, err = engine.Open(ctx, dir, opts); err != nil {
+		if errors.Is(err, casefile.ErrNotWorkspace) {
+			err = errors.New("there is no workspace at " + dir)
+		}
+		return nil, err
+	}
+	w.folder = dir
+	return w, a.remember(dir, func(r *recent) { r.Used, r.Archived = time.Now(), false })
+}
