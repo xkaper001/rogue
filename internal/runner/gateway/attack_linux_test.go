@@ -293,25 +293,31 @@ func (l *lab) hops() func() string {
 	}
 }
 
-// serve answers every connection with a name.
+// serve answers every connection with a name. It names each family, because Go
+// tries IPv6 only once, and remembers a namespace where it did not work yet.
 func serve(ns netns.NsHandle, name, port string) error {
 	return inside(ns, func() error {
-		s, err := net.Listen("tcp", ":"+port)
-		if err != nil {
-			return err
-		}
-		go func() {
-			for {
-				c, err := s.Accept()
-				if err != nil {
-					return
+		for _, network := range []string{"tcp4", "tcp6"} {
+			s, err := net.Listen(network, ":"+port)
+			if err != nil {
+				if _, missing := os.Stat("/proc/net/if_inet6"); network == "tcp6" && missing != nil {
+					return nil // this computer has no IPv6
 				}
-				go func() {
-					_, _ = fmt.Fprint(c, name)
-					_, _ = io.Copy(c, c)
-				}()
+				return err
 			}
-		}()
+			go func() {
+				for {
+					c, err := s.Accept()
+					if err != nil {
+						return
+					}
+					go func() {
+						_, _ = fmt.Fprint(c, name)
+						_, _ = io.Copy(c, c)
+					}()
+				}
+			}()
+		}
 		return nil
 	})
 }
