@@ -332,3 +332,32 @@ func (c *Case) Allowances(ctx context.Context, now time.Time) ([]Allowance, erro
 	}
 	return out, rows.Err()
 }
+
+// LastActions lists the newest actions, newest first.
+func (c *Case) LastActions(ctx context.Context, most int) ([]Action, error) {
+	rows, err := c.db.QueryContext(ctx, "SELECT id FROM actions ORDER BY id DESC LIMIT ?", most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	out := make([]Action, 0, len(ids))
+	for _, id := range ids {
+		a, err := c.Action(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, nil
+}

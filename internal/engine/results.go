@@ -42,6 +42,7 @@ func (e *Engine) read(ctx context.Context, id, number int64, plan *action.Plan, 
 		problem("the results could not be saved, but the raw output is: " + err.Error())
 		return
 	}
+	e.emit(Event{Action: id, Facts: &facts})
 	if facts.Incomplete {
 		problem("only part of the output could be read: " + facts.Problem)
 	}

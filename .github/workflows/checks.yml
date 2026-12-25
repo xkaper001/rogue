@@ -30,6 +30,7 @@ jobs:
           ROGUE_LIVE_TESTS: 1
         run: |
           go test -race -count=1 -v -run Live ./internal/runner
+          go test -race -count=1 -v -run Live ./cmd/rogue
           go test -c -o "$RUNNER_TEMP/runner.test" ./internal/runner
           sudo env CI=true ROGUE_LIVE_TESTS=1 "$RUNNER_TEMP/runner.test" -test.v -test.run Root -test.timeout 3m
 

@@ -44,6 +44,7 @@ type Proposal struct {
 	Names     []string // what to type for TypeHost
 	Estimate  time.Duration
 	TimeLimit time.Duration
+	Passwords []string // written out in the command. Never save or log these
 }
 
 // checked is everything known about a request at one moment.
@@ -106,7 +107,7 @@ func (e *Engine) check(ctx context.Context, ask Ask) (checked, error) {
 		s := cmdscan.Scan(ask.Command, cmdscan.Env{Scope: sc, ReadFile: e.reader(ask.Folder)})
 		r.Verdict, r.Effects, r.Programs = s.Verdict, s.Effects, s.Programs
 		out.Reasons, out.Warnings, out.NotTested, out.Targets, out.files = s.Reasons, s.Warnings, s.NotTested, s.Targets, s.Files
-		out.Command = ask.Command
+		out.Command, out.Passwords = ask.Command, s.Passwords
 		if out.saved, err = hidePasswords(ask.Command, s.Passwords); err != nil {
 			return out, err
 		}
@@ -257,6 +258,12 @@ func hidePasswords(command string, passwords []string) (string, error) {
 		out = strings.ReplaceAll(out, p, hiddenPassword)
 	}
 	return out, nil
+}
+
+// Preview checks a request without saving or starting anything.
+func (e *Engine) Preview(ctx context.Context, ask Ask) (Proposal, error) {
+	c, err := e.check(ctx, ask)
+	return c.Proposal, err
 }
 
 // Propose checks a request and saves it as an action. If nobody needs to be

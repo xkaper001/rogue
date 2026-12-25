@@ -34,48 +34,58 @@ const (
 // Facts are what one piece of evidence says. They are saved together or not at
 // all, and go when the evidence is deleted.
 type Facts struct {
-	SeenAt    time.Time // when the tool saw it. Zero means now
-	Assets    []Seen
-	Services  []ServiceSeen
-	Pages     []PageSeen
-	Leads     []LeadSeen
-	Addresses []AddressSeen
+	SeenAt    time.Time     `json:"seen_at,omitzero"` // when the tool saw it. Zero means now
+	Assets    []Seen        `json:"assets,omitempty"`
+	Services  []ServiceSeen `json:"services,omitempty"`
+	Pages     []PageSeen    `json:"pages,omitempty"`
+	Leads     []LeadSeen    `json:"leads,omitempty"`
+	Addresses []AddressSeen `json:"addresses,omitempty"`
 
-	Incomplete bool   // a parser stopped early
-	Problem    string // why
+	Incomplete bool   `json:"incomplete"`        // a parser stopped early
+	Problem    string `json:"problem,omitempty"` // why
 }
 
 // Seen is something that answered or was named.
 type Seen struct {
-	Kind  AssetKind
-	Value string
+	Kind  AssetKind `json:"kind"`
+	Value string    `json:"value"`
 }
 
 // ServiceSeen is one port at one moment.
 type ServiceSeen struct {
-	Host             string
-	Port             int
-	Protocol         string
-	State            PortState
-	Product, Version string
-	Inferred         bool // worked out rather than observed
+	Host     string    `json:"host"`
+	Port     int       `json:"port"`
+	Protocol string    `json:"protocol"`
+	State    PortState `json:"state"`
+	Product  string    `json:"product,omitempty"`
+	Version  string    `json:"version,omitempty"`
+	Inferred bool      `json:"inferred,omitempty"` // worked out rather than observed
 }
 
 // PageSeen is one web page that answered.
 type PageSeen struct {
-	Site, URL       string
-	Status          int
-	Size            int64
-	Title, Redirect string
-	Technologies    []string
+	Site         string   `json:"site"`
+	URL          string   `json:"url"`
+	Status       int      `json:"status"`
+	Size         int64    `json:"size"`
+	Title        string   `json:"title,omitempty"`
+	Redirect     string   `json:"redirect,omitempty"`
+	Technologies []string `json:"technologies,omitempty"`
 }
 
 // LeadSeen is something a tool thinks may be wrong. It is not a finding.
-type LeadSeen struct{ Site, Title, Severity string }
+type LeadSeen struct {
+	Site     string `json:"site,omitempty"`
+	Title    string `json:"title"`
+	Severity string `json:"severity"`
+}
 
 // AddressSeen links a name to an address. It waits for review and never widens
 // the scope.
-type AddressSeen struct{ Name, Address string }
+type AddressSeen struct {
+	Name    string `json:"name"`
+	Address string `json:"address"`
+}
 
 // Record saves what a piece of evidence says.
 func (c *Case) Record(ctx context.Context, number int64, f Facts) error {
@@ -188,13 +198,14 @@ func (t *Tx) record(evidence int64, name string, f Facts) error {
 
 // Service is the newest that is known about a port.
 type Service struct {
-	Host             string
-	Port             int
-	Protocol         string
-	State            PortState
-	Product, Version string
-	SeenAt           time.Time
-	Evidence         string
+	Host     string    `json:"host"`
+	Port     int       `json:"port"`
+	Protocol string    `json:"protocol"`
+	State    PortState `json:"state"`
+	Product  string    `json:"product,omitempty"`
+	Version  string    `json:"version,omitempty"`
+	SeenAt   time.Time `json:"seen_at"`
+	Evidence string    `json:"evidence"`
 }
 
 // Services lists every port in its newest state.

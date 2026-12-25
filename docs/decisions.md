@@ -88,5 +88,6 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 82 | Tests that start or stop real programs run only on the machines that check every push | A mistake there could end the programs of the person building Rogue |
 | 83 | A password typed into a command is replaced by `[hidden]` in everything that is saved | Rogue promises never to write down a credential the operator gave it |
 | 84 | Rogue asks once for each workspace before it runs tools without the gateway, and refuses until then | The gateway comes in phase 4, and the safety doc allows running without it only when the operator said so |
+| 85 | `rogue new --without-gateway` answers the question from row 84 in advance | Scripts have no terminal to ask in. The operator still types it, and it is logged |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.
