@@ -47,7 +47,15 @@ var toolPath = []string{"/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin
 
 // server is one running copy of the runner.
 type server struct {
-	link   *link
+	linking   sync.Mutex // guards the next four
+	link      *link      // nil while Rogue is away
+	lostAt    time.Time
+	left      bool   // Rogue said it was closing
+	ending    bool   // nobody can join any more
+	workspace string // set when the runner stays while Rogue is away
+	quit      chan struct{}
+	quitting  sync.Once
+
 	root   string // private folder
 	path   []string
 	watch  io.Writer // tells the watcher which users to clean up after
@@ -63,6 +71,7 @@ type server struct {
 	mu      sync.Mutex
 	uid     uint32
 	actions map[string]*running
+	stopped bool // by the emergency stop: nothing starts any more
 	wg      sync.WaitGroup
 }
 
@@ -77,7 +86,14 @@ type gate interface {
 type running struct {
 	folder string
 	cancel context.CancelCauseFunc
-	end    *End // nil while it runs
+	away   time.Duration // it may go on this long without Rogue. 0 is forever
+
+	// What Rogue may ask for again after it was away.
+	tool    *Tool // nil until it started
+	end     *End  // nil while it runs
+	blocked []gateway.Blocked
+	more    bool
+	problem string // why it did not start
 }
 
 type stopReason string
@@ -110,11 +126,27 @@ func Serve(in io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	s := &server{link: newLink(in, out), root: root, path: toolPath, watch: watch, uid: uid, limit: maxOutput}
+	s := &server{link: newLink(in, out), root: root, path: toolPath, watch: watch, uid: uid, limit: maxOutput, actions: map[string]*running{}}
+	if err := s.openGate(); err != nil {
+		return err
+	}
+	noStop, err := s.answerStop()
+	if err != nil {
+		if s.gate != nil {
+			err = errors.Join(err, s.gate.Close())
+		}
+		return fmt.Errorf("making the emergency stop: %w", err)
+	}
+	defer noStop()
+	return s.serve()
+}
+
+// openGate starts the gateway, or notes why it could not.
+func (s *server) openGate() error {
 	if g, err := gateway.Open(); err != nil {
 		s.noGate = err.Error()
 	} else {
-		if _, err := fmt.Fprintln(watch, gatewayLine+g.Name()); err != nil {
+		if _, err := fmt.Fprintln(s.watch, gatewayLine+g.Name()); err != nil {
 			return errors.Join(err, g.Close())
 		}
 		if err := s.startNames(g); err != nil {
@@ -123,7 +155,7 @@ func Serve(in io.Reader, out io.Writer) error {
 			s.gate, s.note = g, g.Note()
 		}
 	}
-	return s.serve()
+	return nil
 }
 
 // startNames starts the name server for tools, as a user of its own.
@@ -148,16 +180,16 @@ func randomUID() (uint32, error) {
 	return firstUID + binary.BigEndian.Uint32(b[:])%(lastUID-firstUID-1_000_000), nil
 }
 
+// serve answers one connection, and ends with it.
 func (s *server) serve() error {
-	s.actions = map[string]*running{}
-	err := s.answer()
-	s.mu.Lock()
-	for _, a := range s.actions {
-		if a.cancel != nil {
-			a.cancel(stopReason(Cancelled))
-		}
+	if s.actions == nil {
+		s.actions = map[string]*running{}
 	}
-	s.mu.Unlock()
+	err := s.greet(s.link)
+	if err == nil {
+		err = s.answer(s.link)
+	}
+	s.cancelAll(Cancelled)
 	s.wg.Wait()
 	if s.gate != nil {
 		err = errors.Join(err, s.gate.Close())
@@ -165,20 +197,55 @@ func (s *server) serve() error {
 	return errors.Join(err, os.RemoveAll(s.root))
 }
 
-func (s *server) answer() error {
-	m, err := s.link.receive()
+func (s *server) cancelAll(why stopReason) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, a := range s.actions {
+		if a.cancel != nil {
+			a.cancel(why)
+		}
+	}
+}
+
+// greet waits for the first message and answers it.
+func (s *server) greet(l *link) error {
+	m, err := l.receive()
 	if err != nil {
 		return err
 	}
+	return s.hello(l, m)
+}
+
+func (s *server) hello(l *link, m Message) error {
 	if m.Type != "hello" || m.Version != Version {
-		_ = s.fail("", "version", "this runner does not match this version of Rogue")
+		_ = l.send(Message{Type: "error", Code: "version", Text: "this runner does not match this version of Rogue"})
 		return errors.New("the versions differ")
 	}
-	if err := s.link.send(Message{Type: "hello", Version: Version, Gateway: s.gate != nil, Text: s.noGate + s.note}); err != nil {
-		return err
+	if m.Workspace != s.workspace {
+		_ = l.send(Message{Type: "error", Code: "refused", Text: "this runner belongs to another workspace"})
+		return errors.New("the workspaces differ")
 	}
+	s.allowing.Lock()
+	allowed := s.allowed
+	s.allowing.Unlock()
+	return l.send(Message{Type: "hello", Version: Version, Workspace: s.workspace, Gateway: s.gate != nil, Text: s.noGate + s.note, Now: time.Now(), Allowed: allowed})
+}
+
+// tell sends a message if Rogue is there. What it misses, it can ask for again.
+func (s *server) tell(m Message) error {
+	s.linking.Lock()
+	l := s.link
+	s.linking.Unlock()
+	if l == nil {
+		return nil
+	}
+	return l.send(m)
+}
+
+// answer handles messages until the connection closes.
+func (s *server) answer(l *link) error {
 	for {
-		m, err := s.link.receive()
+		m, err := l.receive()
 		if errors.Is(err, io.EOF) {
 			return nil
 		} else if err != nil {
@@ -195,17 +262,28 @@ func (s *server) answer() error {
 		case "cancel":
 			err = s.cancel(m.Action)
 		case "status":
-			err = s.link.send(Message{Type: "status", Known: s.known("")})
+			err = s.tell(Message{Type: "status", Known: s.known("")})
+		case "follow":
+			err = s.follow(m.Action)
+		case "ping":
+			err = s.tell(Message{Type: "pong"})
+		case "bye":
+			s.linking.Lock()
+			s.left = s.link == l
+			s.linking.Unlock()
+			return nil
 		case "fetch":
 			err = s.fetch(m)
 		case "delete":
 			err = s.delete(m.Action)
 		case "inventory":
-			err = s.link.send(Message{Type: "inventory", Tools: s.inventory()})
+			err = s.tell(Message{Type: "inventory", Tools: s.inventory()})
 		default:
 			err = s.fail(m.Action, "unknown", fmt.Sprintf("the runner does not know the message %q", m.Type))
 		}
-		if err != nil {
+		// Rogue may have closed right after its last messages. A runner that stays
+		// still reads those: one of them says so.
+		if err != nil && s.workspace == "" {
 			return err
 		}
 	}
@@ -228,7 +306,7 @@ func (s *server) send(kind string, err error) error {
 	if err != nil {
 		m.Code, m.Text = "gateway", err.Error()
 	}
-	return s.link.send(m)
+	return s.tell(m)
 }
 
 func (s *server) permit(a *Allow) error {
@@ -248,7 +326,7 @@ func (s *server) permit(a *Allow) error {
 }
 
 func (s *server) fail(action, code, text string) error {
-	return s.link.send(Message{Type: "error", Action: action, Code: code, Text: text})
+	return s.tell(Message{Type: "error", Action: action, Code: code, Text: text})
 }
 
 func (s *server) known(only string) []Finished {
@@ -269,7 +347,7 @@ func (s *server) start(id string, st *Start) error {
 		return s.fail(id, "refused", "the action has no ID")
 	}
 	if known := s.known(id); known != nil { // never run twice
-		return s.link.send(Message{Type: "status", Action: id, Known: known})
+		return s.tell(Message{Type: "status", Action: id, Known: known})
 	}
 	if err := st.check(); err != nil {
 		return s.fail(id, "refused", err.Error())
@@ -285,6 +363,12 @@ func (s *server) start(id string, st *Start) error {
 	if !st.EndsAt.IsZero() && !time.Now().Round(0).Before(st.EndsAt) {
 		return s.fail(id, "too_late", "the time allowed for testing is over")
 	}
+	s.mu.Lock()
+	stopped := s.stopped
+	s.mu.Unlock()
+	if stopped {
+		return s.fail(id, "stopped", "everything was stopped on the tools host")
+	}
 	tool, err := s.find(st.Argv[0])
 	if err != nil {
 		return s.fail(id, "no_tool", err.Error())
@@ -297,33 +381,50 @@ func (s *server) start(id string, st *Start) error {
 			busy++
 		}
 	}
-	if busy >= maxRunning {
+	if busy >= maxRunning || s.stopped {
 		s.mu.Unlock()
 		cancel(nil)
 		return s.fail(id, "busy", "too many actions are running")
 	}
 	uid := s.uid
 	s.uid++
-	a := &running{folder: filepath.Join(s.root, strconv.FormatUint(uint64(uid), 10)), cancel: cancel}
+	a := &running{folder: filepath.Join(s.root, strconv.FormatUint(uint64(uid), 10)), cancel: cancel, away: cmp.Or(st.Away, usualAway)}
+	if st.LetFinish {
+		a.away = 0
+	}
 	s.actions[id] = a
+	s.wg.Add(1) // here, so that the emergency stop waits for it
 	s.mu.Unlock()
 
 	home, err := s.prepare(a.folder, uid, st.Files)
+	if err == nil {
+		err = s.record(id, a)
+	}
 	if err != nil {
 		cancel(nil)
 		s.finish(a, &End{Reason: SaveFailed, Exit: -1})
+		s.wg.Done()
 		return s.fail(id, "disk", "the runner could not make a folder for the tool: "+err.Error())
 	}
-	s.wg.Go(func() {
+	go func() {
+		defer s.wg.Done()
 		defer cancel(nil)
 		end, err := s.run(ctx, id, a.folder, home, uid, tool, st)
+		if err != nil {
+			s.mu.Lock()
+			a.problem = err.Error()
+			s.mu.Unlock()
+		}
 		s.finish(a, end)
+		if err := s.record(id, a); err != nil {
+			_ = s.tell(Message{Type: "error", Code: "disk", Text: "the runner could not write down that a tool ended: " + err.Error()})
+		}
 		if err != nil {
 			_ = s.fail(id, "start", err.Error())
 			return
 		}
-		_ = s.link.send(Message{Type: "ended", Action: id, End: end})
-	})
+		_ = s.tell(Message{Type: "ended", Action: id, End: end})
+	}()
 	return nil
 }
 
@@ -518,7 +619,10 @@ func (s *server) run(ctx context.Context, id, folder, home string, uid uint32, t
 		closeAll(readers)
 		return end, fmt.Errorf("%s did not start: %w", tool.Name, err)
 	}
-	_ = s.link.send(Message{Type: "started", Action: id, Tool: &tool})
+	s.mu.Lock()
+	s.actions[id].tool = &tool
+	s.mu.Unlock()
+	_ = s.tell(Message{Type: "started", Action: id, Tool: &tool})
 
 	for i, name := range []string{Stdout, Stderr} {
 		streams.Go(func() {
@@ -551,7 +655,10 @@ func (s *server) run(ctx context.Context, id, folder, home string, uid uint32, t
 		list, more, err := ns.Blocked()
 		// If the list cannot be read, nobody can say which ports were tested.
 		if len(list) > 0 || more || err != nil {
-			_ = s.link.send(Message{Type: "blocked", Action: id, Blocked: list, More: more || err != nil})
+			s.mu.Lock()
+			s.actions[id].blocked, s.actions[id].more = list, more || err != nil
+			s.mu.Unlock()
+			_ = s.tell(Message{Type: "blocked", Action: id, Blocked: list, More: more || err != nil})
 		}
 	}
 
@@ -589,7 +696,7 @@ func (s *server) copyStream(id, name string, r io.Reader, f io.Writer, sum *Sums
 			}
 			h.Write(buf[:n])
 			// If Rogue is gone, the output is still saved here.
-			_ = s.link.send(Message{Type: "output", Action: id, Stream: name, Position: sum.Size, Data: buf[:n]})
+			_ = s.tell(Message{Type: "output", Action: id, Stream: name, Position: sum.Size, Data: buf[:n]})
 			sum.Size += int64(n)
 		}
 		if err != nil {
@@ -648,7 +755,7 @@ func (s *server) fetch(m Message) error {
 	if err != nil && !errors.Is(err, io.EOF) {
 		return s.fail(m.Action, "disk", "the output cannot be read")
 	}
-	return s.link.send(Message{Type: "fetched", Action: m.Action, Stream: m.Stream, Position: m.Position, Data: buf[:n]})
+	return s.tell(Message{Type: "fetched", Action: m.Action, Stream: m.Stream, Position: m.Position, Data: buf[:n]})
 }
 
 // delete removes collected output. The action stays known, so that it can never
@@ -664,7 +771,7 @@ func (s *server) delete(id string) error {
 	if err := os.RemoveAll(a.folder); err != nil {
 		return s.fail(id, "disk", "the output could not be removed")
 	}
-	return s.link.send(Message{Type: "deleted", Action: id})
+	return s.tell(Message{Type: "deleted", Action: id})
 }
 
 // versionArgs lists the tools Rogue knows and how each tells its version.
