@@ -13,6 +13,8 @@ import (
 	"os/exec"
 	"sync"
 	"time"
+
+	"github.com/xkaper001/rogue/internal/runner/gateway"
 )
 
 var (
@@ -213,6 +215,8 @@ func (c *Client) Run(ctx context.Context, id string, st Start, stdout, stderr io
 	if err := c.link.send(Message{Type: "start", Action: id, Start: &st}); err != nil {
 		return End{}, errors.Join(ErrGone, err)
 	}
+	var blocked []gateway.Blocked
+	var more bool
 	sinks := map[string]*sink{Stdout: newSink(stdout), Stderr: newSink(stderr)}
 	stop, gone := ctx.Done(), c.gone
 	var late <-chan time.Time
@@ -245,6 +249,8 @@ func (c *Client) Run(ctx context.Context, id string, st Start, stdout, stderr io
 			if s := sinks[m.Stream]; s != nil {
 				s.add(m.Position, m.Data)
 			}
+		case "blocked":
+			blocked, more = append(blocked, m.Blocked...), more || m.More
 		case "error":
 			return End{}, &Error{m.Code, m.Text}
 		case "status":
@@ -253,6 +259,7 @@ func (c *Client) Run(ctx context.Context, id string, st Start, stdout, stderr io
 			if m.End == nil {
 				return End{}, errors.New("the runner sent no result")
 			}
+			m.End.Blocked, m.End.MoreBlocked = blocked, more
 			var err error
 			for name, s := range sinks {
 				if s.err != nil {

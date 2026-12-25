@@ -50,6 +50,9 @@ func NamesProcess(_, _ string) error { return errNoLinux }
 // NameServer is not valid here.
 func (*Namespace) NameServer() (none netip.Addr) { return none }
 
+// Blocked is empty here.
+func (*Namespace) Blocked() ([]Blocked, bool, error) { return nil, false, errNoLinux }
+
 // Found is empty here.
 func (*Namespace) Found() []Found { return nil }
 

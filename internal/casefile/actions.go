@@ -361,3 +361,39 @@ func (c *Case) LastActions(ctx context.Context, most int) ([]Action, error) {
 	}
 	return out, nil
 }
+
+// Blocked is a run of ports the gateway stopped an action from reaching.
+type Blocked struct {
+	Address, Protocol string
+	First, Last       int // 0 if the protocol has no ports
+}
+
+// AddBlocked saves what the gateway stopped.
+func (c *Case) AddBlocked(ctx context.Context, action int64, list []Blocked) error {
+	return c.Tx(ctx, func(tx *Tx) error {
+		for _, b := range list {
+			if _, err := tx.exec("INSERT INTO blocked_connections (action, address, protocol, port, last_port, at) VALUES (?, ?, ?, ?, ?, ?)",
+				action, b.Address, b.Protocol, b.First, b.Last, tx.now.UnixMilli()); err != nil {
+				return err
+			}
+		}
+		return tx.Log("rogue", "blocked", map[string]any{"action": action, "destinations": len(list)})
+	})
+}
+
+// BlockedBy lists what the gateway stopped, by action.
+func (c *Case) BlockedBy(ctx context.Context) (map[int64][]Blocked, error) {
+	type row struct {
+		action int64
+		Blocked
+	}
+	rows, err := query(ctx, c, "SELECT action, address, protocol, coalesce(port, 0), coalesce(last_port, port, 0) FROM blocked_connections WHERE action IS NOT NULL ORDER BY id", nil,
+		func(scan func(...any) error, r *row) error {
+			return scan(&r.action, &r.Address, &r.Protocol, &r.First, &r.Last)
+		})
+	out := map[int64][]Blocked{}
+	for _, r := range rows {
+		out[r.action] = append(out[r.action], r.Blocked)
+	}
+	return out, err
+}
