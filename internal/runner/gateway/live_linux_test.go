@@ -28,7 +28,7 @@ func root(t *testing.T) {
 func TestMain(m *testing.M) {
 	// A second copy of this program that holds a gateway until it is killed.
 	if len(os.Args) == 2 && os.Args[1] == "hold" {
-		g, err := Open(nil)
+		g, err := Open()
 		if err == nil {
 			_, err = g.Attach()
 		}
@@ -55,13 +55,13 @@ func madeUpHost(t *testing.T) netns.NsHandle {
 	return ns
 }
 
-func openOn(t *testing.T, host netns.NsHandle, p parts) (*Gateway, error) {
+func openOn(t *testing.T, host netns.NsHandle, load func(*Gateway) error) (*Gateway, error) {
 	t.Helper()
 	var own netns.NsHandle
 	if err := inside(host, func() (err error) { own, err = netns.Get(); return err }); err != nil {
 		t.Fatal(err)
 	}
-	return open(own, nil, p)
+	return open(own, t.TempDir(), load)
 }
 
 func links(t *testing.T, ns netns.NsHandle) (names []string) {
@@ -86,7 +86,7 @@ func links(t *testing.T, ns netns.NsHandle) (names []string) {
 
 func TestRootBuildsAndRemoves(t *testing.T) {
 	host := madeUpHost(t)
-	g, err := openOn(t, host, parts{rules: dropAll})
+	g, err := openOn(t, host, (*Gateway).load)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestRootTwoWorkspacesAtOnce(t *testing.T) {
 	host := madeUpHost(t)
 	var ups []cable
 	for range 2 {
-		g, err := openOn(t, host, parts{rules: dropAll})
+		g, err := openOn(t, host, (*Gateway).load)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -146,12 +146,12 @@ func TestRootTwoWorkspacesAtOnce(t *testing.T) {
 // Nothing may connect a router whose rules did not load.
 func TestRootNoRulesNoCable(t *testing.T) {
 	host := madeUpHost(t)
-	if g, err := openOn(t, host, parts{rules: func(router netns.NsHandle) error {
-		if got := links(t, router); len(got) != 0 {
+	if g, err := openOn(t, host, func(g *Gateway) error {
+		if got := links(t, g.router); len(got) != 0 {
 			t.Errorf("the router had a cable before its rules: %v", got)
 		}
 		return errors.New("no rules")
-	}}); err == nil {
+	}); err == nil {
 		t.Errorf("opened %+v", g)
 	}
 	if got := links(t, host); len(got) != 0 {
@@ -163,7 +163,7 @@ func TestRootNoRulesNoCable(t *testing.T) {
 // Without its rules the same packet must arrive, or this test proves nothing.
 func TestRootNothingPassesYet(t *testing.T) {
 	host := madeUpHost(t)
-	g, err := openOn(t, host, parts{rules: dropAll})
+	g, err := openOn(t, host, (*Gateway).load)
 	if err != nil {
 		t.Fatal(err)
 	}

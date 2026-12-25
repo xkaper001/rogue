@@ -9,12 +9,14 @@ import (
 	"net/netip"
 	"os"
 	"runtime"
+	"strconv"
 	"sync"
 
-	"github.com/google/nftables"
 	"github.com/vishvananda/netlink"
 	"github.com/vishvananda/netns"
 	"golang.org/x/sys/unix"
+
+	"github.com/xkaper001/rogue/internal/scope"
 )
 
 // The names of the cables' ends.
@@ -26,38 +28,35 @@ const (
 
 // Gateway is the router of one workspace.
 type Gateway struct {
-	host, router     netns.NsHandle
-	onHost, onRouter *netlink.Handle
-	site             site
-	up               cable
-	upHost           string // the name of the cable's end on the host
-	v6               bool
+	host     hostLink
+	router   netns.NsHandle
+	onRouter *netlink.Handle
+	site     site
+	up       cable
+	upHost   string // the name of the cable's end on the host
+	v6       bool
 
-	mu     sync.Mutex
-	last   int
-	closed bool
-	wg     sync.WaitGroup // namespaces being attached
-}
-
-// parts can fail on purpose in tests.
-type parts struct {
-	rules func(router netns.NsHandle) error
+	mu      sync.Mutex
+	last    int
+	actions map[int]cable
+	allowed scope.Gateway
+	closed  bool
 }
 
 // Open builds a router namespace and its cable to the host network. The router
 // has its rules before it has a cable, so there is never a moment without them.
-// taken lists addresses the gateway must not use itself, such as the scope.
-func Open(taken []netip.Prefix) (*Gateway, error) {
+// Nothing passes until Allow says what may.
+func Open() (*Gateway, error) {
 	host, err := netns.Get()
 	if err != nil {
 		return nil, err
 	}
-	return open(host, taken, parts{rules: dropAll})
+	return open(host, stateDir, (*Gateway).load)
 }
 
 // open takes over the host handle.
-func open(host netns.NsHandle, taken []netip.Prefix, p parts) (_ *Gateway, err error) {
-	g := &Gateway{host: host, router: netns.None()}
+func open(host netns.NsHandle, state string, load func(*Gateway) error) (_ *Gateway, err error) {
+	g := &Gateway{host: hostLink{ns: host, state: state}, router: netns.None(), actions: map[int]cable{}}
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, g.Close())
@@ -69,13 +68,13 @@ func open(host netns.NsHandle, taken []netip.Prefix, p parts) (_ *Gateway, err e
 	if _, err := os.Stat("/proc/net/if_inet6"); err == nil {
 		g.v6 = true
 	}
-	if g.onHost, err = netlink.NewHandleAt(host); err != nil {
+	if g.host.h, err = netlink.NewHandleAt(host); err != nil {
 		return nil, err
 	}
 	if g.router, err = newNamespace(); err != nil {
 		return nil, fmt.Errorf("making the router namespace: %w", err)
 	}
-	if err := p.rules(g.router); err != nil {
+	if err := load(g); err != nil {
 		return nil, fmt.Errorf("loading the firewall rules: %w", err)
 	}
 	if err := inside(g.router, func() error { return settings(g.v6, true) }); err != nil {
@@ -84,11 +83,11 @@ func open(host netns.NsHandle, taken []netip.Prefix, p parts) (_ *Gateway, err e
 	if g.onRouter, err = netlink.NewHandleAt(g.router); err != nil {
 		return nil, err
 	}
-	used, err := inUse(g.onHost)
+	used, err := inUse(g.host.h)
 	if err != nil {
 		return nil, err
 	}
-	if g.up, err = uplink(rand.Reader, g.site, append(used, taken...)); err != nil {
+	if g.up, err = uplink(rand.Reader, g.site, used); err != nil {
 		return nil, err
 	}
 	var id [4]byte
@@ -96,34 +95,78 @@ func open(host netns.NsHandle, taken []netip.Prefix, p parts) (_ *Gateway, err e
 		return nil, err
 	}
 	name := hostPrefix + hex.EncodeToString(id[:])
-	if err := g.connect(g.onHost, name, g.onRouter, g.router, upName, g.up); err != nil {
+	// Clears away what a runner that was stopped by force left on the host.
+	if err := g.host.tidy(); err != nil {
+		return nil, fmt.Errorf("tidying the host's rules: %w", err)
+	}
+	if err := g.connect(g.host.h, name, g.onRouter, g.router, upName, g.up); err != nil {
 		return nil, fmt.Errorf("connecting the router: %w", err)
 	}
 	g.upHost = name
 	return g, nil
 }
 
+// load replaces all rules in the router with what is true now.
+func (g *Gateway) load() error {
+	var own []netip.Addr
+	addrs, err := g.host.h.AddrList(nil, netlink.FAMILY_ALL)
+	if err != nil {
+		return err
+	}
+	for _, a := range addrs {
+		if ip, ok := netip.AddrFromSlice(a.IP); ok {
+			own = append(own, ip.Unmap())
+		}
+	}
+	return loadRouter(g.router, g.allowed, own, g.actions, g.site)
+}
+
+var errClosed = errors.New("the gateway is closed")
+
+// Allow replaces what may pass, for everything that runs and will run. The
+// change is one step: no packet meets a half-written list. If it fails, the
+// earlier rules still hold.
+func (g *Gateway) Allow(r scope.Gateway) error {
+	if err := check(r); err != nil {
+		return err
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed {
+		return errClosed
+	}
+	old := g.allowed
+	g.allowed = r
+	err := g.load()
+	if err == nil {
+		err = g.host.open(g.upHost, g.up, r.Alone, g.v6 && needsV6(r))
+	}
+	if err != nil {
+		g.allowed = old
+		return fmt.Errorf("loading the firewall rules: %w", err)
+	}
+	return nil
+}
+
 // Close removes the router and its cables. Traffic stops at once.
 func (g *Gateway) Close() error {
 	g.mu.Lock()
+	defer g.mu.Unlock()
 	if g.closed {
-		g.mu.Unlock()
 		return nil
 	}
 	g.closed = true
-	g.mu.Unlock()
-	g.wg.Wait()
 	var errs []error
 	if g.upHost != "" {
 		// The kernel would do this too, but later.
-		errs = append(errs, remove(g.onHost, g.upHost))
+		errs = append(errs, remove(g.host.h, g.upHost), g.host.tidy())
 	}
-	for _, h := range []*netlink.Handle{g.onHost, g.onRouter} {
+	for _, h := range []*netlink.Handle{g.host.h, g.onRouter} {
 		if h != nil {
 			h.Close()
 		}
 	}
-	for _, ns := range []*netns.NsHandle{&g.router, &g.host} {
+	for _, ns := range []*netns.NsHandle{&g.router, &g.host.ns} {
 		if ns.IsOpen() {
 			errs = append(errs, ns.Close())
 		}
@@ -131,42 +174,59 @@ func (g *Gateway) Close() error {
 	return errors.Join(errs...)
 }
 
+// Tidy clears away what a runner that was stopped by force left on the host.
+func Tidy() error {
+	ns, err := netns.Get()
+	if err != nil {
+		return err
+	}
+	defer ns.Close()
+	h, err := netlink.NewHandleAt(ns)
+	if err != nil {
+		return err
+	}
+	defer h.Close()
+	return hostLink{ns, h, stateDir}.tidy()
+}
+
 // Namespace is the private network of one action.
 type Namespace struct {
-	g    *Gateway
-	ns   netns.NsHandle
-	name string // the name of the cable's end in the router
+	g      *Gateway
+	number int
+	ns     netns.NsHandle
 	// The action's own addresses. Addr6 is not valid if the host has no IPv6.
 	Addr4, Addr6 netip.Addr
 }
+
+func actionCableName(n int) string { return actPrefix + strconv.Itoa(n) }
 
 // Attach makes the network for one action. Everything it sends goes to the
 // router.
 func (g *Gateway) Attach() (_ *Namespace, err error) {
 	g.mu.Lock()
+	defer g.mu.Unlock()
 	if g.closed {
-		g.mu.Unlock()
-		return nil, errors.New("the gateway is closed")
+		return nil, errClosed
 	}
-	g.last++
-	number := g.last
-	g.wg.Add(1)
-	g.mu.Unlock()
-	defer g.wg.Done()
-
-	c, err := g.site.actionCable(number)
+	c, err := g.site.actionCable(g.last + 1)
 	if err != nil {
 		return nil, err
 	}
-	n := &Namespace{g: g, ns: netns.None(), Addr4: c.far4.Addr()}
+	g.last++
+	n := &Namespace{g: g, number: g.last, ns: netns.None(), Addr4: c.far4.Addr()}
 	if g.v6 {
 		n.Addr6 = c.far6.Addr()
 	}
+	g.actions[n.number] = c
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, n.close())
 		}
 	}()
+	// The router knows the action's address before the action can send.
+	if err := g.load(); err != nil {
+		return nil, fmt.Errorf("loading the firewall rules: %w", err)
+	}
 	if n.ns, err = newNamespace(); err != nil {
 		return nil, fmt.Errorf("making the action's namespace: %w", err)
 	}
@@ -185,11 +245,9 @@ func (g *Gateway) Attach() (_ *Namespace, err error) {
 	if err := h.LinkSetUp(lo); err != nil {
 		return nil, err
 	}
-	name := fmt.Sprintf("act%d", number)
-	if err := g.connect(g.onRouter, name, h, n.ns, actionName, c); err != nil {
+	if err := g.connect(g.onRouter, actionCableName(n.number), h, n.ns, actionName, c); err != nil {
 		return nil, fmt.Errorf("connecting the action: %w", err)
 	}
-	n.name = name
 	return n, nil
 }
 
@@ -202,21 +260,15 @@ func (n *Namespace) Enter() error { return netns.Set(n.ns) }
 // program in it.
 func (n *Namespace) Close() error {
 	n.g.mu.Lock()
-	if n.g.closed {
-		n.name = "" // the router is gone, and the cable with it
-	} else {
-		n.g.wg.Add(1)
-		defer n.g.wg.Done()
-	}
-	n.g.mu.Unlock()
+	defer n.g.mu.Unlock()
 	return n.close()
 }
 
 func (n *Namespace) close() error {
 	var errs []error
-	if n.name != "" {
-		errs = append(errs, remove(n.g.onRouter, n.name))
-		n.name = ""
+	if _, ok := n.g.actions[n.number]; ok && !n.g.closed {
+		delete(n.g.actions, n.number)
+		errs = append(errs, remove(n.g.onRouter, actionCableName(n.number)), n.g.load())
 	}
 	if n.ns.IsOpen() {
 		errs = append(errs, n.ns.Close())
@@ -389,21 +441,4 @@ func settings(v6, router bool) error {
 		}
 	}
 	return nil
-}
-
-// dropAll loads rules that let nothing in, out or through.
-func dropAll(router netns.NsHandle) error {
-	c, err := nftables.New(nftables.WithNetNSFd(int(router)))
-	if err != nil {
-		return err
-	}
-	table := c.AddTable(&nftables.Table{Family: nftables.TableFamilyINet, Name: "rogue"})
-	drop := nftables.ChainPolicyDrop
-	for name, hook := range map[string]*nftables.ChainHook{
-		"into": nftables.ChainHookInput, "through": nftables.ChainHookForward, "out": nftables.ChainHookOutput,
-	} {
-		c.AddChain(&nftables.Chain{Name: name, Table: table, Type: nftables.ChainTypeFilter,
-			Hooknum: hook, Priority: nftables.ChainPriorityFilter, Policy: &drop})
-	}
-	return c.Flush()
 }
