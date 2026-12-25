@@ -170,7 +170,7 @@ one tool, own user    all of Rogue's rules, resolver, tunnel
 - its own mount and process namespaces, an empty temporary home and a clean environment
 - no access to `/run`, the Docker socket, the runner's socket, or any other action's or workspace's files
 
-Namespaces need Linux. On a Mac, tools still run as a separate user, and the header shows **not enforced**.
+Each user is made up for one action and has no account, so stopping an action means ending everything that user runs. Namespaces need Linux. On a Mac, tools still run as a separate user, and the header shows **not enforced**.
 
 If enforcement fails to start, do not run the action unprotected without telling the operator. Fall back to parser-only checks only when the operator has allowed it, and show **not enforced** in the header.
 

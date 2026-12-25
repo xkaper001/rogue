@@ -84,5 +84,7 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 78 | Phase 1 is judged by its tests alone | It holds only the parts under the app, so there is nothing to run until phase 2 |
 | 79 | A declined action is matched by group: a command typed by hand counts as the same kind as any built-in action its program could do, and a declined name covers its address too | The agent must not get round a "no" by picking another tool or spelling |
 | 80 | There is no UDP scan on a Mac, and connect scans replace raw ones there | nmap needs root for them on a Mac, and tools never run as root |
+| 81 | Each action gets a made-up user ID without an account, instead of one shared `rogue` user | Two tools cannot touch each other, and nothing a tool starts can hide from being stopped |
+| 82 | Tests that start or stop real programs run only on the machines that check every push | A mistake there could end the programs of the person building Rogue |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.
