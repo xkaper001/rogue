@@ -14,7 +14,12 @@ A main AI model plans and explains. Plain code enforces the limits. People confi
 
 **Tools:** `case_summary`, `what_changed`, `list_ports`, `port_history`, `get_evidence`, `list_findings`, `propose_finding`, `graph_paths`, `load_skill`, `vpn_status`, `run_action` (typed), `shell` (raw), and read-only `read`, `grep`, `find`, `ls` limited to the workspace. File tools must block path traversal, symlinks that lead out, and `.rogue/`.
 
-**Outbound text:** apply, in order, exclusion filtering, secret redaction, optional pseudonyms (`HOST-1`, `DOMAIN-1`) and size limits. Secret hiding cannot be turned off. Ask before sharing evidence, on by default. Autonomous asks once, in the brief, and only for evidence from that job.
+**Outbound text:** apply, in order, exclusion filtering, secret redaction, optional pseudonyms (`HOST-1`, `DOMAIN-1`) and size limits. Secret hiding cannot be turned off. This happens right before every request, to the whole conversation, so an exclusion added later also counts for older messages. If the scope or a credential cannot be read, nothing is sent.
+
+- **Exclusions:** in results that Rogue can read, the records about excluded systems are left out. In any other output, a line that names one is dropped, with the lines after it that name no other machine. In a short message only the name is replaced.
+- A subdomain of an excluded name is hidden too, unless it is in scope by itself. So is a name that is known to lead to an excluded address.
+
+**Sharing evidence:** Ask before sharing evidence, on by default. Autonomous asks once, in the brief, and only for evidence from that job.
 
 **Sift:** shrink long output only for the model. Keep errors and warnings, say what was left out, and name the evidence ID with the full copy.
 
@@ -26,7 +31,7 @@ A main AI model plans and explains. Plain code enforces the limits. People confi
 
 **Providers:** custom base URL, model list with manual entry, key from an environment variable, keychain or none, context window, and reasoning level. "Test connection" sends only synthetic data, and checks that the model can use tools. The address must use https, unless it is this computer or a private address, and redirects are not followed, so neither the key nor the case can end up elsewhere. Changing provider or model asks what earlier context to share.
 
-**What counts as a secret:** private keys, authorisation and cookie headers, bearer tokens, passwords and API keys in `name=value` form, common cloud and code-host key formats, JWTs, password hashes and email addresses. Pseudonyms stay the same within a workspace, longer names are replaced before shorter ones, and replies are turned back into real names only on the operator's screen.
+**What counts as a secret:** private keys, authorisation and cookie headers, bearer tokens, passwords and API keys in `name=value` form, common cloud and code-host key formats, JWTs, password hashes and email addresses. Pseudonyms are off until the operator turns them on. They stay the same within a workspace, longer names are replaced before shorter ones, and replies are turned back into real names only on the operator's screen.
 
 ## Plans
 

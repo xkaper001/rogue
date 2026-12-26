@@ -79,6 +79,7 @@ The monthly spending limit covers every workspace, so its total is kept in `~/.r
 | `chat_turns` | chat, role, text, time |
 | `tool_calls` | chat turn, tool, input, result, action |
 | `tool_call_evidence` | tool call, evidence it quoted, so that deleting evidence can also clear the copy |
+| `aliases` | kind (`HOST` or `DOMAIN`), number, the real name. Used in [what the AI sees](05-agent-and-decisions.md#the-agent) |
 | `graph_nodes` | type, label, the record it came from |
 | `graph_links` | from, to, label, confidence, evidence |
 | `log` | time, actor, event, details, hash of the entry before, own hash |
