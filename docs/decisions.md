@@ -129,5 +129,7 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 123 | One goal at a time in a workspace, and the agent does one thing at a time | Two at once would share one budget and could work against each other |
 | 124 | The agent has its own loop instead of the one in Fantasy | Rogue has to stop between any two steps, save each one first, and count every attempt |
 | 125 | The operator can share one text, or everything from that evidence in that chat | The text on the screen can be a part of the evidence, so a yes to it is not a yes to the rest |
+| 126 | The format of the skills index is written down in Rogue's own docs | Both repos need one description to follow, and Rogue refuses anything else |
+| 127 | Text from a signed skill is not marked as untrusted, but it still cannot change a rule or a permission | Otherwise the model would ignore the advice it asked for |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

@@ -69,7 +69,17 @@ A goal becomes a plan: a short list of steps, kept as structured data outside th
 - **Skills** are folders of instructions (`SKILL.md`) from the separate `rogue-skills` repo. They contain no scripts and grant no permissions.
 - The skills index is signed. Check its Ed25519 signature against a trusted key built into Rogue, check each file's SHA-256, refuse an index older than the last one seen, and keep a copy for offline use.
 - Skills for a tool install when Rogue finds that tool on the host. Skills marked intrusive start switched off.
-- Keep trusted public keys in a list so they can be rotated.
+- Keep trusted public keys in a list so they can be rotated. A build without any trusted key downloads nothing.
+- Every file is checked again each time the agent reads it. A plugin that becomes intrusive in a newer version switches off.
+- **The index** is `index.json`, with its signature beside it in `index.json.sig`: 64 bytes, raw or in base64, over the exact bytes of the index.
+
+| Field | What it holds |
+|---|---|
+| `format` | `1` |
+| `released` | the date and time. An index with an earlier one than Rogue has seen is refused |
+| `plugins` | for each: `id`, `version`, `title`, `made_by`, `risk`, `tools` it belongs to, `for_everyone`, `skills` and `files` |
+| `skills` | `name` and `description`. The text is in `<name>/SKILL.md` |
+| `files` | `path`, `sha256` and an https `url`. Only `.md` files, at most 256 KB each |
 
 ### Traffic proxy
 
