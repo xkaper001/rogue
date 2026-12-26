@@ -59,33 +59,41 @@ const (
 
 // Plugin is a set of guides about one tool or one kind of work.
 type Plugin struct {
-	ID          string   `json:"id"`
-	Version     string   `json:"version"`
-	Title       string   `json:"title"`
-	MadeBy      string   `json:"made_by"`
-	Risk        string   `json:"risk"`
-	Tools       []string `json:"tools"`        // it installs when one of them is found
-	ForEveryone bool     `json:"for_everyone"` // it installs always
-	Skills      []Skill  `json:"skills"`
-	Files       []File   `json:"files"`
+	ID          string  `json:"name"`
+	Version     string  `json:"version"`
+	Title       string  `json:"displayName"`
+	Description string  `json:"description"`
+	Risk        string  `json:"risk"`
+	Tools       []Tool  `json:"tools"`       // it installs when one of them is found
+	ForEveryone bool    `json:"autoInstall"` // it installs always, if it is passive
+	BaseURL     string  `json:"baseUrl"`     // the paths of the files follow it
+	Skills      []Skill `json:"skills"`
+	Files       []File  `json:"files"`
 }
 
-// Skill is one guide. Its text is in <name>/SKILL.md.
+// Tool is a program that a plugin is about.
+type Tool struct {
+	ID  string `json:"id"`
+	Bin string `json:"bin"`
+}
+
+// Skill is one guide. Its text is in skills/<name>/SKILL.md.
 type Skill struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
+	Risk        string `json:"risk"`
 }
 
 // File is one text file of a plugin.
 type File struct {
 	Path   string `json:"path"`
 	SHA256 string `json:"sha256"`
-	URL    string `json:"url"`
+	Size   int64  `json:"size"`
 }
 
 type index struct {
-	Format   int       `json:"format"`
-	Released time.Time `json:"released"`
+	Format   int       `json:"schema"`
+	Released time.Time `json:"generated"`
 	Plugins  []Plugin  `json:"plugins"`
 }
 
@@ -170,12 +178,14 @@ func (s *Store) check(b, sig []byte) (x index, err error) {
 	if len(s.Keys) == 0 {
 		return x, ErrNoKey
 	}
-	if len(sig) != ed25519.SignatureSize {
-		if sig, err = base64.StdEncoding.DecodeString(strings.TrimSpace(string(sig))); err != nil || len(sig) != ed25519.SignatureSize {
-			return x, ErrSignature
-		}
+	// The file also names a key. Nobody signed that name, so it is not used.
+	var signed struct {
+		Sig []byte `json:"sig"`
 	}
-	if !slices.ContainsFunc(s.Keys, func(k ed25519.PublicKey) bool { return ed25519.Verify(k, b, sig) }) {
+	if json.Unmarshal(sig, &signed) != nil || len(signed.Sig) != ed25519.SignatureSize {
+		return x, ErrSignature
+	}
+	if !slices.ContainsFunc(s.Keys, func(k ed25519.PublicKey) bool { return ed25519.Verify(k, b, signed.Sig) }) {
 		return x, ErrSignature
 	}
 	if err := json.Unmarshal(b, &x); err != nil || x.Format != 1 || x.Released.IsZero() {
@@ -199,17 +209,23 @@ func (s *Store) check(b, sig []byte) (x index, err error) {
 var (
 	goodName    = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 	goodVersion = regexp.MustCompile(`^[0-9A-Za-z]+([.+-][0-9A-Za-z]+)*$`)
-	goodPath    = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*(/[A-Za-z0-9_][A-Za-z0-9._-]*)+\.md$`)
+	goodPath    = regexp.MustCompile(`^skills/[a-z0-9]+(-[a-z0-9]+)*(/[A-Za-z0-9_][A-Za-z0-9._-]*)+\.md$`)
 )
 
+// risks are in order.
+var risks = []string{Passive, Active, Intrusive}
+
 func (p Plugin) check() error {
+	base, err := url.Parse(p.BaseURL)
 	switch {
 	case !goodName.MatchString(p.ID), !goodVersion.MatchString(p.Version):
 		return errors.New("its name or version")
-	case !slices.Contains([]string{Passive, Active, Intrusive}, p.Risk):
+	case !slices.Contains(risks, p.Risk):
 		return errors.New("its risk")
 	case len(p.Files) == 0 || len(p.Files) > mostFiles || len(p.Skills) == 0:
 		return errors.New("the number of files")
+	case err != nil, base.Scheme != "https", base.Host == "", base.User != nil, strings.ContainsAny(p.BaseURL, "?#"):
+		return errors.New("its address")
 	}
 	for _, f := range p.Files {
 		if !goodPath.MatchString(f.Path) || !filepath.IsLocal(f.Path) {
@@ -218,16 +234,28 @@ func (p Plugin) check() error {
 		if sum, err := hex.DecodeString(f.SHA256); err != nil || len(sum) != sha256.Size {
 			return fmt.Errorf("the checksum of %q", f.Path)
 		}
-		if u, err := url.Parse(f.URL); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
-			return fmt.Errorf("the address of %q", f.Path)
+		if f.Size <= 0 || f.Size > mostFile {
+			return fmt.Errorf("the size of %q", f.Path)
 		}
 	}
 	for _, k := range p.Skills {
-		if !goodName.MatchString(k.Name) || !slices.ContainsFunc(p.Files, func(f File) bool { return f.Path == k.Name+"/SKILL.md" }) {
+		if !goodName.MatchString(k.Name) || !slices.ContainsFunc(p.Files, func(f File) bool { return f.Path == guide(k.Name) }) {
 			return fmt.Errorf("the skill %q", k.Name)
+		}
+		// Only the risk of the plugin decides what starts switched off.
+		if r := slices.Index(risks, k.Risk); r < 0 || r > slices.Index(risks, p.Risk) {
+			return fmt.Errorf("the risk of the skill %q", k.Name)
 		}
 	}
 	return nil
+}
+
+func guide(name string) string { return "skills/" + name + "/SKILL.md" }
+
+// fits reports whether the plugin installs by itself.
+func (p Plugin) fits(tools []string) bool {
+	return p.ForEveryone && p.Risk == Passive ||
+		slices.ContainsFunc(p.Tools, func(t Tool) bool { return slices.Contains(tools, t.ID) || slices.Contains(tools, t.Bin) })
 }
 
 func (s *Store) fetch(ctx context.Context, from string, most int64) ([]byte, error) {
@@ -312,7 +340,7 @@ func (s *Store) fit(ctx context.Context, x index, st state, tools []string) erro
 	var errs []error
 	for _, p := range x.Plugins {
 		have, ok := st.Have[p.ID]
-		wanted := ok || p.ForEveryone || slices.ContainsFunc(p.Tools, func(t string) bool { return slices.Contains(tools, t) })
+		wanted := ok || p.fits(tools)
 		if !wanted || ok && have.Version == p.Version {
 			continue
 		}
@@ -344,7 +372,7 @@ func (s *Store) Install(ctx context.Context, id string) error {
 
 func (s *Store) install(ctx context.Context, st *state, p Plugin) error {
 	for _, f := range p.Files {
-		b, err := s.fetch(ctx, f.URL, mostFile)
+		b, err := s.fetch(ctx, strings.TrimSuffix(p.BaseURL, "/")+"/"+f.Path, f.Size)
 		if err != nil {
 			return err
 		}
@@ -471,15 +499,16 @@ func (s *Store) text(name string, off bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	file := "skills/" + name
 	if !strings.Contains(name, "/") {
-		name += "/SKILL.md"
+		file = guide(name)
 	}
 	for _, p := range st.Have {
-		i := slices.IndexFunc(p.Files, func(f File) bool { return f.Path == name })
+		i := slices.IndexFunc(p.Files, func(f File) bool { return f.Path == file })
 		if i < 0 || !p.On && !off {
 			continue
 		}
-		b, err := os.ReadFile(s.file(p.place(name)))
+		b, err := os.ReadFile(s.file(p.place(file)))
 		if err != nil {
 			return "", errors.New("its file is missing. Update the skills in Settings")
 		}
