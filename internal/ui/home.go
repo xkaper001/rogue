@@ -64,7 +64,7 @@ func (h *home) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 	case "o":
 		return m.openFolder()
 	case "s":
-		return m.openSettings(0)
+		return m.openSettings(hostsPage)
 	case "enter":
 		if !ok {
 			return nil

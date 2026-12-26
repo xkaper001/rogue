@@ -165,6 +165,18 @@ func (m *Model) commands() (out []hit) {
 		add("Run an action on the selection", "action", w.runMenu)
 		add("Write my own command", "action", func(m *Model) tea.Cmd { return m.runCommand("") })
 		add("New finding", "action", func(m *Model) tea.Cmd { return m.newFinding(w.about()) })
+		if m.screen == screen(w) {
+			add("Ask about the selection", "agent", (*Model).askAgent)
+		}
+		add("Give the agent a goal", "agent", (*Model).giveGoal)
+		add("Change mode", w.snap.Mode, (*Model).chooseMode)
+		add("Chat about the whole engagement", "agent", func(m *Model) tea.Cmd { return m.openChat("") })
+		if c, ok := m.screen.(*chat); ok {
+			add("Delete this chat", "agent", c.delete)
+		}
+		for _, name := range app.Styles {
+			add(name+" answers", "agent", func(m *Model) tea.Cmd { return m.setStyle(name) })
+		}
 		add("Import a scan", "action", (*Model).importScan)
 		add("Targets", "screen", goTo(func() screen { return w }))
 		add("Findings", "screen", goTo(func() screen { return &findings{} }))
@@ -185,7 +197,7 @@ func (m *Model) commands() (out []hit) {
 			})
 		}
 		add("Close this workspace", "home", func(m *Model) tea.Cmd {
-			if n := w.ws.Busy(); n > 0 {
+			if w.busy() {
 				q := m.leaving("close")
 				q.then = (*Model).goHome
 				return m.ask(q)
@@ -202,8 +214,11 @@ func (m *Model) commands() (out []hit) {
 			return do(m, func(context.Context) error { return m.app.SetTheme(t.Name) }, nil)
 		})
 	}
-	add("Tools hosts", "settings", func(m *Model) tea.Cmd { return m.openSettings(0) })
-	add("While I’m away", "settings", func(m *Model) tea.Cmd { return m.openSettings(1) })
+	add("AI providers", "settings", func(m *Model) tea.Cmd { return m.openSettings(aiPage) })
+	add("Tools hosts", "settings", func(m *Model) tea.Cmd { return m.openSettings(hostsPage) })
+	add("While I’m away", "settings", func(m *Model) tea.Cmd { return m.openSettings(awayPage) })
+	add("Privacy", "settings", func(m *Model) tea.Cmd { return m.openSettings(privacyPage) })
+	add("Skills", "settings", func(m *Model) tea.Cmd { return m.openSettings(skillsPage) })
 	add("Quit", "rogue", (*Model).askQuit)
 	return out
 }

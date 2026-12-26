@@ -12,13 +12,18 @@ import (
 	"sync"
 	"time"
 
+	"github.com/xkaper001/rogue/internal/agent"
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/engine"
 	"github.com/xkaper001/rogue/internal/hosts"
+	"github.com/xkaper001/rogue/internal/skills"
 )
 
 // App is Rogue before a workspace is open.
 type App struct {
+	SkillStore *skills.Store // in place of the usual one, for tests
+	store      *skills.Store
+
 	Options engine.Options
 	// PasswordFree reports whether sudo needs no password here.
 	PasswordFree func() bool
@@ -29,6 +34,9 @@ type App struct {
 	SSHUser  func(ctx context.Context, name string) string
 	// Program finds the runner for a kind of processor.
 	Program func(arch string) (hosts.Program, error)
+	// Connect and ModelList reach an AI service. Tests use their own.
+	Connect   func(AI) (agent.Model, error)
+	ModelList func(context.Context, AI) ([]AIModel, error)
 
 	files sync.Mutex // held while a file in the home folder changes
 }
@@ -225,6 +233,10 @@ func (a *App) Archive(folder string, hide bool) error {
 type settings struct {
 	Theme string `json:"theme,omitempty"`
 	Away  int    `json:"away_minutes,omitempty"` // 0 for the usual time, -1 to let tools finish
+
+	Style     string `json:"answers,omitempty"`
+	Aliases   bool   `json:"aliases,omitempty"`
+	ShareAlso bool   `json:"share_without_asking,omitempty"`
 }
 
 // Theme is the name of the chosen theme, or "".
@@ -273,6 +285,9 @@ func (a *App) Open(ctx context.Context, name string) (*Workspace, error) {
 		return nil, err
 	}
 	w.folder = dir
+	if err := w.hire(ctx); err != nil {
+		return w, err // the caller closes it
+	}
 	return w, a.remember(dir, func(r *recent) { r.Used, r.Archived = time.Now(), false })
 }
 

@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external                                  ● this computer   not enforced   Assist
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                      │                          │
+  Targets             │  10.0.0.5 in scope       │ Agent
+ › ● 10.0.0.5       3 │                          │ Enumerate the services on 10.0.0.5
+   ● 10.0.0.0/24      │     Port       Service   │
+   ● app.acme.test    │   › 22/tcp     ssh       │ ✓ Service scan                             E-002
+   × 10.0.0… excluded │     80/tcp     http      │ ✓ Summarise what was found
+                      │     8080/tcp   http      │
+  Case                │                          │ ✓ Done
+   Findings         0 │  ────────────────────────│ Port 80 is new. See E-002.
+   Evidence         2 │  22 OpenSSH              │
+   Scope              │  First seen    10:24 (E-0│ Press g for a new goal.
+   Jobs               │                          │
+                      │  ────────────────────────│
+                      │  E-002 Service scan      │
+                      │  10.0.0.5                │
+                      │  Port       State        │
+                      │  22/tcp     open         │
+                      │  80/tcp     open         │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+  ✓ Service scan on 10.0.0.5 is done.
+  a ask   g give a goal   c chat   tab next pane   m mode                    ^K search   ? explain

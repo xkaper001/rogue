@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external                                  ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                      │
+  Targets             │  10.0.0.5 in scope                                      Last scan just now
+ › ● 10.0.0.5       2 │
+   ● 10.0.0.0/24      │     Port       Service     Product           State             Evidence
+   ● app.acme.test    │     22/tcp     ssh         OpenSSH           open              E-001
+   × 10.0.0… excluded │   › 8080/tcp   http        Apache Tomcat     open              E-001
+          ╭──────────────────────────────────────────────────────────────────────────────╮
+  Case    │  Ask about 10.0.0.5:8080                                                     │────────
+   Finding│  ╭────────────────────────────────────────────────────────────────────────╮  │
+   Evidenc│  │ What should I look at first?                                           │  │
+   Scope  │  ╰────────────────────────────────────────────────────────────────────────╯  │
+   Jobs   │  The AI sees what the case knows, without passwords and excluded systems.    │────────
+          │                                                                              │1–4 of 4
+          │  enter ask                                                        esc close  │
+          ╰──────────────────────────────────────────────────────────────────────────────╯
+                      │  22/tcp     open            OpenSSH
+                      │  8080/tcp   open            Apache Tomcat
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+  ✓ Imported as E-001.
+  r run   a ask   f new finding   tab next pane   enter open   i import      ^K search   ? explain

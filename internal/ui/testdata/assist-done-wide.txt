@@ -1,0 +1,45 @@
+  💀 ROGUE  acme-external                                                                                              ● this computer   not enforced   Assist
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                              │                                                                                        │
+  Targets                     │  10.0.0.5 in scope                                                 Last scan just now  │ Agent
+ › ● 10.0.0.5               3 │                                                                                        │ Enumerate the services on 10.0.0.5
+   ● 10.0.0.0/24              │     Port       Service     Product                      State             Evidence     │
+   ● app.acme.test            │   › 22/tcp     ssh         OpenSSH                      open              E-002        │ ✓ Service scan                   E-002
+   × 10.0.0.10       excluded │     80/tcp     http        nginx                        newly open        E-002        │ ✓ Summarise what was found
+                              │     8080/tcp   http        Apache Tomcat                last seen open    E-001        │
+  Case                        │                                                                                        │ ✓ Done
+   Findings                 0 │  ────────────────────────────────────────────────────────────────────────────────────  │ Port 80 is new. See E-002.
+   Evidence                 2 │  22 OpenSSH                                                                            │
+   Scope                      │  First seen    10:24 (E-001)                                                           │ Press g for a new goal.
+   Jobs                       │                                                                                        │
+                              │  ────────────────────────────────────────────────────────────────────────────────────  │
+                              │  E-002 Service scan                                                    lines 1–4 of 4  │
+                              │  10.0.0.5                                                                              │
+                              │  Port       State           What runs there                                            │
+                              │  22/tcp     open            OpenSSH                                                    │
+                              │  80/tcp     open            nginx                                                      │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+  ✓ Service scan on 10.0.0.5 is done.
+  a ask   g give a goal   c chat   tab next pane   m mode                                                                                ^K search   ? explain

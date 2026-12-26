@@ -1,0 +1,45 @@
+  💀 ROGUE  acme-external   ? waits for you                                                                            ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Chat   10.0.0.5   Whole engagement                                                                                                           Concise answers
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                                                                                         │
+ You     Read the scan                                                                                                   │  This chat knows about
+                                                                                                                         │  Target        10.0.0.5
+ Agent   ○ Get evidence E-001                                                                                            │  Services      2
+                                                                                                                         │  Findings      0
+         May the AI read E-001?                                                                                          │  Evidence      0 read
+         tab to see the exact text and answer                                                                            │
+                         ╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮ the AI
+                         │  May the AI read E-001?                                                                                    │   all that Rogue finds
+                         │  This is the exact text that would be sent. Look for anything that should stay here.                       │   1 entry
+                         │  ────────────────────────────────────────────────────────────────────────────────────────────────────────  │
+                         │  - host 10.0.0.5 answered or was named                                                                     │
+                         │  - 10.0.0.5 22/tcp open OpenSSH                                                                            │   1,100 tokens
+                         │  - 10.0.0.5 8080/tcp open Apache Tomcat                                                                    │   example-large
+                         │                                                                                                            │
+                         │  <?xml version="1.0"?><nmaprun scanner="nmap" start="1"><host><status state="up"/><address                 │
+                         │  addr="10.0.0.5" addrtype="ipv4"/><ports><port protocol="tcp" portid="22"><state state="open"/><service    │
+                         │  name="ssh" product="OpenSSH"/></port><port protocol="tcp" portid="8080"><state state="open"/><service     │
+                         │  name="http" product="Apache Tomcat"/></port></ports></host><runstats><finished                            │
+                         │  time="2"/></runstats></nmaprun>                                                                           │
+                         │  ────────────────────────────────────────────────────────────────────────────────────────────────────────  │
+                         │  y share this   a share all of it in this chat   n no                                           esc close  │
+                         ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+                                                                                                                         │
+                                                                                                                         │
+                                                                                                                         │
+                                                                                                                         │
+                                                                                                                         │
+                                                                                                                         │
+                                                                                                                         │
+                                                                                                                         │
+                                                                                                                         │
+                                                                                                                         │
+                                                                                                                         │
+                                                                                                                         │
+                                                                                                                         │
+ ╭─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮ │
+ │ Ask something, or tell the agent what to do                                                                         │ │
+ ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯ │
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  enter send   tab to the question   ^X stop agent   ^E open evidence   ^P what the AI sees                                               ^K search   esc back

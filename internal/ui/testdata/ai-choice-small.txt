@@ -1,0 +1,20 @@
+  💀 ROGUE                                  1 of 4 Service
+────────────────────────────────────────────────────────────
+
+
+
+  Which AI should Rogue use?
+  It plans and explains. You can change it at any time.
+
+   › An online service
+     You’ll need an account and a key from them
+
+     An AI on this computer
+     Private, but needs a fairly powerful machine
+
+
+
+
+
+────────────────────────────────────────────────────────────
+  enter save and continue             ? explain   esc back

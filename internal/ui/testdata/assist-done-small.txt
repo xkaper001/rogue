@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Assist
+────────────────────────────────────────────────────────────
+
+ Agent
+ Enumerate the services on 10.0.0.5
+
+ ✓ Service scan                                       E-002
+ ✓ Summarise what was found
+
+ ✓ Done
+ Port 80 is new. See E-002.
+
+ Press g for a new goal.
+
+
+
+
+
+  ✓ Service scan on 10.0.0.5 is done.
+  a ask   g give a goal   c chat     ^K search   ? explain

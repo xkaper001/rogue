@@ -65,6 +65,7 @@ type NewAction struct {
 	Reason      string
 	TimeLimit   time.Duration
 	Targets     []ActionTarget
+	Job, Step   int64 // of the agent's plan, or 0
 }
 
 // Action is a saved action.
@@ -100,9 +101,9 @@ func (c *Case) AddAction(ctx context.Context, n NewAction) (id int64, err error)
 		if n.State.final() {
 			ended = tx.now.UnixMilli()
 		}
-		if id, err = tx.insert(`INSERT INTO actions (actor, kind, command, fields, tools_host, risk, state, reason, time_limit, ended_at, scope_revision)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT id FROM scope_revisions ORDER BY number DESC LIMIT 1))`,
-			n.Actor, n.Kind, n.Command, string(fields), n.ToolsHost, n.Risk, n.State, n.Reason, n.TimeLimit.Milliseconds(), ended); err != nil {
+		if id, err = tx.insert(`INSERT INTO actions (actor, kind, command, fields, tools_host, risk, state, reason, time_limit, ended_at, job, plan_step, scope_revision)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, nullif(?, 0), nullif(?, 0), (SELECT id FROM scope_revisions ORDER BY number DESC LIMIT 1))`,
+			n.Actor, n.Kind, n.Command, string(fields), n.ToolsHost, n.Risk, n.State, n.Reason, n.TimeLimit.Milliseconds(), ended, n.Job, n.Step); err != nil {
 			return err
 		}
 		for _, t := range n.Targets {
@@ -341,6 +342,38 @@ func (c *Case) AlwaysAllow(ctx context.Context, who string, a Allowance) error {
 		}
 		return tx.Log(who, "always_allowed", map[string]any{"kind": a.Kind, "target": a.Target, "fields": a.Fields, "limits": a.Limits})
 	})
+}
+
+// ClearAllowances ends every "always allow" of this workspace.
+func (c *Case) ClearAllowances(ctx context.Context, who string) error {
+	if who == "agent" || who == "" {
+		return errPersonOnly
+	}
+	return c.Tx(ctx, func(tx *Tx) error {
+		if _, err := tx.exec("DELETE FROM always_allowed"); err != nil {
+			return err
+		}
+		return tx.Log(who, "always_allowed_cleared", nil)
+	})
+}
+
+// Before looks for the same step in the past. SaidNo means the operator declined
+// it and did not run it themselves later. Interrupted means it was cut off, and
+// nobody finished it since.
+func (c *Case) Before(ctx context.Context, kind, command string) (saidNo, interrupted bool, err error) {
+	err = c.db.QueryRowContext(ctx, `SELECT
+		EXISTS (SELECT 1 FROM actions a WHERE a.kind = ?1 AND a.command = ?2 AND a.actor = 'agent' AND a.state = 'declined'
+			AND NOT EXISTS (SELECT 1 FROM actions b WHERE b.id > a.id AND b.kind = a.kind AND b.command = a.command AND b.actor = 'operator')),
+		EXISTS (SELECT 1 FROM actions a WHERE a.kind = ?1 AND a.command = ?2 AND a.state = 'interrupted'
+			AND NOT EXISTS (SELECT 1 FROM actions b WHERE b.id > a.id AND b.kind = a.kind AND b.command = a.command AND b.state = 'done'))`,
+		kind, command).Scan(&saidNo, &interrupted)
+	return saidNo, interrupted, err
+}
+
+// EvidenceOf lists the evidence an action made.
+func (c *Case) EvidenceOf(ctx context.Context, action int64) ([]int64, error) {
+	return query(ctx, c, "SELECT number FROM evidence WHERE action = ? AND deleted_at IS NULL ORDER BY number", []any{action},
+		func(scan func(...any) error, n *int64) error { return scan(n) })
 }
 
 // Allowances lists what still holds at this time, for the current revision.

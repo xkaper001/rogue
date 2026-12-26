@@ -2,14 +2,22 @@ package engine
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
+
+	"github.com/zalando/go-keyring"
 
 	"github.com/xkaper001/rogue/internal/action"
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/evidence"
 	"github.com/xkaper001/rogue/internal/parse"
 	"github.com/xkaper001/rogue/internal/redact"
+	"github.com/xkaper001/rogue/internal/scope"
+	"github.com/xkaper001/rogue/internal/vpn"
 )
 
 // maxShown is how much of one piece of evidence is read for a screen.
@@ -73,6 +81,47 @@ func (e *Engine) Content(ctx context.Context, number int64) (Content, error) {
 	return out, nil
 }
 
+// Hider hides every credential of the workspace. Unlike a command, which says
+// what is missing, text for the AI must not go out if one cannot be read.
+func (e *Engine) Hider(ctx context.Context, more map[string]string) (*redact.Hider, error) {
+	values, err := e.credentials(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := e.c.Credentials(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range list {
+		if _, ok := values[c.Name]; ok || c.Source != casefile.Keychain {
+			continue
+		}
+		if _, err := keyring.Get(keychainService, c.Reference); err != nil && !errors.Is(err, keyring.ErrNotFound) {
+			return nil, fmt.Errorf("reading the credential %s, to keep it from the AI: %w", c.Name, err)
+		}
+	}
+	if e.savedVPN() != nil {
+		if password, err := e.secret(vpn.Password); err == nil {
+			values["vpn"] = password
+		} else if !errors.Is(err, keyring.ErrNotFound) {
+			return nil, err
+		}
+	}
+	maps.Copy(values, more)
+	return redact.NewHider(values), nil
+}
+
+// Known is the scope with the last known addresses of names. It contacts nobody,
+// so it is for hiding and showing, not for deciding what may run.
+func (e *Engine) Known(ctx context.Context) (scope.Context, error) {
+	rev, err := e.c.CurrentScope(ctx)
+	if err != nil {
+		return scope.Context{}, err
+	}
+	last, err := e.c.LastLookups(ctx)
+	return scope.Context{Entries: rev.Entries, Lookups: last, ToolsHost: e.hostAddresses()}, err
+}
+
 // Ready reports whether tools can start without asking sudo for a password.
 func (e *Engine) Ready() bool {
 	e.launch.Lock()
@@ -105,23 +154,33 @@ func (e *Engine) Prepare(ctx context.Context) error {
 	return err
 }
 
+// Tools lists the programs on the tools host. Before the runner has started, it
+// knows of none.
+func (e *Engine) Tools(ctx context.Context) ([]string, error) {
+	if !e.Ready() {
+		return nil, nil
+	}
+	e.launch.Lock()
+	r := e.runner
+	e.launch.Unlock()
+	tools, err := r.Inventory(ctx)
+	var out []string
+	for _, t := range tools {
+		out = append(out, t.Name)
+	}
+	return out, err
+}
+
 // Missing lists the built-in actions that cannot run here, and why. Before the
 // runner has started, it cannot know which tools are missing.
 func (e *Engine) Missing(ctx context.Context) (map[action.Kind]string, error) {
 	installed := func(string) bool { return true }
 	if e.Ready() {
-		e.launch.Lock()
-		r := e.runner
-		e.launch.Unlock()
-		tools, err := r.Inventory(ctx)
+		tools, err := e.Tools(ctx)
 		if err != nil {
 			return nil, err
 		}
-		names := map[string]bool{}
-		for _, t := range tools {
-			names[t.Name] = true
-		}
-		installed = func(name string) bool { return names[name] }
+		installed = func(name string) bool { return slices.Contains(tools, name) }
 	}
 	host := action.Setup{OS: e.opts.OS, RawSockets: e.opts.OS == "linux", Templates: e.opts.Templates}
 	out := map[action.Kind]string{}

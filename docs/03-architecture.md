@@ -39,8 +39,7 @@ internal/
   learn/              lessons, hints, progress
   scope/              pure scope rules, no I/O
   cmdscan/            finds what a shell command may reach
-  engine/             owns the case and jobs, handles disconnects
-  transfer/           collects tool output from the host, checks hashes
+  engine/             owns the case and jobs, handles disconnects, collects tool output and checks its hashes
   action/             the action engine
   runner/             separate user, namespaces, firewall
   casefile/           workspace folder, SQLite, migrations, queries

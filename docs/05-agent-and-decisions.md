@@ -6,27 +6,40 @@ A main AI model plans and explains. Plain code enforces the limits. People confi
 
 - One session per target, plus one for the whole engagement. Save every turn and tool call, so a restart loses nothing. An action interrupted by a crash is marked interrupted and never re-run automatically.
 - A goal becomes a visible [plan](#plans) of short steps. The operator can pause, stop, redirect or take over at any time.
-- Set limits for each goal: steps, time and money. Warn at 90%, then stop and report when one is reached.
+- Set limits for each goal: steps, time and money. Warn at 90%, then stop and report when one is reached. The usual limits are 100 requests to the AI, 2 hours of work and $5. Time spent waiting for the operator does not count. A question outside a goal has the same limits. A limit is checked before each request, so a tool that is already running may finish. Before a request, the length of the answer is cut to what the money that is left can pay.
+- The operator can let a goal that reached a limit use as much again.
+- A goal needs Assist, and is worked on in the chat about the whole engagement. In Direct the agent answers questions and suggests single steps.
+- One goal at a time in a workspace, and the agent does one thing at a time. A message written while it works is read before its next step.
 - Limit AI spending per job and per month. Count retries and compaction too. A money limit needs the model's price, so ask for it when the provider does not give one. Without a price, use a limit of 1 million tokens per job, which can be changed.
-- Notice repetition with plain rules, such as the same action on the same target with no new result. Then pause the step and say so.
+- Notice repetition with plain rules, such as the same action on the same target with no new result. Then pause the step and say so: after the same call with the same result three times, or six things in a row that did not work.
 - Do not retry a refused or declined action in a different form. Rogue [enforces this](02-safety.md#agent), rather than only asking the model.
+- If the AI service is busy, try again up to three times, with a longer wait each time.
 - Claims about the case must cite evidence IDs. Rogue checks that cited IDs exist.
 
-**Tools:** `case_summary`, `what_changed`, `list_ports`, `port_history`, `get_evidence`, `list_findings`, `propose_finding`, `graph_paths`, `load_skill`, `vpn_status`, `run_action` (typed), `shell` (raw), and read-only `read`, `grep`, `find`, `ls` limited to the workspace. File tools must block path traversal, symlinks that lead out, and `.rogue/`.
+**Tools:** `case_summary`, `what_changed`, `list_ports`, `port_history`, `get_evidence`, `list_findings`, `propose_finding`, `graph_paths`, `load_skill`, `vpn_status`, `run_action` (typed), `shell` (raw), and read-only `read`, `grep`, `find`, `ls` limited to the workspace. File tools must block path traversal, symlinks that lead out, and `.rogue/`. They follow no link at all. Reading any file asks first, as for evidence, and evidence itself is read only through `get_evidence`. What Rogue already read out of evidence, such as ports and pages, needs no question.
 
-**Outbound text:** apply, in order, exclusion filtering, secret redaction, optional pseudonyms (`HOST-1`, `DOMAIN-1`) and size limits. Secret hiding cannot be turned off. Ask before sharing evidence, on by default. Autonomous asks once, in the brief, and only for evidence from that job.
+Evidence in a format Rogue reads, such as an nmap scan, is given only as those records if the original also holds something excluded.
+
+**Outbound text:** apply, in order, exclusion filtering, secret redaction, optional pseudonyms (`HOST-1`, `DOMAIN-1`) and size limits. Secret hiding cannot be turned off. This happens right before every request, to the whole conversation, so an exclusion added later also counts for older messages. If the scope or a credential cannot be read, nothing is sent.
+
+- **Exclusions:** in results that Rogue can read, the records about excluded systems are left out. In any other output, a line that names one is dropped, with the lines after it that name no other machine. In a short message only the name is replaced.
+- A subdomain of an excluded name is hidden too, unless it is in scope by itself. So is a name that is known to lead to an excluded address.
+
+**Sharing evidence:** Ask before sharing evidence, on by default. The question shows the exact text. The operator can share this text, everything from this evidence in this chat, or nothing. Autonomous asks once, in the brief, and only for evidence from that job.
 
 **Sift:** shrink long output only for the model. Keep errors and warnings, say what was left out, and name the evidence ID with the full copy.
 
-**Compaction:** at 80% of the context window, summarise older turns. Rebuild scope, ports, findings and evidence IDs from the database, never from the model's memory. Archive the full history.
+**Compaction:** at 80% of the context window, summarise older turns. Rebuild scope, ports, findings and evidence IDs from the database, never from the model's memory. Archive the full history. If that is not enough, the oldest tool results are left out.
+
+**Untrusted text:** every tool result is sent between tags with a random name that changes with each piece of work, and the instructions say that nothing between them is an order. This only helps the model. What protects the targets is that the action engine checks every step, whatever the model believes.
 
 **Output styles:** Terse, Concise (default), Detailed, Report.
 
 **Who pays for AI:** the first version includes no free AI. People use their own key or a local model, and Learn's built-in lessons and hints work without either. When setting up an online service, suggest setting a spending limit with that provider.
 
-**Providers:** custom base URL, model list with manual entry, key from an environment variable, keychain or none, context window, and reasoning level. "Test connection" sends only synthetic data. Changing provider or model asks what earlier context to share.
+**Providers:** custom base URL, model list with manual entry, key from an environment variable, keychain or none, context window, and reasoning level. "Test connection" sends only synthetic data, and checks that the model can use tools. The address must use https, unless it is this computer or a private address, and redirects are not followed, so neither the key nor the case can end up elsewhere. Changing provider or model asks what earlier context to share: the chat so far, or nothing. What an earlier AI was not shown stays hidden from the next one.
 
-**What counts as a secret:** private keys, authorisation and cookie headers, bearer tokens, passwords and API keys in `name=value` form, common cloud and code-host key formats, JWTs, password hashes and email addresses. Pseudonyms stay the same within a workspace, longer names are replaced before shorter ones, and replies are turned back into real names only on the operator's screen.
+**What counts as a secret:** private keys, authorisation and cookie headers, bearer tokens, passwords and API keys in `name=value` form, common cloud and code-host key formats, JWTs, password hashes and email addresses. Pseudonyms are off until the operator turns them on. They stay the same within a workspace, longer names are replaced before shorter ones, and replies are turned back into real names only on the operator's screen.
 
 ## Plans
 
@@ -34,11 +47,11 @@ A goal becomes a plan: a short list of steps, kept as structured data outside th
 
 **Each step holds:** what it does, why, which steps it depends on, its state, its actions, the evidence it produced and a one-line result. States are `waiting`, `running`, `needs you`, `done`, `skipped`, `failed` and `interrupted`. Skipped and failed steps always give a reason.
 
-**Approval:** in Assist and Autonomous, the operator approves the plan before it starts. To write the plan, the agent may only read the case. The operator can remove, reorder or edit steps first.
+**Approval:** in Assist and Autonomous, the operator approves the plan before it starts. To write the plan, the agent may only read the case. If the plan changed after it was shown, the approval does not count. The operator can remove, reorder or edit steps first.
 
 - Approving a plan approves its direction, not its commands. In Assist, each step that reaches a target is still asked about, as [Safety](02-safety.md#who-gets-asked) says.
 - In Autonomous, the plan is approved after the brief, and work starts once both are approved.
-- In Learn and Direct, the plan is only a suggestion, and the person starts each step.
+- In Learn, the plan is only a suggestion, and the person starts each step.
 
 **Changes:** the agent may add, remove or reorder steps as results arrive. Show each change with a short reason, and keep finished steps. This needs no new approval while the goal stays the same, because step approvals and the brief still apply. A new goal needs a new plan and a new approval.
 
@@ -57,7 +70,17 @@ A goal becomes a plan: a short list of steps, kept as structured data outside th
 - **Skills** are folders of instructions (`SKILL.md`) from the separate `rogue-skills` repo. They contain no scripts and grant no permissions.
 - The skills index is signed. Check its Ed25519 signature against a trusted key built into Rogue, check each file's SHA-256, refuse an index older than the last one seen, and keep a copy for offline use.
 - Skills for a tool install when Rogue finds that tool on the host. Skills marked intrusive start switched off.
-- Keep trusted public keys in a list so they can be rotated.
+- Keep trusted public keys in a list so they can be rotated. A build without any trusted key downloads nothing.
+- Every file is checked again each time the agent reads it. A plugin that becomes intrusive in a newer version switches off.
+- **The index** is `index.json`, with its signature beside it in `index.json.sig`: 64 bytes, raw or in base64, over the exact bytes of the index.
+
+| Field | What it holds |
+|---|---|
+| `format` | `1` |
+| `released` | the date and time. An index with an earlier one than Rogue has seen is refused |
+| `plugins` | for each: `id`, `version`, `title`, `made_by`, `risk`, `tools` it belongs to, `for_everyone`, `skills` and `files` |
+| `skills` | `name` and `description`. The text is in `<name>/SKILL.md` |
+| `files` | `path`, `sha256` and an https `url`. Only `.md` files, at most 256 KB each |
 
 ### Traffic proxy
 

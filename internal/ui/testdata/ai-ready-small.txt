@@ -1,0 +1,20 @@
+  💀 ROGUE                                    4 of 4 Check
+────────────────────────────────────────────────────────────
+  Your AI is ready
+  We sent a short test message, with nothing about your
+  work in it.
+
+  Service       api.example.com
+  Model         example-large
+  Reads at once 200,000 tokens
+  Key           saved in your system keychain
+  Price         not known
+  Job limit     1,000,000 tokens
+
+  Rogue can’t hold you to a spending limit without the
+  price. Add it now, or the agent will stop at a token
+  limit instead.
+
+
+────────────────────────────────────────────────────────────
+  enter yes, use it                   ? explain   esc back

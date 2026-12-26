@@ -1,0 +1,20 @@
+  💀 ROGUE  Settings                    applies everywhere
+────────────────────────────────────────────────────────────
+  ‹  Tools hosts   While I’m away   Privacy   Skills
+────────────────────────────────────────────────────────────
+
+ What the AI can see
+  › Ask before sharing evidence                         on
+    You see the exact text first
+    Replace names with aliases                         off
+    10.0.0.5 becomes HOST-1
+    Hide passwords and keys                      always on
+    Excluded systems                          never shared
+    Pictures                                  never shared
+
+ What’s kept
+    Chats with the agent             until you delete them
+    Command history                     with the workspace
+    Usage reports to Rogue’s makers                   none
+────────────────────────────────────────────────────────────
+  enter change   ↑↓ choose   tab next page       esc close

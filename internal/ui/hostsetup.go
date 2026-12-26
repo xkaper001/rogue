@@ -132,7 +132,7 @@ func (s *hostSetup) leave(m *Model, next func(*Model) tea.Cmd) tea.Cmd {
 			home = m.work
 		}
 		m.screen = home
-		cmd := m.openSettings(0)
+		cmd := m.openSettings(hostsPage)
 		if h, ok := home.(interface{ load(*Model) tea.Cmd }); ok {
 			cmd = tea.Batch(cmd, h.load(m))
 		}

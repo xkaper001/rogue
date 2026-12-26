@@ -48,7 +48,9 @@ func layOut(w, h int, right bool) Layout {
 		l.Centre.W -= l.Right.W + 1
 	} else {
 		l.RightIsOver = true
-		l.Right.W = min(w, 50)
+		if l.Right.W = 50; l.OnePane {
+			l.Right.W = w
+		}
 	}
 	l.Right.X = w - l.Right.W
 	return l

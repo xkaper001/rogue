@@ -27,4 +27,4 @@
                       │
                       │
   ✓ Service scan on 10.0.0.5 is done.
-  r run   f new finding   tab next pane   enter open   i import   / filter   ^K search   ? explain
+  r run   a ask   f new finding   tab next pane   enter open   i import      ^K search   ? explain

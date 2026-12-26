@@ -22,7 +22,19 @@ type scopeEditor struct {
 // tabs is the line under the header of screens with views.
 func (l look) tabs(w int, title string, names []string, at int, right string) []string {
 	left := []span{{title + "  ", l.bold}}
+	first := 0
+	for size := func() (n int) {
+		for _, s := range names[first : at+1] {
+			n += cellWidth(s) + 3
+		}
+		return n
+	}; first < at && size()+cellWidth(title)+cellWidth(right)+6 > w-4; first++ {
+		left[0].text = title + "‹ "
+	}
 	for i, n := range names {
+		if i < first {
+			continue
+		}
 		st := l.dim
 		if i == at {
 			st = l.active

@@ -17,4 +17,4 @@
   80/tcp     open            nginx
   8080/tcp   open            Apache Tomcat
   ✓ Service scan on 10.0.0.5 is done.
-  r run   f new finding              ^K search   ? explain
+  r run   a ask   f new finding      ^K search   ? explain

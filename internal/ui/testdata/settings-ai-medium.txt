@@ -1,0 +1,30 @@
+  💀 ROGUE  Settings                                                            applies everywhere
+────────────────────────────────────────────────────────────────────────────────────────────────────
+     AI providers   Tools hosts   While I’m away   Privacy   Skills
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                 │
+ Any service that works like OpenAI’s, including │  example-large
+ ones on your own computer.                      │
+                                                 │  Address       https://api.example.com/v1
+  › example-large                        in use  │  Key           saved in your system keychain
+    api.example.com                              │  Tested        just now
+                                                 │  Reads at once 200,000 tokens
+                                                 │  Thinking      as the service decides
+                                                 │
+                                                 │  Price         $3.00 in, $15.00 out
+                                                 │  Job limit     $5.00
+                                                 │  Month limit   $40.00
+                                                 │  $0.0001 used this month, in all workspaces
+                                                 │
+                                                 │  Your key stays on this computer. A separate
+                                                 │  key with its own limit is safest.
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  n add AI   enter change   t test   d make default   x remove   tab next page           esc close

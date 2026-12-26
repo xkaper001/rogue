@@ -172,7 +172,7 @@ func wrapCommand(command string, w int, st lipgloss.Style) []string {
 	line := ""
 	for _, word := range strings.SplitAfter(codes(command), " ") {
 		if line != "" && cellWidth(line+strings.TrimRight(word, " ")) > w {
-			out, line = append(out, st.Render(line)), ""
+			out, line = append(out, st.Render(strings.TrimRight(line, " "))), ""
 		}
 		line += word
 		for cellWidth(line) > w && strings.TrimRight(line, " ") != line[:min(w, len(line))] {

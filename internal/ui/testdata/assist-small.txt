@@ -1,0 +1,20 @@
+  💀 ROGUE  ? waits for you          not enforced   Assist
+────────────────────────────────────────────────────────────
+
+ Agent                                                   1s
+ Enumerate the services on 10.0.0.5
+
+ ? Service scan                             waiting for you
+ ○ Summarise what was found
+ ──────────────────────────────────────────────────────────
+ Approve this step?                                  active
+ nmap -n --privileged -Pn --max-rate 50 -sS -sV --top-ports
+ 1000 -oX - 10.0.0.5
+ Reaches     10.0.0.5 in scope
+ Runs on     this computer, not enforced
+ Time        about 40s, at most 30m 00s
+ Why, the agent says
+ See what runs there
+ enter run   e edit   d deny   A always allow
+────────────────────────────────────────────────────────────
+  enter run   e edit   d deny        ^K search   ? explain

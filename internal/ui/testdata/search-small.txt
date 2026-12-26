@@ -1,6 +1,6 @@
   💀 ROGUE  acme-external            not enforced   Direct
 ────────────────────────────────────────────────────────────
-  Evidence   Reader   Original                      1 item
+  Evidence   Reader   Original   What the AI sees   1 item
 ─╭────────────────────────────────────────────────────────╮─
  │  Search or run a command                               │
  │  ╭──────────────────────────────────────────────────╮  │

@@ -179,7 +179,7 @@ const frame = 125 * time.Millisecond
 // animate keeps the working mark moving, only while something runs.
 func (m *Model) animate() tea.Cmd {
 	_, counts := m.screen.(*vpnScreen) // it shows how long the VPN is up
-	if m.ticking || m.busy == "" && !counts && (m.work == nil || !m.work.running()) {
+	if m.ticking || m.busy == "" && !counts && (m.work == nil || !m.work.working()) {
 		return nil
 	}
 	m.ticking = true
@@ -282,13 +282,16 @@ func (m *Model) askQuit() tea.Cmd {
 	if q, ok := m.top().(*question); ok && q.quit {
 		return m.quit()
 	}
-	if m.work == nil || m.work.ws.Busy() == 0 {
+	if m.work == nil || !m.work.busy() {
 		return m.quit()
 	}
 	q := m.leaving("quit")
 	q.quit, q.then = true, (*Model).quit
 	return m.ask(q)
 }
+
+// busy reports whether anything stops when the workspace closes.
+func (w *work) busy() bool { return w.agent.Busy || w.ws.Busy() > 0 }
 
 // leaving asks before work is left behind, and says what becomes of it.
 func (m *Model) leaving(does string) question {
@@ -297,6 +300,13 @@ func (m *Model) leaving(does string) question {
 	q := question{title: plural(busy, "action is", "actions are") + " still working. Stop and " + does + "?",
 		help: "What arrived so far is kept and marked incomplete.", yes: "Stop and " + does, no: "Keep working"}
 	host := w.ws.Host()
+	if w.agent.Busy {
+		q.help += " The agent stops too, and its goal waits for you."
+		if busy == 0 {
+			q.title, q.help = "The agent is still working. Stop and "+does+"?", "Its goal waits, and you can go on later."
+			return q
+		}
+	}
 	if !host.Remote {
 		return q
 	}
@@ -381,9 +391,9 @@ func (m *Model) open(name string) tea.Cmd {
 			m.work = newWork(m, o.ws, o.snap)
 			m.screen = m.work
 			if o.vpn {
-				return tea.Batch(m.work.listen(m), m.connectVPN(nil))
+				return tea.Batch(m.work.begin(m), m.connectVPN(nil))
 			}
-			return m.work.listen(m)
+			return m.work.begin(m)
 		})
 	})
 }
@@ -401,7 +411,11 @@ func (m *Model) View() tea.View {
 	v.BackgroundColor = lipgloss.Color(background)
 	v.WindowTitle = "Rogue"
 	v.ProgramStatus = &tea.ProgramStatus{State: tea.ProgramStateIdle, App: "rogue"}
-	if m.work != nil && m.work.running() {
+	switch {
+	case m.work == nil:
+	case m.work.needsYou():
+		v.ProgramStatus.State = tea.ProgramStateBlocked
+	case m.work.working():
 		v.ProgramStatus.State = tea.ProgramStateWorking
 	}
 	return v

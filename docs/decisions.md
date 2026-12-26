@@ -116,5 +116,24 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 110 | VPN keys and logins go to the VPN program through pipes, not through a short-lived file | Stricter, and Ubuntu 25.04 and later let `openvpn` and `wg` read only their usual folders |
 | 111 | Name servers offered by a VPN are used only after the operator chooses them. Then Rogue's own checks use them too | They see every name that is looked up. And a name inside a client's network means nothing, or something else, outside it |
 | 112 | The first tool or VPN connection of a workspace asks about its remote tools host, and opening a workspace connects its VPN only after that | Opening something should not contact a machine nobody agreed to |
+| 113 | An AI service is reached over https, except on this computer or a private address. Redirects are refused, and what a service writes in an error is not shown | The key and everything the agent reads go there. An error can repeat them |
+| 114 | A changed AI key is kept apart until the change is saved, and changing the address asks for the key again | A key must never reach a service it was not typed for |
+| 115 | Everything for the AI is cleaned again right before each request, including older messages. Nothing is sent if the scope or a credential cannot be read | One place is easier to test than many, and an exclusion added today must also count for yesterday's chat |
+| 116 | In output Rogue cannot read as a format, a line that names something excluded is dropped with the lines after it, up to a line about another machine or an empty one | Tools print a name once and then list what they found there |
+| 117 | The basic graph is built in memory from the case each time it is needed | It cannot disagree with the case, and nothing yet adds links by hand |
+| 118 | The agent's file tools ask before any file is read, follow no links, and send evidence through its own tool | A note or an export can hold the same client data as evidence |
+| 119 | A no also covers commands Rogue cannot fully read, if they name the target, and the same words again | Otherwise a script inside `bash -c` was only asked about again, not refused |
+| 120 | The question about locked accounts also appears for the agent's own steps | The risk to the client is the same whoever wrote the command |
+| 121 | Editing the agent's step runs it as the operator's own action, and the agent's step ends | The log then says truly who wrote what ran |
+| 122 | Usual limits for a goal: 100 requests to the AI, 2 hours without waiting for the operator, and $5. The length of each answer is cut to what is left | A limit checked only afterwards could be passed by one long answer |
+| 123 | One goal at a time in a workspace, and the agent does one thing at a time | Two at once would share one budget and could work against each other |
+| 124 | The agent has its own loop instead of the one in Fantasy | Rogue has to stop between any two steps, save each one first, and count every attempt |
+| 125 | The operator can share one text, or everything from that evidence in that chat | The text on the screen can be a part of the evidence, so a yes to it is not a yes to the rest |
+| 126 | The format of the skills index is written down in Rogue's own docs | Both repos need one description to follow, and Rogue refuses anything else |
+| 127 | Text from a signed skill is not marked as untrusted, but it still cannot change a rule or a permission | Otherwise the model would ignore the advice it asked for |
+| 128 | The agent may suggest a step in Direct where tools may not run yet | A suggestion runs nothing, and the operator is asked before the first tool runs |
+| 129 | Goals are worked on in the chat about the whole engagement | A goal often covers several targets, and one place to look is easier to follow |
+| 130 | A plan does not say which steps will ask first | A step is only words until the agent works on it, and a wrong promise is worse than none |
+| 131 | `c` opens the chat | It had no key, and search alone was too far away |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.
