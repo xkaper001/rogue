@@ -10,24 +10,28 @@ import (
 
 // settings holds what applies everywhere. Every change is saved by itself.
 type settings struct {
-	from   screen
-	page   int
-	list   []app.ToolsHost
-	loaded bool
-	at     int // 0 is this computer
-	top    int
-	away   int
-	open   bool // a small window shows the details
-	ai     aiList
+	from    screen
+	page    int
+	list    []app.ToolsHost
+	loaded  bool
+	at      int // 0 is this computer
+	top     int
+	away    int
+	open    bool // a small window shows the details
+	ai      aiList
+	skills  skillList
+	choices app.AgentChoices
 }
 
-var settingPages = []string{"AI providers", "Tools hosts", "While I’m away"}
+var settingPages = []string{"AI providers", "Tools hosts", "While I’m away", "Privacy", "Skills"}
 
 // The pages, in the order of settingPages.
 const (
 	aiPage = iota
 	hostsPage
 	awayPage
+	privacyPage
+	skillsPage
 )
 
 func (m *Model) openSettings(page int) tea.Cmd {
@@ -40,7 +44,12 @@ func (m *Model) openSettings(page int) tea.Cmd {
 }
 
 func (s *settings) load(m *Model) tea.Cmd {
-	return tea.Batch(s.ai.load(m), s.loadHosts(m))
+	return tea.Batch(s.ai.load(m), s.loadHosts(m), s.skills.load(m), task(m, func(context.Context) (app.AgentChoices, error) { return m.app.AgentChoices() }, func(m *Model, c app.AgentChoices, err error) tea.Cmd {
+		if s.choices = c; err != nil {
+			return m.problem(err)
+		}
+		return nil
+	}))
 }
 
 func (s *settings) loadHosts(m *Model) tea.Cmd {
@@ -83,10 +92,15 @@ func awayAt(minutes int) int {
 func (s *settings) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 	if key := k.String(); s.page == aiPage && key != "esc" && key != "tab" && key != "shift+tab" {
 		return s.ai.key(m, s, k)
+	} else if s.page == skillsPage && key != "esc" && key != "tab" && key != "shift+tab" {
+		return s.skills.key(m, s, k)
 	}
 	count := len(s.list) + 1
-	if s.page == awayPage {
+	switch s.page {
+	case awayPage:
 		count = len(awayChoices)
+	case privacyPage:
+		count = privacyLines
 	}
 	if at, ok := move(k, s.at, count); ok {
 		s.at = at
@@ -108,6 +122,12 @@ func (s *settings) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		s.page, s.at, s.top, s.open = (s.page+by)%len(settingPages), 0, 0, false
 		if s.page == awayPage {
 			s.at = awayAt(s.away)
+		}
+		return nil
+	}
+	if s.page == privacyPage {
+		if k.String() == "enter" || k.String() == "space" {
+			return s.privacyKey(m)
 		}
 		return nil
 	}
@@ -196,6 +216,11 @@ func (s *settings) draw(m *Model, w, h int) []string {
 		if m.work != nil {
 			keys = append([]hint{{"u", "use here"}}, keys...)
 		}
+	case privacyPage:
+		rows = append(rows, l.split(w, body, w/2, false, func(w, h int) []string { return s.drawPrivacy(m, w, h) }, func(w, h int) []string { return s.drawExample(m, w, h) })...)
+	case skillsPage:
+		rows = append(rows, l.split(w, body, w/2, s.open, func(w, h int) []string { return s.skills.draw(m, w, h) }, func(w, h int) []string { return s.skills.drawOne(m, w, h) })...)
+		keys = s.skills.keys()
 	default:
 		rows = append(rows, inset(block(s.drawAway(m, min(80, w-4)), w-4, body), 2)...)
 	}
@@ -296,6 +321,12 @@ func (s *settings) explain(*Model) explanation {
 	case aiPage:
 		return explanation{title: "AI providers", kind: "settings", text: "The service whose model plans, explains and answers your questions. It only sees what Rogue sends it, without passwords and excluded systems.",
 			matters: "Client data that goes to a service leaves your hands", next: "Press n to add one. An AI on this computer keeps everything here."}
+	case privacyPage:
+		return explanation{title: "Privacy", kind: "settings", text: "What leaves this computer when you use an AI. Passwords, keys, pictures and excluded systems never go, whatever you choose here.",
+			matters: "Client data that goes to a service leaves your hands", next: "Open a chat and press ^P to read exactly what would be sent."}
+	case skillsPage:
+		return explanation{title: "Skills", kind: "settings", text: "A skill is a short guide that the agent reads when a task needs it. Rogue checks its signature first.",
+			next: "Press enter to read one yourself."}
 	case awayPage:
 		return explanation{title: "While I’m away", kind: "settings", text: "Tools on another machine can go on for a while without you. After that they are stopped, and what they found is kept there until Rogue collects it.",
 			next: "Choose how long, then press enter."}

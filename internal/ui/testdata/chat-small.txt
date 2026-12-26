@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Direct
+────────────────────────────────────────────────────────────
+  Chat   10.0.0.5   Whole engagement
+────────────────────────────────────────────────────────────
+
+  You     Read the scan
+
+  Agent   ✓ Get evidence E-001                       E-001
+
+  Agent   It is an old Tomcat, E-001.
+
+
+
+
+
+  ╭──────────────────────────────────────────────────────╮
+  │ Ask something, or tell the agent what to do          │
+  ╰──────────────────────────────────────────────────────╯
+────────────────────────────────────────────────────────────
+  enter send   tab other chat         ^K search   esc back

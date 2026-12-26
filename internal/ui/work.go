@@ -29,6 +29,16 @@ type work struct {
 	topLeft   int
 	topCentre int
 	filter    filter
+
+	agent     app.AgentView
+	card      stepCard
+	planAt    int // in a plan, or in what the agent suggests
+	planSince time.Time
+	asked     bool // the agent has a pane in Direct
+	toRight   bool // it has the keys
+	chat      app.Chat
+	chatOf    string
+	chats     bool // it is kept up to date
 }
 
 // The lists under "Case".
@@ -51,12 +61,20 @@ func (w *work) navigation() []string {
 func newWork(m *Model, ws *app.Workspace, snap *app.Snapshot) *work {
 	w := &work{ws: ws, snap: snap, tails: map[int64][]string{}, docs: map[int64]app.Document{}, row: map[string]string{}}
 	w.ctx, w.stop = context.WithCancel(m.ctx)
+	w.agent, w.chats, w.planSince = ws.Agent(), snap.Mode == app.Assist, m.opts.Now()
 	if len(snap.Targets) > 0 {
 		w.left = "target " + snap.Targets[0].Name
 	} else {
 		w.left = navScope
 	}
 	return w
+}
+
+func (w *work) begin(m *Model) tea.Cmd {
+	if !w.chats {
+		return w.listen(m)
+	}
+	return tea.Batch(w.listen(m), w.readChat(m, ""))
 }
 
 // listen waits for the next change.
@@ -75,6 +93,7 @@ func (w *work) changed(m *Model, u app.Update) tea.Cmd {
 		return nil
 	}
 	cmds := []tea.Cmd{w.listen(m)}
+	w.agentSays(m, u.Agent)
 	for id, lines := range u.Tails {
 		w.tails[id] = lines
 	}
@@ -126,12 +145,25 @@ func (w *work) reload(m *Model) tea.Cmd {
 		if err != nil {
 			return m.problem(err)
 		}
+		if waited := w.planWaits(); s.Work != nil {
+			old := w.snap.Work
+			if w.snap = s; w.planWaits() && (!waited || old == nil || !samePlan(old.Plan, s.Work.Plan)) {
+				w.planSince = m.opts.Now()
+			}
+		}
 		w.snap = s
 		if w.stale {
 			return w.reload(m)
 		}
+		if w.chats {
+			return tea.Batch(w.excerpt(m), w.readChat(m, w.chatOf))
+		}
 		return w.excerpt(m)
 	})
+}
+
+func samePlan(a, b []app.PlanStep) bool {
+	return slices.EqualFunc(a, b, func(x, y app.PlanStep) bool { return x.ID == y.ID && x.What == y.What })
 }
 
 // change does something to the case, then loads it again.
@@ -162,6 +194,9 @@ func isRunning(j app.Job) bool { return j.Running }
 func isBusy(j app.Job) bool    { return j.Running || j.Waiting }
 
 func (w *work) running() bool { return slices.ContainsFunc(w.snap.Jobs, isRunning) }
+
+// working also counts the agent.
+func (w *work) working() bool { return w.agent.Busy || w.running() }
 
 // line is a row of the list on the left.
 type line struct {
@@ -238,8 +273,8 @@ func (w *work) target() (app.Target, bool) {
 func (w *work) typing() bool { return w.filter.on }
 
 func (w *work) point(m *Model, x int) {
-	l := layOut(m.w, m.h, false)
-	if !l.OnePane {
+	l := w.layout(m.w, m.h)
+	if w.toRight = l.Right.W > 0 && x >= l.Right.X; !l.OnePane && !w.toRight {
 		w.inCentre = x >= l.Centre.X
 	}
 }
@@ -256,8 +291,27 @@ func (w *work) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 	rows := w.rows(m.look)
 	switch k.String() {
 	case "tab", "shift+tab":
-		w.inCentre = !w.inCentre && len(rows) > 0
+		w.nextPane(m, len(rows) > 0, k.String() == "tab")
 		return nil
+	case "a":
+		return m.askAgent()
+	case "g":
+		return m.giveGoal()
+	case "m":
+		return m.chooseMode()
+	case "c":
+		t, _, _ := w.about()
+		if t.State == app.Excluded || w.toRight && w.chatOf == "" {
+			t.Name = ""
+		}
+		return m.openChat(t.Name)
+	}
+	if w.toRight {
+		if cmd, used := w.rightKey(m, k); used {
+			return cmd
+		}
+	}
+	switch k.String() {
 	case "esc":
 		w.filter.clear()
 		w.inCentre = false
@@ -287,6 +341,33 @@ func (w *work) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		w.left, w.topCentre = lines[at].id, 0
 	}
 	return w.excerpt(m)
+}
+
+// nextPane goes round: the list, the middle, the agent.
+func (w *work) nextPane(m *Model, centre, forward bool) {
+	panes := []int{0}
+	if centre {
+		panes = append(panes, 1)
+	}
+	if w.hasRight() {
+		panes = append(panes, 2)
+	}
+	now := 0
+	if w.toRight {
+		now = 2
+	} else if w.inCentre {
+		now = 1
+	}
+	by := 1
+	if !forward {
+		by = len(panes) - 1
+	}
+	now = panes[(max(0, slices.Index(panes, now))+by)%len(panes)]
+	if w.toRight = now == 2; w.toRight {
+		w.card.since, w.planSince = m.opts.Now(), m.opts.Now()
+	} else {
+		w.inCentre = now == 1
+	}
 }
 
 func (w *work) enter(m *Model, rows []row) tea.Cmd {
@@ -440,49 +521,4 @@ func evidenceNumber(id string) (n int64) {
 		n = n*10 + int64(r-'0')
 	}
 	return n
-}
-
-// filter narrows a list while the operator types.
-type filter struct {
-	on    bool
-	field *field
-}
-
-func (f *filter) start(l look) { f.on, f.field = true, newField(l, "", "") }
-
-func (f *filter) clear() { f.on, f.field = false, nil }
-
-func (f *filter) text() string {
-	if f.field == nil {
-		return ""
-	}
-	return f.field.value()
-}
-
-func (f *filter) match(texts ...string) bool {
-	want := strings.ToLower(f.text())
-	return want == "" || strings.Contains(strings.ToLower(strings.Join(texts, "\n")), want)
-}
-
-func (f *filter) key(k tea.KeyPressMsg) {
-	switch k.String() {
-	case "esc":
-		f.clear()
-	case "enter", "up", "down":
-		if f.on = false; f.text() == "" {
-			f.clear()
-		}
-	default:
-		f.field.key(k)
-	}
-}
-
-func (f *filter) draw(l look, w int, right string) string {
-	switch {
-	case f.on:
-		return l.key.Render("/ ") + f.field.line(w-2)
-	case f.text() != "":
-		return paint(w, nil, span{"/ ", l.key}, span{f.text(), l.plain}, span{"  esc clears", l.dim})
-	}
-	return ends(w, nil, []span{{"/ ", l.key}, {"filter", l.dim}}, []span{{right, l.dim}})
 }

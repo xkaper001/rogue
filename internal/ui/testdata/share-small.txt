@@ -1,0 +1,20 @@
+  💀 ROGUE  ? waits for you          not enforced   Direct
+─╭────────────────────────────────────────────────────────╮─
+ │  May the AI read E-001?                                │
+─│  This is the exact text that would be sent. Look for   │─
+ │  anything that should stay here.                       │
+ │  ────────────────────────────────────────────────────  │
+ │  - host 10.0.0.5 answered or was named                 │
+ │  - 10.0.0.5 22/tcp open OpenSSH                        │
+ │  - 10.0.0.5 8080/tcp open Apache Tomcat                │
+ │                                                        │
+ │  <?xml version="1.0"?><nmaprun scanner="nmap"          │
+ │  start="1"><host><status state="up"/><address          │
+ │  addr="10.0.0.5" addrtype="ipv4"/><ports><port         │
+ │  lines 1–7 of 14                                       │
+ │  ────────────────────────────────────────────────────  │
+ │  y share this                               esc close  │
+ ╰────────────────────────────────────────────────────────╯
+  ╰──────────────────────────────────────────────────────╯
+────────────────────────────────────────────────────────────
+  enter send   tab to the question    ^K search   esc back

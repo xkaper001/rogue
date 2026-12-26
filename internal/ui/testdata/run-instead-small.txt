@@ -17,4 +17,4 @@
  │  enter read on   e edit command             esc close  │
  ╰────────────────────────────────────────────────────────╯
 ────────────────────────────────────────────────────────────
-  enter open   r run                 ^K search   ? explain
+  enter open   r run   a ask         ^K search   ? explain

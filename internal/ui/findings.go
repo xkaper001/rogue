@@ -117,6 +117,8 @@ func (f *findings) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 	case "tab", "shift+tab":
 		f.discarded, f.top = !f.discarded, 0
 		return nil
+	case "a":
+		return m.askAgent()
 	case "f":
 		return m.newFinding(m.work.about())
 	case "pgdown":

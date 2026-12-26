@@ -31,13 +31,15 @@ func (m *Model) offLimits(target string) string {
 func (m *Model) status(w int) []span {
 	l := m.look
 	mark, host, away := span{"● ", l.good}, span{"this computer", l.dim}, false
+	mode := app.Direct
 	if m.work != nil {
+		mode = m.work.snap.Mode
 		h := m.work.ws.Host()
 		if host.text = h.Name; h.Problem != "" {
 			mark, host, away = span{"× ", l.attention}, span{h.Name + ", no connection", l.attention}, true
 		}
 	}
-	out := []span{mark, host, {"   ", l.dim}, m.firewall(), {"   ", l.dim}, {"Direct", l.mark}}
+	out := []span{mark, host, {"   ", l.dim}, m.firewall(), {"   ", l.dim}, {mode, l.mark}}
 	vpn, broken, has := m.vpnStatus()
 	if has {
 		out = slices.Insert(out, 5, vpn, span{"   ", l.dim})
@@ -56,15 +58,24 @@ func (m *Model) status(w int) []span {
 }
 
 func (w *work) header(m *Model, width int) []string {
-	return m.head(width, []span{{w.snap.Name, m.look.bold}}, m.status(width))
+	left := []span{{w.snap.Name, m.look.bold}}
+	if w.needsYou() {
+		badge := span{"? waits for you", m.look.attention}
+		if left = append(left, span{"   ", m.look.dim}, badge); width < twoPanes {
+			left = []span{badge}
+		}
+	}
+	return m.head(width, left, m.status(width))
 }
 
 func (w *work) draw(m *Model, width, height int) []string {
-	l, at := m.look, layOut(width, height, false)
+	l, at := m.look, w.layout(width, height)
 	rows := w.header(m, width)
 	left := func() []string { return w.drawLeft(m, at.Left.W, at.Left.H) }
 	centre := func() []string { return w.drawCentre(m, at.Centre.W, at.Centre.H) }
 	switch {
+	case at.OnePane && at.Right.W > 0:
+		rows = append(rows, w.drawRight(m, at.Right.W, at.Right.H)...)
 	case at.OnePane && w.inCentre:
 		rows = append(rows, centre()...)
 	case at.OnePane:
@@ -74,8 +85,20 @@ func (w *work) draw(m *Model, width, height int) []string {
 		for i := range a {
 			rows = append(rows, a[i]+l.line.Render("│")+b[i])
 		}
+		if at.Right.W > 0 {
+			body := rows[len(rows)-len(a):]
+			for i, r := range w.drawRight(m, at.Right.W, at.Right.H) {
+				if at.RightIsOver {
+					body[i] = block([]string{cut(body[i], width-at.Right.W-1, "")}, width-at.Right.W-1, 1)[0]
+				}
+				body[i] += l.line.Render("│") + r
+			}
+		}
 	}
-	keys := []hint{{"r", "run"}, {"f", "new finding"}}
+	if w.toRight {
+		return append(rows, l.footer(width, append(w.rightKeys(), hint{"tab", "next pane"}, hint{"m", "mode"}), []hint{{"^K", "search"}, {"?", "explain"}})...)
+	}
+	keys := []hint{{"r", "run"}, {"a", "ask"}, {"f", "new finding"}}
 	if at.OnePane {
 		if w.inCentre {
 			keys = append(keys, hint{"enter", "open"}, hint{"esc", "targets"})
@@ -89,15 +112,18 @@ func (w *work) draw(m *Model, width, height int) []string {
 		keys = append(keys, hint{"x", "stop"})
 	}
 	if t, ok := w.target(); !ok || t.State == app.Excluded {
-		keys = keys[1:]
-		if at.OnePane && !w.inCentre {
-			keys = append([]hint{{"enter", "open"}}, keys[1:]...)
-		}
+		keys = slices.DeleteFunc(keys, func(h hint) bool { return h.key == "r" })
 	}
 	if at.OnePane && w.running() {
 		keys = append([]hint{{"x", "stop"}}, slices.DeleteFunc(keys, func(h hint) bool { return h.key == "x" })...)
 	}
-	keys = append(keys, hint{"i", "import"}, hint{"/", "filter"})
+	if w.assists() {
+		keys = append(keys, hint{"g", "goal"})
+	}
+	if w.needsYou() && at.OnePane {
+		keys = append([]hint{{"tab", "to the agent"}}, keys...)
+	}
+	keys = append(keys, hint{"i", "import"}, hint{"/", "filter"}, hint{"m", "mode"})
 	return append(rows, l.footer(width, keys, []hint{{"^K", "search"}, {"?", "explain"}})...)
 }
 
@@ -123,7 +149,7 @@ func (w *work) drawLeft(m *Model, width, height int) []string {
 			left[1].style = l.dim
 		}
 		chosen := i == at
-		if chosen && w.inCentre && width != m.w {
+		if chosen && (w.inCentre || w.toRight) && width != m.w {
 			// The other pane has the keys. The mark stays, the tint goes.
 			out = append(out, ends(width, nil, append([]span{{" › ", l.key}}, left...), []span{{x.right, l.dim}, {" ", l.dim}}))
 			return
@@ -155,7 +181,7 @@ func (w *work) drawCentre(m *Model, width, height int) []string {
 // jobLine shows what runs now.
 func (w *work) jobLine(m *Model, width int) []string {
 	l := m.look
-	busy := w.jobs(isBusy)
+	busy := w.jobs(func(j app.Job) bool { return isBusy(j) && j.State != "waiting approval" }) // the agent's pane has that
 	if len(busy) == 0 {
 		return nil
 	}

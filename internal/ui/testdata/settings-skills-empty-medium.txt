@@ -1,0 +1,30 @@
+  💀 ROGUE  Settings                                                            applies everywhere
+────────────────────────────────────────────────────────────────────────────────────────────────────
+     AI providers   Tools hosts   While I’m away   Privacy   Skills
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                 │
+ Short guides the agent reads when it needs      │  What skills can’t do
+ them.                                           │  A skill is only advice. It can’t run anything,
+                                                 │  change your scope or skip an approval. Skills
+ No skills yet                                   │  install by themselves when a matching tool is
+ The agent works without them. Press u to look   │  found.
+ for some.                                       │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+  ✓ Saved.
+  u update all   tab next page                                                           esc close

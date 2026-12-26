@@ -1,0 +1,45 @@
+  💀 ROGUE  Settings                                                                                                                        applies everywhere
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+     AI providers   Tools hosts   While I’m away   Privacy   Skills
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                                               │
+ What the AI can see                                                           │  Example
+  › Ask before sharing evidence                                            on  │
+    You see the exact text first                                               │  What you see
+    Replace names with aliases                                            off  │  Signed in to 10.0.0.5
+    10.0.0.5 becomes HOST-1                                                    │  password: hunter2
+    Hide passwords and keys                                         always on  │
+    Excluded systems                                             never shared  │  What the AI sees now
+    Pictures                                                     never shared  │  Signed in to 10.0.0.5
+                                                                               │  password: [hidden]
+ What’s kept                                                                   │
+    Chats with the agent                                until you delete them  │  With aliases on
+    Command history                                        with the workspace  │  Signed in to HOST-1
+    Usage reports to Rogue’s makers                                      none  │  password: [hidden]
+                                                                               │
+                                                                               │  Hiding is automatic and can miss unusual formats. That is why Rogue asks
+                                                                               │  before it shares.
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  enter change   ↑↓ choose   tab next page                                                                                                           esc close

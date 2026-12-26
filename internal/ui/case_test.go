@@ -52,6 +52,8 @@ func TestImportAndEvidence(t *testing.T) {
 		d.press("esc", "tab")
 		d.sees("<?xml")
 		d.press("tab")
+		d.sees("Word for word what the AI gets")
+		d.press("tab")
 
 		// A finding from a marked line is about that port.
 		d.press("end", "f")

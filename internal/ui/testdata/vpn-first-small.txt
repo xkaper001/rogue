@@ -17,4 +17,4 @@
 
 
   ✓ The VPN is added. Press c to connect it.
-  enter open   r run                 ^K search   ? explain
+  enter open   r run   a ask         ^K search   ? explain

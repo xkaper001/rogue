@@ -1,0 +1,20 @@
+  💀 ROGUE  ? waits for you          not enforced   Assist
+────────────────────────────────────────────────────────────
+
+ Plan                                       waiting for you
+ Enumerate the services on 10.0.0.5
+
+  › 1 Service scan
+      see what runs
+    2 Look for pages
+      pages that aren’t linked
+    3 Summarise what was found
+
+ AI budget     up to 1,000,000 tokens
+
+ Does this look right? Nothing has been sent yet.
+ ^S approve plan
+ You’ll still be asked before each step that reaches a
+ target.
+────────────────────────────────────────────────────────────
+  ^S approve   ↑↓ choose             ^K search   ? explain

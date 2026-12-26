@@ -42,4 +42,4 @@
                               │  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   ! There is no connection to kali-cloud. What runs there goes on for up to 30 minutes, and Rogue keeps trying to reconnect. To stop it from another computer:
     ssh kali@kali-cloud /opt/rogue/rogue runner stop --all
-  r run   f new finding   tab next pane   enter open   x stop   i import   / filter                                                      ^K search   ? explain
+  r run   a ask   f new finding   tab next pane   enter open   x stop   i import   / filter   m mode                                     ^K search   ? explain

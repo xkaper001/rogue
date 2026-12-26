@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external   ? waits for you                ● this computer   not enforced   Assist
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                      │                          │
+  Targets             │  10.0.0.5 in scope       │ Plan                             waiting for you
+ › ● 10.0.0.5       2 │                          │ Enumerate the services on 10.0.0.5
+   ● 10.0.0.0/24      │     Port       Service   │
+   ● app.acme.test    │     22/tcp     ssh       │  › 1 Service scan
+   × 10.0.0… excluded │     8080/tcp   http      │      see what runs
+                      │                          │    2 Look for pages
+  Case                │  ────────────────────────│      pages that aren’t linked
+   Findings         0 │  22 OpenSSH              │    3 Summarise what was found
+   Evidence         1 │  First seen    10:24 (E-0│
+   Scope              │                          │ AI budget     up to 1,000,000 tokens
+   Jobs               │                          │
+                      │                          │ Does this look right? Nothing has been sent yet.
+                      │                          │ ^S approve plan
+                      │                          │ You’ll still be asked before each step that
+                      │                          │ reaches a target.
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  ^S approve   ↑↓ choose   enter edit step   d remove   ] [ move             ^K search   ? explain

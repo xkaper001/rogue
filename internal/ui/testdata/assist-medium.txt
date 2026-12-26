@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external   ? waits for you                ● this computer   not enforced   Assist
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                      │                          │
+  Targets             │  10.0.0.5 in scope       │ Agent                                         1s
+ › ● 10.0.0.5       2 │                          │ Enumerate the services on 10.0.0.5
+   ● 10.0.0.0/24      │     Port       Service   │
+   ● app.acme.test    │     22/tcp     ssh       │ ? Service scan                   waiting for you
+   × 10.0.0… excluded │     8080/tcp   http      │ ○ Summarise what was found
+                      │                          │
+  Case                │  ────────────────────────│
+   Findings         0 │  22 OpenSSH              │
+   Evidence         1 │  First seen    10:24 (E-0│
+   Scope              │                          │
+   Jobs     1 working │                          │
+                      │                          │
+                      │                          │
+                      │                          │ ────────────────────────────────────────────────
+                      │                          │ Approve this step?                        active
+                      │                          │ nmap -n --privileged -Pn --max-rate 50 -sS -sV
+                      │                          │ --top-ports 1000 -oX - 10.0.0.5
+                      │                          │ Reaches     10.0.0.5 in scope
+                      │                          │ Runs on     this computer, not enforced
+                      │                          │ Time        about 40s, at most 30m 00s
+                      │                          │ Why, the agent says
+                      │                          │ See what runs there
+                      │                          │ enter run   e edit   d deny   A always allow
+                      │                          │ You can keep working. The agent waits here until
+                      │                          │ you answer.
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  enter run   e edit   d deny   A always allow   x stop agent                ^K search   ? explain

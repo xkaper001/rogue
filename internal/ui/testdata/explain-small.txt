@@ -17,4 +17,4 @@
  │  ? all keys                                 esc close  │
  ╰────────────────────────────────────────────────────────╯
   ✓ Imported as E-001.
-  r run   f new finding              ^K search   ? explain
+  r run   a ask   f new finding      ^K search   ? explain

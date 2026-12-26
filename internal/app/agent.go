@@ -335,6 +335,7 @@ type Turn struct {
 type Did struct {
 	Tool, What string
 	Failed     bool
+	Open       bool // it has not ended
 	Evidence   []string
 	Action     int64
 }
@@ -375,7 +376,7 @@ func (w *Workspace) Chat(ctx context.Context, target string) (Chat, error) {
 			}
 		}
 		for _, k := range t.Calls {
-			d := Did{Tool: k.Tool, What: agent.RealNames(agent.Describe(k.Tool, k.Input), names), Failed: k.State == casefile.CallFailed, Action: k.Action}
+			d := Did{Tool: k.Tool, What: agent.RealNames(agent.Describe(k.Tool, k.Input), names), Failed: k.State == casefile.CallFailed, Open: k.State == casefile.CallOpen, Action: k.Action}
 			for _, n := range k.Evidence {
 				read[n] = true
 				d.Evidence = append(d.Evidence, EvidenceID(n))
