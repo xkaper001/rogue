@@ -205,10 +205,12 @@ func (l *Lab) Start(ctx context.Context) error {
 	}
 	s, err := l.lab.Start(ctx)
 	if err != nil {
-		if !s.There && !s.Image && !had {
-			err = errors.Join(err, l.a.saveLab(was))
+		// What is left is remembered, and nothing else.
+		r.Set = s.There
+		if !had && !s.Image {
+			r.Pulled = was.Pulled && was.Host == r.Host
 		}
-		return err
+		return errors.Join(err, l.a.saveLab(r))
 	}
 	if r.Address != s.Address || !isWorkspace(r.Folder) {
 		// Another address needs another workspace: Rogue never widens a scope.

@@ -251,10 +251,8 @@ func (l *Lab) Look(ctx context.Context) (State, error) {
 		return State{}, err
 	}
 	s, err := l.look(ctx)
-	if err == nil {
-		_, missing := l.docker(ctx, "image", "inspect", "--format", "{{.Id}}", Image)
-		s.Image = missing == nil
-	}
+	_, missing := l.docker(ctx, "image", "inspect", "--format", "{{.Id}}", Image)
+	s.Image = missing == nil
 	return s, err
 }
 
@@ -269,9 +267,7 @@ func (l *Lab) Start(ctx context.Context) (State, error) {
 		if err := l.clear(ctx); err != nil {
 			return s, err
 		}
-		s = State{}
-		_, missing := l.docker(ctx, "image", "inspect", "--format", "{{.Id}}", Image)
-		s.Image = missing == nil
+		s = State{Image: s.Image}
 	}
 	if s.Running {
 		return s, l.open(ctx)
@@ -284,25 +280,25 @@ func (l *Lab) Start(ctx context.Context) (State, error) {
 	}
 	if !s.There {
 		if err := l.create(ctx); err != nil {
-			return s, errors.Join(err, l.clean(ctx))
+			return l.failed(ctx, s, err)
 		}
 	}
 	// It is checked before it runs, and again once it does.
 	if _, err := l.look(ctx); err != nil {
-		return s, errors.Join(err, l.clean(ctx))
+		return l.failed(ctx, s, err)
 	}
 	if _, err := l.docker(ctx, "container", "start", Name); err != nil {
 		if l.Local && (strings.Contains(err.Error(), "allocated") || strings.Contains(err.Error(), "in use")) {
 			err = fmt.Errorf("another program on this computer already uses port %s. Close it, then start the lab again", Port)
 		}
-		return s, errors.Join(err, l.clean(ctx))
+		return l.failed(ctx, s, err)
 	}
 	now, err := l.look(ctx)
 	if err == nil && !now.Running {
 		err = errors.New("the practice lab stopped at once")
 	}
 	if err != nil {
-		return s, errors.Join(err, l.clean(ctx))
+		return l.failed(ctx, s, err)
 	}
 	now.Image = true
 	return now, l.open(ctx)
@@ -395,14 +391,16 @@ func (l *Lab) ours(ctx context.Context) error {
 	return err
 }
 
-// clean is clear after something went wrong, also when the operator gave up.
-func (l *Lab) clean(ctx context.Context) error {
+// failed removes what was made before something went wrong, also when the
+// operator gave up.
+func (l *Lab) failed(ctx context.Context, s State, err error) (State, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
-	if err := l.clear(ctx); err != nil && !errors.Is(err, errNotOurs) {
-		return err
+	bad := l.clear(ctx)
+	if errors.Is(bad, errNotOurs) {
+		bad = nil // err says so already
 	}
-	return nil
+	return State{Image: s.Image, There: bad != nil}, errors.Join(err, bad)
 }
 
 func (l *Lab) clear(ctx context.Context) error {

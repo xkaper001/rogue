@@ -77,6 +77,23 @@ func TestLabKeepsADownloadOfSomebodyElse(t *testing.T) {
 	}
 }
 
+func TestLabThatFailedIsNotSetUp(t *testing.T) {
+	w := apptest.New(t)
+	w.App.Options.OS = "darwin"
+	w.Docker.Busy = true
+	l := openLab(t, w)
+	if err := l.Start(t.Context()); err == nil || !strings.Contains(err.Error(), "port 3000") {
+		t.Errorf("%v", err)
+	}
+	if has, err := w.App.HasLab(); has || err != nil {
+		t.Errorf("%v, %v", has, err)
+	}
+	must(t, l.Remove(t.Context()))
+	if w.Docker.Image {
+		t.Error("the download of a failed start stayed")
+	}
+}
+
 func TestLabOnAMac(t *testing.T) {
 	w := apptest.New(t)
 	w.App.Options.OS = "darwin"
