@@ -75,7 +75,7 @@ func TestAddingAToolsHost(t *testing.T) {
 		time.Sleep(noticeTime)
 		d.settle()
 		d.picture("settings-away")
-		d.press("tab", "down", "x")
+		d.press("shift+tab", "down", "x")
 		d.sees("Remove kali-cloud")
 		d.press("y")
 		d.hides("kali-cloud")

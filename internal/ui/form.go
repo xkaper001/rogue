@@ -61,6 +61,7 @@ type form struct {
 	saved   bool
 	inWork  bool                                          // it was opened from a workspace
 	editing bool                                          // it goes back to the review
+	changes bool                                          // it starts at the review, to change something that exists
 	save    func(step string) func(context.Context) error // copies the answers, then writes them
 	finish  func(*Model) tea.Cmd
 	leave   func(*Model) tea.Cmd
@@ -126,7 +127,7 @@ func (f *form) goOn(m *Model, to string) tea.Cmd {
 				}
 			}
 		}
-		if f.editing {
+		if i := f.index(p.next); f.editing && (i < 0 || !f.pages()[i].hidden) { // a hidden page belongs to this question
 			to = "review"
 		}
 	}
@@ -163,6 +164,9 @@ func (f *form) back(m *Model) tea.Cmd {
 	if f.editing && !p.hidden {
 		f.editing = false
 		return f.goOn(m, "review")
+	}
+	if f.changes && p.review != nil {
+		return f.leave(m)
 	}
 	all := f.pages()
 	for i := f.index(p.id) - 1; i >= 0; i-- {

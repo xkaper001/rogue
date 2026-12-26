@@ -1,0 +1,45 @@
+  💀 ROGUE                                                                                                                 ✓ Service  ✓ Key  ✓ Model  4 Check
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+
+
+
+
+
+                                          That did not work
+                                          The model answers, but it did not use the tool Rogue asked it to use. The
+                                          agent needs that. Try another model
+
+                                          Service       localhost:11434
+                                          Model         tiny
+                                          Reads at once 128,000 tokens
+                                          Key           none
+                                          Price         not known
+                                          Job limit     1,000,000 tokens
+
+                                          Rogue can’t hold you to a spending limit without the price. Add it now, or
+                                          the agent will stop at a token limit instead.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  enter test again   c change                                                                                                             ? explain   esc back

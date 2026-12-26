@@ -116,5 +116,7 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 110 | VPN keys and logins go to the VPN program through pipes, not through a short-lived file | Stricter, and Ubuntu 25.04 and later let `openvpn` and `wg` read only their usual folders |
 | 111 | Name servers offered by a VPN are used only after the operator chooses them. Then Rogue's own checks use them too | They see every name that is looked up. And a name inside a client's network means nothing, or something else, outside it |
 | 112 | The first tool or VPN connection of a workspace asks about its remote tools host, and opening a workspace connects its VPN only after that | Opening something should not contact a machine nobody agreed to |
+| 113 | An AI service is reached over https, except on this computer or a private address. Redirects are refused, and what a service writes in an error is not shown | The key and everything the agent reads go there. An error can repeat them |
+| 114 | A changed AI key is kept apart until the change is saved, and changing the address asks for the key again | A key must never reach a service it was not typed for |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

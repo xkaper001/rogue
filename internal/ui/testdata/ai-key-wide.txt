@@ -1,0 +1,45 @@
+  💀 ROGUE                                                                                                                 ✓ Service  2 Key  3 Model  4 Check
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+
+
+
+
+
+
+                                          What’s your key?
+                                          Your AI service gives you this. It works like a password.
+
+                                          ╭──────────────────────────────────────────────────────────────────────────╮
+                                          │ ••••••••••••••••                                                         │
+                                          ╰──────────────────────────────────────────────────────────────────────────╯
+
+                                          Saved in this computer’s keychain. It’s only ever sent to api.example.com. A
+                                          separate key with its own spending limit is safest. For a key in an
+                                          environment variable, type $ and its name.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  enter save and continue                                                                                                                             esc back

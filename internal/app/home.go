@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/xkaper001/rogue/internal/agent"
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/engine"
 	"github.com/xkaper001/rogue/internal/hosts"
@@ -29,6 +30,9 @@ type App struct {
 	SSHUser  func(ctx context.Context, name string) string
 	// Program finds the runner for a kind of processor.
 	Program func(arch string) (hosts.Program, error)
+	// Connect and ModelList reach an AI service. Tests use their own.
+	Connect   func(AI) (agent.Model, error)
+	ModelList func(context.Context, AI) ([]AIModel, error)
 
 	files sync.Mutex // held while a file in the home folder changes
 }
