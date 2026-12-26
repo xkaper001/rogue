@@ -7,11 +7,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/xkaper001/rogue/internal/action"
 	"github.com/xkaper001/rogue/internal/casefile"
 )
 
 type box struct {
 	*toolbox
+	cards chan Card
 	t     *testing.T
 	asked []Share
 	no    bool
@@ -23,8 +25,12 @@ func (l *lab) box() *box {
 	if err != nil {
 		l.t.Fatal(err)
 	}
-	b := &box{t: l.t}
-	b.toolbox = &toolbox{e: l.Engine, f: f, now: l.timeNow, share: func(_ context.Context, s Share) (bool, error) {
+	b := &box{t: l.t, cards: make(chan Card, 10)}
+	b.toolbox = &toolbox{mode: action.Assist, card: func(c *Card) {
+		if c != nil {
+			b.cards <- *c
+		}
+	}, e: l.Engine, f: f, now: l.timeNow, share: func(_ context.Context, s Share) (bool, error) {
 		b.asked = append(b.asked, s)
 		return !b.no, nil
 	}}
@@ -33,7 +39,7 @@ func (l *lab) box() *box {
 
 func (b *box) use(tool, input string) Result {
 	b.t.Helper()
-	r, err := b.call(b.t.Context(), append(readTools(), findingTool()), Call{ID: "1", Tool: tool, Input: input})
+	r, err := b.call(b.t.Context(), append(append(readTools(), findingTool()), actTools()...), Call{ID: "1", Tool: tool, Input: input})
 	if err != nil {
 		b.t.Fatalf("%s: %v", tool, err)
 	}
@@ -53,6 +59,16 @@ func (b *box) gives(tool, input string, want ...string) string {
 
 func (b *box) refuses(tool, input string) {
 	b.t.Helper()
+	ended := make(chan struct{})
+	defer close(ended)
+	go func() { // a step that waits here would wait for ever
+		select {
+		case c := <-b.cards:
+			b.t.Errorf("%s became a question: %s", input, c.Command)
+			_ = b.e.Cancel(context.Background(), c.ID)
+		case <-ended:
+		}
+	}()
 	if r := b.use(tool, input); !r.Failed {
 		b.t.Errorf("%s %s gave:\n%s", tool, input, r.Text)
 	}

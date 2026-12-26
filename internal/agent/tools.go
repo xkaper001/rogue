@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/xkaper001/rogue/internal/action"
 	"github.com/xkaper001/rogue/internal/engine"
 )
 
@@ -30,6 +31,10 @@ type toolbox struct {
 	// quoted is the evidence that the current call shows to the model, so that
 	// deleting it can also clear the copy in the chat.
 	quoted []int64
+	action int64 // that the current call led to
+
+	mode action.Mode
+	card func(*Card) // shows a step while it waits or runs, and nil afterwards
 }
 
 type tool struct {
@@ -118,7 +123,7 @@ func findingTool() tool {
 
 // call runs one tool. What comes back is always something to tell the model.
 func (b *toolbox) call(ctx context.Context, tools []tool, c Call) (r Result, err error) {
-	b.quoted = nil
+	b.quoted, b.action = nil, 0
 	r.ID = c.ID
 	fail := func(format string, a ...any) (Result, error) {
 		r.Failed, r.Text = true, fmt.Sprintf(format, a...)
