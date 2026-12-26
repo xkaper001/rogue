@@ -32,6 +32,8 @@ type Workspace struct {
 	agentNow atomic.Pointer[AgentView]
 	looking  sync.Mutex // so that an older view never replaces a newer one
 
+	studying sync.Mutex // held while the place in the lesson changes
+
 	mu     sync.Mutex
 	wake   chan struct{}
 	reload bool

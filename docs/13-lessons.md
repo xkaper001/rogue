@@ -28,8 +28,10 @@ A lesson is one YAML file. It holds words and simple checks, never scripts or co
 | `check` | what must be true to finish the step |
 
 - **Levels** use the same file. Guided shows everything. Coached hides the choices. Challenge shows only the summary and the checks, then goes through the ideas at the end.
+- **An answer** in the learner's own words is right if it holds an idea from `accept`. Otherwise a model judges it. It sees only the step and the answer, and decides only whether the question is answered.
 - **Without a model**, Coached shows the choices when the learner asks for a hint.
 - **Checks** come from a fixed list: `answered`, `evidence` (a finished action of one kind on the target), `open_port`, `service_seen` and `note`. A lesson cannot invent new ones.
+- **What counts:** only what happened after the lesson started, on its target. Rogue checks its own actions, because it cannot read the text output of a command someone wrote.
 - **Values** such as `{target}`, `{port}`, `{service}` and `{evidence}` are filled from the case and treated as untrusted text.
 - Refuse a file with unknown fields, missing hints or more than one question in a step.
 

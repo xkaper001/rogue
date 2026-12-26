@@ -237,6 +237,8 @@ type settings struct {
 	Style     string `json:"answers,omitempty"`
 	Aliases   bool   `json:"aliases,omitempty"`
 	ShareAlso bool   `json:"share_without_asking,omitempty"`
+
+	Mode string `json:"mode,omitempty"` // that new workspaces open in
 }
 
 // Theme is the name of the chosen theme, or "".
@@ -244,6 +246,23 @@ func (a *App) Theme() string {
 	var s settings
 	_ = readFile(settingsFile, &s) // colours are not worth an error
 	return s.Theme
+}
+
+// StartMode is the mode that new workspaces open in.
+func (a *App) StartMode() string {
+	var s settings
+	if _ = readFile(settingsFile, &s); modes[s.Mode] == "" {
+		return Direct
+	}
+	return s.Mode
+}
+
+// SetStartMode saves it. A mode that does not exist yet is not taken.
+func (a *App) SetStartMode(mode string) error {
+	if modes[mode] == "" {
+		return errors.New("there is no mode " + mode + " yet")
+	}
+	return a.set(func(s *settings) { s.Mode = mode })
 }
 
 // SetTheme saves the chosen theme.

@@ -30,8 +30,9 @@ const (
 
 // Snapshot is the whole case at one moment, ready to draw.
 type Snapshot struct {
-	Mode       string // Direct or Assist
-	Work       *Goal  // what the agent works on, or worked on last
+	Mode       string     // Learn, Direct or Assist
+	Lesson     *LessonNow // nil if none was started
+	Work       *Goal      // what the agent works on, or worked on last
 	Name, Goal string
 	Targets    []Target
 	Ports      []Port
@@ -174,6 +175,8 @@ func (w *Workspace) Load(ctx context.Context) (*Snapshot, error) {
 	s.Scope, err = w.scopeView(ctx)
 	keep(err)
 	s.Work, err = w.goal(ctx)
+	keep(err)
+	s.Lesson, err = w.study(ctx, nil)
 	keep(err)
 	return s, errors.Join(errs...)
 }

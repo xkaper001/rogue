@@ -18,11 +18,15 @@ import (
 
 // The modes that can be chosen so far.
 const (
+	Learn  = "Learn"
 	Direct = "Direct"
 	Assist = "Assist"
 )
 
 const modeSetting = "mode"
+
+// modes are the names that are saved and shown.
+var modes = map[string]action.Mode{Learn: action.Learn, Direct: action.Direct, Assist: action.Assist}
 
 // Goal is something the agent works towards, with its plan.
 type Goal = casefile.GoalJob
@@ -74,8 +78,8 @@ func (w *Workspace) hire(ctx context.Context) error {
 		return err
 	}
 	w.mode.Store(action.Direct)
-	if mode == Assist {
-		w.mode.Store(action.Assist)
+	if m, ok := modes[mode]; ok {
+		w.mode.Store(m)
 	}
 	w.agentNow.Store(&AgentView{})
 	ledger, err := w.a.ledger()
@@ -89,7 +93,7 @@ func (w *Workspace) hire(ctx context.Context) error {
 	w.agent, err = agent.New(ctx, agent.Options{
 		Engine: w.e, Ledger: ledger, Skills: store, Changed: w.agentChanged, AI: w.useAI,
 		Mode:     func() action.Mode { return w.mode.Load().(action.Mode) },
-		Settings: w.a.agentSettings,
+		Settings: w.agentSettings,
 	})
 	return err
 }
@@ -195,22 +199,24 @@ func (w *Workspace) Agent() AgentView {
 	return v
 }
 
-// Mode is Direct or Assist.
+// Mode is Learn, Direct or Assist.
 func (w *Workspace) Mode() string {
-	if w.mode.Load() == action.Assist {
-		return Assist
+	for name, m := range modes {
+		if w.mode.Load() == m {
+			return name
+		}
 	}
 	return Direct
 }
 
 // SetMode changes the mode. An agent that works stops first.
 func (w *Workspace) SetMode(ctx context.Context, mode string) error {
+	to, ok := modes[mode]
+	if !ok {
+		return errors.New("there is no mode " + mode)
+	}
 	if err := w.agent.Stop(ctx); err != nil {
 		return err
-	}
-	to := action.Direct
-	if mode == Assist {
-		to = action.Assist
 	}
 	if err := w.e.Case().SetSetting(ctx, string(action.Operator), modeSetting, mode); err != nil {
 		return err
