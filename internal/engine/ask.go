@@ -43,6 +43,7 @@ type Proposal struct {
 	Answer    action.Answer
 	Reason    string
 	Confirm   string   // a question that needs its own yes
+	Always    bool     // "always allow" is possible
 	Reasons   []string // everything the scanner noticed
 	Warnings  []string
 	NotTested []netip.Addr
@@ -64,6 +65,7 @@ type checked struct {
 	// leaveOut is what a refused scan of a range must not touch.
 	leaveOut []string
 	saved    string // the command as it may be written down
+	grant    action.Grant
 	rate     int
 	raw      bool
 	files    []cmdscan.File
@@ -124,7 +126,7 @@ func (e *Engine) check(ctx context.Context, ask Ask) (checked, error) {
 	limit := ask.TimeLimit
 	if ask.Kind == action.Command {
 		s := cmdscan.Scan(ask.Command, cmdscan.Env{Scope: sc, ReadFile: e.reader(ask.Folder), Gateway: out.enforced})
-		r.Verdict, r.Effects, r.Programs = s.Verdict, s.Effects, s.Programs
+		r.Verdict, r.Effects, r.Programs, r.Text = s.Verdict, s.Effects, s.Programs, ask.Command
 		out.Reasons, out.Warnings, out.NotTested, out.Targets, out.files = s.Reasons, s.Warnings, s.NotTested, s.Targets, s.Files
 		out.Command, out.Passwords = ask.Command, s.Passwords
 		if out.enforced { // without the gateway nothing can slow it
@@ -191,6 +193,11 @@ func (e *Engine) check(ctx context.Context, ask Ask) (checked, error) {
 	if err := e.answers(ctx, &r, now); err != nil {
 		return out, err
 	}
+	if ask.Actor == action.Agent {
+		if r.SaidNo, r.Interrupted, err = e.c.Before(ctx, string(ask.Kind), out.saved); err != nil {
+			return out, err
+		}
+	}
 	if e.vpnHolds() {
 		out.Warnings = append(out.Warnings, "the VPN is not connected, so this waits until it is")
 	}
@@ -204,6 +211,9 @@ func (e *Engine) check(ctx context.Context, ask Ask) (checked, error) {
 	}
 	out.request, out.TimeLimit = r, limit
 	out.Risk, out.Answer, out.Reason, out.Confirm = r.Risk(), d.Answer, d.Reason, d.Confirm
+	if out.plan != nil && d.Answer == action.Ask {
+		out.grant, out.Always = r.Allowance(out.plan.Limits)
+	}
 	return out, nil
 }
 
@@ -392,6 +402,7 @@ func (e *Engine) Propose(ctx context.Context, ask Ask) (Proposal, error) {
 		e.jobs[c.ID] = &job{
 			id: c.ID, ask: ask, command: c.Command, seen: c.seen(), rate: c.rate,
 			need: c.Answer, confirm: c.Confirm, names: c.Names, request: c.request, done: make(chan struct{}),
+			grant: c.grant, always: c.Always,
 		}
 		if state == casefile.StateQueued {
 			e.queue = append(e.queue, c.ID)
@@ -437,6 +448,55 @@ func (e *Engine) Approve(ctx context.Context, id int64, typed string, confirmed 
 	e.emit(Event{Action: id, State: casefile.StateQueued})
 	e.startNext()
 	return nil
+}
+
+// ApproveAlways lets a waiting action run, and the same action again for a day
+// without asking.
+func (e *Engine) ApproveAlways(ctx context.Context, id int64) error {
+	e.mu.Lock()
+	j := e.jobs[id]
+	if j == nil || j.running || j.approved || !j.always {
+		e.mu.Unlock()
+		return casefile.ErrWrongState
+	}
+	if j.confirm != "" {
+		e.mu.Unlock()
+		return ErrNotConfirmed
+	}
+	g := j.grant
+	e.mu.Unlock()
+	if err := e.c.AlwaysAllow(ctx, string(operator), casefile.Allowance{Kind: string(g.Kind), Target: g.Target, Fields: g.Fields, Limits: g.Limits}); err != nil {
+		return err
+	}
+	return e.Approve(ctx, id, "", false)
+}
+
+// Replace runs the operator's own version of a step the agent asked for. The
+// agent's step ends without running, and Replaced leads to the new one.
+func (e *Engine) Replace(ctx context.Context, id int64, ask Ask) (Proposal, error) {
+	e.mu.Lock()
+	j := e.jobs[id]
+	waiting := j != nil && !j.running && !j.approved && j.ask.Actor == action.Agent
+	e.mu.Unlock()
+	if !waiting {
+		return Proposal{}, casefile.ErrWrongState
+	}
+	ask.Actor = operator
+	p, err := e.Propose(ctx, ask)
+	if err != nil || p.Answer == action.Refuse {
+		return p, err
+	}
+	e.mu.Lock()
+	e.replaced[id] = p.ID
+	e.mu.Unlock()
+	return p, e.drop(ctx, id, casefile.StateCancelled, "the operator ran their own version of it")
+}
+
+// Replaced is the action that the operator ran instead of this one, or 0.
+func (e *Engine) Replaced(id int64) int64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.replaced[id]
 }
 
 // Decline records a no. The agent may not try the same thing again.

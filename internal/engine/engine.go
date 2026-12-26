@@ -106,11 +106,12 @@ type Engine struct {
 
 	versions versions
 
-	mu     sync.Mutex
-	closed bool
-	jobs   map[int64]*job
-	queue  []int64
-	asking bool // a look at the tools host is on its way
+	mu       sync.Mutex
+	closed   bool
+	jobs     map[int64]*job
+	replaced map[int64]int64 // the agent's steps that the operator ran in their own way
+	queue    []int64
+	asking   bool // a look at the tools host is on its way
 }
 
 // job is an action the engine still has to finish.
@@ -125,6 +126,8 @@ type job struct {
 	confirm  string        // a warning that needs its own yes
 	names    []string      // what the operator may type to approve it once
 	request  action.Request
+	grant    action.Grant // what "always allow" would save, if always is set
+	always   bool
 	running  bool
 	away     bool              // it stays in the case as running when Rogue closes
 	waiting  bool              // it ran on a remote host, and waits for a runner that has it
@@ -206,7 +209,7 @@ func newEngine(c *casefile.Case, opts Options) *Engine {
 		opts.ToolsHost = runner.OwnAddresses
 	}
 	ctx, stop := context.WithCancelCause(context.Background())
-	return &Engine{c: c, opts: opts, ctx: ctx, stop: stop, jobs: map[int64]*job{}, noGate: noGate, vpnChanged: make(chan struct{})}
+	return &Engine{c: c, opts: opts, ctx: ctx, stop: stop, jobs: map[int64]*job{}, replaced: map[int64]int64{}, noGate: noGate, vpnChanged: make(chan struct{})}
 }
 
 const outputPrefix = "output-"

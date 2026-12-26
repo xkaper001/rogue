@@ -40,7 +40,10 @@ These come before features, looks and speed.
 - **Limits of that check:** a plain web address can still delete something or carry an attack, and Rogue cannot always see it. In Autonomous, Rogue refuses web requests whose address contains words such as `delete`, `reset` or `logout`, and any command that carries a name, address or evidence from a different host. This catches common cases, not all of them.
 - Hosts that are not approved are refused in every mode.
 - "Always allow" may skip the card only in Assist, for in-scope, non-intrusive built-in actions. It covers one action, on one target, within set field limits, in one workspace and one scope revision, and ends after 24 hours. It is never offered for raw commands.
-- A declined action is recorded by target and kind. Rogue refuses the same kind on that target from the agent, whatever tool it picks, until the operator asks for it.
+- A declined action is recorded by target and kind. Rogue refuses the same kind on that target from the agent, whatever tool it picks, until the operator asks for it. This also covers a command Rogue cannot fully read, such as a script inside `bash -c`, if its text names the target. A command declined word for word stays declined, even if Rogue found no target in it. If a script hides its target completely, Rogue cannot match it to an earlier no, so it asks again.
+- The agent's own password guessing that may lock accounts asks the same [extra question](#operator) as the operator's.
+- An action that was cut off before, for example by a crash, always asks before it runs again, even with "always allow".
+- The operator can run their own version of a step the agent asked for. The agent's step then ends without running, and the agent gets the result of the operator's.
 - Password guessing and exploitation are always separate choices, off by default. The Autonomous brief words the first one as "Password guessing: allowed if the agent finds it useful".
 
 ### The Autonomous brief
