@@ -85,7 +85,7 @@ The monthly spending limit covers every workspace, so its total is kept in `~/.r
 | `log` | time, actor, event, details, hash of the entry before, own hash |
 
 - The log can be added to, never changed. Someone with the file could still edit it, so each entry includes the hash of the one before, and every report and export prints the latest hash. A change made after a report was issued can then be detected. A change made before it cannot.
-- The graph can always be rebuilt from the other tables. A credential node never holds the secret itself.
+- The graph can always be rebuilt from the other tables. Until the graph screen exists, Rogue builds it in memory each time and leaves its two tables empty. A credential node never holds the secret itself.
 
 ### Search
 
