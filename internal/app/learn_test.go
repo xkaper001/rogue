@@ -209,11 +209,21 @@ func TestALearnerStaysInScope(t *testing.T) {
 
 func TestChangingModesKeepsTheLesson(t *testing.T) {
 	w, ws := learning(t)
+	defer w.Hold()()
+	c, err := ws.Check(t.Context(), app.OwnCommand, nil, "nmap -sV 10.0.0.5")
+	must(t, err)
+	must(t, ws.Start(t.Context(), c, "", true))
+	for end := time.Now().Add(10 * time.Second); len(w.Started()) == 0 && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+	}
 	pick(t, ws, "allowed to test")
 	for _, mode := range []string{app.Direct, app.Assist, app.Learn} {
 		must(t, ws.SetMode(t.Context(), mode))
 		if l := lesson(t, ws); ws.Mode() != mode || l.StepID != "choose" {
 			t.Errorf("%s: %+v", mode, l)
+		}
+		if ws.Busy() != 1 {
+			t.Errorf("%s: the running scan stopped", mode)
 		}
 	}
 	if ws.SetMode(t.Context(), "Autonomous") == nil {

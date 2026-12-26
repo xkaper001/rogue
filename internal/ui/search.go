@@ -215,6 +215,9 @@ func (m *Model) commands() (out []hit) {
 			return do(m, func(context.Context) error { return m.app.SetTheme(t.Name) }, nil)
 		})
 	}
+	if _, ok := m.screen.(*labScreen); !ok && m.first == nil {
+		add("Practice lab", "learn", (*Model).openLab)
+	}
 	add("AI providers", "settings", func(m *Model) tea.Cmd { return m.openSettings(aiPage) })
 	add("Tools hosts", "settings", func(m *Model) tea.Cmd { return m.openSettings(hostsPage) })
 	add("While I’m away", "settings", func(m *Model) tea.Cmd { return m.openSettings(awayPage) })

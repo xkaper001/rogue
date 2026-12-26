@@ -108,7 +108,7 @@ Adding a tools host reuses ToolsHost, HostUser and HostCheck. Adding an AI provi
 
 Points that are easy to miss:
 
-- **Home** has no header. Show about six workspaces, most recent first, then scroll. With none, offer to create one, open a folder or start the practice lab.
+- **Home** has no header. Show about six workspaces, most recent first, then scroll. With none, offer to create one, open a folder or start the practice lab (`p`, which also works in the list of lessons).
 - **Welcome** shows only Enter. `Esc` still skips setup quietly.
 - **Blocked** commands always explain why and offer a safe alternative when there is one.
 - **Findings:** three columns: Needs review, Confirmed and Fixed. Findings written by the agent are labelled, ask "Does the evidence support this?" and say what has not been checked. Accepting one confirms it.

@@ -1,0 +1,20 @@
+  💀 ROGUE
+────────────────────────────────────────────────────────────
+
+
+
+
+  The practice lab needs Docker
+  Docker is installed on this computer, but it is not
+  running.
+
+  Start it, then look again:
+  sudo systemctl start docker
+
+
+
+
+
+
+────────────────────────────────────────────────────────────
+  enter look again                    ? explain   esc back

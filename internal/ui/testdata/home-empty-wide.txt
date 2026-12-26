@@ -22,7 +22,7 @@
                                       Workspaces
 
                                       No workspaces yet
-                                      Create one, or open a folder that holds one.
+                                      Create one, open a folder, or start the practice lab.
 
 
 
@@ -42,4 +42,4 @@
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  n new workspace   o open folder   s settings                                                                                             ^K search   ^C quit
+  n new workspace   o open folder   p practice lab   s settings                                                                            ^K search   ^C quit

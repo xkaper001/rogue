@@ -2,7 +2,7 @@
 
 A terminal app for **authorised** penetration testing. A tool and an AI harness that share one case, for everyone from first-day beginners to working professionals.
 
-**Status: phase 6 finished, Direct and Assist mode.** Run `rogue` to set up a workspace, scan, read the evidence and confirm findings by hand. Or add your own AI service, or a model on your own computer, and let the agent answer, plan and work with you. It asks before each step that reaches a target. Tools run on this computer or on a Linux machine you reach over SSH, and each workspace can use its own VPN there. On Linux, the [gateway](docs/02-safety.md#the-gateway) keeps every tool inside your scope. On a Mac nothing on the network does, and the header says **not enforced**. Learn and Autonomous mode come next in the [build order](docs/08-roadmap.md#build-order).
+**Status: phase 7 built: Direct, Assist and Learn mode.** Run `rogue` to set up a workspace, scan, read the evidence and confirm findings by hand. Or add your own AI service, or a model on your own computer, and let the agent answer, plan and work with you. It asks before each step that reaches a target. New to this? In Learn mode a coach guides you through your first scan, also without an AI, on your own machine or on a practice lab that Rogue starts in Docker. The other nine lessons are still being written. Tools run on this computer or on a Linux machine you reach over SSH, and each workspace can use its own VPN there. On Linux, the [gateway](docs/02-safety.md#the-gateway) keeps every tool inside your scope. On a Mac nothing on the network does, and the header says **not enforced**. Autonomous mode comes next in the [build order](docs/08-roadmap.md#build-order).
 
 | Read | For |
 |---|---|

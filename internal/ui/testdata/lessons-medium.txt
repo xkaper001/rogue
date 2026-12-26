@@ -27,4 +27,4 @@
                                                            │
                                                            │
   ✓ This workspace is in Learn mode now.
-  enter start   ↑↓ choose   v level   tab explore freely          ^K search   ? explain   esc back
+  enter start   ↑↓ choose   v level   p practice lab              ^K search   ? explain   esc back

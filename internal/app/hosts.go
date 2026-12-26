@@ -45,6 +45,7 @@ type HostLink interface {
 	Look(context.Context) (hosts.Report, error)
 	Install(context.Context, *hosts.Terminal, hosts.Program) error
 	Start(ctx context.Context, t *hosts.Terminal, workspace string) error
+	Docker(ctx context.Context, args ...string) (string, error)
 	Join(ctx context.Context, workspace string, changed func(up bool)) (engine.RemoteRunner, error)
 	Close() error
 }

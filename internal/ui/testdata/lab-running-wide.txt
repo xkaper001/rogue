@@ -1,0 +1,45 @@
+  💀 ROGUE
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+
+
+
+
+
+
+                                          The practice lab is running
+                                          Everything in it may be tested. Open its workspace to begin.
+
+                                          Address       172.18.0.2, port 3000
+                                          Runs on       this computer
+                                          Reachable by  only programs on this computer
+
+                                          To stop or remove it without Rogue:
+                                          docker stop rogue-lab
+                                          docker rm -f rogue-lab && docker network rm rogue-lab
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  enter open its workspace   s stop   x remove                                                                                            ? explain   esc back

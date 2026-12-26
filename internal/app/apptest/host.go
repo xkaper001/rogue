@@ -122,6 +122,9 @@ func (l *hostLink) Install(context.Context, *hosts.Terminal, hosts.Program) erro
 	l.h.Ready()
 	return nil
 }
+func (l *hostLink) Docker(ctx context.Context, args ...string) (string, error) {
+	return l.h.w.Docker.Run(ctx, args...)
+}
 func (l *hostLink) Start(context.Context, *hosts.Terminal, string) error {
 	l.h.mu.Lock()
 	defer l.h.mu.Unlock()
