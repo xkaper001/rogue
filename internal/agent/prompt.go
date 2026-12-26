@@ -114,9 +114,10 @@ const (
 	dropped = "[left out to save room. Ask again if you need it]"
 )
 
-// wrap marks a text as data. The tag is random, so the text cannot end it.
+// wrap marks a text as data. The tag is random, so the text cannot end it. It is
+// replaced and not removed, because what is left could form it again.
 func (r *run) wrap(text string) string {
-	return "<" + r.tag + ">\n" + strings.ReplaceAll(text, r.tag, "") + "\n</" + r.tag + ">"
+	return "<" + r.tag + ">\n" + strings.ReplaceAll(text, r.tag, "[tag]") + "\n</" + r.tag + ">"
 }
 
 // history turns what is saved into messages. A summary stands for the turns it

@@ -25,9 +25,10 @@ func (w *work) agentSays(m *Model, v app.AgentView) {
 
 func (w *work) assists() bool { return w.snap.Mode == app.Assist }
 
-// goal is what the agent works on, unless it is over.
+// goal is what the agent works on, unless it is over. In Direct it stands still
+// and stays out of the way.
 func (w *work) goal() *app.Goal {
-	if g := w.snap.Work; g != nil && !g.State.Ended() {
+	if g := w.snap.Work; g != nil && !g.State.Ended() && w.assists() {
 		return g
 	}
 	return nil

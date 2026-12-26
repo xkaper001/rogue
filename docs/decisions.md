@@ -131,5 +131,9 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 125 | The operator can share one text, or everything from that evidence in that chat | The text on the screen can be a part of the evidence, so a yes to it is not a yes to the rest |
 | 126 | The format of the skills index is written down in Rogue's own docs | Both repos need one description to follow, and Rogue refuses anything else |
 | 127 | Text from a signed skill is not marked as untrusted, but it still cannot change a rule or a permission | Otherwise the model would ignore the advice it asked for |
+| 128 | The agent may suggest a step in Direct where tools may not run yet | A suggestion runs nothing, and the operator is asked before the first tool runs |
+| 129 | Goals are worked on in the chat about the whole engagement | A goal often covers several targets, and one place to look is easier to follow |
+| 130 | A plan does not say which steps will ask first | A step is only words until the agent works on it, and a wrong promise is worse than none |
+| 131 | `c` opens the chat | It had no key, and search alone was too far away |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

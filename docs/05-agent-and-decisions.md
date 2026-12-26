@@ -8,6 +8,7 @@ A main AI model plans and explains. Plain code enforces the limits. People confi
 - A goal becomes a visible [plan](#plans) of short steps. The operator can pause, stop, redirect or take over at any time.
 - Set limits for each goal: steps, time and money. Warn at 90%, then stop and report when one is reached. The usual limits are 100 requests to the AI, 2 hours of work and $5. Time spent waiting for the operator does not count. A question outside a goal has the same limits. A limit is checked before each request, so a tool that is already running may finish. Before a request, the length of the answer is cut to what the money that is left can pay.
 - The operator can let a goal that reached a limit use as much again.
+- A goal needs Assist, and is worked on in the chat about the whole engagement. In Direct the agent answers questions and suggests single steps.
 - One goal at a time in a workspace, and the agent does one thing at a time. A message written while it works is read before its next step.
 - Limit AI spending per job and per month. Count retries and compaction too. A money limit needs the model's price, so ask for it when the provider does not give one. Without a price, use a limit of 1 million tokens per job, which can be changed.
 - Notice repetition with plain rules, such as the same action on the same target with no new result. Then pause the step and say so: after the same call with the same result three times, or six things in a row that did not work.
@@ -30,7 +31,7 @@ Evidence in a format Rogue reads, such as an nmap scan, is given only as those r
 
 **Compaction:** at 80% of the context window, summarise older turns. Rebuild scope, ports, findings and evidence IDs from the database, never from the model's memory. Archive the full history. If that is not enough, the oldest tool results are left out.
 
-**Untrusted text:** every tool result is sent between tags with a random name, and the instructions say that nothing between them is an order. This only helps the model. What protects the targets is that the action engine checks every step, whatever the model believes.
+**Untrusted text:** every tool result is sent between tags with a random name that changes with each piece of work, and the instructions say that nothing between them is an order. This only helps the model. What protects the targets is that the action engine checks every step, whatever the model believes.
 
 **Output styles:** Terse, Concise (default), Detailed, Report.
 
@@ -50,7 +51,7 @@ A goal becomes a plan: a short list of steps, kept as structured data outside th
 
 - Approving a plan approves its direction, not its commands. In Assist, each step that reaches a target is still asked about, as [Safety](02-safety.md#who-gets-asked) says.
 - In Autonomous, the plan is approved after the brief, and work starts once both are approved.
-- In Learn and Direct, the plan is only a suggestion, and the person starts each step.
+- In Learn, the plan is only a suggestion, and the person starts each step.
 
 **Changes:** the agent may add, remove or reorder steps as results arrive. Show each change with a short reason, and keep finished steps. This needs no new approval while the goal stays the same, because step approvals and the brief still apply. A new goal needs a new plan and a new approval.
 

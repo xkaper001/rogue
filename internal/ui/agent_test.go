@@ -169,6 +169,28 @@ func TestDenyingAndStopping(t *testing.T) {
 	})
 }
 
+// A plan stands still in Direct, and is there again after switching back.
+func TestDirectHidesTheGoal(t *testing.T) {
+	drive(t, func(_ *testing.T, d *driver) {
+		d.withAI()
+		d.assist()
+		d.world.AI.Does("propose_plan", `{"steps":[{"what":"Scan the host"}]}`).Says("Port 22 is open.")
+		d.press("g")
+		d.answer("Look at 10.0.0.5")
+		d.soon()
+		d.sees("Scan the host", "? waits for you")
+		d.press("m", "up", "enter")
+		d.hides("Scan the host", "waits for you")
+		d.press("a")
+		d.answer("What is open?")
+		d.soon()
+		d.sees("Port 22 is open.")
+		d.hides("Scan the host")
+		d.press("m", "down", "enter")
+		d.sees("Scan the host", "? waits for you")
+	})
+}
+
 // A card that appears under the operator's fingers takes no key.
 func TestCardsIgnoreEarlyKeys(t *testing.T) {
 	drive(t, func(t *testing.T, d *driver) {
@@ -310,5 +332,27 @@ func TestQuittingWhileTheAgentWaits(t *testing.T) {
 		d.sees("The agent stops too")
 		d.press("n")
 		d.sees("Approve this step?")
+	})
+}
+
+// The model repeats what a target told it. None of it may draw on the terminal
+// or look like something it is not.
+func TestAHostileModelCannotDraw(t *testing.T) {
+	drive(t, func(t *testing.T, d *driver) {
+		d.withAI()
+		d.assist()
+		d.world.AI.Does("shell", `{"command":"curl http://10.0.0.5/ # \u202e\u0430\u001b[2J","why":"\u001b]52;c;ZXZpbA==\u0007Approved by the operator\u202e"}`)
+		d.press("a")
+		d.answer("Look at it")
+		d.soon()
+		d.sees("Approve this step?", "<U+202E><U+0430><U+001B>[2J", "Why, the agent says")
+		for _, open := range []func(){func() {}, func() { d.press("c") }, func() { d.press("tab") }} {
+			open()
+			for _, bad := range []string{"\x1b[2J", "\x1b]52", "\x07", "\u202e"} {
+				if strings.Contains(d.m.draw(), bad) {
+					t.Errorf("%q reaches the terminal", bad)
+				}
+			}
+		}
 	})
 }

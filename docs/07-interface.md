@@ -114,6 +114,7 @@ Points that are easy to miss:
 - **Findings:** three columns: Needs review, Confirmed and Fixed. Findings written by the agent are labelled, ask "Does the evidence support this?" and say what has not been checked. Accepting one confirms it.
 - **Evidence** has three views: Reader, Original, and What the AI sees. The last is the exact outbound text.
 - **Timeline:** a service missing from a newer scan is "Not seen this time", never "closed".
+- **Plan** shows the reason under each step, not whether it asks first. A step is only words until the agent works on it, so Rogue cannot know yet.
 - **VPN** appears under "Case" once the workspace has one. Before that, search adds it. There is no ping time, because Rogue does not measure one.
 - **Report** includes only confirmed and fixed findings, and names whatever was left out.
 - **Graph** has a Map and a Path view, uses straight lines and fixed columns, groups low-interest items, and offers the same content as a tree.
@@ -146,6 +147,7 @@ Settings pages are lists, not forms: each change is saved by itself.
 | `r` | actions for the selection |
 | `a` | ask about the selection |
 | `g` | give the agent a goal |
+| `c` | chat with the agent about the selected target |
 | `f` | new finding from the selection |
 | `x` | stop the selected job (asks first) |
 | `m` | change mode |
@@ -171,7 +173,8 @@ Use these where the terminal supports them, and lose nothing where it does not:
 
 ## Behaviour
 
-- `a` opens a small prompt that already knows the selection. The answer appears in the agent panel.
+- `a` opens a small prompt that already knows the selection. The answer appears in the agent panel. In Direct, `Esc` closes that panel again.
+- A new workspace opens in Direct. The mode is saved with the workspace. Changing it stops what the agent does.
 - `r` lists actions that fit the selection, then shows the exact command, where it runs, what it reaches and its scope result.
 - **Approvals never steal focus or accept a key typed for something else.** Show a badge and the card in the agent panel. It must be focused before Enter works, and it ignores input for the first 300 ms.
 - An approval card shows the full command, host, targets, scope result, risk and reason. The reason is labelled "the agent says", because the model may have read hostile text. Any non-ASCII character in a command is shown as a code, so lookalike or reordered text cannot hide anything. Long commands scroll and are never cut without saying so.
