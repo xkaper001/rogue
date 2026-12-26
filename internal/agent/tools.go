@@ -33,6 +33,7 @@ type toolbox struct {
 	quoted []int64
 	action int64 // that the current call led to
 
+	planner
 	mode action.Mode
 	card func(*Card) // shows a step while it waits or runs, and nil afterwards
 }
@@ -90,8 +91,8 @@ type refused struct{ error }
 func refuse(format string, a ...any) error { return refused{fmt.Errorf(format, a...)} }
 
 // readTools only read what is saved. They work in every mode.
-func readTools() []tool {
-	return []tool{
+func readTools(skills bool) []tool {
+	list := []tool{
 		{Tool{Name: "case_summary", Help: "The scope, targets, open ports, findings and what ran lately. Start here."}, (*toolbox).caseSummary},
 		{Tool{Name: "what_changed", Help: "What is new or different in the case.", Fields: map[string]any{"hours": whole("how far to look back, 24 if left out")}}, (*toolbox).whatChanged},
 		{Tool{Name: "list_ports", Help: "Every port that was seen, in its newest state.", Fields: map[string]any{"host": text("only this host"), "all": map[string]any{"type": "boolean", "description": "closed and filtered ones too"}}}, (*toolbox).listPorts},
@@ -110,6 +111,21 @@ func readTools() []tool {
 		{Tool{Name: "grep", Help: "Finds lines holding a text in the files of the workspace. The operator may have to allow it.",
 			Fields: map[string]any{"text": text("what to look for, capitals or not"), "path": text("only in this file or folder")}, Required: []string{"text"}}, (*toolbox).grep},
 	}
+	if skills {
+		list = append(list, tool{Tool{Name: "load_skill", Help: "Reads one of the guides listed above.", Fields: map[string]any{"name": text("its name")}, Required: []string{"name"}}, (*toolbox).loadSkill})
+	}
+	return list
+}
+
+func (b *toolbox) loadSkill(_ context.Context, in args) (string, error) {
+	if b.skills == nil {
+		return "", refuse("There are no guides here.")
+	}
+	guide, err := b.skills.Read(in.str("name"))
+	if err != nil {
+		return "", refuse("This guide cannot be read: %v.", err)
+	}
+	return guide, nil
 }
 
 // findingTool writes to the case, but reaches no target.
@@ -142,7 +158,7 @@ func (b *toolbox) call(ctx context.Context, tools []tool, c Call) (r Result, err
 			}
 		}
 		for _, name := range t.Required {
-			if in.str(name) == "" && len(in.list(name)) == 0 {
+			if list, ok := in[name].([]any); in.str(name) == "" && (!ok || len(list) == 0) {
 				return fail("The field %q is missing. Nothing was done.", name)
 			}
 		}

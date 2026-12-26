@@ -21,7 +21,7 @@ type box struct {
 
 func (l *lab) box() *box {
 	l.t.Helper()
-	f, err := NewFilter(l.t.Context(), l.Engine, "")
+	f, err := NewFilter(l.t.Context(), l.Engine, "", false)
 	if err != nil {
 		l.t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func (l *lab) box() *box {
 
 func (b *box) use(tool, input string) Result {
 	b.t.Helper()
-	r, err := b.call(b.t.Context(), append(append(readTools(), findingTool()), actTools()...), Call{ID: "1", Tool: tool, Input: input})
+	r, err := b.call(b.t.Context(), append(append(readTools(false), findingTool()), actTools()...), Call{ID: "1", Tool: tool, Input: input})
 	if err != nil {
 		b.t.Fatalf("%s: %v", tool, err)
 	}
@@ -178,7 +178,7 @@ func TestFileTools(t *testing.T) {
 	}
 	for _, p := range []string{"../secret.txt", filepath.Join(outside, "secret.txt"), "/etc/passwd", "link", "dirlink/secret.txt", "notes/../../x", ".rogue/case.sqlite", ".ROGUE/case.sqlite", "own/case.sqlite", "notes/up/case.sqlite",
 		"notes/../.rogue/case.sqlite", "binary", "notes", "nothing", "evidence/x", "Evidence", "notes/todo.txt/x", "~/x", "notes\\..\\..\\x", "\x00"} {
-		r, err := b.call(t.Context(), readTools(), Call{Tool: "read", Input: `{"path":` + quote(p) + `}`})
+		r, err := b.call(t.Context(), readTools(false), Call{Tool: "read", Input: `{"path":` + quote(p) + `}`})
 		if err != nil || !r.Failed {
 			t.Errorf("read %q: %v %q", p, err, r.Text)
 		}

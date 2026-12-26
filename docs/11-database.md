@@ -42,7 +42,7 @@ The current state of a service is its newest observation. Older ones stay as his
 
 | Table | Main columns |
 |---|---|
-| `jobs` | goal, mode, scope revision, brief, limits, plan approved by and when, amount used, state, started, ended |
+| `jobs` | goal, chat, mode, scope revision, brief, limits, plan approved by and when, amount used, state, reason, started, ended |
 | `plan_steps` | job, position, what, why, depends on, state, result, reason |
 | `plan_changes` | job, step, what changed, reason, time |
 | `actions` | job, plan step, actor, kind, exact command or MCP call, tools host, asset, risk, state, scope revision, time limit, tool path, version and hash, started, ended, reason |
@@ -53,7 +53,7 @@ The current state of a service is its newest observation. Older ones stay as his
 | `credentials` | name, where it is kept (keychain or environment variable), the name to look it up by. Never the value |
 | `settings` | the workspace's own answers, such as whether tools may run without the gateway |
 | `blocked_connections` | action, address, port, time |
-| `ai_usage` | job, provider, model, tokens, cost, time |
+| `ai_usage` | job, chat, provider, model, tokens, cost, time |
 
 The monthly spending limit covers every workspace, so its total is kept in `~/.rogue`, not here.
 
@@ -75,9 +75,10 @@ The monthly spending limit covers every workspace, so its total is kept in `~/.r
 
 | Table | Main columns |
 |---|---|
-| `chats` | asset, or none for the whole engagement |
-| `chat_turns` | chat, role, text, time |
-| `tool_calls` | chat turn, tool, input, result, action |
+| `chats` | target, or none for the whole engagement, the AI that read it last, the first turn it may read |
+| `chat_shared` | chat, what the operator lets the agent read there without asking again |
+| `chat_turns` | chat, job, role, text, time, and for a summary the last turn it covers |
+| `tool_calls` | chat turn, tool, input, result, state, action |
 | `tool_call_evidence` | tool call, evidence it quoted, so that deleting evidence can also clear the copy |
 | `aliases` | kind (`HOST` or `DOMAIN`), number, the real name. Used in [what the AI sees](05-agent-and-decisions.md#the-agent) |
 | `graph_nodes` | type, label, the record it came from |

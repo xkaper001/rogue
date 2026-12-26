@@ -30,6 +30,7 @@ type Ask struct {
 	Command   string            // for a Command
 	TimeLimit time.Duration     // 0 for the usual limit
 	Folder    string            // where files named in a command are
+	Job, Step int64             // of the agent's plan, or 0
 	// Agree sees the request right before it is saved. An error stops it, for
 	// example because it is no longer what the operator was shown.
 	Agree func(Proposal) error
@@ -380,7 +381,7 @@ func (e *Engine) Propose(ctx context.Context, ask Ask) (Proposal, error) {
 	}
 	n := casefile.NewAction{
 		Actor: string(ask.Actor), Kind: string(ask.Kind), Command: c.saved, ToolsHost: e.toolsHost(),
-		Risk: string(c.Risk), State: state, Reason: c.Reason, TimeLimit: c.TimeLimit,
+		Risk: string(c.Risk), State: state, Reason: c.Reason, TimeLimit: c.TimeLimit, Job: ask.Job, Step: ask.Step,
 	}
 	if c.plan != nil {
 		n.Fields = c.plan.Fields

@@ -18,6 +18,7 @@ type world struct {
 	entries []string
 	secrets map[string]string
 	broken  error
+	aliases bool
 }
 
 func (w *world) Case() *casefile.Case { return w.c }
@@ -51,7 +52,7 @@ func newWorld(t *testing.T) *world {
 
 func (w *world) filter(t *testing.T) *Filter {
 	t.Helper()
-	f, err := NewFilter(t.Context(), w, "the-ai-key")
+	f, err := NewFilter(t.Context(), w, "the-ai-key", w.aliases)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +112,7 @@ func TestFilterOutput(t *testing.T) {
 			t.Errorf("%s was removed:\n%s", kept, got)
 		}
 	}
-	long := f.Output(t.Context(), strings.Repeat("line of text\n", 200000)+"password: hunter2\n", "E-002")
+	long := f.Output(t.Context(), strings.Repeat("line of text\n", 60000)+"password: hunter2\n", "E-002")
 	if len(long) > mostText+300 || !strings.Contains(long, "E-002") || strings.Contains(long, "hunter2") {
 		t.Errorf("%d bytes", len(long))
 	}
@@ -119,9 +120,7 @@ func TestFilterOutput(t *testing.T) {
 
 func TestAliases(t *testing.T) {
 	w := newWorld(t)
-	if err := w.c.SetSetting(t.Context(), "operator", AliasSetting, "on"); err != nil {
-		t.Fatal(err)
-	}
+	w.aliases = true
 	f := w.filter(t)
 	in := "app.acme.test and acme.test on 10.0.0.5, not 10.0.0.10. APP.acme.test again, 127.0.0.1 stays"
 	want := "DOMAIN-1 and DOMAIN-2 on HOST-1, not [excluded]. DOMAIN-1 again, 127.0.0.1 stays"
@@ -140,9 +139,7 @@ func TestAliases(t *testing.T) {
 		t.Error(got)
 	}
 	w.entries = w.entries[:len(w.entries)-1]
-	if err := w.c.SetSetting(t.Context(), "operator", AliasSetting, "off"); err != nil {
-		t.Fatal(err)
-	}
+	w.aliases = false
 	off := w.filter(t)
 	if got := off.Words(t.Context(), "10.0.0.5 HOST-1"); got != "10.0.0.5 10.0.0.5" || off.Real("HOST-2") != "10.0.0.9" {
 		t.Error("old messages lost their names:", got)
@@ -167,7 +164,7 @@ func (r *recorder) Send(_ context.Context, q Request, _ func(string)) (Reply, er
 func TestNothingGoesAroundTheFilter(t *testing.T) {
 	w := newWorld(t)
 	r := &recorder{}
-	m := clean{r, func(ctx context.Context) (*Filter, error) { return NewFilter(ctx, w, "the-ai-key") }}
+	m := clean{r, func(ctx context.Context) (*Filter, error) { return NewFilter(ctx, w, "the-ai-key", w.aliases) }}
 	bad := "10.0.0.10 s3cr3t-lab the-ai-key password=hunter2"
 	q := Request{Messages: []Message{{Role: FromRogue, Text: bad}, {Role: FromOperator, Text: bad},
 		{Role: FromAgent, Text: bad, Calls: []Call{{"1", "shell", `{"command":"` + bad + `","10.0.0.10":1}`}}, Results: []Result{{ID: "1", Text: bad}}}}}
