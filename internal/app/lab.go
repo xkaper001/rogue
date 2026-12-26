@@ -19,6 +19,9 @@ import (
 // LabName is what the practice lab is called in Docker.
 const LabName = lab.Name
 
+// LabPort is where it answers.
+const LabPort = lab.Port
+
 const labFile = "lab.json"
 
 // labRecord is what Rogue remembers about the practice lab.
@@ -66,6 +69,12 @@ func (a *App) saveLab(r labRecord) error {
 	a.files.Lock()
 	defer a.files.Unlock()
 	return writeFile(labFile, r)
+}
+
+// HasLab reports whether the practice lab was set up, without looking.
+func (a *App) HasLab() (bool, error) {
+	r, err := a.labRecord()
+	return r.Set, err
 }
 
 // OpenLab finds the computer for the practice lab: where it runs already, or

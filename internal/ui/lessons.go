@@ -74,6 +74,8 @@ func (s *lessons) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 	case "tab", "shift+tab":
 		s.explore, s.open, s.top = !s.explore, false, 0
 		return nil
+	case "p":
+		return m.openLab()
 	case "v":
 		return m.chooseLevel(w.snap.Level, nil)
 	}
@@ -202,7 +204,7 @@ func (s *lessons) draw(m *Model, w, h int) []string {
 	}
 	rows := append(m.work.header(m, w), l.tabs(w, "Learn", []string{"Lessons", "Free exploration"}, at, app.LevelName(m.work.snap.Level))...)
 	body := h - len(rows) - 2
-	keys := []hint{{"enter", "start"}, {"↑↓", "choose"}, {"v", "level"}, {"tab", "explore freely"}}
+	keys := []hint{{"enter", "start"}, {"↑↓", "choose"}, {"v", "level"}, {"p", "practice lab"}, {"tab", "explore freely"}}
 	if s.explore {
 		keys = []hint{{"enter", "teach me this"}, {"↑↓", "choose"}, {"v", "level"}, {"tab", "lessons"}}
 		rows = append(rows, l.split(w, body, w/2, false, func(w, h int) []string { return s.drawTopics(m, w, h) }, func(w, _ int) []string {

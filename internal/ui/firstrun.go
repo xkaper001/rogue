@@ -89,6 +89,9 @@ func (m *Model) setup(step string) tea.Cmd {
 			case "ai":
 				return m.setupAI(f, picked == "local")
 			}
+			if picked == "lab" {
+				return m.openLab()
+			}
 			if picked == "later" {
 				return m.endSetup((*Model).goHome)
 			}
@@ -148,6 +151,7 @@ func (m *Model) setupPages(names []string, mode, picked *string) []page {
 			}},
 		{id: "workspace", step: "First workspace", title: "What do you want to work on first?", help: "A workspace holds one job: what you may test, what you found, and the proof.",
 			choices: []option{{value: "own", label: "Something I may test", help: "A few short questions. Nothing is contacted yet"},
+				{value: "lab", label: "The practice lab", help: "A safe app to practise on, on your own machine. Needs Docker"},
 				{value: "later", label: "I’ll decide later", help: "Rogue opens the list of your workspaces"}},
 			chosen: func() string { return "own" }, pick: start},
 	}

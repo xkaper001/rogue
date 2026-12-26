@@ -11,9 +11,9 @@
                                                  │  Finding open ports needed help with 1 of its
  Hints come only when you ask for one.           │  steps last time.
                                                  │     Practise now
-                                                 │
-                                                 │  Kept on this computer only, with no target
-                                                 │  names.
+ Practice lab                                    │
+    Lab                              not set up  │  Kept on this computer only, with no target
+    A safe app to practise on, on your own mach… │  names.
                                                  │
                                                  │
                                                  │

@@ -9,7 +9,7 @@
    Workspaces
 
    No workspaces yet
-   Create one, or open a folder that holds one.
+   Create one, open a folder, or start the practice lab.
 
 
 
