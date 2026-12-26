@@ -12,7 +12,9 @@ A main AI model plans and explains. Plain code enforces the limits. People confi
 - Do not retry a refused or declined action in a different form. Rogue [enforces this](02-safety.md#agent), rather than only asking the model.
 - Claims about the case must cite evidence IDs. Rogue checks that cited IDs exist.
 
-**Tools:** `case_summary`, `what_changed`, `list_ports`, `port_history`, `get_evidence`, `list_findings`, `propose_finding`, `graph_paths`, `load_skill`, `vpn_status`, `run_action` (typed), `shell` (raw), and read-only `read`, `grep`, `find`, `ls` limited to the workspace. File tools must block path traversal, symlinks that lead out, and `.rogue/`.
+**Tools:** `case_summary`, `what_changed`, `list_ports`, `port_history`, `get_evidence`, `list_findings`, `propose_finding`, `graph_paths`, `load_skill`, `vpn_status`, `run_action` (typed), `shell` (raw), and read-only `read`, `grep`, `find`, `ls` limited to the workspace. File tools must block path traversal, symlinks that lead out, and `.rogue/`. They follow no link at all. Reading any file asks first, as for evidence, and evidence itself is read only through `get_evidence`. What Rogue already read out of evidence, such as ports and pages, needs no question.
+
+Evidence in a format Rogue reads, such as an nmap scan, is given only as those records if the original also holds something excluded.
 
 **Outbound text:** apply, in order, exclusion filtering, secret redaction, optional pseudonyms (`HOST-1`, `DOMAIN-1`) and size limits. Secret hiding cannot be turned off. This happens right before every request, to the whole conversation, so an exclusion added later also counts for older messages. If the scope or a credential cannot be read, nothing is sent.
 

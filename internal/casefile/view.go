@@ -201,3 +201,17 @@ func (c *Case) Scopes(ctx context.Context) ([]Revision, error) {
 	}
 	return out, nil
 }
+
+// PortHistory lists everything that was ever seen on the ports of a host, oldest
+// first. Port 0 means all of them.
+func (c *Case) PortHistory(ctx context.Context, host string, port int) ([]Service, error) {
+	return query(ctx, c, `SELECT a.value, s.port, s.protocol, o.state, o.product, o.version, o.seen_at, e.number
+		FROM service_observations o JOIN services s ON s.id = o.service JOIN assets a ON a.id = s.asset JOIN evidence e ON e.id = o.evidence
+		WHERE a.value = ?1 AND (?2 = 0 OR s.port = ?2) ORDER BY o.seen_at, o.id LIMIT 2000`, []any{host, port},
+		func(scan func(...any) error, s *Service) error {
+			var at, number int64
+			err := scan(&s.Host, &s.Port, &s.Protocol, &s.State, &s.Product, &s.Version, &at, &number)
+			s.SeenAt, s.Evidence = when(at), evidenceID(number)
+			return err
+		})
+}

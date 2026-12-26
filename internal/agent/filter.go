@@ -118,19 +118,30 @@ func (f *Filter) Words(ctx context.Context, text string) string {
 	return f.alias(ctx, redact.Secrets(text))
 }
 
-// Output cleans what a tool printed or a file holds, and shortens it. A line that
-// names something excluded goes, with the lines after it that may belong to it.
+// Output cleans what a tool printed or a file holds, and shortens it.
 func (f *Filter) Output(ctx context.Context, text, id string) string {
+	return f.short(ctx, f.full(text), id)
+}
+
+// full takes out what is excluded and what is secret. A line that names something
+// excluded goes, with the lines after it that may belong to it. It needs the
+// whole text: a few lines alone no longer say whose port they are about, or that
+// they are part of a key.
+func (f *Filter) full(text string) string {
 	more := len(text) - mostRead
 	if more > 0 {
 		text = text[:strings.LastIndexByte(text[:mostRead], '\n')+1]
 	}
-	text = f.lines(text)
-	text, _ = f.hider.Hide(text)
-	text, _ = sift.Shorten(redact.Secrets(text), mostText, id)
+	text, _ = f.hider.Hide(f.lines(text))
+	text = redact.Secrets(text)
 	if more > 0 {
-		text += fmt.Sprintf("[%d more bytes were not read. The full text is %s]\n", more, id)
+		text += fmt.Sprintf("[%d more bytes were not read]\n", more)
 	}
+	return text
+}
+
+func (f *Filter) short(ctx context.Context, text, id string) string {
+	text, _ = sift.Shorten(text, mostText, id)
 	return f.alias(ctx, text)
 }
 

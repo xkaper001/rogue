@@ -120,5 +120,7 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 114 | A changed AI key is kept apart until the change is saved, and changing the address asks for the key again | A key must never reach a service it was not typed for |
 | 115 | Everything for the AI is cleaned again right before each request, including older messages. Nothing is sent if the scope or a credential cannot be read | One place is easier to test than many, and an exclusion added today must also count for yesterday's chat |
 | 116 | In output Rogue cannot read as a format, a line that names something excluded is dropped with the lines after it, up to a line about another machine or an empty one | Tools print a name once and then list what they found there |
+| 117 | The basic graph is built in memory from the case each time it is needed | It cannot disagree with the case, and nothing yet adds links by hand |
+| 118 | The agent's file tools ask before any file is read, follow no links, and send evidence through its own tool | A note or an export can hold the same client data as evidence |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.
