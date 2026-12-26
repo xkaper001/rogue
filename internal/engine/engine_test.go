@@ -279,6 +279,14 @@ func TestNeedsPermissionToRunWithoutTheGateway(t *testing.T) {
 	if p := w.propose(t, command("nmap 10.0.0.5"), action.Refuse); !strings.Contains(p.Reason, "gateway") {
 		t.Error(p.Reason)
 	}
+	agent := command("nmap 10.0.0.5")
+	agent.Actor, agent.Mode = action.Agent, action.Assist
+	w.propose(t, agent, action.Refuse)
+	agent.Mode = action.Direct // a suggestion runs nothing, so it may be made
+	p := w.propose(t, agent, action.Suggest)
+	if err := w.Approve(ctx, p.ID, "", true); !errors.Is(err, casefile.ErrWrongState) || len(w.run.started()) != 0 {
+		t.Errorf("a suggestion can run: %v", err)
+	}
 }
 
 func TestApproval(t *testing.T) {

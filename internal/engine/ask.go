@@ -207,7 +207,8 @@ func (e *Engine) check(ctx context.Context, ask Ask) (checked, error) {
 	if err != nil {
 		return out, err
 	}
-	if !out.enforced && !allowed && d.Answer != action.Refuse && r.Risk() != action.Passive {
+	if !out.enforced && !allowed && d.Answer != action.Refuse && d.Answer != action.Suggest && // a suggestion runs nothing
+		r.Risk() != action.Passive {
 		d = action.Decision{Answer: action.Refuse, Reason: "the network gateway is not running here (" + e.whyNoGateway() + "), and the operator has not allowed tools to run without it"}
 	}
 	out.request, out.TimeLimit = r, limit
@@ -356,7 +357,7 @@ func (e *Engine) Propose(ctx context.Context, ask Ask) (Proposal, error) {
 	}
 	if question, err := e.HostQuestion(ctx); err != nil {
 		return Proposal{}, err
-	} else if question != "" && c.Answer != action.Refuse {
+	} else if question != "" && c.Answer != action.Refuse && c.Answer != action.Suggest {
 		return Proposal{}, ErrHostNotAgreed
 	}
 	if ask.Agree != nil {
