@@ -47,6 +47,7 @@ type Model struct {
 	screen screen
 	popups []popup
 	work   *work // the open workspace
+	first  *form // the first launch, while it is not finished
 
 	notice  notice
 	spin    int
@@ -163,7 +164,7 @@ func (m *Model) Init() tea.Cmd {
 	if m.opts.Open != "" {
 		return tea.Batch(theme, m.open(m.opts.Open))
 	}
-	return tea.Batch(theme, m.goHome())
+	return tea.Batch(theme, m.begin())
 }
 
 func (m *Model) setTheme(name string) {

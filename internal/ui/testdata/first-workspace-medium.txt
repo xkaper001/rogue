@@ -1,0 +1,30 @@
+  💀 ROGUE                                          ✓ Mode  ✓ Tools host  ✓ AI  4 First workspace
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+            What do you want to work on first?
+            A workspace holds one job: what you may test, what you found, and the proof.
+
+             › Something I may test
+               A few short questions. Nothing is contacted yet
+
+               I’ll decide later
+               Rogue opens the list of your workspaces
+
+            ✓ Saved. You can leave and finish later.
+
+
+
+
+
+
+
+
+
+
+  ✓ example-large is ready.
+  enter save and continue   ↑↓ choose                                         ? explain   esc back

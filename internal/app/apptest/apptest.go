@@ -58,6 +58,9 @@ func New(t *testing.T) *World {
 			return fake{w, make(chan struct{})}, nil
 		},
 	}}
+	if err := w.App.SetSetup(app.SetupDone); err != nil {
+		t.Fatal(err)
+	}
 	w.AI = &AI{Models: []app.AIModel{{Name: "example-large", Window: 200_000}, {Name: "example-small"}}}
 	w.AI.use(w)
 	return w

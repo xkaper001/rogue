@@ -307,6 +307,9 @@ func (c *aiCheck) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		return do(m, func(context.Context) error { return save() }, func(m *Model) tea.Cmd {
 			m.screen = c.back
 			said := m.say(p.Model + " is ready.")
+			if m.first != nil && c.back == screen(m.first) {
+				return tea.Batch(m.setupGoesOn("workspace"), said)
+			}
 			if s, ok := c.back.(*settings); ok {
 				return tea.Batch(s.load(m), said)
 			}
