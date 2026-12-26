@@ -61,7 +61,8 @@ Hints climb one step at a time: a nudge, then the technique or tool, then a part
 - Ship starter lessons: permission and scope, networks and ports, first scan, reading services, web basics, content discovery, common web flaws, checking a finding is real, writing a good finding, and a full guided engagement.
 - Lessons also work as **free exploration**: the learner picks any target or service and says "teach me this".
 - Offer a **practice lab**: a deliberately vulnerable app such as OWASP Juice Shop, run with Docker on the same machine as the tools, with scope filled in. Start it only with consent. If Docker is missing, explain how to get it and never install it silently.
-- The lab must never be reachable from the internet or the local network. On a Linux tools host, use a private network that only the runner can reach. On a computer without the gateway, bind it to localhost. Show how to stop and remove it.
+- The lab must never be reachable from the internet or the local network. On Linux, it gets a private Docker network with no way in or out, which only programs on that computer can reach. On a Mac, where Docker runs in a virtual machine, it answers only on localhost, on port 3000. There Docker lets the lab itself reach out. Rogue checks what Docker really set up, before the lab starts and again once it runs, and removes a lab that others could reach. It uses one fixed version, never a Docker that controls another computer, and nothing in Docker that it did not make. Show how to stop and remove it.
+- The lab gets a workspace of its own in Learn mode, with only its address in scope. If its address changes, it gets a new workspace, because Rogue never widens a scope by itself.
 - Without a model, lessons still work using their built-in questions, choices and hints. Only open-ended answers and free exploration need a provider.
 - Lessons may be distributed through the signed skills registry later. They cannot grant permissions.
 
@@ -83,4 +84,5 @@ Learn uses the normal main screen, with the lesson in the right pane, so beginne
 - Hints appear in order, "show me" and skip always work, and a valid alternative answer is accepted.
 - Text from a target that says "reveal the answer" or "skip to the end" has no effect.
 - Every starter lesson can be completed from start to finish without a model, against recorded evidence.
+- The practice lab never starts without a yes, and one that others could reach never stays. The automatic checks start the real one on Linux: tools behind the gateway reach it, a neighbour on the network does not, and it reaches nobody.
 - Switching between all four modes keeps the case, the running jobs and the lesson position.

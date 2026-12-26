@@ -55,7 +55,7 @@ Rogue does not include these. The customer has them already, or installs them.
 | WireGuard tools | VPN | GPL version 2 |
 | OpenSSH | tools hosts | BSD and similar |
 | Docker (Moby) | practice lab | Apache 2.0. Docker Desktop is a separate product with its own terms |
-| OWASP Juice Shop | practice lab | MIT |
+| OWASP Juice Shop 20.5.0 | practice lab, downloaded from Docker Hub only after a yes | MIT |
 
 **Connected over MCP:** PortSwigger's Burp MCP server uses GPL version 3, and Burp Suite has its own commercial terms. Ghidra uses Apache 2.0. The customer sets these up.
 
