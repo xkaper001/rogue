@@ -16,6 +16,7 @@ import (
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/engine"
 	"github.com/xkaper001/rogue/internal/hosts"
+	"github.com/xkaper001/rogue/internal/lab"
 	"github.com/xkaper001/rogue/internal/skills"
 )
 
@@ -32,6 +33,8 @@ type App struct {
 	// SSHNames and SSHUser read the operator's SSH settings.
 	SSHNames func() []string
 	SSHUser  func(ctx context.Context, name string) string
+	// Docker runs the program docker on this computer. Tests use their own.
+	Docker lab.Docker
 	// Program finds the runner for a kind of processor.
 	Program func(arch string) (hosts.Program, error)
 	// Connect and ModelList reach an AI service. Tests use their own.
