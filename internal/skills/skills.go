@@ -31,7 +31,9 @@ const IndexURL = "https://skills.rogue.xkaper.dev/index.json"
 
 // trusted lists the public keys that may sign the index, in base64. It is a list
 // so that a key can be replaced: add the new one, release, then remove the old.
-var trusted = []string{}
+var trusted = []string{
+	"a/YnB+nCcgLaWnX8hPg4t5Jckzmuxsq9jNLJDxbhaXM=", // a401737773719519, December 2026
+}
 
 // Trusted returns the keys built into Rogue.
 func Trusted() (out []ed25519.PublicKey) {
