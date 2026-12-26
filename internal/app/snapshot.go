@@ -30,6 +30,8 @@ const (
 
 // Snapshot is the whole case at one moment, ready to draw.
 type Snapshot struct {
+	Mode       string // Direct or Assist
+	Work       *Goal  // what the agent works on, or worked on last
 	Name, Goal string
 	Targets    []Target
 	Ports      []Port
@@ -111,7 +113,7 @@ type Job struct {
 // Load reads the case.
 func (w *Workspace) Load(ctx context.Context) (*Snapshot, error) {
 	c := w.e.Case()
-	s := &Snapshot{Name: c.Name()}
+	s := &Snapshot{Name: c.Name(), Mode: w.Mode()}
 	var errs []error
 	keep := func(err error) { errs = append(errs, err) }
 	var err error
@@ -170,6 +172,8 @@ func (w *Workspace) Load(ctx context.Context) (*Snapshot, error) {
 	s.Findings, err = w.findings(ctx)
 	keep(err)
 	s.Scope, err = w.scopeView(ctx)
+	keep(err)
+	s.Work, err = w.goal(ctx)
 	keep(err)
 	return s, errors.Join(errs...)
 }

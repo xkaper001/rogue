@@ -129,6 +129,7 @@ type Check struct {
 
 	ask       engine.Ask
 	passwords []string
+	instead   int64 // the agent's step that this replaces
 }
 
 func checkOf(ask engine.Ask, p engine.Proposal) Check {
@@ -208,7 +209,13 @@ func (w *Workspace) Start(ctx context.Context, shown Check, typed string, agreed
 		}
 		return nil
 	}
-	p, err := w.e.Propose(ctx, ask)
+	propose := w.e.Propose
+	if shown.instead != 0 {
+		propose = func(ctx context.Context, ask engine.Ask) (engine.Proposal, error) {
+			return w.e.Replace(ctx, shown.instead, ask)
+		}
+	}
+	p, err := propose(ctx, ask)
 	if err != nil || p.Answer == action.Run {
 		return err
 	}

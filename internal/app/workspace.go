@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/xkaper001/rogue/internal/agent"
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/engine"
 )
@@ -25,6 +26,11 @@ type Workspace struct {
 	e        *engine.Engine
 	folder   string
 	terminal atomic.Bool // sudo may ask for a password now
+
+	agent    *agent.Agent
+	mode     atomic.Value // action.Mode
+	agentNow atomic.Pointer[AgentView]
+	looking  sync.Mutex // so that an older view never replaces a newer one
 
 	mu     sync.Mutex
 	wake   chan struct{}
@@ -52,6 +58,7 @@ type Update struct {
 	Tails  map[int64][]string // the newest output of each running action
 	Notes  []Note
 	Ended  []Ended
+	Agent  AgentView
 }
 
 func newWorkspace(a *App) *Workspace {
@@ -125,9 +132,10 @@ func (w *Workspace) Next(ctx context.Context) (Update, bool) {
 	case <-ctx.Done():
 		return Update{}, false
 	}
+	doing := w.Agent()
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	u := Update{Reload: w.reload, Notes: w.notes, Ended: w.ended, Tails: map[int64][]string{}}
+	u := Update{Agent: doing, Reload: w.reload, Notes: w.notes, Ended: w.ended, Tails: map[int64][]string{}}
 	for id, t := range w.tails {
 		if t.changed {
 			t.changed = false
@@ -146,6 +154,9 @@ func (w *Workspace) Close() error {
 	review, err := w.toReview(context.Background())
 	if err == nil {
 		err = w.a.remember(w.folder, func(r *recent) { r.Used, r.Review = time.Now(), review })
+	}
+	if w.agent != nil {
+		err = errors.Join(err, w.agent.Close()) // before the engine, which it uses
 	}
 	return errors.Join(err, w.e.Close())
 }
