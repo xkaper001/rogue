@@ -135,5 +135,7 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 129 | Goals are worked on in the chat about the whole engagement | A goal often covers several targets, and one place to look is easier to follow |
 | 130 | A plan does not say which steps will ask first | A step is only words until the agent works on it, and a wrong promise is worse than none |
 | 131 | `c` opens the chat | It had no key, and search alone was too far away |
+| 132 | Rogue reads the skills index in the format the skills repo already publishes. This changes the format from row 126, not the strictness | That index is live and signed, and other tools may read it too |
+| 133 | A plugin installs for everyone only if it is passive, and a guide may not be riskier than its plugin | The risk of the plugin decides what starts switched off, so it must never look lower than it is |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

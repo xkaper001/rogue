@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -53,16 +54,24 @@ func (s *site) add(id, version, risk string, tools ...string) {
 	name := id + "-guide"
 	text := "---\nname: " + name + "\n---\n# " + id + " " + version + "\n"
 	at := "/" + id + "/" + version
-	s.files[at] = text
+	s.files[at+"/skills/"+name+"/SKILL.md"] = text
+	var on []Tool
+	for _, t := range tools {
+		on = append(on, Tool{ID: t, Bin: t})
+	}
 	sum := sha256.Sum256([]byte(text))
-	s.x.Plugins = append(s.x.Plugins, Plugin{ID: id, Version: version, Risk: risk, Tools: tools, Skills: []Skill{{name, "Use when you need " + id}},
-		Files: []File{{Path: name + "/SKILL.md", SHA256: hex.EncodeToString(sum[:]), URL: s.Server.URL + at}}})
+	s.x.Plugins = append(s.x.Plugins, Plugin{ID: id, Version: version, Risk: risk, Tools: on, BaseURL: s.Server.URL + at, Skills: []Skill{{name, "Use when you need " + id, risk}},
+		Files: []File{{Path: "skills/" + name + "/SKILL.md", SHA256: hex.EncodeToString(sum[:]), Size: int64(len(text))}}})
+}
+
+func signature(key ed25519.PrivateKey, b []byte) string {
+	return `{"keyId":"0123456789abcdef","sig":"` + base64.StdEncoding.EncodeToString(ed25519.Sign(key, b)) + "\"}\n"
 }
 
 func (s *site) sign() {
 	b, _ := json.Marshal(s.x)
 	s.files["/index.json"] = string(b)
-	s.files["/index.json.sig"] = base64.StdEncoding.EncodeToString(ed25519.Sign(s.key, b)) + "\n"
+	s.files["/index.json.sig"] = signature(s.key, b)
 }
 
 func TestSkillsInstallForTheToolsThatAreThere(t *testing.T) {
@@ -128,9 +137,12 @@ func TestSkillsNobodySigned(t *testing.T) {
 	if err := st.Update(t.Context(), nil); !errors.Is(err, ErrSignature) {
 		t.Error("a changed index:", err)
 	}
-	s.files["/index.json"], s.files["/index.json.sig"] = good, "nothing"
-	if err := st.Update(t.Context(), nil); !errors.Is(err, ErrSignature) {
-		t.Error("a broken signature:", err)
+	s.files["/index.json"] = good
+	for _, bad := range []string{"", "nothing", "{}", `{"sig":""}`, `{"sig":"bm90aGluZw=="}`, strings.Replace(sig, `"sig"`, `"gis"`, 1)} {
+		s.files["/index.json.sig"] = bad
+		if err := st.Update(t.Context(), nil); !errors.Is(err, ErrSignature) {
+			t.Errorf("the signature %q: %v", bad, err)
+		}
 	}
 	s.files["/index.json.sig"] = sig
 	s.x.Released = s.x.Released.Add(-time.Second)
@@ -140,11 +152,11 @@ func TestSkillsNobodySigned(t *testing.T) {
 	}
 	s.x.Released = s.x.Released.Add(time.Hour)
 	s.sign()
-	s.files["/nmap/1.0.0"] = "do something bad"
+	s.files["/nmap/1.0.0/skills/nmap-guide/SKILL.md"] = "do something bad"
 	if err := st.Update(t.Context(), []string{"nmap"}); err == nil || strings.Contains(st.List(), "nmap") {
 		t.Error("a file that nobody signed was installed:", err)
 	}
-	if err := os.WriteFile(filepath.Join(st.Dir, "files", "core", "1.0.0", "core-guide", "SKILL.md"), []byte("changed"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(st.Dir, "files", "core", "1.0.0", "skills", "core-guide", "SKILL.md"), []byte("changed"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.Read("core-guide"); err == nil {
@@ -157,16 +169,26 @@ func TestSkillsNobodySigned(t *testing.T) {
 
 func TestSignedNonsenseIsRefused(t *testing.T) {
 	for name, change := range map[string]func(*Plugin){
-		"a way out":      func(p *Plugin) { p.Files[0].Path = "a/../../../x.md" },
-		"a full path":    func(p *Plugin) { p.Files[0].Path = "/etc/x.md" },
-		"a script":       func(p *Plugin) { p.Files = append(p.Files, File{Path: "nmap-guide/run.sh"}) },
-		"a hidden file":  func(p *Plugin) { p.Files[0].Path = "nmap-guide/.x.md" },
-		"plain http":     func(p *Plugin) { p.Files[0].URL = "http://example.com/x" },
-		"a strange name": func(p *Plugin) { p.ID = "../x" },
-		"a version":      func(p *Plugin) { p.Version = ".." },
-		"no risk":        func(p *Plugin) { p.Risk = "" },
-		"no guide":       func(p *Plugin) { p.Skills[0].Name = "other" },
-		"a taken name":   func(p *Plugin) { p.ID = "core" },
+		"a way out":   func(p *Plugin) { p.Files[0].Path = "skills/a/../../../x.md" },
+		"a full path": func(p *Plugin) { p.Files[0].Path = "/etc/x.md" },
+		"a script": func(p *Plugin) {
+			p.Files = append(p.Files, File{Path: "skills/nmap-guide/run.sh", SHA256: p.Files[0].SHA256, Size: 9})
+		},
+		"a hidden file":          func(p *Plugin) { p.Files[0].Path = "skills/nmap-guide/.x.md" },
+		"plain http":             func(p *Plugin) { p.BaseURL = "http://example.com/x" },
+		"a password":             func(p *Plugin) { p.BaseURL = "https://me:x@example.com/x" },
+		"a question":             func(p *Plugin) { p.BaseURL += "?x=" },
+		"no address":             func(p *Plugin) { p.BaseURL = "" },
+		"no size":                func(p *Plugin) { p.Files[0].Size = 0 },
+		"a huge file":            func(p *Plugin) { p.Files[0].Size = mostFile + 1 },
+		"another folder":         func(p *Plugin) { p.Files[0].Path = "nmap-guide/SKILL.md" },
+		"a hidden risk":          func(p *Plugin) { p.Skills[0].Risk = Intrusive },
+		"a guide without a risk": func(p *Plugin) { p.Skills[0].Risk = "" },
+		"a strange name":         func(p *Plugin) { p.ID = "../x" },
+		"a version":              func(p *Plugin) { p.Version = ".." },
+		"no risk":                func(p *Plugin) { p.Risk = "" },
+		"no guide":               func(p *Plugin) { p.Skills[0].Name = "other" },
+		"a taken name":           func(p *Plugin) { p.ID = "core" },
 	} {
 		s, st := newSite(t)
 		change(&s.x.Plugins[0])
@@ -174,5 +196,42 @@ func TestSignedNonsenseIsRefused(t *testing.T) {
 		if err := st.Update(t.Context(), []string{"nmap"}); err == nil {
 			t.Errorf("%s was taken", name)
 		}
+	}
+}
+
+// The index as the skills repo writes it, with the fields that Rogue ignores.
+func TestTheRealFormat(t *testing.T) {
+	s, st := newSite(t)
+	text := "---\nname: scan-plan\n---\nPlan first.\n"
+	sum := sha256.Sum256([]byte(text))
+	s.files["/plugins/scan@0.1.0/skills/scan-plan/SKILL.md"] = text
+	b := `{"schema":1,"generated":"2026-12-22T15:17:28.624Z","marketplace":"rogue","repo":"someone/skills","site":"https://skills.example.com","plugins":[
+{"name":"scan","displayName":"Scan","version":"0.1.0","description":"Plan scans.","category":"network","kind":"tool","autoInstall":false,"risk":"active",
+"tools":[{"id":"scanner","bin":"scan","versions":">=7.80"}],"minRogue":">=0.2.0","license":"Apache-2.0","mcp":["scan"],"ref":"scan@0.1.0","baseUrl":"` + s.Server.URL + `/plugins/scan%400.1.0",
+"skills":[{"name":"scan-plan","description":"Use when a scan is needed.","risk":"passive","tools":["scanner"]}],
+"files":[{"path":"skills/scan-plan/SKILL.md","sha256":"` + hex.EncodeToString(sum[:]) + `","size":` + strconv.Itoa(len(text)) + `}]}],"renames":{}}`
+	s.files["/index.json"], s.files["/index.json.sig"] = b, signature(s.key, []byte(b))
+	if err := st.Update(t.Context(), []string{"scan"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.Read("scan-plan"); err != nil || got != "Plan first.\n" {
+		t.Errorf("%q %v", got, err)
+	}
+	all, _, err := st.All()
+	if err != nil || len(all) != 1 || !all[0].On || all[0].Title != "Scan" || all[0].Description != "Plan scans." || all[0].Skills[0].Risk != Passive {
+		t.Errorf("%+v %v", all, err)
+	}
+}
+
+// Only passive guides may install for everyone.
+func TestNothingRiskyInstallsForEveryone(t *testing.T) {
+	s, st := newSite(t)
+	s.x.Plugins[0].ForEveryone, s.x.Plugins[2].ForEveryone = true, true
+	s.sign()
+	if err := st.Update(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.List(); got != "- core-guide: Use when you need core\n" {
+		t.Error(got)
 	}
 }
