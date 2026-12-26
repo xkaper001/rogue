@@ -1,6 +1,6 @@
   💀 ROGUE  Settings                    applies everywhere
 ────────────────────────────────────────────────────────────
-     Tools hosts   While I’m away
+     AI providers   Tools hosts   While I’m away
 ────────────────────────────────────────────────────────────
 
   Stop scans when disconnected

@@ -1,0 +1,45 @@
+  💀 ROGUE                                                                                                                 ✓ Service  ✓ Key  3 Model  4 Check
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+
+
+
+
+
+
+                                          Which model?
+                                          These are the ones your key can use.
+
+                                           › example-large                                       reads 200,000 tokens
+
+                                             example-small
+
+                                             Type a name
+                                             If yours isn’t listed
+
+                                          ✓ Saved. You can leave and finish later.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  enter save and continue   ↑↓ choose                                                                                                     ? explain   esc back

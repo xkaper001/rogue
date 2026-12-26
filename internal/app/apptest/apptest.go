@@ -23,6 +23,7 @@ import (
 // World is everything outside Rogue.
 type World struct {
 	App *app.App
+	AI  *AI
 
 	mu      sync.Mutex
 	started []string
@@ -55,6 +56,8 @@ func New(t *testing.T) *World {
 			return fake{w, make(chan struct{})}, nil
 		},
 	}}
+	w.AI = &AI{Models: []app.AIModel{{Name: "example-large", Window: 200_000}, {Name: "example-small"}}}
+	w.AI.use(w)
 	return w
 }
 

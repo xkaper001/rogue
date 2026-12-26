@@ -24,7 +24,7 @@ A main AI model plans and explains. Plain code enforces the limits. People confi
 
 **Who pays for AI:** the first version includes no free AI. People use their own key or a local model, and Learn's built-in lessons and hints work without either. When setting up an online service, suggest setting a spending limit with that provider.
 
-**Providers:** custom base URL, model list with manual entry, key from an environment variable, keychain or none, context window, and reasoning level. "Test connection" sends only synthetic data. Changing provider or model asks what earlier context to share.
+**Providers:** custom base URL, model list with manual entry, key from an environment variable, keychain or none, context window, and reasoning level. "Test connection" sends only synthetic data, and checks that the model can use tools. The address must use https, unless it is this computer or a private address, and redirects are not followed, so neither the key nor the case can end up elsewhere. Changing provider or model asks what earlier context to share.
 
 **What counts as a secret:** private keys, authorisation and cookie headers, bearer tokens, passwords and API keys in `name=value` form, common cloud and code-host key formats, JWTs, password hashes and email addresses. Pseudonyms stay the same within a workspace, longer names are replaced before shorter ones, and replies are turned back into real names only on the operator's screen.
 

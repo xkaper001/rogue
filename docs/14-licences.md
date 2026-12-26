@@ -30,7 +30,7 @@ These become part of the Rogue program, so they must work with AGPL version 3. A
 | mvdan sh | 3.15.0 | BSD 3-clause |
 | Cobra | 1.10.2 | Apache 2.0 |
 | go-keyring | 0.2.9 | MIT |
-| Go's own x/sys | 0.50.0 | BSD 3-clause |
+| Go's own x/sys | 0.51.0 | BSD 3-clause |
 | nftables, netlink (with its own netns, 0.0.5) | 0.3.0, 1.3.1 | Apache 2.0 |
 
 **Libraries they bring in:** these list 185 more between them. The real number in Rogue will be smaller, because some are only for tests or unused parts.
@@ -38,6 +38,7 @@ These become part of the Rogue program, so they must work with AGPL version 3. A
 - 181 use MIT, Apache 2.0, BSD or ISC.
 - 4 from HashiCorp, listed by Fantasy, use the Mozilla Public License 2.0. If any ends up in Rogue, its source must stay available, and so must any changes to it.
 - None uses only GPL or AGPL.
+- Fantasy, as it is built into Rogue, brings in: openai-go (Charm's copy) under Apache 2.0; mapstructure, go-yaml, jsonpointer, jsonschema, go-brrr, gjson, match, pretty, sjson and Charm's slice under MIT; websocket under ISC; uuid, uritemplate, x/net and x/text under BSD 3-clause. The four from HashiCorp are not among them.
 
 ## Run as separate programs
 

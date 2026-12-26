@@ -1,0 +1,30 @@
+  💀 ROGUE                                                     ✓ Service  ✓ Key  ✓ Model  4 Check
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+            Is this right?
+            Choose a line to change it.
+
+             › Address                                       https://api.example.com/v1
+               Key                                        saved in your system keychain
+               Model                                                      example-large
+               Reads at once                                             200,000 tokens
+               Thinking                                          as the service decides
+               Price                                               $3.00 in, $15.00 out
+               Job limit                                                          $5.00
+               Month limit                                                       $40.00
+
+             ^S  Test and save   sends one short test message
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  ^S test and save   enter change   ↑↓ choose                                 ? explain   esc back

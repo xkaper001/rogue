@@ -1,0 +1,20 @@
+  💀 ROGUE  Settings                    applies everywhere
+────────────────────────────────────────────────────────────
+     AI providers   Tools hosts   While I’m away
+────────────────────────────────────────────────────────────
+
+ Any service that works like OpenAI’s, including ones on
+ your own computer.
+
+  › example-large                                   in use
+    api.example.com
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────
+  n add AI   enter details   t test              esc close

@@ -202,8 +202,9 @@ func (m *Model) commands() (out []hit) {
 			return do(m, func(context.Context) error { return m.app.SetTheme(t.Name) }, nil)
 		})
 	}
-	add("Tools hosts", "settings", func(m *Model) tea.Cmd { return m.openSettings(0) })
-	add("While I’m away", "settings", func(m *Model) tea.Cmd { return m.openSettings(1) })
+	add("AI providers", "settings", func(m *Model) tea.Cmd { return m.openSettings(aiPage) })
+	add("Tools hosts", "settings", func(m *Model) tea.Cmd { return m.openSettings(hostsPage) })
+	add("While I’m away", "settings", func(m *Model) tea.Cmd { return m.openSettings(awayPage) })
 	add("Quit", "rogue", (*Model).askQuit)
 	return out
 }
