@@ -3,6 +3,7 @@ package action
 
 import (
 	"fmt"
+	"maps"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -76,6 +77,7 @@ type Request struct {
 	Mode     Mode
 	Kind     Kind
 	Programs []string          // for a Command: the programs it starts
+	Text     string            // for a Command: all of it
 	Fields   map[string]string // for a built-in action
 	Targets  []scope.Target
 	Effects  cmdscan.Effect
@@ -90,6 +92,12 @@ type Request struct {
 	Brief    *Brief
 	Grants   []Grant // still valid for this workspace and scope revision
 	Declined []Decline
+	// SaidNo means the operator declined this very command before, and has not
+	// run it themselves since.
+	SaidNo bool
+	// Interrupted means the same thing was cut off before, for example by a
+	// crash. It may have done half its work, so a person decides.
+	Interrupted bool
 }
 
 // Risk works out the level from what the action does. Only a kind that never
@@ -145,6 +153,9 @@ func Decide(r Request) Decision {
 		if r.Verdict == scope.NotApproved {
 			return say(Refuse, "%s", why("this is not in the scope"))
 		}
+		if r.SaidNo {
+			return say(Refuse, "the operator said no to this command")
+		}
 		if d, ok := r.declined(); ok {
 			return say(Refuse, "the operator declined this kind of action on %s", d.Target)
 		}
@@ -170,10 +181,17 @@ func Decide(r Request) Decision {
 	}
 	switch r.Mode {
 	case Assist:
-		if risk == Active && r.Verdict == scope.InScope && slices.ContainsFunc(r.Grants, r.granted) {
+		if r.grantable() && !r.Interrupted && slices.ContainsFunc(r.Grants, r.granted) {
 			return Decision{Answer: Run}
 		}
-		return say(Ask, "%s", why("the operator approves each step that reaches a target"))
+		d := say(Ask, "%s", why("the operator approves each step that reaches a target"))
+		if r.Interrupted {
+			d.Reason = "the same step was cut off before, and it may have done part of its work"
+		}
+		if r.Effects&cmdscan.ManyPasswords != 0 {
+			d.Confirm = LockWarning
+		}
+		return d
 	case Autonomous:
 		return r.unattended()
 	}
@@ -215,6 +233,21 @@ type Grant struct {
 	Target string
 	Fields map[string]string
 	Limits map[string]int // the most a number field may be
+}
+
+// grantable reports whether "always allow" can cover a request at all.
+func (r Request) grantable() bool {
+	return r.Actor == Agent && r.Mode == Assist && r.Kind.BuiltIn() && r.Risk() == Active && r.Verdict == scope.InScope && len(r.Targets) == 1
+}
+
+// Allowance is the "always allow" for a request, with the number fields up to
+// what they are now. There is none for a command, or for anything intrusive or
+// outside the scope.
+func (r Request) Allowance(limits map[string]int) (Grant, bool) {
+	if !r.grantable() {
+		return Grant{}, false
+	}
+	return Grant{Kind: r.Kind, Target: r.Targets[0].String(), Fields: maps.Clone(r.Fields), Limits: maps.Clone(limits)}, true
 }
 
 func (r Request) granted(g Grant) bool {
@@ -288,7 +321,13 @@ func (r Request) DeclinedBefore() []Decline {
 	var out []Decline
 	for _, d := range r.Declined {
 		sameKind := slices.ContainsFunc(r.kinds(), func(k Kind) bool { return sameKind(k, d.Kind) })
-		if sameKind && slices.ContainsFunc(r.Targets, func(t scope.Target) bool { return d.covers(t, r.Resolved[t.Host]) }) {
+		if !sameKind {
+			continue
+		}
+		// Rogue cannot say what an unclear command reaches, such as a script
+		// inside it. Then naming the target is enough.
+		hinted := r.Kind == Command && r.Verdict == scope.Unclear && scope.Mentions(r.Text, d.Target)
+		if hinted || slices.ContainsFunc(r.Targets, func(t scope.Target) bool { return d.covers(t, r.Resolved[t.Host]) }) {
 			out = append(out, d)
 		}
 	}

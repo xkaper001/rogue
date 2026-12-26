@@ -122,5 +122,8 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 116 | In output Rogue cannot read as a format, a line that names something excluded is dropped with the lines after it, up to a line about another machine or an empty one | Tools print a name once and then list what they found there |
 | 117 | The basic graph is built in memory from the case each time it is needed | It cannot disagree with the case, and nothing yet adds links by hand |
 | 118 | The agent's file tools ask before any file is read, follow no links, and send evidence through its own tool | A note or an export can hold the same client data as evidence |
+| 119 | A no also covers commands Rogue cannot fully read, if they name the target, and the same words again | Otherwise a script inside `bash -c` was only asked about again, not refused |
+| 120 | The question about locked accounts also appears for the agent's own steps | The risk to the client is the same whoever wrote the command |
+| 121 | Editing the agent's step runs it as the operator's own action, and the agent's step ends | The log then says truly who wrote what ran |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.
