@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"slices"
 	"strings"
 
 	"github.com/zalando/go-keyring"
@@ -153,23 +154,33 @@ func (e *Engine) Prepare(ctx context.Context) error {
 	return err
 }
 
+// Tools lists the programs on the tools host. Before the runner has started, it
+// knows of none.
+func (e *Engine) Tools(ctx context.Context) ([]string, error) {
+	if !e.Ready() {
+		return nil, nil
+	}
+	e.launch.Lock()
+	r := e.runner
+	e.launch.Unlock()
+	tools, err := r.Inventory(ctx)
+	var out []string
+	for _, t := range tools {
+		out = append(out, t.Name)
+	}
+	return out, err
+}
+
 // Missing lists the built-in actions that cannot run here, and why. Before the
 // runner has started, it cannot know which tools are missing.
 func (e *Engine) Missing(ctx context.Context) (map[action.Kind]string, error) {
 	installed := func(string) bool { return true }
 	if e.Ready() {
-		e.launch.Lock()
-		r := e.runner
-		e.launch.Unlock()
-		tools, err := r.Inventory(ctx)
+		tools, err := e.Tools(ctx)
 		if err != nil {
 			return nil, err
 		}
-		names := map[string]bool{}
-		for _, t := range tools {
-			names[t.Name] = true
-		}
-		installed = func(name string) bool { return names[name] }
+		installed = func(name string) bool { return slices.Contains(tools, name) }
 	}
 	host := action.Setup{OS: e.opts.OS, RawSockets: e.opts.OS == "linux", Templates: e.opts.Templates}
 	out := map[action.Kind]string{}

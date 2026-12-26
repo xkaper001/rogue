@@ -132,7 +132,11 @@ func (r *run) history(turns []casefile.Turn) []Message {
 			back := Message{Role: FromOperator}
 			for _, c := range t.Calls {
 				m.Calls = append(m.Calls, Call{c.Name, c.Tool, c.Input})
-				x := Result{ID: c.Name, Text: r.wrap(c.Result), Failed: c.State == casefile.CallFailed}
+				x := Result{ID: c.Name, Text: c.Result, Failed: c.State == casefile.CallFailed}
+				// A guide was signed by Rogue's makers. Everything else is data.
+				if c.Tool != skillTool || x.Failed {
+					x.Text = r.wrap(c.Result)
+				}
 				if c.State == casefile.CallOpen {
 					x.Text, x.Failed = cutOff, true
 				}

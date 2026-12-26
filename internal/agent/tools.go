@@ -112,10 +112,12 @@ func readTools(skills bool) []tool {
 			Fields: map[string]any{"text": text("what to look for, capitals or not"), "path": text("only in this file or folder")}, Required: []string{"text"}}, (*toolbox).grep},
 	}
 	if skills {
-		list = append(list, tool{Tool{Name: "load_skill", Help: "Reads one of the guides listed above.", Fields: map[string]any{"name": text("its name")}, Required: []string{"name"}}, (*toolbox).loadSkill})
+		list = append(list, tool{Tool{Name: skillTool, Help: "Reads one of the guides listed above.", Fields: map[string]any{"name": text("its name")}, Required: []string{"name"}}, (*toolbox).loadSkill})
 	}
 	return list
 }
+
+const skillTool = "load_skill"
 
 func (b *toolbox) loadSkill(_ context.Context, in args) (string, error) {
 	if b.skills == nil {
