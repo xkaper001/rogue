@@ -179,7 +179,7 @@ func (s Step) check(kinds []string) error {
 	case strings.Count(s.Ask, "?") > 1:
 		return errors.New("it asks more than one question")
 	case !slices.Contains([]string{"", OpenPort, NoOpenPort}, s.When):
-		return fmt.Errorf("Rogue does not know the condition %q", s.When)
+		return fmt.Errorf("there is no condition %q", s.When)
 	case len(s.Hints) != Hints || slices.Contains(s.Hints, ""):
 		return errors.New("it needs exactly four hints")
 	case len(s.Accept) == 0 || slices.Contains(s.Accept, ""):
@@ -187,9 +187,9 @@ func (s Step) check(kinds []string) error {
 	case !slices.ContainsFunc(s.Choices, func(c Choice) bool { return c.OK }):
 		return errors.New("no choice is right")
 	case !slices.Contains([]string{ByAnswer, ByEvidence, ByOpenPort, ByService, ByNote}, s.Check.Kind):
-		return fmt.Errorf("Rogue does not know the check %q", s.Check.Kind)
+		return fmt.Errorf("there is no check %q", s.Check.Kind)
 	case s.Check.Kind == ByEvidence && !slices.Contains(kinds, s.Check.Action):
-		return fmt.Errorf("Rogue has no action %q", s.Check.Action)
+		return fmt.Errorf("there is no action %q", s.Check.Action)
 	}
 	texts := append([]string{s.Say, s.Ask, s.Idea}, append(slices.Clone(s.Hints), s.Accept...)...)
 	for _, c := range s.Choices {
@@ -200,7 +200,7 @@ func (s Step) check(kinds []string) error {
 	}
 	if a := s.Action; a != nil {
 		if !slices.Contains(kinds, a.Kind) {
-			return fmt.Errorf("Rogue has no action %q", a.Kind)
+			return fmt.Errorf("there is no action %q", a.Kind)
 		}
 		// A lesson never names a machine of its own.
 		if a.Target != "{target}" {
@@ -213,7 +213,7 @@ func (s Step) check(kinds []string) error {
 	for _, t := range texts {
 		for _, v := range blank.FindAllString(t, -1) {
 			if !slices.Contains(values, v) {
-				return fmt.Errorf("Rogue has no value for %s", v)
+				return fmt.Errorf("there is no value for %s", v)
 			}
 		}
 	}

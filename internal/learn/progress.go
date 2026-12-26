@@ -53,6 +53,15 @@ func (p *Progress) practise(skill string, state State, hints int, now time.Time)
 	p.Skills[skill] = Skill{max(old.State, state), hints, now}
 }
 
+// Introduce notes that a lesson was started. What was known before stays.
+func (p *Progress) Introduce(l Lesson, now time.Time) {
+	for _, k := range l.Skills {
+		if _, ok := p.Skills[k]; !ok {
+			p.practise(k, Introduced, 0, now)
+		}
+	}
+}
+
 // Practised is a skill in a list.
 type Practised struct {
 	ID, Title string

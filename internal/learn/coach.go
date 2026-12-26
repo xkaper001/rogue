@@ -248,7 +248,15 @@ func (s *Session) Known(text string, f Facts, now time.Time) bool {
 			return true
 		}
 	}
-	for _, a := range x.Accept {
+	accept := x.Accept
+	if x.Check.Kind == ByOpenPort { // any port that is open is a right answer
+		accept = slices.Clone(accept)
+		for _, p := range f.OpenPorts {
+			number, _, _ := strings.Cut(p, "/")
+			accept = append(accept, number)
+		}
+	}
+	for _, a := range accept {
 		if !mentions(text, f.Fill(a)) {
 			continue
 		}
@@ -416,11 +424,14 @@ func mentions(text, idea string) bool {
 	return found
 }
 
-// Remember adds a finished or skipped lesson to what the learner has practised.
+// Remember adds a finished lesson to what the learner has practised.
 func (s *Session) Remember(p *Progress, now time.Time) {
+	if !s.Over() {
+		return
+	}
 	state := Alone
 	switch {
-	case !s.Over() || s.At.Skipped > 0:
+	case s.At.Skipped > 0:
 		state = Introduced
 	case s.At.Helped > 0:
 		state = Helped
@@ -428,9 +439,7 @@ func (s *Session) Remember(p *Progress, now time.Time) {
 	for _, k := range s.Lesson.Skills {
 		p.practise(k, state, s.At.Helped, now)
 	}
-	if s.Over() {
-		p.Lessons[s.Lesson.ID] = max(p.Lessons[s.Lesson.ID], state)
-	}
+	p.Lessons[s.Lesson.ID] = max(p.Lessons[s.Lesson.ID], state)
 }
 
 // NoteDraft starts a note that the learner puts into their own words.

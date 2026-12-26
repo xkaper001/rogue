@@ -229,6 +229,17 @@ func TestAnswersInOwnWords(t *testing.T) {
 	}
 }
 
+func TestAnyOpenPortIsRight(t *testing.T) {
+	f := scanned("80/tcp", "8080/tcp")
+	for text, want := range map[string]bool{"8080": true, "port 80 I think": true, "443": false} {
+		s := Begin(first(t), Coached, "10.0.0.5", now)
+		s.At.Step = "read"
+		if got := s.Known(text, f, now) && s.At.Step == "trust"; got != want {
+			t.Errorf("%q: %v", text, got)
+		}
+	}
+}
+
 // Words of a target are only words. They cannot answer, finish or skip a step,
 // and they cannot fill in other values.
 func TestATargetCannotChangeTheLesson(t *testing.T) {
@@ -281,6 +292,7 @@ func TestProgress(t *testing.T) {
 	}
 	s := Begin(first(t), Guided, "10.0.0.5", now)
 	s.Remember(&p, now)
+	p.Introduce(s.Lesson, now)
 	if p.Skills["reading-services"].State != Introduced || len(p.Lessons) != 0 {
 		t.Errorf("%+v", p)
 	}
@@ -288,6 +300,9 @@ func TestProgress(t *testing.T) {
 	s.Remember(&p, now)
 	if again, ok := p.Again(); !ok || again.State != Helped || p.Lessons["first-scan"] != Helped || s.Harder() != "" {
 		t.Errorf("%+v", p)
+	}
+	if p.Introduce(s.Lesson, now); p.Skills["reading-services"].Hints != 1 {
+		t.Error("starting a lesson again forgot what was hard")
 	}
 	s.At.Helped = 0
 	s.Remember(&p, now)
