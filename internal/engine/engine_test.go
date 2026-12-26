@@ -372,12 +372,21 @@ func TestScopeIsCheckedAgainBeforeRunning(t *testing.T) {
 	}
 }
 
+// settles waits until this many tools started, which can take long on a busy
+// computer, and then a moment more, so that one too many shows up as well.
+func (w *world) settles(tools int) {
+	for limit := time.Now().Add(20 * time.Second); len(w.run.started()) < tools && time.Now().Before(limit); {
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+}
+
 func TestAtMostThreeAndWithinTheSpeedLimit(t *testing.T) {
 	w := newWorld(t, "10.0.0.0/16")
 	w.run.do = untilCancelled
 	big := w.propose(t, builtin(action.FindHosts, "target", "10.0.1.0/24"), action.Run) // takes all 300
 	small := w.propose(t, builtin(action.ServiceScan, "target", "10.0.0.5"), action.Run)
-	time.Sleep(50 * time.Millisecond)
+	w.settles(1)
 	if got := w.run.started(); len(got) != 1 {
 		t.Errorf("started %v", got)
 	}
@@ -392,7 +401,7 @@ func TestAtMostThreeAndWithinTheSpeedLimit(t *testing.T) {
 	for i := range 5 {
 		ids = append(ids, w.propose(t, builtin(action.ServiceScan, "target", fmt.Sprintf("10.0.0.%d", i+1)), action.Run).ID)
 	}
-	time.Sleep(50 * time.Millisecond)
+	w.settles(1 + atOnce)
 	if got := w.run.started(); len(got) != 1+atOnce {
 		t.Errorf("started %v", got)
 	}
