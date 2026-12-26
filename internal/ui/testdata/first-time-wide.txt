@@ -1,0 +1,45 @@
+  💀 ROGUE  home-lab                                                                                           ● this computer   not enforced   Learn · Guided
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                              │                                                                                        │
+  Targets                     │  10.0.0.5 in scope                                                                     │ Your first scan            step 3 of 7
+ › ● 10.0.0.5               0 │                                                                                        │
+                              │  Nothing scanned yet                                                                   │ Here's the service scan, ready to go.
+  Case                        │  A service scan shows what’s running here. Press r to run one.                         │ It will contact 10.0.0.5 and nothing
+   Findings                 0 │                                                                                        │ else. It only connects and asks
+   Evidence                 0 │                                                                                        │ questions. It shouldn't change
+   Scope                      │                                                                                        │ anything, though very old or fragile
+   Jobs                       │   ╭──────────────────────────────────────────────────────────────────────────────────────────╮nes can struggle with scans.
+                              │   │  Run on 10.0.0.5                                                                         │
+                              │   │            ╭────────────────────────────────────────────────────────────────╮            │-n --privileged -Pn --max-rate 50
+                              │   │   › Service│  Before you use this for the first time: service scan          │   active   │sV --top-ports 1000 -oX -
+                              │   │     Finds c│  What it sends: It knocks on the most common ports, then asks  │            │0.5
+                              │   │     Full po│  the open ones what they are.                                  │   active   │
+                              │   │     UDP sca│                                                                │   active   │  10.0.0.5
+                              │   │     Page ch│  What could go wrong: Old or fragile machines can slow down    │   active   │  Right. Always check that part
+                              │   │     Write m│  or stop. The owner can see it.                                │            │  before pressing Enter.
+                              │   │  ──────────│                                                                │──────────  │
+                              │   │  nmap -n --│  How to undo it: It changes nothing on the target. Press x to  │.5          │ service scan of 10.0.0.5.
+                              │   │            │  stop it while it runs.                                        │            │ look at the command
+                              │   │  Reaches   │                                                                │            │
+                              │   │  Runs on   │   Not yet     Run it                                           │            │
+                              │   │  Time      │                                                                │            │
+                              │   │  ──────────│  y yes   n no   ←→ choose                           esc close  │──────────  │
+                              │   │  enter run ╰────────────────────────────────────────────────────────────────╯ esc close  │
+                              │   ╰──────────────────────────────────────────────────────────────────────────────────────────╯
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+  ✓ This workspace is in Learn mode now.
+  enter look at the command   ^G hint 1 of 4   ^O show me   ^N skip   esc use the app                                                                ^K search

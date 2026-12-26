@@ -1,0 +1,45 @@
+  💀 ROGUE  home-lab                                                                                           ● this computer   not enforced   Learn · Guided
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                              │                                                                                        │
+  Targets                     │  10.0.0.5 in scope                                                                     │ Learn
+ › ● 10.0.0.5               0 │                                                                                        │
+                              │  Nothing scanned yet                                                                   │ A lesson guides you through a real
+  Case                        │  A service scan shows what’s running here. Press r to run one.                         │ target, one question at a time. You
+   Findings                 0 │                                                                                        │ start every step yourself.
+   Evidence                 0 │                                                                                        │
+   Scope                      │                                                                                        │ l choose a lesson
+   Jobs                       │                                                                                        │ a ask about anything
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+  ✓ This workspace is in Learn mode now.
+  r run   a ask   l lessons   f new finding   tab next pane   enter open   i import   / filter   m mode                                  ^K search   ? explain

@@ -1,0 +1,20 @@
+  💀 ROGUE  home-lab        not enforced   Learn · Coached
+────────────────────────────────────────────────────────────
+  Learn   Lessons   Free exploration               Coached
+────────────────────────────────────────────────────────────
+
+  › 10.0.0.5                                          host
+
+
+
+
+
+
+
+
+
+
+
+
+  ✓ The level is Coached now.
+  enter teach me this     ^K search   ? explain   esc back

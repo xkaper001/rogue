@@ -1,0 +1,30 @@
+  💀 ROGUE  home-lab                              ● this computer   not enforced   Learn · Coached
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Learn   Lessons   Free exploration                                                       Coached
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                 │
+  › 10.0.0.5                               host  │  Choose anything you may test, and the agent
+                                                 │  explains it from what your case shows. It asks
+                                                 │  questions as well, and you start every step
+                                                 │  yourself. This needs an AI.
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+  ✓ The level is Coached now.
+  enter teach me this   ↑↓ choose   v level   tab lessons         ^K search   ? explain   esc back

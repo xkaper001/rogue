@@ -1,0 +1,20 @@
+  💀 ROGUE  home-lab         not enforced   Learn · Guided
+────────────────────────────────────────────────────────────
+ ╭────────────────────────────────────────────────────────╮
+ │  Before you use this for the first time: service scan  │
+ │  What it sends: It knocks on the most common ports,    │
+ │  then asks the open ones what they are.                │
+ │                                                        │
+ │  What could go wrong: Old or fragile machines can      │
+ │  slow down or stop. The owner can see it.              │
+ │                                                        │
+ │  How to undo it: It changes nothing on the target.     │
+ │  Press x to stop it while it runs.                     │
+ │                                                        │
+ │   Not yet     Run it                                   │
+ │                                                        │
+ │  y yes   n no   ←→ choose                   esc close  │
+ ╰────────────────────────────────────────────────────────╯
+ enter look at the command
+  ✓ This workspace is in Learn mode now.
+  enter look at the command   ^G hint 1 of 4     ^K search

@@ -62,6 +62,7 @@ type Position struct {
 	Tries    int       `json:"tries"` // answers that were not right yet, on this step
 	Helped   int       `json:"helped"`
 	Skipped  int       `json:"skipped"`
+	Talk     int       `json:"talk"` // lines said on this step
 	Said     []Line    `json:"said,omitempty"`
 }
 
@@ -134,6 +135,7 @@ type Look struct {
 	Waits    string // what the step waits for, once its question is answered
 	NeedNote bool
 	Said     []Line
+	Talk     int // how many of them belong to this step
 	Over     bool
 	Recap    string
 	Ideas    []string // at the end of a challenge
@@ -141,7 +143,7 @@ type Look struct {
 
 // Look describes the present step.
 func (s *Session) Look(f Facts) Look {
-	out := Look{Title: s.Lesson.Title, Of: len(s.Lesson.Steps), Level: s.At.Level, Said: s.At.Said, Over: s.Over()}
+	out := Look{Title: s.Lesson.Title, Of: len(s.Lesson.Steps), Level: s.At.Level, Said: s.At.Said, Talk: min(s.At.Talk, len(s.At.Said)), Over: s.Over()}
 	if out.Over {
 		out.Step, out.Recap = out.Of, strings.TrimSpace(s.Lesson.Recap)
 		if s.At.Level == Challenge {
@@ -205,6 +207,7 @@ func goal(x Step, f Facts) string {
 
 func (s *Session) say(who, text string) {
 	s.At.Said = append(s.At.Said, Line{who, text})
+	s.At.Talk++
 	if n := len(s.At.Said); n > mostSaid {
 		s.At.Said = slices.Clone(s.At.Said[n-mostSaid:])
 	}
@@ -338,6 +341,7 @@ func (s *Session) Move(f Facts, now time.Time) (moved bool) {
 }
 
 func (s *Session) next(f Facts, now time.Time) {
+	s.At.Talk = 0
 	for i := s.Lesson.index(s.At.Step) + 1; i < len(s.Lesson.Steps); i++ {
 		if x := s.Lesson.Steps[i]; applies(x, f) {
 			s.At.Step, s.At.Since = x.ID, now

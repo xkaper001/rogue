@@ -37,19 +37,26 @@ func (w *work) runMenu(m *Model) tea.Cmd {
 	if t.State == app.Excluded {
 		return m.tell(t.Name+" is excluded, so nothing may touch it. Exclusions apply to you as well.", true)
 	}
-	return m.beforeRun(func(m *Model) tea.Cmd {
-		return task(m, func(ctx context.Context) ([]app.Action, error) { return w.ws.Actions(ctx, t, p) }, func(m *Model, list []app.Action, err error) tea.Cmd {
-			if err != nil {
-				return m.problem(err)
-			}
-			r := &runMenu{title: "Run on " + t.Name, actions: list, since: m.opts.Now()}
-			if p.Number != 0 {
-				r.title = "Run on " + app.Where(p)
-				r.about = strings.TrimSpace(p.Service() + " " + p.Product)
-			}
-			m.push(r)
-			return r.look(m)
-		})
+	return m.beforeRun(func(m *Model) tea.Cmd { return m.runOn(t, p, "", nil) })
+}
+
+// runOn opens the menu, at one kind of action if it is given.
+func (m *Model) runOn(t app.Target, p app.Port, kind string, fields map[string]string) tea.Cmd {
+	ws := m.work.ws
+	return task(m, func(ctx context.Context) ([]app.Action, error) { return ws.Actions(ctx, t, p) }, func(m *Model, list []app.Action, err error) tea.Cmd {
+		if err != nil {
+			return m.problem(err)
+		}
+		r := &runMenu{title: "Run on " + t.Name, actions: list, since: m.opts.Now()}
+		if p.Number != 0 {
+			r.title = "Run on " + app.Where(p)
+			r.about = strings.TrimSpace(p.Service() + " " + p.Product)
+		}
+		if i := slices.IndexFunc(list, func(a app.Action) bool { return a.Kind == kind }); i >= 0 {
+			r.at, list[i].Fields = i, maps.Clone(fields)
+		}
+		m.push(r)
+		return r.look(m)
 	})
 }
 
@@ -282,10 +289,17 @@ func (r *runMenu) run(m *Model) tea.Cmd {
 		r.actions[r.at].Fields = c.Instead
 		return r.look(m) // it is checked and shown before it can run
 	}
-	if c.Passwords > 0 {
-		return r.keepPassword(m, *c)
+	a := r.actions[r.at]
+	title := strings.ToLower(a.Title)
+	if r.own != nil {
+		a.Kind, title = app.OwnCommand, "your own command"
 	}
-	return r.questions(m, *c)
+	return m.firstTime(a.Kind, title, func(m *Model) tea.Cmd {
+		if c.Passwords > 0 {
+			return r.keepPassword(m, *c)
+		}
+		return r.questions(m, *c)
+	})
 }
 
 func (r *runMenu) questions(m *Model, c app.Check) tea.Cmd {
@@ -482,7 +496,12 @@ func (r *runMenu) drawCheck(m *Model, c app.Check, w, room int) []string {
 			add(wrapCommand(c.Safer, w, l.plain)...)
 			add(l.dim.Render("The same scan without the excluded part"), "")
 		} else {
-			add(wrap("Exclusions apply to you as well as the agent.", w, l.dim)...)
+			if !m.work.learns() {
+				add(wrap("Exclusions apply to you as well as the agent.", w, l.dim)...)
+			}
+		}
+		if outside := slices.ContainsFunc(c.Reaches, func(x app.Reach) bool { return !x.InScope }); outside && m.work.learns() {
+			add(wrap("Why this matters: you may only test what somebody with the right to decide has allowed, and never what is excluded. Testing anything else can be a crime, even by mistake. Read the address again. If your permission does cover it, change your scope first.", w, l.plain)...)
 		}
 	} else {
 		for _, s := range c.Reasons {

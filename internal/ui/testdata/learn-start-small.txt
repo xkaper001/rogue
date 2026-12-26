@@ -1,0 +1,20 @@
+  💀 ROGUE  home-lab         not enforced   Learn · Guided
+────────────────────────────────────────────────────────────
+
+  Targets
+ › ● 10.0.0.5                                             0
+
+  Case
+   Findings                                               0
+   Evidence                                               0
+   Scope
+   Jobs
+
+
+
+
+
+
+
+  ✓ This workspace is in Learn mode now.
+  enter open   r run   l lessons     ^K search   ? explain

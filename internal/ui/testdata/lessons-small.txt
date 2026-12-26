@@ -1,0 +1,20 @@
+  💀 ROGUE  home-lab         not enforced   Learn · Guided
+────────────────────────────────────────────────────────────
+  Learn   Lessons   Free exploration                Guided
+────────────────────────────────────────────────────────────
+
+     1  Permission and scope                  coming later
+     2  Networks and ports                    coming later
+  ›  3  Your first scan                             15 min
+     4  Your first web server                 coming later
+     5  Web basics                            coming later
+     6  Finding hidden pages                  coming later
+     7  Common web problems                   coming later
+     8  Is it real?                           coming later
+     9  Writing a good finding                coming later
+    10  A full test, start to finish          coming later
+
+
+
+  ✓ This workspace is in Learn mode now.
+  enter details           ^K search   ? explain   esc back

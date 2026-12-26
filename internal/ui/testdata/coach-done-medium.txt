@@ -1,0 +1,30 @@
+  💀 ROGUE  home-lab                               ● this computer   not enforced   Learn · Guided
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                      │                          │
+  Targets             │  10.0.0.5 in scope       │ Your first scan                         finished
+ › ● 10.0.0.5       1 │                          │
+                      │     Port       Service   │ You checked permission, ran a scan, read the
+  Case                │   › 8080/tcp   http      │ result and wrote it down. You also learned that
+   Findings         0 │                          │ a scan gives clues, not proof. Next, you'll find
+   Evidence         2 │  ────────────────────────│ out what one of those services really is.
+   Scope              │  8080 Apache Tomcat      │
+   Jobs               │  First seen    10:24 (E-0│ You practised: finding open ports, reading
+                      │                          │ services.
+                      │  ────────────────────────│ Saved in this case: E-001, E-002.
+                      │  E-001 Service scan      │
+                      │  10.0.0.5                │ enter choose a lesson
+                      │  Port       State        │
+                      │  8080/tcp   open         │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+  ✓ Service scan on 10.0.0.5 is done.
+  enter choose a lesson   l lessons   a ask   esc use the app                            ^K search
