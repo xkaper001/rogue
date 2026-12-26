@@ -169,6 +169,28 @@ func TestDenyingAndStopping(t *testing.T) {
 	})
 }
 
+// A plan stands still in Direct, and is there again after switching back.
+func TestDirectHidesTheGoal(t *testing.T) {
+	drive(t, func(_ *testing.T, d *driver) {
+		d.withAI()
+		d.assist()
+		d.world.AI.Does("propose_plan", `{"steps":[{"what":"Scan the host"}]}`).Says("Port 22 is open.")
+		d.press("g")
+		d.answer("Look at 10.0.0.5")
+		d.soon()
+		d.sees("Scan the host", "? waits for you")
+		d.press("m", "up", "enter")
+		d.hides("Scan the host", "waits for you")
+		d.press("a")
+		d.answer("What is open?")
+		d.soon()
+		d.sees("Port 22 is open.")
+		d.hides("Scan the host")
+		d.press("m", "down", "enter")
+		d.sees("Scan the host", "? waits for you")
+	})
+}
+
 // A card that appears under the operator's fingers takes no key.
 func TestCardsIgnoreEarlyKeys(t *testing.T) {
 	drive(t, func(t *testing.T, d *driver) {
