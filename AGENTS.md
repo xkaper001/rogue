@@ -2,9 +2,11 @@
 
 ## Where things stand
 
-Phases 1 to 5 of the [build order](docs/08-roadmap.md#build-order) are finished: scope, command scanning, case database, evidence and migrations, then the engine, local runner, policy, approvals, credentials, result parsers and a basic command line, then the screens for Direct mode, then the gateway and the tool sandbox, then tools hosts over SSH and VPNs. The gateway needs Linux. On a Mac nothing on the network enforces the scope.
+Phases 1 to 6 of the [build order](docs/08-roadmap.md#build-order) are finished: scope, command scanning, case database, evidence and migrations, then the engine, local runner, policy, approvals, credentials, result parsers and a basic command line, then the screens for Direct mode, then the gateway and the tool sandbox, then tools hosts over SSH and VPNs, then Assist mode. The gateway needs Linux. On a Mac nothing on the network enforces the scope.
 
 The gateway is in `internal/runner/gateway`, SSH in `internal/hosts` and the reading of VPN files in `internal/vpn`. Tests whose names start with `TestRoot` build networks and run tools as root. They run only in the automatic checks, never on the owner's computer.
+
+The agent is in `internal/agent`, and only `model.go` there may use Fantasy. Its tests use a made-up model, never a real service. `attack_test.go` holds the ones where the model or a target tries to break the rules: add to it whenever the agent gets a new tool.
 
 The screens in `internal/ui` talk only to `internal/app`. Their tests type into them with fake tools and compare saved pictures in `internal/ui/testdata`. After a change to a screen, look at the difference before saving it with `go test ./internal/ui -update`.
 
