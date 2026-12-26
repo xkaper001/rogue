@@ -260,6 +260,9 @@ func (a *App) Create(ctx context.Context, d Draft) (dir string, err error) {
 	if err == nil && d.Goal != "" {
 		err = c.SetSetting(ctx, who, GoalSetting, d.Goal)
 	}
+	if mode := a.StartMode(); err == nil && mode != Direct {
+		err = c.SetSetting(ctx, who, modeSetting, mode)
+	}
 	if host := a.defaultHost(); err == nil && host != "" {
 		err = c.SetSetting(ctx, who, engine.HostSetting, host)
 	}

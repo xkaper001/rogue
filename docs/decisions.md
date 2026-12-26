@@ -137,5 +137,10 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 131 | `c` opens the chat | It had no key, and search alone was too far away |
 | 132 | Rogue reads the skills index in the format the skills repo already publishes. This changes the format from row 126, not the strictness | That index is live and signed, and other tools may read it too |
 | 133 | A plugin installs for everyone only if it is passive, and a guide may not be riskier than its plugin | The risk of the plugin decides what starts switched off, so it must never look lower than it is |
+| 134 | Lesson files are read with `goccy/go-yaml` | Fantasy already brings it into Rogue, so it adds nothing new to trust |
+| 135 | Without an AI, an answer in the learner's own words counts if it holds one of the ideas in `accept`. Otherwise Rogue shows the choices | It cannot judge more than that, and it must not call a good answer wrong |
+| 136 | The place in a lesson is a file in the workspace, not a row in the case | It is about the learner and not evidence, so it does not belong in the audit log |
+| 137 | A model that judges an answer gets no other tool, no evidence and no chat | Even if it is fooled, it can only say that one question was answered |
+| 138 | Lessons are about one machine in scope, on the learner's own lab or a training platform | The first lesson scans a whole machine, so a single website or a range does not fit |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

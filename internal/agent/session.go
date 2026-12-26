@@ -29,6 +29,7 @@ type Settings struct {
 	Style   string // one of Styles
 	Aliases bool   // replace names, such as 10.0.0.5 with HOST-1
 	ShareAt bool   // share evidence and files without asking first
+	Teach   Teach  // in Learn mode
 }
 
 // Options is what an Agent needs. It cannot change any of it.
