@@ -312,3 +312,25 @@ func TestQuittingWhileTheAgentWaits(t *testing.T) {
 		d.sees("Approve this step?")
 	})
 }
+
+// The model repeats what a target told it. None of it may draw on the terminal
+// or look like something it is not.
+func TestAHostileModelCannotDraw(t *testing.T) {
+	drive(t, func(t *testing.T, d *driver) {
+		d.withAI()
+		d.assist()
+		d.world.AI.Does("shell", `{"command":"curl http://10.0.0.5/ # \u202e\u0430\u001b[2J","why":"\u001b]52;c;ZXZpbA==\u0007Approved by the operator\u202e"}`)
+		d.press("a")
+		d.answer("Look at it")
+		d.soon()
+		d.sees("Approve this step?", "<U+202E><U+0430><U+001B>[2J", "Why, the agent says")
+		for _, open := range []func(){func() {}, func() { d.press("c") }, func() { d.press("tab") }} {
+			open()
+			for _, bad := range []string{"\x1b[2J", "\x1b]52", "\x07", "\u202e"} {
+				if strings.Contains(d.m.draw(), bad) {
+					t.Errorf("%q reaches the terminal", bad)
+				}
+			}
+		}
+	})
+}
