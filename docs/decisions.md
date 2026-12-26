@@ -137,5 +137,7 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 131 | `c` opens the chat | It had no key, and search alone was too far away |
 | 132 | Rogue reads the skills index in the format the skills repo already publishes. This changes the format from row 126, not the strictness | That index is live and signed, and other tools may read it too |
 | 133 | A plugin installs for everyone only if it is passive, and a guide may not be riskier than its plugin | The risk of the plugin decides what starts switched off, so it must never look lower than it is |
+| 134 | Lesson files are read with `goccy/go-yaml` | Fantasy already brings it into Rogue, so it adds nothing new to trust |
+| 135 | Without an AI, an answer in the learner's own words counts if it holds one of the ideas in `accept`. Otherwise Rogue shows the choices | It cannot judge more than that, and it must not call a good answer wrong |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

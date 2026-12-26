@@ -116,10 +116,10 @@ steps:
       - It's near the end of the command.
       - It's {target}. Press Enter to start the scan.
     action:
-      kind: service-scan
+      kind: service_scan
       target: "{target}"
     check:
-      evidence: service-scan
+      evidence: service_scan
 
   - id: nothing-open
     when: no_open_port
@@ -143,10 +143,10 @@ steps:
       - Look for "Full port scan" in the list.
       - Run a full port scan. It checks all 65,535 TCP ports.
     action:
-      kind: full-port-scan
+      kind: full_port_scan
       target: "{target}"
     check:
-      evidence: full-port-scan
+      evidence: full_port_scan
 
   - id: read
     when: open_port
