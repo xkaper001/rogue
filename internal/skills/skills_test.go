@@ -3,6 +3,7 @@ package skills
 import (
 	"crypto/ed25519"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -233,5 +234,21 @@ func TestNothingRiskyInstallsForEveryone(t *testing.T) {
 	}
 	if got := st.List(); got != "- core-guide: Use when you need core\n" {
 		t.Error(got)
+	}
+}
+
+// A typing mistake in a key would only show as a wrong signature much later. The
+// website names its key by the start of this checksum.
+func TestTheBuiltInKey(t *testing.T) {
+	keys := Trusted()
+	if len(keys) != 1 || len(keys) != len(trusted) {
+		t.Fatalf("%d of %d keys can be used", len(keys), len(trusted))
+	}
+	der, err := x509.MarshalPKIXPublicKey(keys[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum := sha256.Sum256(der); hex.EncodeToString(sum[:8]) != "a401737773719519" {
+		t.Errorf("the key is %x", sum[:8])
 	}
 }

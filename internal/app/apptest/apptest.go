@@ -18,6 +18,7 @@ import (
 	"github.com/xkaper001/rogue/internal/runner"
 	"github.com/xkaper001/rogue/internal/runner/gateway"
 	"github.com/xkaper001/rogue/internal/scope"
+	"github.com/xkaper001/rogue/internal/skills"
 )
 
 // World is everything outside Rogue.
@@ -47,7 +48,8 @@ func New(t *testing.T) *World {
 	t.Setenv("ROGUE_WORKSPACES", t.TempDir())
 	t.Setenv("TZ", "UTC")
 	w := &World{names: map[string]string{}}
-	w.App = &app.App{SSHNames: func() []string { return w.SSH }, SSHUser: func(context.Context, string) string { return "kali" }, Options: engine.Options{
+	// The list of skills is on a real website, so tests get an empty one.
+	w.App = &app.App{SkillStore: &skills.Store{Dir: t.TempDir()}, SSHNames: func() []string { return w.SSH }, SSHUser: func(context.Context, string) string { return "kali" }, Options: engine.Options{
 		OS: "linux", NoGateway: true, Resolver: w, ToolsHost: func() []netip.Addr { return nil },
 		Launch: func(context.Context) (engine.Runner, error) {
 			if w.Failing != nil {
