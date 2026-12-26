@@ -45,6 +45,7 @@ func (e *explanation) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 
 var allKeys = []hint{
 	{"↑ ↓ j k", "move"}, {"tab", "next pane or view"}, {"enter", "open"}, {"esc", "close or go back"}, {"r", "run an action on the selection"},
+	{"a", "ask about the selection"}, {"g", "give the agent a goal"}, {"c", "chat with the agent"}, {"m", "change mode"},
 	{"f", "new finding from the selection"}, {"x", "stop the selected job, after asking"}, {"i", "import a scan"}, {"/", "filter the list, or find in text"},
 	{"^K", "search everything, or run any command"}, {"?", "explain the selection, then these keys"}, {"^C", "quit"},
 }
@@ -77,6 +78,9 @@ func (f *form) explain(*Model) explanation {
 func (w *work) explain(m *Model) explanation {
 	t, p, _ := w.about()
 	switch {
+	case w.toRight:
+		return explanation{title: "The agent", kind: w.snap.Mode + " mode", text: "The AI reads what Rogue lets it read, and asks for each step that would reach a target. In Direct it only suggests.",
+			matters: "It may have read text that somebody wrote to mislead it, so look at the command and not only at its reason", next: "Press d to say no. It may not try the same thing again."}
 	case p.Number != 0:
 		return explainPort(p)
 	case t.Name != "":

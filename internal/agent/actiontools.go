@@ -142,7 +142,11 @@ func (b *toolbox) wait(ctx context.Context, id int64) (casefile.Action, error) {
 	since := time.Now()
 	a, err := b.e.Wait(ctx, id)
 	if ctx.Err() == nil {
-		b.waited += time.Since(since) - max(0, a.EndedAt.Sub(a.StartedAt))
+		ran := time.Duration(0) // a step that was denied never started
+		if !a.StartedAt.IsZero() && a.EndedAt.After(a.StartedAt) {
+			ran = a.EndedAt.Sub(a.StartedAt)
+		}
+		b.waited += max(0, time.Since(since)-ran)
 		return a, err
 	}
 	if errors.Is(context.Cause(ctx), ErrClosed) {

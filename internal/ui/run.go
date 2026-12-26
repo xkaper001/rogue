@@ -26,6 +26,7 @@ type runMenu struct {
 	scroll, page int  // of what is shown about the command
 	more         bool // some of it was not shown yet
 	since        time.Time
+	instead      int64 // the agent's step that this replaces
 }
 
 func (w *work) runMenu(m *Model) tea.Cmd {
@@ -288,8 +289,14 @@ func (r *runMenu) run(m *Model) tea.Cmd {
 }
 
 func (r *runMenu) questions(m *Model, c app.Check) tea.Cmd {
+	return m.askThrough(c, true, func(m *Model, typed string, agreed bool) tea.Cmd { return r.start(m, c, typed, agreed) })
+}
+
+// askThrough asks everything that needs its own answer, then goes on. Unsure adds
+// the question about what is unclear, if nobody was asked that yet.
+func (m *Model) askThrough(c app.Check, unsure bool, run func(m *Model, typed string, agreed bool) tea.Cmd) tea.Cmd {
 	var ask []question
-	if c.Answer == app.AskFirst && (len(c.Reasons) > 0 || c.Confirm == "") {
+	if unsure && c.Answer == app.AskFirst && (len(c.Reasons) > 0 || c.Confirm == "") {
 		ask = append(ask, question{title: "Rogue is not sure what this reaches. Run it anyway?", help: strings.Join(c.Reasons, ". "), yes: "Run it", no: "No"})
 	}
 	if c.Confirm != "" {
@@ -303,7 +310,7 @@ func (r *runMenu) questions(m *Model, c app.Check) tea.Cmd {
 			return m.ask(q)
 		}
 		if c.Answer != app.TypeHost {
-			return r.start(m, c, "", len(ask) > 0)
+			return run(m, "", len(ask) > 0)
 		}
 		names := strings.Join(c.Names, " ")
 		p := &prompt{title: "This is outside your scope. Type " + codes(names) + " to run it once.", help: c.Reason, does: "run once", field: newField(m.look, "", "")}
@@ -313,7 +320,7 @@ func (r *runMenu) questions(m *Model, c app.Check) tea.Cmd {
 				return nil
 			}
 			m.pop()
-			return r.start(m, c, s, len(ask) > 0)
+			return run(m, s, len(ask) > 0)
 		}
 		m.push(p)
 		return nil
@@ -349,7 +356,9 @@ func (r *runMenu) keepPassword(m *Model, c app.Check) tea.Cmd {
 func (r *runMenu) start(m *Model, c app.Check, typed string, agreed bool) tea.Cmd {
 	w := m.work
 	begin := func(m *Model) tea.Cmd {
-		return task(m, func(ctx context.Context) (struct{}, error) { return struct{}{}, w.ws.Start(ctx, c, typed, agreed) }, func(m *Model, _ struct{}, err error) tea.Cmd {
+		return task(m, func(ctx context.Context) (struct{}, error) {
+			return struct{}{}, w.ws.Start(ctx, c.InsteadOf(r.instead), typed, agreed)
+		}, func(m *Model, _ struct{}, err error) tea.Cmd {
 			var changed *app.Changed
 			if errors.As(err, &changed) {
 				r.check = &changed.Now

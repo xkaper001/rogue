@@ -42,4 +42,4 @@
                               │  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
                               │  ◐ Find live hosts on 10.0.0.0/24                                                                                  3s · x stop
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  r run   f new finding   tab next pane   enter open   x stop   i import   / filter                                                      ^K search   ? explain
+  r run   a ask   f new finding   tab next pane   enter open   x stop   i import   / filter   m mode                                     ^K search   ? explain

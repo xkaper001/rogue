@@ -11,18 +11,21 @@ import (
 
 // evidence shows saved results: a readable view, and the original.
 type evidence struct {
-	chosen   int64
-	top      int // of the list
-	inText   bool
-	original bool
-	line     int // the marked line
-	scroll   int
-	doc      app.Document
-	err      string
-	loading  bool
-	filter   filter
-	find     filter
+	chosen  int64
+	top     int // of the list
+	inText  bool
+	view    int      // one of the names in evidenceViews
+	sent    []string // what the AI would see. nil until it is asked for
+	line    int      // the marked line
+	scroll  int
+	doc     app.Document
+	err     string
+	loading bool
+	filter  filter
+	find    filter
 }
+
+var evidenceViews = []string{"Reader", "Original", "What the AI sees"}
 
 // showEvidence opens one piece of evidence, or the newest.
 func (m *Model) showEvidence(n int64) tea.Cmd {
@@ -36,11 +39,11 @@ func (m *Model) showEvidence(n int64) tea.Cmd {
 
 func (e *evidence) load(m *Model) tea.Cmd {
 	n, ws := e.chosen, m.work.ws
-	e.doc, e.err, e.line, e.scroll, e.loading = app.Document{}, "", 0, 0, n != 0
+	e.doc, e.err, e.line, e.scroll, e.loading, e.sent = app.Document{}, "", 0, 0, n != 0, nil
 	if n == 0 {
 		return nil
 	}
-	return task(m, func(ctx context.Context) (app.Document, error) { return ws.Read(ctx, n) }, func(_ *Model, d app.Document, err error) tea.Cmd {
+	return task(m, func(ctx context.Context) (app.Document, error) { return ws.Read(ctx, n) }, func(m *Model, d app.Document, err error) tea.Cmd {
 		if n != e.chosen {
 			return nil
 		}
@@ -50,6 +53,23 @@ func (e *evidence) load(m *Model) tea.Cmd {
 			return nil
 		}
 		e.doc = d
+		return e.send(m)
+	})
+}
+
+// send works out what the AI would see, once that view is open.
+func (e *evidence) send(m *Model) tea.Cmd {
+	n, ws := e.chosen, m.work.ws
+	if e.view != 2 || e.sent != nil || n == 0 {
+		return nil
+	}
+	return task(m, func(ctx context.Context) ([]string, error) { return ws.EvidenceForAI(ctx, n) }, func(m *Model, text []string, err error) tea.Cmd {
+		if n != e.chosen {
+			return nil
+		}
+		if e.sent = text; err != nil {
+			return m.problem(err)
+		}
 		return nil
 	})
 }
@@ -75,8 +95,11 @@ func (e *evidence) at(list []app.Evidence) int {
 }
 
 func (e *evidence) text() []string {
-	if e.original {
+	switch e.view {
+	case 1:
 		return e.doc.Original
+	case 2:
+		return e.sent
 	}
 	return e.doc.Reader
 }
@@ -152,8 +175,12 @@ func (e *evidence) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	case "tab", "shift+tab":
-		e.original, e.line, e.scroll = !e.original, 0, 0
-		return nil
+		by := 1
+		if k.String() != "tab" {
+			by = len(evidenceViews) - 1
+		}
+		e.view, e.line, e.scroll = (e.view+by)%len(evidenceViews), 0, 0
+		return e.send(m)
 	case "enter", "right":
 		e.inText = e.chosen != 0
 		return nil
@@ -169,6 +196,8 @@ func (e *evidence) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case "i":
 		return m.importScan()
+	case "a":
+		return m.askAgent()
 	case "f":
 		return e.finding(m)
 	case "c":
@@ -210,7 +239,7 @@ func (e *evidence) finding(m *Model) tea.Cmd {
 			t = known
 		}
 	}
-	if e.inText && e.line < len(e.doc.Reader) && !e.original {
+	if e.inText && e.line < len(e.doc.Reader) && e.view == 0 {
 		host := t.Name
 		for _, line := range e.doc.Reader[:e.line] {
 			for _, known := range m.work.snap.Targets {
@@ -231,11 +260,7 @@ func (e *evidence) finding(m *Model) tea.Cmd {
 
 func (e *evidence) draw(m *Model, w, h int) []string {
 	l, list := m.look, e.list(m)
-	view := 0
-	if e.original {
-		view = 1
-	}
-	rows := append(m.work.header(m, w), l.tabs(w, "Evidence", []string{"Reader", "Original"}, view, plural(len(m.work.snap.Evidence), "item", "items"))...)
+	rows := append(m.work.header(m, w), l.tabs(w, "Evidence", evidenceViews, e.view, plural(len(m.work.snap.Evidence), "item", "items"))...)
 	body := h - len(rows) - 2
 	left := func(w, h int) []string { return e.drawList(m, list, w, h) }
 	right := func(w, h int) []string { return e.drawText(m, list, w, h) }
@@ -246,7 +271,7 @@ func (e *evidence) draw(m *Model, w, h int) []string {
 	}
 	keys := []hint{{"↑↓", "choose"}, {"enter", "read"}, {"tab", "view"}, {"f", "finding"}, {"i", "import"}, {"/", "filter"}}
 	if e.inText {
-		keys = []hint{{"↑↓", "line"}, {"/", "find"}, {"tab", "view"}, {"f", "finding from this"}, {"c", "copy"}}
+		keys = []hint{{"↑↓", "line"}, {"/", "find"}, {"tab", "view"}, {"a", "ask"}, {"f", "finding from this"}, {"c", "copy"}}
 		if e.find.text() != "" {
 			keys = append([]hint{{"n", "next"}, {"N", "previous"}}, keys...)
 		}
@@ -334,6 +359,10 @@ func (e *evidence) drawText(m *Model, list []app.Evidence, w, h int) []string {
 	out = block(out, w, h-2)
 	state := []span{{"✓ ", l.good}, {"Original saved and unchanged", l.dim}}
 	switch {
+	case e.view == 2 && e.sent == nil:
+		state = []span{{"Working it out…", l.dim}}
+	case e.view == 2:
+		state = []span{{"Word for word what the AI gets, if you share it", l.dim}}
 	case e.doc.Cut:
 		state = []span{{"! Only the first part is shown. The saved file has all of it", l.attention}}
 	case e.doc.Hidden:

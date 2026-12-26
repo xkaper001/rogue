@@ -1,6 +1,6 @@
   💀 ROGUE  Settings                                                                                                                        applies everywhere
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-     AI providers   Tools hosts   While I’m away
+     AI providers   Tools hosts   While I’m away   Privacy   Skills
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
                                                                                │
  Any service that works like OpenAI’s, including ones on your own computer.    │

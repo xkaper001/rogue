@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Direct
+────────────────────────────────────────────────────────────
+
+  10.0.0.5 in scope                     Last scan just now
+
+     Port      Service  Product         State
+     22/tcp    ssh      OpenSSH         open
+   › 8080/tcp  http     Apache Tomcat   open
+
+  ────────────────────────────────────────────────────────
+  8080 Apache Tomcat
+  First seen    10:24 (E-001)
+
+  ────────────────────────────────────────────────────────
+  E-001 Imported scan                       lines 2–4 of 4
+  Port       State           What runs there
+  22/tcp     open            OpenSSH
+  8080/tcp   open            Apache Tomcat
+────────────────────────────────────────────────────────────
+  r run   a ask   f new finding      ^K search   ? explain

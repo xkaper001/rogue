@@ -207,7 +207,8 @@ func (e *Engine) check(ctx context.Context, ask Ask) (checked, error) {
 	if err != nil {
 		return out, err
 	}
-	if !out.enforced && !allowed && d.Answer != action.Refuse && r.Risk() != action.Passive {
+	if !out.enforced && !allowed && d.Answer != action.Refuse && d.Answer != action.Suggest && // a suggestion runs nothing
+		r.Risk() != action.Passive {
 		d = action.Decision{Answer: action.Refuse, Reason: "the network gateway is not running here (" + e.whyNoGateway() + "), and the operator has not allowed tools to run without it"}
 	}
 	out.request, out.TimeLimit = r, limit
@@ -356,7 +357,7 @@ func (e *Engine) Propose(ctx context.Context, ask Ask) (Proposal, error) {
 	}
 	if question, err := e.HostQuestion(ctx); err != nil {
 		return Proposal{}, err
-	} else if question != "" && c.Answer != action.Refuse {
+	} else if question != "" && c.Answer != action.Refuse && c.Answer != action.Suggest {
 		return Proposal{}, ErrHostNotAgreed
 	}
 	if ask.Agree != nil {
@@ -491,6 +492,14 @@ func (e *Engine) Replace(ctx context.Context, id int64, ask Ask) (Proposal, erro
 	e.replaced[id] = p.ID
 	e.mu.Unlock()
 	return p, e.drop(ctx, id, casefile.StateCancelled, "the operator ran their own version of it")
+}
+
+// Undecided reports whether an action still waits for the operator's answer.
+func (e *Engine) Undecided(id int64) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	j := e.jobs[id]
+	return j != nil && !j.running && !j.approved && (j.need == action.Ask || j.need == action.TypeHost)
 }
 
 // Replaced is the action that the operator ran instead of this one, or 0.

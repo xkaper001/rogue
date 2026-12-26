@@ -1,6 +1,6 @@
   💀 ROGUE  acme-external                                  ● this computer   not enforced   Direct
 ────────────────────────────────────────────────────────────────────────────────────────────────────
-  Evidence   Reader   Original                                                              1 item
+  Evidence   Reader   Original   What the AI sees                                           1 item
 ────────────────────────────────────────────────────────────────────────────────────────────────────
                                      │
  / filter               newest first │  E-001 Imported scan                                  10:24
@@ -27,4 +27,4 @@
                                      │  ──────────────────────────────────────────────────────────
                                      │  ✓ Original saved and unchanged              lines 1–4 of 4
   ✓ Imported as E-001.
-  ↑↓ line   / find   tab view   f finding from this   c copy      ^K search   ? explain   esc back
+  ↑↓ line   / find   tab view   a ask   f finding from this       ^K search   ? explain   esc back

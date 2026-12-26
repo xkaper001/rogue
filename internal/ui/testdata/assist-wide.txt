@@ -1,0 +1,45 @@
+  💀 ROGUE  acme-external   ? waits for you                                                                            ● this computer   not enforced   Assist
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                              │                                                                                        │
+  Targets                     │  10.0.0.5 in scope                                                 Last scan just now  │ Agent                               1s
+ › ● 10.0.0.5               2 │                                                                                        │ Enumerate the services on 10.0.0.5
+   ● 10.0.0.0/24              │     Port       Service     Product                      State             Evidence     │
+   ● app.acme.test            │     22/tcp     ssh         OpenSSH                      open              E-001        │ ? Service scan         waiting for you
+   × 10.0.0.10       excluded │     8080/tcp   http        Apache Tomcat                open              E-001        │ ○ Summarise what was found
+                              │                                                                                        │
+  Case                        │  ────────────────────────────────────────────────────────────────────────────────────  │
+   Findings                 0 │  22 OpenSSH                                                                            │
+   Evidence                 1 │  First seen    10:24 (E-001)                                                           │
+   Scope                      │                                                                                        │
+   Jobs             1 working │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │ ──────────────────────────────────────
+                              │                                                                                        │ Approve this step?              active
+                              │                                                                                        │ nmap -n --privileged -Pn --max-rate 50
+                              │                                                                                        │ -sS -sV --top-ports 1000 -oX -
+                              │                                                                                        │ 10.0.0.5
+                              │                                                                                        │ Reaches     10.0.0.5 in scope
+                              │                                                                                        │ Runs on     this computer, not enforc…
+                              │                                                                                        │ Time        about 40s, at most 30m 00s
+                              │                                                                                        │ Why, the agent says
+                              │                                                                                        │ See what runs there
+                              │                                                                                        │ enter run   e edit   d deny
+                              │                                                                                        │ You can keep working. The agent waits
+                              │                                                                                        │ here until you answer.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  enter run   e edit   d deny   A always allow   x stop agent   tab next pane   m mode                                                   ^K search   ? explain
