@@ -58,6 +58,7 @@ type instructions struct {
 	job   *casefile.GoalJob
 	tag   string
 	extra string // the skills
+	teach Teach
 }
 
 func (p instructions) text() string {
@@ -68,6 +69,8 @@ func (p instructions) text() string {
 		b.WriteString(planning)
 	case p.phase == works:
 		b.WriteString(asking + working)
+	case p.mode == action.Learn:
+		b.WriteString(p.teach.text())
 	case p.mode == action.Assist:
 		b.WriteString(asking)
 	default:
