@@ -114,6 +114,8 @@ func buildRogue(t *testing.T) string {
 // The screens open in a real terminal and give it back. No tool runs.
 func TestScreensInATerminal(t *testing.T) {
 	s := openTerminal(t, buildRogue(t))
+	s.sees("Begin setup")
+	s.press("\x1b") // it can be skipped
 	s.sees("No workspaces yet")
 	s.press("n")
 	s.sees("What should we call this?")

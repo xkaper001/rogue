@@ -1,0 +1,45 @@
+  💀 ROGUE                                                                                                      ✓ Mode  2 Tools host  3 AI  4 First workspace
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+
+
+
+
+
+                                          Where do your tools run?
+                                          Any Linux machine you can reach over SSH, or this computer.
+
+                                           › This computer
+                                             Rogue checks each command here, but only Linux can block the rest
+
+                                             kali-cloud
+                                             From your SSH settings
+
+                                             Another machine
+                                             Type its address
+
+                                          ✓ Saved. You can leave and finish later.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  enter save and continue   ↑↓ choose                                                                                                     ? explain   esc back
