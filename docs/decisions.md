@@ -142,5 +142,6 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 136 | The place in a lesson is a file in the workspace, not a row in the case | It is about the learner and not evidence, so it does not belong in the audit log |
 | 137 | A model that judges an answer gets no other tool, no evidence and no chat | Even if it is fooled, it can only say that one question was answered |
 | 138 | Lessons are about one machine in scope, on the learner's own lab or a training platform | The first lesson scans a whole machine, so a single website or a range does not fit |
+| 139 | In Learn mode the operator cannot approve a host outside the scope once, only add it to the scope | A beginner may not see what is at stake, and the scope keeps the answer for later |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.
