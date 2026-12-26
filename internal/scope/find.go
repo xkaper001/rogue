@@ -306,3 +306,22 @@ func lowerASCII(s string) string {
 	}
 	return string(b)
 }
+
+var rangeWords = regexp.MustCompile(`[0-9A-Fa-f.:]+[/-][0-9A-Fa-f.:]+`)
+
+// Mentions reports whether a text names a target, or a range that holds a part
+// of it. It is for text that no scanner could read, such as a script inside a
+// command, so it finds too much rather than too little.
+func Mentions(text, target string) bool {
+	r, ok := Bounds(target)
+	if !ok {
+		return target != "" && len((&Finder{names: []string{strings.ToLower(target)}}).Find(text)) > 0
+	}
+	if len((&Finder{ranges: []Range{r}}).Find(text)) > 0 {
+		return true
+	}
+	return slices.ContainsFunc(rangeWords.FindAllString(text, -1), func(w string) bool {
+		other, ok := Bounds(w)
+		return ok && other.Overlaps(r)
+	})
+}
