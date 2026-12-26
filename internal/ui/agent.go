@@ -172,7 +172,7 @@ func (w *work) asksBack() bool {
 func (m *Model) giveGoal() tea.Cmd {
 	w := m.work
 	if !w.assists() {
-		return m.ask(question{title: "Switch to Assist mode?", help: "The agent plans and works there. You approve each step that reaches a target.", yes: "Switch", no: "Stay in Direct", then: func(m *Model) tea.Cmd {
+		return m.ask(question{title: "Switch to Assist mode?", help: "The agent plans and works there. You approve each step that reaches a target.", yes: "Switch", no: "Stay in " + w.snap.Mode, then: func(m *Model) tea.Cmd {
 			return m.setMode(app.Assist, (*Model).giveGoal)
 		}})
 	}
@@ -204,7 +204,7 @@ func (m *Model) chooseMode() tea.Cmd {
 	if w.agent.Busy {
 		p.help = "Switching stops what the agent does now."
 	}
-	for _, x := range [][2]string{{app.Direct, "You run everything. The agent only answers and suggests"}, {app.Assist, "The agent plans and works. You approve each step that reaches a target"}} {
+	for _, x := range [][2]string{{app.Learn, "A coach guides you, one question at a time. You start every step"}, {app.Direct, "You run everything. The agent only answers and suggests"}, {app.Assist, "The agent plans and works. You approve each step that reaches a target"}} {
 		if x[0] == w.snap.Mode {
 			p.at = len(p.items)
 		}

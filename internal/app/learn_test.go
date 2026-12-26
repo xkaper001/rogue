@@ -184,6 +184,29 @@ func TestTheCoachWithAnAI(t *testing.T) {
 	}
 }
 
+func TestALearnerStaysInScope(t *testing.T) {
+	w, ws := learning(t)
+	for _, command := range []string{"nmap -sV 192.0.2.7", "nmap -sV 10.0.0.10"} {
+		c, err := ws.Check(t.Context(), app.OwnCommand, nil, command)
+		must(t, err)
+		if c.Answer != app.Refused || c.Reason == "" {
+			t.Errorf("%s: %+v", command, c)
+		}
+		if ws.Start(t.Context(), c, "192.0.2.7", true) == nil {
+			t.Errorf("%s ran", command)
+		}
+	}
+	// What was allowed in Direct is asked again in Learn.
+	must(t, ws.SetMode(t.Context(), app.Direct))
+	c, err := ws.Check(t.Context(), app.OwnCommand, nil, "nmap -sV 192.0.2.7")
+	if err != nil || c.Answer != app.TypeHost {
+		t.Errorf("%+v %v", c, err)
+	}
+	if len(w.Started()) != 0 {
+		t.Error(w.Started())
+	}
+}
+
 func TestChangingModesKeepsTheLesson(t *testing.T) {
 	w, ws := learning(t)
 	pick(t, ws, "allowed to test")
@@ -233,6 +256,12 @@ func TestTheLearnersFile(t *testing.T) {
 	about, first, err := w.App.FirstTime("service_scan")
 	if err != nil || !first || about.Sends == "" {
 		t.Error(about, first, err)
+	}
+	if first, err := w.App.ExamNotice(); err != nil || !first {
+		t.Error(first, err)
+	}
+	if first, _ := w.App.ExamNotice(); first {
+		t.Error("exams are mentioned twice")
 	}
 	must(t, w.App.Told("service_scan"))
 	if _, first, _ := w.App.FirstTime("service_scan"); first {

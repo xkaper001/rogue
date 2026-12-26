@@ -55,7 +55,7 @@ The brief is approved before work starts and saved with the job: goal, scope rev
 ### Operator
 
 - Running an action shows the exact command and scope result. Enter runs it.
-- Host not in scope yet: offer to add it as a new scope revision, or approve it once by typing the host name. Log either.
+- Host not in scope yet: offer to add it as a new scope revision, or approve it once by typing the host name. Log either. In Learn it is refused until it is in scope, and Rogue explains why.
 - Host excluded: refuse and link to the scope editor.
 - Command not fully understood: show what is unclear and ask for confirmation.
 - Command that may try many passwords, or one login on many machines, such as hydra with a list, an nmap `brute` script, a login inside a loop or netexec on a range: ask "This may lock accounts. Does the client allow it?" and wait for a yes, every time, besides any other question. A single login on one machine does not ask. When Rogue cannot tell whether it is one or many, it asks.

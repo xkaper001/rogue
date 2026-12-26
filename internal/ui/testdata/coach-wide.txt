@@ -1,0 +1,45 @@
+  💀 ROGUE  home-lab                                                                                           ● this computer   not enforced   Learn · Guided
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                              │                                                                                        │
+  Targets                     │  10.0.0.5 in scope                                                                     │ Your first scan            step 1 of 7
+ › ● 10.0.0.5               0 │                                                                                        │
+                              │  Nothing scanned yet                                                                   │ We're going to look at 10.0.0.5. A
+  Case                        │  A service scan shows what’s running here. Press r to run one.                         │ scan knocks on a machine's doors to
+   Findings                 0 │                                                                                        │ see which ones answer. The machine's
+   Evidence                 0 │                                                                                        │ owner can see that knocking.
+   Scope                      │                                                                                        │
+   Jobs                       │                                                                                        │ What should you be sure of before you
+                              │                                                                                        │ scan it?
+                              │                                                                                        │  › That I'm allowed to test this
+                              │                                                                                        │    machine
+                              │                                                                                        │    That the machine is switched on
+                              │                                                                                        │    That nobody will notice
+                              │                                                                                        │ enter answer
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+  ✓ This workspace is in Learn mode now.
+  enter answer   ^G hint 1 of 4   ^O show me   ^N skip   esc use the app                                                                             ^K search

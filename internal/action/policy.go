@@ -169,6 +169,10 @@ func Decide(r Request) Decision {
 		switch r.Verdict {
 		case scope.InScope:
 			d = Decision{Answer: Run}
+		case scope.NotApproved, scope.Pending:
+			if r.Mode == Learn { // a beginner never leaves the scope, not even once
+				d = say(Refuse, "%s", why("this is not in the scope"))
+			}
 		case scope.Unclear:
 			d = say(Ask, "%s", why("Rogue cannot tell what this would reach"))
 		}

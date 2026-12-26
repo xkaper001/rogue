@@ -131,6 +131,14 @@ func TestOperator(t *testing.T) {
 		Declined: []Decline{{Kind: ServiceScan, Target: "10.0.0.5"}}}, Run)
 }
 
+func TestLearnersNeverLeaveTheScope(t *testing.T) {
+	for verdict, want := range map[scope.Verdict]Answer{
+		scope.InScope: Run, scope.Pending: Refuse, scope.NotApproved: Refuse, scope.Unclear: Ask, scope.Refused: Refuse,
+	} {
+		decide(t, verdict.String(), Request{Actor: Operator, Mode: Learn, Kind: Command, Verdict: verdict}, want)
+	}
+}
+
 func TestPermissionAndTimesStopEveryone(t *testing.T) {
 	closed := errors.New("testing is not allowed at this time")
 	for _, actor := range []Actor{Operator, Agent} {

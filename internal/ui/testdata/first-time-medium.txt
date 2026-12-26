@@ -1,0 +1,30 @@
+  💀 ROGUE  home-lab                               ● this computer   not enforced   Learn · Guided
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                      │                          │
+  Targets             │  10.0.0.5 in scope       │ Your first scan                      step 3 of 7
+ › ●╭──────────────────────────────────────────────────────────────────────────────────────────╮
+    │  Run on 10.0.0.5                                                                         │
+  Ca│            ╭────────────────────────────────────────────────────────────────╮            │
+   F│   › Service│  Before you use this for the first time: service scan          │   active   │nge
+   E│     Finds c│  What it sends: It knocks on the most common ports, then asks  │            │
+   S│     Full po│  the open ones what they are.                                  │   active   │
+   J│     UDP sca│                                                                │   active   │
+    │     Page ch│  What could go wrong: Old or fragile machines can slow down    │   active   │V
+    │     Write m│  or stop. The owner can see it.                                │            │
+    │  ──────────│                                                                │──────────  │
+    │  nmap -n --│  How to undo it: It changes nothing on the target. Press x to  │.5          │
+    │            │  stop it while it runs.                                        │            │
+    │  Reaches   │                                                                │            │
+    │  Runs on   │   Not yet     Run it                                           │            │
+    │  Time      │                                                                │            │
+    │  ──────────│  y yes   n no   ←→ choose                           esc close  │──────────  │
+    │  enter run ╰────────────────────────────────────────────────────────────────╯ esc close  │
+    ╰──────────────────────────────────────────────────────────────────────────────────────────╯
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+  ✓ This workspace is in Learn mode now.
+  enter look at the command   ^G hint 1 of 4   ^O show me   ^N skip   esc use the app    ^K search

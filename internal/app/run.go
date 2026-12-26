@@ -153,8 +153,11 @@ func (c Check) same(o Check) bool {
 		slices.Equal(c.Reasons, o.Reasons) && slices.Equal(c.Reaches, o.Reaches) && slices.Equal(c.Names, o.Names)
 }
 
-func askFor(kind string, fields map[string]string, command string) (engine.Ask, error) {
+func (w *Workspace) askFor(kind string, fields map[string]string, command string) (engine.Ask, error) {
 	ask := engine.Ask{Actor: action.Operator, Mode: action.Direct, Kind: action.Kind(kind), Fields: fields}
+	if w.mode.Load() == action.Learn {
+		ask.Mode = action.Learn
+	}
 	if kind != OwnCommand {
 		return ask, nil
 	}
@@ -169,7 +172,7 @@ func askFor(kind string, fields map[string]string, command string) (engine.Ask, 
 
 // Check says what an action would do. It starts nothing.
 func (w *Workspace) Check(ctx context.Context, kind string, fields map[string]string, command string) (Check, error) {
-	ask, err := askFor(kind, fields, command)
+	ask, err := w.askFor(kind, fields, command)
 	if err != nil {
 		return Check{}, err
 	}

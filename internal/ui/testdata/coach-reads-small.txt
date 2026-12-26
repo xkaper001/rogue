@@ -1,0 +1,20 @@
+  💀 ROGUE  home-lab         not enforced   Learn · Guided
+────────────────────────────────────────────────────────────
+
+ Your first scan                                step 5 of 7
+
+ You    10.0.0.5
+ Coach  Right. Always check that part before pressing
+        Enter.
+
+ The scan is finished, and Rogue saved the full result as
+ E-001. Each line shows a port, whether it's open, and what
+ seems to be running.
+
+ Which port is open?
+  › 8080
+    None of them
+ enter answer
+
+  ✓ Service scan on 10.0.0.5 is done.
+  enter answer   ^G hint 1 of 4   ^O show me     ^K search

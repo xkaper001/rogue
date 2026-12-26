@@ -20,10 +20,11 @@ type settings struct {
 	open    bool // a small window shows the details
 	ai      aiList
 	skills  skillList
+	learn   learning
 	choices app.AgentChoices
 }
 
-var settingPages = []string{"AI providers", "Tools hosts", "While I’m away", "Privacy", "Skills"}
+var settingPages = []string{"AI providers", "Tools hosts", "While I’m away", "Privacy", "Skills", "Learning"}
 
 // The pages, in the order of settingPages.
 const (
@@ -32,6 +33,7 @@ const (
 	awayPage
 	privacyPage
 	skillsPage
+	learningPage
 )
 
 func (m *Model) openSettings(page int) tea.Cmd {
@@ -44,7 +46,7 @@ func (m *Model) openSettings(page int) tea.Cmd {
 }
 
 func (s *settings) load(m *Model) tea.Cmd {
-	return tea.Batch(s.ai.load(m), s.loadHosts(m), s.skills.load(m), task(m, func(context.Context) (app.AgentChoices, error) { return m.app.AgentChoices() }, func(m *Model, c app.AgentChoices, err error) tea.Cmd {
+	return tea.Batch(s.ai.load(m), s.loadHosts(m), s.skills.load(m), s.learn.load(m), task(m, func(context.Context) (app.AgentChoices, error) { return m.app.AgentChoices() }, func(m *Model, c app.AgentChoices, err error) tea.Cmd {
 		if s.choices = c; err != nil {
 			return m.problem(err)
 		}
@@ -94,6 +96,8 @@ func (s *settings) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		return s.ai.key(m, s, k)
 	} else if s.page == skillsPage && key != "esc" && key != "tab" && key != "shift+tab" {
 		return s.skills.key(m, s, k)
+	} else if s.page == learningPage && key != "esc" && key != "tab" && key != "shift+tab" {
+		return s.learn.key(m, s, k)
 	}
 	count := len(s.list) + 1
 	switch s.page {
@@ -221,6 +225,17 @@ func (s *settings) draw(m *Model, w, h int) []string {
 	case skillsPage:
 		rows = append(rows, l.split(w, body, w/2, s.open, func(w, h int) []string { return s.skills.draw(m, w, h) }, func(w, h int) []string { return s.skills.drawOne(m, w, h) })...)
 		keys = s.skills.keys()
+	case learningPage:
+		if w < twoPanes {
+			lines := append(s.learn.draw(m, s, w-4), s.learn.drawDone(m, s, w-4)...)
+			if s.at == learningLines { // the end has the chosen line
+				lines = lines[max(0, len(lines)-body):]
+			}
+			rows = append(rows, inset(block(lines, w-4, body), 2)...)
+		} else {
+			rows = append(rows, l.split(w, body, w/2, false, func(w, _ int) []string { return s.learn.draw(m, s, w) }, func(w, _ int) []string { return s.learn.drawDone(m, s, w) })...)
+		}
+		keys = append(keys, hint{"e", "export"}, hint{"x", "delete"})
 	default:
 		rows = append(rows, inset(block(s.drawAway(m, min(80, w-4)), w-4, body), 2)...)
 	}
@@ -327,6 +342,8 @@ func (s *settings) explain(*Model) explanation {
 	case skillsPage:
 		return explanation{title: "Skills", kind: "settings", text: "A skill is a short guide that the agent reads when a task needs it. Rogue checks its signature first.",
 			next: "Press enter to read one yourself."}
+	case learningPage:
+		return explanation{title: "Learning", kind: "settings", text: "How much help the coach gives, and what you have practised so far.", next: "Press l in a workspace to choose a lesson."}
 	case awayPage:
 		return explanation{title: "While I’m away", kind: "settings", text: "Tools on another machine can go on for a while without you. After that they are stopped, and what they found is kept there until Rogue collects it.",
 			next: "Choose how long, then press enter."}

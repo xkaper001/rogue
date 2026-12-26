@@ -150,6 +150,7 @@ Settings pages are lists, not forms: each change is saved by itself.
 | `c` | chat with the agent about the selected target |
 | `f` | new finding from the selection |
 | `x` | stop the selected job (asks first) |
+| `l` | choose a lesson |
 | `m` | change mode |
 | `/` | filter this list |
 | `Ctrl+K` | search everything and run any command |
@@ -173,7 +174,8 @@ Use these where the terminal supports them, and lose nothing where it does not:
 
 ## Behaviour
 
-- `a` opens a small prompt that already knows the selection. The answer appears in the agent panel. In Direct, `Esc` closes that panel again.
+- `a` opens a small prompt that already knows the selection. The answer appears in the agent panel. In Direct, `Esc` closes that panel again, and in Learn it goes back to the coach.
+- **Learn:** the coach has the right pane. While it has the keys and waits for words, every letter goes into its box, and `Esc` gives the keys back to the app. When a step is about a port, Rogue selects it and marks its line in the evidence.
 - A new workspace opens in the mode chosen at first launch, and in Direct before there is one. The mode is saved with the workspace. Changing it stops what the agent does.
 - `r` lists actions that fit the selection, then shows the exact command, where it runs, what it reaches and its scope result.
 - **Approvals never steal focus or accept a key typed for something else.** Show a badge and the card in the agent panel. It must be focused before Enter works, and it ignores input for the first 300 ms.

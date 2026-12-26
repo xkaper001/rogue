@@ -1,0 +1,20 @@
+  💀 ROGUE  home-lab         not enforced   Learn · Guided
+────────────────────────────────────────────────────────────
+
+ Your first scan                                   finished
+
+ You checked permission, ran a scan, read the result and
+ wrote it down. You also learned that a scan gives clues,
+ not proof. Next, you'll find out what one of those
+ services really is.
+
+ You practised: finding open ports, reading services.
+ Saved in this case: E-001, E-002.
+
+ enter choose a lesson
+
+
+
+
+  ✓ Service scan on 10.0.0.5 is done.
+  enter choose a lesson   l lessons   a ask      ^K search

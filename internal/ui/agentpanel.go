@@ -10,7 +10,7 @@ import (
 )
 
 // hasRight reports whether the agent has a pane now.
-func (w *work) hasRight() bool { return w.assists() || w.asked }
+func (w *work) hasRight() bool { return w.assists() || w.learns() || w.asked }
 
 // layout has room for the pane if it is there, or if it is asked for.
 func (w *work) layout(width, height int) Layout {
@@ -44,7 +44,7 @@ func (w *work) rightKey(m *Model, k tea.KeyPressMsg) (tea.Cmd, bool) {
 	key := k.String()
 	switch key {
 	case "esc":
-		w.toRight = false
+		w.toRight = w.learns() && w.snap.Lesson != nil // back to the coach
 		if !w.assists() {
 			w.asked = false
 		}
@@ -89,6 +89,14 @@ func (w *work) rightKey(m *Model, k tea.KeyPressMsg) (tea.Cmd, bool) {
 	return nil, moves || key == "enter"
 }
 
+// agentKeys adds the way back to the lesson.
+func (w *work) agentKeys() []hint {
+	if w.learns() {
+		return append(w.rightKeys(), hint{"esc", "back to the coach"})
+	}
+	return w.rightKeys()
+}
+
 func (w *work) rightKeys() []hint {
 	g := w.goal()
 	switch {
@@ -117,6 +125,9 @@ func (w *work) rightKeys() []hint {
 }
 
 func (w *work) drawRight(m *Model, width, height int) []string {
+	if w.coaches() {
+		return w.drawCoach(m, width, height)
+	}
 	l := m.look
 	in := width - 2
 	top := w.agentTop(m, in)

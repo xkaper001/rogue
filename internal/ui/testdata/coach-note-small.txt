@@ -1,0 +1,20 @@
+  💀 ROGUE  home-lab         not enforced   Learn · Guided
+────────────────────────────────────────────────────────────
+
+ Your first scan                                step 7 of 7
+
+ Testers write short notes as they go. A good note says
+ what you saw, and which saved result shows it. That way
+ anyone can check it later.
+ pgdn to read on
+
+ Write one sentence about what your scan found.
+ The scan of 10.0.0.5 found 8080/tcp open. It is saved as
+ E-001.
+ ╭────────────────────────────────────────────────────────╮
+ │ The scan of 10.0.0.5 found 8080/tcp open. It is saved… │
+ ╰────────────────────────────────────────────────────────╯
+ It is saved as evidence.
+ enter save the note
+  ✓ Service scan on 10.0.0.5 is done.
+  enter save the note   ^G hint 1 of 4           ^K search

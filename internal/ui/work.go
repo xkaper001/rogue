@@ -39,6 +39,7 @@ type work struct {
 	chat      app.Chat
 	chatOf    string
 	chats     bool // it is kept up to date
+	coach     coach
 }
 
 // The lists under "Case".
@@ -71,10 +72,12 @@ func newWork(m *Model, ws *app.Workspace, snap *app.Snapshot) *work {
 }
 
 func (w *work) begin(m *Model) tea.Cmd {
+	cmd := w.follow(m)
+	w.toRight = w.learns() && w.snap.Lesson != nil && !w.snap.Lesson.Over
 	if !w.chats {
-		return w.listen(m)
+		return tea.Batch(cmd, w.listen(m))
 	}
-	return tea.Batch(w.listen(m), w.readChat(m, ""))
+	return tea.Batch(cmd, w.listen(m), w.readChat(m, ""))
 }
 
 // listen waits for the next change.
@@ -152,13 +155,14 @@ func (w *work) reload(m *Model) tea.Cmd {
 			}
 		}
 		w.snap = s
+		next := w.follow(m)
 		if w.stale {
-			return w.reload(m)
+			return tea.Batch(next, w.reload(m))
 		}
 		if w.chats {
-			return tea.Batch(w.excerpt(m), w.readChat(m, w.chatOf))
+			return tea.Batch(next, w.excerpt(m), w.readChat(m, w.chatOf))
 		}
-		return w.excerpt(m)
+		return tea.Batch(next, w.excerpt(m))
 	})
 }
 
@@ -196,7 +200,7 @@ func isBusy(j app.Job) bool    { return j.Running || j.Waiting }
 func (w *work) running() bool { return slices.ContainsFunc(w.snap.Jobs, isRunning) }
 
 // working also counts the agent.
-func (w *work) working() bool { return w.agent.Busy || w.running() }
+func (w *work) working() bool { return w.agent.Busy || w.coach.waits || w.running() }
 
 // line is a row of the list on the left.
 type line struct {
@@ -270,7 +274,14 @@ func (w *work) target() (app.Target, bool) {
 	return app.Target{}, false
 }
 
-func (w *work) typing() bool { return w.filter.on }
+func (w *work) typing() bool { return w.filter.on || w.coachField() != nil }
+
+func (w *work) paste(_ *Model, s string) tea.Cmd {
+	if f := w.coachField(); f != nil && !w.coach.waits {
+		f.paste(s)
+	}
+	return nil
+}
 
 func (w *work) point(m *Model, x int) {
 	l := w.layout(m.w, m.h)
@@ -293,8 +304,17 @@ func (w *work) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 	case "tab", "shift+tab":
 		w.nextPane(m, len(rows) > 0, k.String() == "tab")
 		return nil
+	}
+	if w.toRight && w.coaches() {
+		if cmd, used := w.coachKey(m, k); used {
+			return cmd
+		}
+	}
+	switch k.String() {
 	case "a":
 		return m.askAgent()
+	case "l":
+		return m.openLessons()
 	case "g":
 		return m.giveGoal()
 	case "m":
@@ -306,7 +326,7 @@ func (w *work) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		}
 		return m.openChat(t.Name)
 	}
-	if w.toRight {
+	if w.toRight && !w.coaches() {
 		if cmd, used := w.rightKey(m, k); used {
 			return cmd
 		}
