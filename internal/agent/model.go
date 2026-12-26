@@ -221,7 +221,7 @@ func explain(ctx context.Context, err error) error {
 
 // Plain is the text of an error without the mark that it may be tried again.
 func Plain(err error) string {
-	return strings.TrimPrefix(err.Error(), ErrBusy.Error()+"\n")
+	return strings.ReplaceAll(strings.TrimPrefix(err.Error(), ErrBusy.Error()+"\n"), "\n", ": ")
 }
 
 // Test sends one short message with nothing about the operator's work in it. It

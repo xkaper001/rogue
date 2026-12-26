@@ -82,7 +82,13 @@ func (b *toolbox) shell(ctx context.Context, in args) (string, error) {
 // came of it. The engine decides everything: this only passes it on.
 func (b *toolbox) act(ctx context.Context, ask engine.Ask, in args) (string, error) {
 	// No folder: a command of the agent cannot name files on this computer.
-	ask.Actor, ask.Mode = action.Agent, b.mode
+	ask.Actor, ask.Mode, ask.Job = action.Agent, b.mode, b.job
+	if b.works {
+		var err error
+		if ask.Step, err = b.running(ctx); err != nil {
+			return "", err
+		}
+	}
 	p, err := b.e.Preview(ctx, ask)
 	if ctx.Err() != nil {
 		return "", ctx.Err()
@@ -92,7 +98,9 @@ func (b *toolbox) act(ctx context.Context, ask engine.Ask, in args) (string, err
 	}
 	note := ""
 	if p.Answer == action.Refuse && p.Instead != nil {
+		job, step := ask.Job, ask.Step
 		ask, note = *p.Instead, "Rogue left out what is excluded.\n"
+		ask.Job, ask.Step = job, step
 	}
 	if p, err = b.e.Propose(ctx, ask); errors.Is(err, engine.ErrHostNotAgreed) {
 		return "", pause("the tools host of this workspace needs your yes first")
@@ -131,9 +139,14 @@ func (b *toolbox) act(ctx context.Context, ask engine.Ask, in args) (string, err
 // wait returns when an action has ended. If the work is stopped, the action is
 // stopped with it.
 func (b *toolbox) wait(ctx context.Context, id int64) (casefile.Action, error) {
+	since := time.Now()
 	a, err := b.e.Wait(ctx, id)
 	if ctx.Err() == nil {
+		b.waited += time.Since(since) - max(0, a.EndedAt.Sub(a.StartedAt))
 		return a, err
+	}
+	if errors.Is(context.Cause(ctx), ErrClosed) {
+		return a, ctx.Err() // the engine knows what may go on without Rogue
 	}
 	end, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()

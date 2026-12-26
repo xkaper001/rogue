@@ -22,11 +22,8 @@ const (
 	// mostText is the size of one tool result or message, in bytes.
 	mostText = 24_000
 	// mostRead is how much of one piece of text is looked at.
-	mostRead = 1 << 20
+	mostRead = 1 << 19
 )
-
-// AliasSetting is the workspace's setting that replaces names with aliases.
-const AliasSetting = "ai_aliases"
 
 // source is where a filter learns what to hide.
 type source interface {
@@ -49,17 +46,17 @@ type Filter struct {
 
 // NewFilter reads what must be hidden right now. Without the scope or the
 // credentials there is no filter, and then nothing is sent.
-func NewFilter(ctx context.Context, from source, aiKey string) (*Filter, error) {
+func NewFilter(ctx context.Context, from source, aiKey string, aliases bool) (*Filter, error) {
 	known, err := from.Known(ctx)
 	if errors.Is(err, casefile.ErrNoScope) {
 		err = nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("the scope could not be read, so nothing was sent to the AI: %w", err)
+		return nil, fmt.Errorf("the scope could not be read: %w", err)
 	}
 	h, err := from.Hider(ctx, map[string]string{"ai": aiKey})
 	if err != nil {
-		return nil, fmt.Errorf("nothing was sent to the AI: %w", err)
+		return nil, err
 	}
 	f := &Filter{find: known.Finder(), hider: h, c: from.Case(), aliases: map[string]string{}}
 	// Old messages may hold aliases even if they are off now.
@@ -69,9 +66,8 @@ func NewFilter(ctx context.Context, from source, aiKey string) (*Filter, error) 
 	for alias, value := range f.real {
 		f.aliases[value] = alias
 	}
-	on, err := f.c.Setting(ctx, AliasSetting)
-	if err != nil || on != "on" {
-		return f, err
+	if !aliases {
+		return f, nil
 	}
 	f.roots = []string{}
 	add := func(name string) {
@@ -254,6 +250,8 @@ func eachText(input string, change func(string) string) string {
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
+var errNotSent = errors.New("nothing was sent to the AI")
+
 // clean is a model that can only be reached through the filter.
 type clean struct {
 	Model
@@ -264,7 +262,7 @@ type clean struct {
 func (c clean) Send(ctx context.Context, r Request, onText func(string)) (Reply, error) {
 	f, err := c.filter(ctx)
 	if err != nil {
-		return Reply{}, err
+		return Reply{}, errors.Join(errNotSent, err)
 	}
 	messages := make([]Message, 0, len(r.Messages))
 	for _, m := range r.Messages {
@@ -278,7 +276,7 @@ func (c clean) Send(ctx context.Context, r Request, onText func(string)) (Reply,
 		messages = append(messages, n)
 	}
 	if err := f.Err(); err != nil {
-		return Reply{}, fmt.Errorf("nothing was sent to the AI: %w", err)
+		return Reply{}, errors.Join(errNotSent, err)
 	}
 	r.Messages = messages
 	return c.Model.Send(ctx, r, onText)

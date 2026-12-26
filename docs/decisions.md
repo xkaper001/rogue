@@ -125,5 +125,9 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 119 | A no also covers commands Rogue cannot fully read, if they name the target, and the same words again | Otherwise a script inside `bash -c` was only asked about again, not refused |
 | 120 | The question about locked accounts also appears for the agent's own steps | The risk to the client is the same whoever wrote the command |
 | 121 | Editing the agent's step runs it as the operator's own action, and the agent's step ends | The log then says truly who wrote what ran |
+| 122 | Usual limits for a goal: 100 requests to the AI, 2 hours without waiting for the operator, and $5. The length of each answer is cut to what is left | A limit checked only afterwards could be passed by one long answer |
+| 123 | One goal at a time in a workspace, and the agent does one thing at a time | Two at once would share one budget and could work against each other |
+| 124 | The agent has its own loop instead of the one in Fantasy | Rogue has to stop between any two steps, save each one first, and count every attempt |
+| 125 | The operator can share one text, or everything from that evidence in that chat | The text on the screen can be a part of the evidence, so a yes to it is not a yes to the rest |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.
