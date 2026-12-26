@@ -188,3 +188,25 @@ func evidenceNumber(id string) (int64, error) {
 	}
 	return strconv.ParseInt(m[1], 10, 64)
 }
+
+// Describe says in a few words what a call was about.
+func Describe(tool, input string) string {
+	var in args
+	d := json.NewDecoder(strings.NewReader(input))
+	d.UseNumber()
+	_ = d.Decode(&in)
+	fields, _ := in["fields"].(map[string]any)
+	about := ""
+	for _, name := range []string{"command", "id", "path", "name", "text", "host", "from", "title", "number", "target", "url"} {
+		if about = in.str(name); about == "" {
+			about = args(fields).str(name)
+		}
+		if about != "" {
+			break
+		}
+	}
+	if kind := action.Kind(in.str("kind")); kind.BuiltIn() {
+		tool = kind.Title()
+	}
+	return oneLine(strings.TrimSpace(strings.ReplaceAll(tool, "_", " ") + " " + about))
+}

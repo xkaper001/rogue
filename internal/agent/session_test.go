@@ -264,7 +264,7 @@ func TestQuestionsAndAnswers(t *testing.T) {
 	o.model.says("Which port do you mean?").says("Which port do you mean?")
 	ok(t, o.Approve(t.Context(), j.Plan))
 	o.idle(t)
-	if j := o.goal(t); j.State != casefile.JobPaused || j.Reason != asked {
+	if j := o.goal(t); j.State != casefile.JobPaused || j.Reason != Asked {
 		t.Fatalf("%+v", j)
 	}
 	o.model.does("change_plan", `{"steps":[{"number":2}],"reason":"no scan needed"}`).does("finish_step", `{"number":1,"state":"skipped","reason":"not needed"}`).says("All done.")

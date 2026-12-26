@@ -493,6 +493,14 @@ func (e *Engine) Replace(ctx context.Context, id int64, ask Ask) (Proposal, erro
 	return p, e.drop(ctx, id, casefile.StateCancelled, "the operator ran their own version of it")
 }
 
+// Undecided reports whether an action still waits for the operator's answer.
+func (e *Engine) Undecided(id int64) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	j := e.jobs[id]
+	return j != nil && !j.running && !j.approved && (j.need == action.Ask || j.need == action.TypeHost)
+}
+
 // Replaced is the action that the operator ran instead of this one, or 0.
 func (e *Engine) Replaced(id int64) int64 {
 	e.mu.Lock()

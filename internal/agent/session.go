@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -97,9 +96,9 @@ var (
 	errPaused    = errors.New("you paused it")
 )
 
-// asked is why a job stands still when the agent wants an answer. The answer
+// Asked is why a job stands still when the agent wants an answer. The answer
 // lets it go on.
-const asked = "the agent has a question for you"
+const Asked = "the agent has a question for you"
 
 // New makes the agent of a workspace. What was running when Rogue closed is
 // marked as interrupted, and waits for the operator.
@@ -162,7 +161,7 @@ func (a *Agent) Say(ctx context.Context, target, words string) error {
 		switch {
 		case goal.State == casefile.JobDraft:
 			r.phase, r.job = makesPlan, goal.ID
-		case goal.State == casefile.JobPaused && goal.Reason == asked:
+		case goal.State == casefile.JobPaused && goal.Reason == Asked:
 			r.phase, r.job = works, goal.ID
 		}
 	}
@@ -483,18 +482,68 @@ func (a *Agent) Answer(shown *Share, yes, always bool) error {
 // Real puts the real names back into something the agent wrote.
 func (a *Agent) Real(ctx context.Context, text string) (string, error) {
 	names, err := a.c().Aliases(ctx)
-	return realNames(text, names), err
+	return RealNames(text, names), err
 }
 
-// See is what the AI would see of a text.
-func (a *Agent) See(ctx context.Context, text, id string) (string, error) {
+// Preview is what the AI would be sent if the operator said something in a chat
+// now. Nothing is sent.
+func (a *Agent) Preview(ctx context.Context, target string) (string, error) {
 	ai, err := a.o.AI()
 	if err != nil {
 		ai = AI{} // the preview also works before there is a key
+	}
+	chat, err := a.c().OpenChat(ctx, target)
+	if err != nil {
+		return "", err
+	}
+	r := &run{a: a, chat: chat, phase: talks}
+	r.begin(ai, a.o.Mode())
+	if r.box.f, err = r.filter(ctx, ai); err != nil {
+		return "", err
+	}
+	messages, _, _, err := r.messages(ctx, "")
+	if err != nil {
+		return "", err
+	}
+	var to paper
+	_, err = clean{&to, func(ctx context.Context) (*Filter, error) { return r.filter(ctx, ai) }}.Send(ctx, Request{Messages: messages}, nil)
+	return to.String(), err
+}
+
+// paper writes down a request instead of sending it.
+type paper struct{ strings.Builder }
+
+func (p *paper) Send(_ context.Context, q Request, _ func(string)) (Reply, error) {
+	for _, m := range q.Messages {
+		if m.Text != "" {
+			p.WriteString("[" + string(m.Role) + "]\n" + m.Text + "\n\n")
+		}
+		for _, c := range m.Calls {
+			p.WriteString("[asks for " + c.Tool + "] " + c.Input + "\n\n")
+		}
+		for _, x := range m.Results {
+			p.WriteString("[result]\n" + x.Text + "\n\n")
+		}
+	}
+	return Reply{}, nil
+}
+
+// SeeEvidence is what the AI would be sent if it read all of one evidence. The
+// real tool makes the text, so this cannot differ from it.
+func (a *Agent) SeeEvidence(ctx context.Context, id string) (string, error) {
+	ai, err := a.o.AI()
+	if err != nil {
+		ai = AI{}
 	}
 	f, err := NewFilter(ctx, a.o.Engine, ai.Key, a.o.Settings().Aliases)
 	if err != nil {
 		return "", err
 	}
-	return cmp.Or(f.Output(ctx, text, id), "\n"), f.Err()
+	b := &toolbox{e: a.o.Engine, f: f, now: a.o.Now, share: func(context.Context, Share) (bool, error) { return true, nil }}
+	text, err := b.getEvidence(ctx, args{"id": id})
+	var no refused
+	if errors.As(err, &no) {
+		return no.Error(), nil
+	}
+	return text, errors.Join(err, f.Err())
 }

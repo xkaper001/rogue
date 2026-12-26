@@ -202,9 +202,10 @@ func (f *Filter) alias(ctx context.Context, text string) string {
 var aliasText = regexp.MustCompile(`\b(?:HOST|DOMAIN)-[0-9]+\b`)
 
 // Real puts the real names back, for the operator's screen and for what runs.
-func (f *Filter) Real(text string) string { return realNames(text, f.real) }
+func (f *Filter) Real(text string) string { return RealNames(text, f.real) }
 
-func realNames(text string, names map[string]string) string {
+// RealNames turns aliases back into what they stand for.
+func RealNames(text string, names map[string]string) string {
 	if len(names) == 0 {
 		return text
 	}

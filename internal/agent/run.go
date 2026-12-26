@@ -225,7 +225,7 @@ func (r *run) idle(ctx context.Context, nudged string) (string, error) {
 		return "", ended{casefile.JobDone, "every step is over"}
 	}
 	if nudged != "" {
-		return "", ended{casefile.JobPaused, asked}
+		return "", ended{casefile.JobPaused, Asked}
 	}
 	return "The plan has steps that are not over. If you can go on, use a tool now. If you need the operator, write your question once more.", nil
 }
