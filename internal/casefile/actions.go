@@ -65,6 +65,7 @@ type NewAction struct {
 	Reason      string
 	TimeLimit   time.Duration
 	Targets     []ActionTarget
+	Job, Step   int64 // of the agent's plan, or 0
 }
 
 // Action is a saved action.
@@ -100,9 +101,9 @@ func (c *Case) AddAction(ctx context.Context, n NewAction) (id int64, err error)
 		if n.State.final() {
 			ended = tx.now.UnixMilli()
 		}
-		if id, err = tx.insert(`INSERT INTO actions (actor, kind, command, fields, tools_host, risk, state, reason, time_limit, ended_at, scope_revision)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT id FROM scope_revisions ORDER BY number DESC LIMIT 1))`,
-			n.Actor, n.Kind, n.Command, string(fields), n.ToolsHost, n.Risk, n.State, n.Reason, n.TimeLimit.Milliseconds(), ended); err != nil {
+		if id, err = tx.insert(`INSERT INTO actions (actor, kind, command, fields, tools_host, risk, state, reason, time_limit, ended_at, job, plan_step, scope_revision)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, nullif(?, 0), nullif(?, 0), (SELECT id FROM scope_revisions ORDER BY number DESC LIMIT 1))`,
+			n.Actor, n.Kind, n.Command, string(fields), n.ToolsHost, n.Risk, n.State, n.Reason, n.TimeLimit.Milliseconds(), ended, n.Job, n.Step); err != nil {
 			return err
 		}
 		for _, t := range n.Targets {
