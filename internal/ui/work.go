@@ -40,6 +40,7 @@ type work struct {
 	chatOf    string
 	chats     bool // it is kept up to date
 	coach     coach
+	rests     bool // the agent stopped, and the case is not loaded yet
 }
 
 // The lists under "Case".
@@ -49,21 +50,29 @@ const (
 	navScope    = "Scope"
 	navVPN      = "VPN"
 	navJobs     = "Jobs"
+	navWork     = "Overview" // of what an agent does alone
 )
 
 // navigation leaves out the VPN if there is none. Search can add one.
 func (w *work) navigation() []string {
-	if w.snap.VPN == nil {
-		return []string{navFindings, navEvidence, navScope, navJobs}
+	var out []string
+	if w.alone() && w.snap.Away != nil {
+		out = append(out, navWork)
 	}
-	return []string{navFindings, navEvidence, navScope, navVPN, navJobs}
+	out = append(out, navFindings, navEvidence, navScope)
+	if w.snap.VPN != nil {
+		out = append(out, navVPN)
+	}
+	return append(out, navJobs)
 }
 
 func newWork(m *Model, ws *app.Workspace, snap *app.Snapshot) *work {
 	w := &work{ws: ws, snap: snap, tails: map[int64][]string{}, docs: map[int64]app.Document{}, row: map[string]string{}}
 	w.ctx, w.stop = context.WithCancel(m.ctx)
-	w.agent, w.chats, w.planSince = ws.Agent(), snap.Mode == app.Assist, m.opts.Now()
-	if len(snap.Targets) > 0 {
+	w.agent, w.chats, w.planSince = ws.Agent(), w.assists(), m.opts.Now()
+	if w.alone() && snap.Away != nil {
+		w.left = navWork
+	} else if len(snap.Targets) > 0 {
 		w.left = "target " + snap.Targets[0].Name
 	} else {
 		w.left = navScope
@@ -148,6 +157,9 @@ func (w *work) reload(m *Model) tea.Cmd {
 		if err != nil {
 			return m.problem(err)
 		}
+		if w.snap.Away == nil && s.Away != nil && w.alone() {
+			w.left, w.inCentre = navWork, false
+		}
 		if waited := w.planWaits(); s.Work != nil {
 			old := w.snap.Work
 			if w.snap = s; w.planWaits() && (!waited || old == nil || !samePlan(old.Plan, s.Work.Plan)) {
@@ -156,6 +168,10 @@ func (w *work) reload(m *Model) tea.Cmd {
 		}
 		w.snap = s
 		next := w.follow(m)
+		if w.rests && !w.stale {
+			w.rests = false
+			next = tea.Batch(next, w.stopped(m))
+		}
 		if w.stale {
 			return tea.Batch(next, w.reload(m))
 		}
@@ -202,78 +218,6 @@ func (w *work) running() bool { return slices.ContainsFunc(w.snap.Jobs, isRunnin
 // working also counts the agent.
 func (w *work) working() bool { return w.agent.Busy || w.coach.waits || w.running() }
 
-// line is a row of the list on the left.
-type line struct {
-	id, label, right string
-	mark             span
-	target           *app.Target
-}
-
-func (w *work) lines(l look) []line {
-	var out []line
-	for i := range w.snap.Targets {
-		t := &w.snap.Targets[i]
-		if !w.filter.match(t.Name) {
-			continue
-		}
-		x := line{id: "target " + t.Name, label: t.Name, target: t, mark: span{"● ", l.good}}
-		switch t.State {
-		case app.Excluded:
-			x.mark, x.right = span{"× ", l.attention}, "excluded"
-		case app.NeedsReview:
-			x.mark, x.right = span{"◌ ", l.attention}, "review"
-		default:
-			if t.Kind == app.HostTarget {
-				x.right = itoa(t.Open)
-			}
-		}
-		out = append(out, x)
-	}
-	for _, n := range w.navigation() {
-		x := line{id: n, label: n}
-		switch n {
-		case navFindings:
-			x.right = itoa(len(w.onBoard()))
-		case navEvidence:
-			x.right = itoa(len(w.snap.Evidence))
-		case navScope:
-			if n := len(w.snap.Scope.Pending); n > 0 {
-				x.right = itoa(n) + " to review"
-			}
-		case navVPN:
-			x.right = w.ws.VPNNow().State
-		case navJobs:
-			if n := len(w.jobs(isBusy)); n > 0 {
-				x.right = itoa(n) + " working"
-			}
-		}
-		out = append(out, x)
-	}
-	return out
-}
-
-func (w *work) onBoard() (out []app.Finding) {
-	for _, f := range w.snap.Findings {
-		if !f.Discarded {
-			out = append(out, f)
-		}
-	}
-	return out
-}
-
-func (w *work) at(lines []line) int {
-	return max(0, slices.IndexFunc(lines, func(x line) bool { return x.id == w.left }))
-}
-
-func (w *work) target() (app.Target, bool) {
-	for _, t := range w.snap.Targets {
-		if "target "+t.Name == w.left {
-			return t, true
-		}
-	}
-	return app.Target{}, false
-}
-
 func (w *work) typing() bool { return w.filter.on || w.coachField() != nil }
 
 func (w *work) paste(_ *Model, s string) tea.Cmd {
@@ -307,6 +251,11 @@ func (w *work) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 	}
 	if w.toRight && w.coaches() {
 		if cmd, used := w.coachKey(m, k); used {
+			return cmd
+		}
+	}
+	if w.alone() {
+		if cmd, used := w.aloneKey(m, k.String()); used {
 			return cmd
 		}
 	}
@@ -406,7 +355,7 @@ func (w *work) enter(m *Model, rows []row) tea.Cmd {
 		return nil
 	}
 	switch w.left {
-	case navFindings:
+	case navFindings, navWork:
 		m.screen = &findings{}
 	case navEvidence:
 		return m.showEvidence(0)

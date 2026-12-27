@@ -1,0 +1,30 @@
+  💀 ROGUE                                     ✓ Goal  ✓ Time  ✓ AI spending  4 Allowed  5 Review
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+            What may it do without asking?
+            Anything you leave off is skipped and listed for you.
+
+             › [x] Scan ports and services
+               [x] Discover pages and folders
+               [ ] Check for known issues                              not possible yet
+               [x] Write its own commands          Rogue can’t always tell what they do
+               [ ] Password guessing: allowed if the agent finds it useful
+               [ ] Exploit weaknesses to prove them
+               [x] Read this job’s evidence                         secrets stay hidden
+
+            Password guessing can lock accounts, so Rogue then asks whether the client
+            allows that.
+
+            ✓ Saved. You can leave and finish later.
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  space on or off   enter save and continue   ↑↓ choose                       ? explain   esc back

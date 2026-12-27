@@ -26,7 +26,7 @@ func TestFirstLaunch(t *testing.T) {
 		d.sees("How do you want to start?", "Only test systems you own or have written permission to test.")
 		d.picture("first-mode")
 		d.press("down", "down", "down", "enter")
-		d.sees("This mode is still being built")
+		d.sees("Nothing works alone without Rogue’s firewall")
 		d.press("up", "up", "up", "enter")
 		d.sees("Where do your tools run?", "This computer", "kali-cloud", "Another machine")
 		d.picture("first-host")

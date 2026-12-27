@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external         firewall on   Autonomous
+────────────────────────────────────────────────────────────
+
+ Brief                                                   1s
+ Map all in-scope hosts
+
+ Time          0s of 1h 30m
+ AI tokens     4,400 of 1,000,000
+
+ Plan
+ ◐ Scan the host
+ ○ Try the logins
+
+ ◐ Run action…
+
+ Skipped for you to decide
+  › hydra -l root -P words.txt ssh://10.0.0.5
+    The brief does not allow password guessing
+────────────────────────────────────────────────────────────
+  p pause   x stop everything        ^K search   ? explain

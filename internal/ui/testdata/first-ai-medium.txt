@@ -16,8 +16,8 @@
                None for now
                You can add one later in Settings
 
-            Without one, lessons and everything you run yourself still work. Assist
-            needs one before its agent can start.
+            Without one, lessons and everything you run yourself still work. Assist and
+            Autonomous need one before the agent can start.
 
             ✓ Saved. You can leave and finish later.
 

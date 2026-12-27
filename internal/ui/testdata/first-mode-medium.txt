@@ -16,7 +16,7 @@
                Work with me                                                      Assist
                The agent plans and runs steps, and asks before touching a target.
 
-               Do it for me                                    Autonomous, coming later
+               Do it for me                                                  Autonomous
                The agent works on its own, inside limits you set first.
 
             Only test systems you own or have written permission to test.

@@ -111,7 +111,7 @@ var firstModes = []option{
 	{value: app.Learn, label: "Teach me", right: "Learn", help: "A coach guides you through a real target, one question at a time."},
 	{value: app.Direct, label: "I’ll drive", right: "Direct", help: "You choose and run every step. Ask for help when you want it."},
 	{value: app.Assist, label: "Work with me", right: "Assist", help: "The agent plans and runs steps, and asks before touching a target."},
-	{value: "Autonomous", label: "Do it for me", right: "Autonomous, coming later", help: "The agent works on its own, inside limits you set first."},
+	{value: app.Autonomous, label: "Do it for me", right: "Autonomous", help: "The agent works on its own, inside limits you set first."},
 }
 
 func (m *Model) setupPages(names []string, mode, picked *string) []page {
@@ -128,8 +128,8 @@ func (m *Model) setupPages(names []string, mode, picked *string) []page {
 	return []page{
 		{id: "mode", step: "Mode", title: "How do you want to start?", help: "You can switch at any time. Your work stays where it is.", tip: "Only test systems you own or have written permission to test.",
 			choices: firstModes, chosen: func() string { return *mode }, able: func(s string) error {
-				if s == "Autonomous" {
-					return errors.New("this mode is still being built. Choose another one for now, and switch later")
+				if on, _ := m.app.Options.Gateway(); s == app.Autonomous && !on {
+					return errors.New("nothing works alone without Rogue’s firewall, and that needs Linux. Choose another one now, and switch once your tools run there")
 				}
 				return nil
 			}, pick: func(s string) string { *mode = s; return "" }},
@@ -140,7 +140,7 @@ func (m *Model) setupPages(names []string, mode, picked *string) []page {
 				}
 				return start(s)
 			}},
-		{id: "ai", step: "AI", title: "Which AI should Rogue use?", help: "It answers questions, coaches and plans. You can change it at any time.", tip: "Without one, lessons and everything you run yourself still work. Assist needs one before its agent can start.",
+		{id: "ai", step: "AI", title: "Which AI should Rogue use?", help: "It answers questions, coaches and plans. You can change it at any time.", tip: "Without one, lessons and everything you run yourself still work. Assist and Autonomous need one before the agent can start.",
 			choices: []option{{value: "online", label: "An online service", help: "You’ll need an account and a key from them"}, {value: "local", label: "An AI on this computer", help: "Private, but needs a fairly powerful machine"},
 				{value: "skip", label: "None for now", help: "You can add one later in Settings"}},
 			chosen: func() string { return "online" }, pick: func(s string) string {

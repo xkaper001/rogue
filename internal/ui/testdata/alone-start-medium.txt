@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external   ? waits for you             ● this computer   firewall on   Autonomous
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                      │                          │
+  Targets             │  10.0.0.5 in scope       │ Brief                            waiting for you
+ › ● 10.0.0.5       2 │                          │ Map all in-scope hosts
+   ● 10.0.0.0/24      │     Port       Service   │
+   ● app.acme.test    │     22/tcp     ssh       │ Time          0s of 1h 30m
+   × 10.0.0… excluded │     8080/tcp   http      │ AI tokens     1,100 of 1,000,000
+                 ╭────────────────────────────────────────────────────────────────╮
+  Case           │  Let the agent work alone now?                                 │
+   Findings      │  It works only while Rogue is open, and this computer is       │
+   Evidence      │  awake and connected. To stop every tool at once, even         │
+   Scope         │  without this window, run: rogue runner stop --all             │
+   Jobs          │                                                                │
+                 │   Not yet     Start                                            │s been sent yet.
+                 │                                                                │
+                 │  y yes   n no   ←→ choose                           esc close  │sks nothing.
+                 ╰────────────────────────────────────────────────────────────────╯
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  ^S approve   ↑↓ choose   enter edit step   d remove   ] [ move             ^K search   ? explain

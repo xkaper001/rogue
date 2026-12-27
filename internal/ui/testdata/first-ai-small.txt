@@ -12,9 +12,9 @@
      You can add one later in Settings
 
   Without one, lessons and everything you run yourself
-  still work. Assist needs one before its agent can start.
+  still work. Assist and Autonomous need one before the
+  agent can start.
 
-  ✓ Saved. You can leave and finish later.
 
 ────────────────────────────────────────────────────────────
   enter save and continue             ? explain   esc back

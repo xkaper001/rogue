@@ -132,7 +132,7 @@ Points that are easy to miss:
 - End with a review page. Choosing a line goes to that question and then straight back to the review.
 - **Saving a draft never starts anything.** No target is contacted, and no agent runs, until the operator confirms on the review page. Drafts never contain passwords or keys.
 
-First launch, new workspace, the Autonomous brief, and adding a host, provider, MCP server, VPN or finding all follow this. First launch has four steps: mode, tools host, AI and first workspace. It shows only to somebody with no workspace, tools host or AI yet, goes on where it was left, and never comes back once it is finished or skipped. A mode that is not built yet is listed, but cannot be chosen. Any [sponsored provider](01-vision.md#sponsors) is labelled and never preselected. The AI step can be skipped: Learn then uses its built-in lessons, Direct works fully, and Assist and Autonomous ask for an AI before the agent can start. Step 4 runs the same questions as New workspace. If the operator has no permission yet, they can prepare the workspace, but nothing that reaches a target will run.
+First launch, new workspace, the Autonomous brief, and adding a host, provider, MCP server, VPN or finding all follow this. First launch has four steps: mode, tools host, AI and first workspace. It shows only to somebody with no workspace, tools host or AI yet, goes on where it was left, and never comes back once it is finished or skipped. Autonomous cannot be chosen where the gateway cannot run, and Rogue says why. Any [sponsored provider](01-vision.md#sponsors) is labelled and never preselected. The AI step can be skipped: Learn then uses its built-in lessons, Direct works fully, and Assist and Autonomous ask for an AI before the agent can start. Step 4 runs the same questions as New workspace. If the operator has no permission yet, they can prepare the workspace, but nothing that reaches a target will run.
 
 Settings pages are lists, not forms: each change is saved by itself.
 
@@ -155,6 +155,7 @@ Settings pages are lists, not forms: each change is saved by itself.
 | `/` | filter this list |
 | `Ctrl+K` | search everything and run any command |
 | `?` | explain the selection; press again for all keys |
+| `p`, `t`, `b` | in Autonomous: pause or go on, take over, edit the brief. `x` stops everything there |
 | `Ctrl+C` | quit the screens; ask first if work is running, and say what will stop |
 
 A screen may add its own keys, shown along the bottom, and its own meaning wins there. Do not use `h` or `l` for movement, because `l` is used by screens. Never bind `Ctrl+H`, `Ctrl+I` or `Ctrl+M`: terminals send them as Backspace, Tab and Enter. In the coach's text box, use `Ctrl+G` for a hint, `Ctrl+O` for show me and `Ctrl+N` for skip.
@@ -177,6 +178,8 @@ Use these where the terminal supports them, and lose nothing where it does not:
 - `a` opens a small prompt that already knows the selection. The answer appears in the agent panel. In Direct, `Esc` closes that panel again, and in Learn it goes back to the coach.
 - **Learn:** the coach has the right pane. While it has the keys and waits for words, every letter goes into its box, and `Esc` gives the keys back to the app. When a step is about a port, Rogue selects it and marks its line in the evidence.
 - A new workspace opens in the mode chosen at first launch, and in Direct before there is one. The mode is saved with the workspace. Changing it stops what the agent does.
+- **Autonomous:** choosing it opens the questions of the brief. The list on the left then starts with **Overview**, which shows what runs, findings to review and recent activity. Each skipped step says why, and `Enter` opens it as a command for the operator to check and run. Before the work starts, Rogue says that it must stay open, with the computer awake and connected, and shows the command that stops everything. Taking over switches to Assist, where the same goal goes on step by step.
+- **"While you were away"** lists findings to review, new services, skipped steps and blocked connections. It opens when the agent stopped and nobody pressed a key for a minute, or when the workspace opens again. The first key only shows that somebody is back.
 - `r` lists actions that fit the selection, then shows the exact command, where it runs, what it reaches and its scope result.
 - **Approvals never steal focus or accept a key typed for something else.** Show a badge and the card in the agent panel. It must be focused before Enter works, and it ignores input for the first 300 ms.
 - An approval card shows the full command, host, targets, scope result, risk and reason. The reason is labelled "the agent says", because the model may have read hostile text. Any non-ASCII character in a command is shown as a code, so lookalike or reordered text cannot hide anything. Long commands scroll and are never cut without saying so.

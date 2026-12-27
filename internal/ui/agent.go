@@ -14,6 +14,9 @@ import (
 
 // agentSays keeps up with what the agent does.
 func (w *work) agentSays(m *Model, v app.AgentView) {
+	if w.alone() && w.agent.Busy && !v.Busy {
+		w.rests = true
+	}
 	if v.Step == nil || v.Step.ID != w.card.id {
 		w.card = stepCard{}
 		if v.Step != nil {
@@ -23,12 +26,13 @@ func (w *work) agentSays(m *Model, v app.AgentView) {
 	w.agent = v
 }
 
-func (w *work) assists() bool { return w.snap.Mode == app.Assist }
+// assists reports whether the agent works on goals in this mode.
+func (w *work) assists() bool { return w.snap.Mode == app.Assist || w.alone() }
 
 // goal is what the agent works on, unless it is over. In Direct it stands still
-// and stays out of the way.
+// and stays out of the way, and so does one without a brief in Autonomous.
 func (w *work) goal() *app.Goal {
-	if g := w.snap.Work; g != nil && !g.State.Ended() && w.assists() {
+	if g := w.snap.Work; g != nil && !g.State.Ended() && w.assists() && (g.Brief != nil || !w.alone()) {
 		return g
 	}
 	return nil
@@ -171,6 +175,9 @@ func (w *work) asksBack() bool {
 // giveGoal lets the agent write a plan.
 func (m *Model) giveGoal() tea.Cmd {
 	w := m.work
+	if w.alone() {
+		return m.openBrief()
+	}
 	if !w.assists() {
 		return m.ask(question{title: "Switch to Assist mode?", help: "The agent plans and works there. You approve each step that reaches a target.", yes: "Switch", no: "Stay in " + w.snap.Mode, then: func(m *Model) tea.Cmd {
 			return m.setMode(app.Assist, (*Model).giveGoal)
@@ -204,16 +211,32 @@ func (m *Model) chooseMode() tea.Cmd {
 	if w.agent.Busy {
 		p.help = "Switching stops what the agent does now."
 	}
-	for _, x := range [][2]string{{app.Learn, "A coach guides you, one question at a time. You start every step"}, {app.Direct, "You run everything. The agent only answers and suggests"}, {app.Assist, "The agent plans and works. You approve each step that reaches a target"}} {
+	for _, x := range [][2]string{{app.Learn, "A coach guides you, one question at a time. You start every step"}, {app.Direct, "You run everything. The agent only answers and suggests"}, {app.Assist, "The agent plans and works. You approve each step that reaches a target"},
+		{app.Autonomous, "The agent works alone, inside limits you set first"}} {
 		if x[0] == w.snap.Mode {
 			p.at = len(p.items)
 		}
+		missing := error(nil)
+		if x[0] == app.Autonomous {
+			if missing = w.ws.MayWorkAlone(); missing != nil {
+				x[1] = "Not here: " + missing.Error()
+			}
+		}
 		p.items = append(p.items, menuItem{x[0], x[1], func(m *Model) tea.Cmd {
-			if x[0] == w.snap.Mode {
+			g := w.snap.Work
+			switch {
+			case x[0] == w.snap.Mode:
 				return nil
+			case missing != nil:
+				return m.problem(missing)
+			case x[0] == app.Autonomous && (g == nil || g.Brief == nil || g.State.Ended()):
+				return m.openBrief() // the mode changes once the brief is approved
 			}
 			return m.setMode(x[0], func(m *Model) tea.Cmd {
 				said := m.say("This workspace is in " + x[0] + " mode now.")
+				if x[0] == app.Autonomous {
+					w.left, w.toRight = navWork, true
+				}
 				if x[0] != app.Assist {
 					return said
 				}
@@ -230,7 +253,10 @@ func (m *Model) setMode(mode string, next func(*Model) tea.Cmd) tea.Cmd {
 	w := m.work
 	return m.change(func(ctx context.Context) error { return w.ws.SetMode(ctx, mode) }, func(m *Model) tea.Cmd {
 		w.snap.Mode, w.toRight, w.asked = mode, false, false
-		if mode != app.Assist {
+		if w.left == navWork && !w.alone() {
+			w.left = w.lines(m.look)[0].id
+		}
+		if !w.assists() {
 			return next(m)
 		}
 		return tea.Batch(w.readChat(m, ""), next(m))
@@ -269,9 +295,12 @@ func (m *Model) goOn() tea.Cmd {
 	if app.Asked(*g) {
 		return m.askAgent()
 	}
+	if g.Brief != nil && app.AtLimit(*g) || w.alone() && w.oldBrief(g) {
+		return m.editBrief()
+	}
 	begin := func(more bool) func(*Model) tea.Cmd {
 		return func(m *Model) tea.Cmd {
-			return m.agentRuns(func(ctx context.Context) error { return w.ws.Continue(ctx, more) })
+			return m.agentRuns(func(ctx context.Context) error { return w.ws.Continue(ctx, more) }, nil)
 		}
 	}
 	if app.AtLimit(*g) {
@@ -281,9 +310,9 @@ func (m *Model) goOn() tea.Cmd {
 }
 
 // agentRuns starts work that may use tools later.
-func (m *Model) agentRuns(f func(context.Context) error) tea.Cmd {
+func (m *Model) agentRuns(f func(context.Context) error, next func(*Model) tea.Cmd) tea.Cmd {
 	return m.beforeRun(func(m *Model) tea.Cmd {
-		begin := func(m *Model) tea.Cmd { return m.toAgent("", f, nil) }
+		begin := func(m *Model) tea.Cmd { return m.toAgent("", f, next) }
 		if m.work.ws.Ready() {
 			return begin(m)
 		}
@@ -297,7 +326,16 @@ func (m *Model) approvePlan() tea.Cmd {
 		return nil
 	}
 	seen := *w.goal()
-	return m.agentRuns(func(ctx context.Context) error { return w.ws.ApprovePlan(ctx, seen) })
+	begin := func(m *Model) tea.Cmd {
+		return m.agentRuns(func(ctx context.Context) error { return w.ws.ApprovePlan(ctx, seen) }, nil)
+	}
+	switch {
+	case !w.alone():
+		return begin(m)
+	case w.oldBrief(&seen):
+		return m.editBrief()
+	}
+	return m.approveAlone(begin)
 }
 
 // inOrder rebuilds a plan from its old numbers, so that no step waits for one

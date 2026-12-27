@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external   ? waits for you             ● this computer   firewall on   Autonomous
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                      │                          │
+  Targets             │  10.0.0.5 in scope       │ Brief                            waiting for you
+ › ● 10.0.0.5       2 │                          │ Map all in-scope hosts
+   ● 10.0.0.0/24      │     Port       Service   │
+   ● app.acme.test    │     22/tcp     ssh       │ Time          0s of 1h 30m
+   × 10.0.0… excluded │     8080/tcp   http      │ AI tokens     1,100 of 1,000,000
+                      │                          │
+  Case                │  ────────────────────────│ Plan
+   Findings         0 │  22 OpenSSH              │  › 1 Scan the host
+   Evidence         1 │  First seen    10:24 (E-0│      see what runs
+   Scope              │                          │    2 Try the logins
+   Jobs               │                          │
+                      │                          │ Does this look right? Nothing has been sent yet.
+                      │                          │ ^S approve plan
+                      │                          │ After that it works alone, and asks nothing.
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+                      │                          │
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  ^S approve   ↑↓ choose   enter edit step   d remove   ] [ move             ^K search   ? explain

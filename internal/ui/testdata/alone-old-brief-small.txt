@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external         firewall on   Autonomous
+────────────────────────────────────────────────────────────
+
+  Targets
+   ● 10.0.0.5                                             2
+   ● 10.0.0.0/24
+   ● app.acme.test
+   × 10.0.0.10                                     excluded
+   × 10.0.0.20                                     excluded
+
+  Case
+   Overview
+   Findings                                               0
+   Evidence                                               2
+ › Scope
+   Jobs
+
+  ✓ 10.0.0.20 is excluded. If that machine has other
+    addresses, add them too.
+  p go on   t take over              ^K search   ? explain

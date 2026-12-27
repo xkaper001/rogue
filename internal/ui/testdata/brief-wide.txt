@@ -1,0 +1,45 @@
+  💀 ROGUE                                                                                                 ✓ Goal  ✓ Time  ✓ AI spending  ✓ Allowed  5 Review
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+
+
+
+
+
+                                          Ready to start
+                                          Choose any line to change it.
+
+                                           › Goal                                              Map all in-scope hosts
+                                             Time                                                              1h 30m
+                                             AI spending                                             1,000,000 tokens
+                                             Allowed                                                           4 of 7
+                                             Traffic                                   at most 50 a second per target
+                                             Never touch                                                    10.0.0.10
+
+                                           ^S  Start   If the firewall or VPN fails, the agent pauses.
+
+                                          The agent writes a plan first. It starts once you approve that too.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ^S start   enter change   ↑↓ choose                                                                                                     ? explain   esc back
