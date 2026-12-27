@@ -16,5 +16,5 @@
   Allowing it covers the website at this address, as far
   as app.acme.test is allowed.
 
-  ✓ DNS lookup on app.acme.test is done.
+────────────────────────────────────────────────────────────
   ↑↓ choose   n add   y allow         ? explain   esc back

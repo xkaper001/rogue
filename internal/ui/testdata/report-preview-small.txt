@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Direct
+────────────────────────────────────────────────────────────
+  Report   Write   Preview   Versions            Version 1
+────────────────────────────────────────────────────────────
+  Security test of Acme's public systems
+
+  Prepared for Acme, 1 January 2000
+
+  Summary
+  ────────────────────────────────────────────────────────
+
+  We tested one system. No serious problems: h, l, p and
+  v.
+  Pasted red text
+
+  Scope and method
+  ────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────
+  ↑↓ scroll   p write     ^K search   ? explain   esc back

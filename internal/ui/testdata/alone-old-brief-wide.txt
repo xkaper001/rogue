@@ -12,12 +12,12 @@
    Overview                   │  Enter opens the editor.                                                               │ ○ Try the logins
    Findings                 0 │                                                                                        │
    Evidence                 2 │                                                                                        │ Stands still: the scope changed since
- › Scope                      │                                                                                        │ the brief was approved. Press b to
-   Jobs                       │                                                                                        │ look at it again.
-                              │                                                                                        │
-                              │                                                                                        │ Anything outside the brief is skipped,
-                              │                                                                                        │ never tried.
-                              │                                                                                        │
+   Timeline                   │                                                                                        │ the brief was approved. Press b to
+   Graph                      │                                                                                        │ look at it again.
+   Checklist                  │                                                                                        │
+   Report                     │                                                                                        │ Anything outside the brief is skipped,
+ › Scope                      │                                                                                        │ never tried.
+   Jobs                       │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │

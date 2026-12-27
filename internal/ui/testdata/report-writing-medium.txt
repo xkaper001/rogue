@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external                                  ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Report   Write   Preview   Versions                                         Draft  kept just now
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ Sections                     │  Security test: acme-external
+  › Summary                   │  1 January 2000
+    Scope and method   empty  │
+    Findings               0  │  Summary
+    What went well     empty  │  ╭───────────────────────────────────────────────────────────────╮
+    Evidence list          0  │  │ We tested one system. No serious problems: h, l, p and v.     │
+                              │  │ Pasted red text                                               │
+ Saved versions               │  │                                                               │
+   None yet. ^S saves one.    │  │                                                               │
+                              │  │                                                               │
+                              │  │                                                               │
+                              │  │                                                               │
+                              │  │                                                               │
+                              │  │                                                               │
+                              │  │                                                               │
+                              │  │                                                               │
+                              │  │                                                               │
+                              │  │                                                               │
+                              │  │                                                               │
+                              │  │                                                               │
+                              │  ╰───────────────────────────────────────────────────────────────╯
+                              │  Kept as you type. An empty line starts a new paragraph.
+                              │
+                              │
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  ^S save version   ^O open in editor                                         ^K search   esc done

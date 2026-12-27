@@ -9,12 +9,12 @@
   Case                │
    Findings         0 │
    Evidence         0 │
+   Timeline           │
+   Graph              │
+   Checklist          │
+   Report             │
    Scope              │
    Jobs     1 working │
-                      │
-                      │
-                      │
-                      │
                       │
                       │
                       │

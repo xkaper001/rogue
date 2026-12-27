@@ -10,12 +10,12 @@
   Case                        │                                                                                        │ ✓ Done
    Findings                 0 │  ────────────────────────────────────────────────────────────────────────────────────  │ Port 80 is new. See E-002.
    Evidence                 2 │  22 OpenSSH                                                                            │
-   Scope                      │  First seen    10:24 (E-001)                                                           │ Press g for a new goal.
-   Jobs                       │                                                                                        │
-                              │  ────────────────────────────────────────────────────────────────────────────────────  │
-                              │  E-002 Service scan                                                    lines 1–4 of 4  │
-                              │  10.0.0.5                                                                              │
-                              │  Port       State           What runs there                                            │
+   Timeline                   │  First seen    10:24 (E-001)                                                           │ Press g for a new goal.
+   Graph                      │                                                                                        │
+   Checklist                  │  ────────────────────────────────────────────────────────────────────────────────────  │
+   Report                     │  E-002 Service scan                                                    lines 1–4 of 4  │
+   Scope                      │  10.0.0.5                                                                              │
+   Jobs                       │  Port       State           What runs there                                            │
                               │  22/tcp     open            OpenSSH                                                    │
                               │  80/tcp     open            nginx                                                      │
                               │                                                                                        │

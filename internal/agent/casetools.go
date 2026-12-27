@@ -68,7 +68,6 @@ func (b *toolbox) portRow(t *table, p casefile.PortSeen) {
 }
 
 func (b *toolbox) caseSummary(ctx context.Context, _ args) (string, error) {
-	c := b.e.Case()
 	var t table
 	known, err := b.e.Known(ctx)
 	if errors.Is(err, casefile.ErrNoScope) {
@@ -76,6 +75,33 @@ func (b *toolbox) caseSummary(ctx context.Context, _ args) (string, error) {
 	} else if err != nil {
 		return "", err
 	}
+	b.scope(&t, known)
+	rev, err := b.e.Case().CurrentScope(ctx)
+	if err != nil {
+		return "", err
+	}
+	if _, err := rev.Terms.Allowed(b.now()); err != nil {
+		t.row("nothing may be sent now: %v", err)
+	}
+	if on, why := b.e.Gateway(); !on {
+		t.row("the network gateway is not running: %s", why)
+	}
+	if err := b.openPorts(ctx, &t); err != nil {
+		return "", err
+	}
+	if err := b.pages(ctx, &t, time.Time{}); err != nil {
+		return "", err
+	}
+	if err := b.findings(ctx, &t); err != nil {
+		return "", err
+	}
+	if err := b.actions(ctx, &t, 10, time.Time{}); err != nil {
+		return "", err
+	}
+	return t.done(""), nil
+}
+
+func (b *toolbox) scope(t *table, known scope.Context) {
 	t.head("In scope:")
 	excluded := false
 	for _, e := range known.Entries {
@@ -92,19 +118,12 @@ func (b *toolbox) caseSummary(ctx context.Context, _ args) (string, error) {
 	if excluded {
 		t.row("some things are excluded. You are not told which, and Rogue refuses anything that would touch them")
 	}
-	rev, err := c.CurrentScope(ctx)
+}
+
+func (b *toolbox) openPorts(ctx context.Context, t *table) error {
+	ports, err := b.e.Case().Ports(ctx)
 	if err != nil {
-		return "", err
-	}
-	if _, err := rev.Terms.Allowed(b.now()); err != nil {
-		t.row("nothing may be sent now: %v", err)
-	}
-	if on, why := b.e.Gateway(); !on {
-		t.row("the network gateway is not running: %s", why)
-	}
-	ports, err := c.Ports(ctx)
-	if err != nil {
-		return "", err
+		return err
 	}
 	open := false
 	for _, p := range ports {
@@ -115,21 +134,12 @@ func (b *toolbox) caseSummary(ctx context.Context, _ args) (string, error) {
 			open = true
 			t.head("Open ports:")
 		}
-		b.portRow(&t, p)
+		b.portRow(t, p)
 	}
 	if !open {
 		t.head("No open ports are known yet.")
 	}
-	if err := b.pages(ctx, &t, time.Time{}); err != nil {
-		return "", err
-	}
-	if err := b.findings(ctx, &t); err != nil {
-		return "", err
-	}
-	if err := b.actions(ctx, &t, 10, time.Time{}); err != nil {
-		return "", err
-	}
-	return t.done(""), nil
+	return nil
 }
 
 func (b *toolbox) pages(ctx context.Context, t *table, since time.Time) error {
@@ -440,65 +450,10 @@ func (b *toolbox) proposeFinding(ctx context.Context, in args) (string, error) {
 	return fmt.Sprintf("Saved as %s. The operator reviews it.", casefile.Finding{Number: number}.ID()), nil
 }
 
-// links makes the graph of the case.
+// links makes the graph of the case, without anything the agent may not see.
 func (b *toolbox) links(ctx context.Context) (*graph.Graph, error) {
-	c := b.e.Case()
-	var links []graph.Link
-	add := func(from, to graph.Node, label, evidence string) {
-		if b.f.Shows(from.Label) && b.f.Shows(to.Label) {
-			links = append(links, graph.Link{From: from, To: to, Label: label, Evidence: evidence})
-		}
-	}
-	machine := func(s string) graph.Node {
-		if _, err := scope.ParseAddr(s); err == nil {
-			return graph.Node{Type: graph.Host, Label: s}
-		}
-		return graph.Node{Type: graph.Domain, Label: s}
-	}
-	service := func(host string, port int, protocol string) graph.Node {
-		return graph.Node{Type: graph.Service, Label: fmt.Sprintf("%s %d/%s", host, port, protocol)}
-	}
-	ports, err := c.Ports(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, p := range ports {
-		if p.State == casefile.PortOpen {
-			add(machine(p.Host), service(p.Host, p.Port, p.Protocol), "offers", p.Evidence)
-		}
-	}
-	known, err := b.e.Known(ctx)
-	if err != nil && !errors.Is(err, casefile.ErrNoScope) {
-		return nil, err
-	}
-	for name, l := range known.Lookups {
-		for _, a := range l.Addrs {
-			add(machine(name), machine(a.String()), "leads to", "")
-		}
-		if l.Alias != "" {
-			add(machine(name), machine(l.Alias), "is another name for", "")
-		}
-	}
-	findings, err := c.Findings(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, f := range findings {
-		if f.Discarded || f.Host == "" {
-			continue
-		}
-		at := machine(f.Host)
-		if f.Port != 0 {
-			at = service(f.Host, f.Port, f.Protocol)
-		}
-		shows := ""
-		if len(f.Evidence) > 0 {
-			shows = casefile.Evidence{Number: f.Evidence[0]}.ID()
-		}
-		add(graph.Node{Type: graph.Finding, Label: f.ID()}, at, "was found on", shows)
-	}
-	slices.SortFunc(links, func(a, b graph.Link) int { return strings.Compare(a.String(), b.String()) })
-	return graph.New(links), nil
+	links, err := b.e.Links(ctx, b.f.Shows)
+	return graph.New(links), err
 }
 
 func (b *toolbox) graphPaths(ctx context.Context, in args) (string, error) {

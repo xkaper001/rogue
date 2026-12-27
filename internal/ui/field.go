@@ -4,6 +4,7 @@ import (
 	"image/color"
 	"strings"
 
+	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -63,11 +64,24 @@ func (f *field) box(l look, w int, focused bool) []string {
 	} else {
 		f.in.Blur()
 	}
-	return strings.Split(lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(c).Render(" "+f.line(w-4)+" "), "\n")
+	return framed(f.line(w-4), c)
+}
+
+// framed draws one line in a box.
+func framed(line string, c color.Color) []string {
+	return strings.Split(lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(c).Render(" "+line+" "), "\n")
 }
 
 // line draws only the text.
 func (f *field) line(w int) string {
 	f.in.SetWidth(w - 1) // the cursor needs a cell after the last letter
 	return block([]string{f.in.View()}, w, 1)[0]
+}
+
+// framedArea draws a field of many lines in a box, h lines high.
+func framedArea(a *textarea.Model, l look, w, h int) []string {
+	a.SetWidth(w - 4)
+	a.SetHeight(h - 2)
+	rows := block(strings.Split(a.View(), "\n"), w-4, h-2)
+	return strings.Split(lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color(l.Bright)).Render(strings.Join(inset(rows, 1), "\n")), "\n")
 }

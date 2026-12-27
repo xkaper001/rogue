@@ -9,12 +9,12 @@
   Case           ╭────────────────────────────────────────────────────────────────╮
    Findings      │  Run tools in this workspace without the gateway?              │
    Evidence      │  The gateway that blocks everything outside your scope is not  │
-   Scope         │  running: it needs Linux. Without it Rogue only checks         │
-   Jobs          │  commands before they run, and it can misread one.             │
-                 │                                                                │
-                 │   No     Yes, run them                                         │
-                 │                                                                │
-                 │  y yes   n no   ←→ choose                           esc close  │
+   Timeline      │  running: it needs Linux. Without it Rogue only checks         │
+   Graph         │  commands before they run, and it can misread one.             │
+   Checklist     │                                                                │
+   Report        │   No     Yes, run them                                         │
+   Scope         │                                                                │
+   Jobs          │  y yes   n no   ←→ choose                           esc close  │
                  ╰────────────────────────────────────────────────────────────────╯
                       │
                       │

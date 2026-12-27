@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -96,13 +97,15 @@ func (s *search) hits(m *Model) []hit {
 	if w := m.work; w != nil && len(words) > 0 {
 		out = w.find(match, s.found)
 	}
+	var exact, others []hit // Report comes before Report answers
 	for _, c := range m.commands() {
-		if match(c.label, c.kind) {
-			c.group = "Do"
-			out = append(out, c)
+		if c.group = "Do"; strings.EqualFold(c.label, strings.Join(words, " ")) {
+			exact = append(exact, c)
+		} else if match(c.label, c.kind) {
+			others = append(others, c)
 		}
 	}
-	return out
+	return slices.Concat(out, exact, others)
 }
 
 func (w *work) find(match func(...string) bool, contents []string) (out []hit) {
@@ -182,6 +185,11 @@ func (m *Model) commands() (out []hit) {
 		add("Targets", "screen", goTo(func() screen { return w }))
 		add("Findings", "screen", goTo(func() screen { return &findings{} }))
 		add("Evidence", "screen", func(m *Model) tea.Cmd { return m.showEvidence(0) })
+		add("Timeline", "screen", (*Model).showTimeline)
+		add("Graph", "screen", (*Model).showGraph)
+		add("Checklist", "screen", (*Model).showChecklist)
+		add("Report", "screen", (*Model).showReport)
+		add("Write a note", "action", (*Model).writeNote)
 		add("Scope", "screen", goTo(func() screen { return &scopeEditor{} }))
 		if v := w.snap.VPN; v == nil {
 			add("Add a VPN", "action", (*Model).addVPN)

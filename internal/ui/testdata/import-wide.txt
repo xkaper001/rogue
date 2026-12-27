@@ -9,12 +9,12 @@
   Case                        │
    Findings                 0 │
    Evidence                 0 │
-   Scope                      │
-   Jobs                       │
-                              │
-                              │                ╭────────────────────────────────────────────────────────────────╮
-                              │                │  This looks like an nmap scan. Import it?                      │
-                              │                │  Nothing is added until you say so.                            │
+   Timeline                   │
+   Graph                      │
+   Checklist                  │
+   Report                     │                ╭────────────────────────────────────────────────────────────────╮
+   Scope                      │                │  This looks like an nmap scan. Import it?                      │
+   Jobs                       │                │  Nothing is added until you say so.                            │
                               │                │  Hosts: 1. Open ports: 2, of which 2 are new.                  │
                               │                │                                                                │
                               │                │   No     Import                                                │

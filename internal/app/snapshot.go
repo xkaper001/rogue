@@ -244,10 +244,7 @@ func portViews(in []casefile.PortSeen) []Port {
 	}
 	var out []Port
 	for _, p := range in {
-		state := map[casefile.PortState]string{
-			casefile.PortOpen: "open", casefile.PortClosed: "closed", casefile.PortFiltered: "filtered",
-			casefile.PortOpenFiltered: "open or filtered", casefile.PortNotTested: "not tested",
-		}[p.State]
+		state := portState(p.State)
 		if p.State == casefile.PortOpen {
 			switch latest := newest[p.Host]; {
 			case p.SeenAt.Before(latest):

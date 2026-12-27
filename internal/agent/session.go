@@ -69,6 +69,7 @@ const (
 	talks phase = iota
 	makesPlan
 	works
+	drafts // it writes a report once, and does nothing else
 )
 
 // View is what the screen shows of the agent.

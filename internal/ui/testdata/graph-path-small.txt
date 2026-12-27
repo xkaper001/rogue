@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Direct
+────────────────────────────────────────────────────────────
+  Graph   Map   Path
+────────────────────────────────────────────────────────────
+
+  From                         To
+  ╭────────────────────────╮   ╭────────────────────────╮
+  │ app.acme.test          │   │ F-001 medium Tomcat o… │
+  ╰────────────────────────╯   ╰────────────────────────╯
+
+     app.acme.test  ● in scope
+      ↓ leads to  E-001
+     10.0.0.5  ● in scope
+      ↓ offers  E-002
+     8080/tcp http  Tomcat
+      ↓ has the finding  E-002
+   › F-001 medium  Tomcat out of date
+  ↓ 13 more lines
+────────────────────────────────────────────────────────────
+  ←→ step   enter open    ^K search   ? explain   esc back

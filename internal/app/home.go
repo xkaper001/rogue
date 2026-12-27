@@ -15,6 +15,7 @@ import (
 	"github.com/xkaper001/rogue/internal/agent"
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/engine"
+	"github.com/xkaper001/rogue/internal/export"
 	"github.com/xkaper001/rogue/internal/hosts"
 	"github.com/xkaper001/rogue/internal/lab"
 	"github.com/xkaper001/rogue/internal/skills"
@@ -342,6 +343,9 @@ func (a *App) Open(ctx context.Context, name string) (*Workspace, error) {
 		return nil, err
 	}
 	w.folder = dir
+	if err := errors.Join(sweep(internalFolder(dir)), export.Sweep(filepath.Join(dir, "exports"))); err != nil {
+		return w, err
+	}
 	if err := w.hire(ctx); err != nil {
 		return w, err // the caller closes it
 	}

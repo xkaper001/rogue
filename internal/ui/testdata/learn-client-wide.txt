@@ -7,12 +7,12 @@
   Case                        │  A service scan shows what’s running here. Press r to run one.                         │ This work belongs to a client, and a
    Findings                 0 │                                                                                        │ client's systems are not for
    Evidence                 0 │                                                                                        │ practising. Make a workspace for your
-   Scope                      │                                                                                        │ own lab or a training platform.
+   Timeline                   │                                                                                        │ own lab or a training platform.
+   Graph                      │                                                                                        │
+   Checklist                  │                                                                                        │ You can still ask about everything you
+   Report                     │                                                                                        │ see. Press a.
+   Scope                      │                                                                                        │
    Jobs                       │                                                                                        │
-                              │                                                                                        │ You can still ask about everything you
-                              │                                                                                        │ see. Press a.
-                              │                                                                                        │
-                              │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │

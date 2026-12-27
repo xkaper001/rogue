@@ -7,12 +7,12 @@
   Case                        │  A service scan shows what’s running here. Press r to run one.                         │ scan knocks on a machine's doors to
    Findings                 0 │                                                                                        │ see which ones answer. The machine's
    Evidence                 0 │                                                                                        │ owner can see that knocking.
-   Scope                      │                                                                                        │
-   Jobs                       │                                                                                        │ What should you be sure of before you
-                              │                                                                                        │ scan it?
-                              │                                                                                        │  › That I'm allowed to test this
-                              │                                                                                        │    machine
-                              │                                                                                        │    That the machine is switched on
+   Timeline                   │                                                                                        │
+   Graph                      │                                                                                        │ What should you be sure of before you
+   Checklist                  │                                                                                        │ scan it?
+   Report                     │                                                                                        │  › That I'm allowed to test this
+   Scope                      │                                                                                        │    machine
+   Jobs                       │                                                                                        │    That the machine is switched on
                               │                                                                                        │    That nobody will notice
                               │                                                                                        │ enter answer
                               │                                                                                        │

@@ -10,12 +10,12 @@
   Case                │
    Findings         0 │  ─────────────────────────────────────────────────────────────────────────
    Evidence         2 │  8080 Apache Tomcat
-   Scope              │  First seen    10:24 (E-002)
-   Jobs               │
-                      │  ─────────────────────────────────────────────────────────────────────────
-                      │  E-002 Service scan                                         lines 1–5 of 5
-                      │  10.0.0.5
-                      │  Port       State           What runs there
+   Timeline           │  First seen    10:24 (E-002)
+   Graph              │
+   Checklist          │  ─────────────────────────────────────────────────────────────────────────
+   Report             │  E-002 Service scan                                         lines 1–5 of 5
+   Scope              │  10.0.0.5
+   Jobs               │  Port       State           What runs there
                       │  22/tcp     open            OpenSSH
                       │  80/tcp     open            nginx
                       │  8080/tcp   open            Apache Tomcat

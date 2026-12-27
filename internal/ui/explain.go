@@ -95,7 +95,7 @@ func (w *work) explain(m *Model) explanation {
 		return (*vpnScreen)(nil).explain(m)
 	}
 	return map[string]explanation{
-		navFindings: explainFindings, navEvidence: explainEvidence, navScope: explainScope, navJobs: explainJobs,
+		navFindings: explainFindings, navEvidence: explainEvidence, navTimeline: explainTimeline, navGraph: explainGraph, navChecklist: explainChecklist, navReport: explainReport, navScope: explainScope, navJobs: explainJobs,
 	}[w.left]
 }
 
@@ -149,6 +149,16 @@ var (
 		matters: "The report holds only what somebody confirmed", next: "Read the evidence, then confirm the finding or discard it."}
 	explainEvidence = explanation{title: "Evidence", kind: "case", text: "Everything a tool printed is saved as it was. Reader is the easy view, and Original is the untouched text.",
 		matters: "A finding without proof is only a guess", next: "Mark a line and press f to write a finding from it."}
+	explainTimeline = explanation{title: "Timeline", kind: "case", text: "Everything that happened here, by day: scans, findings, notes, and every change to the scope or the mode. Changes lists only the scans that saw something else than the one before.",
+		matters: "A client may ask what you did and when. A port that a newer scan does not name was not seen this time, which doesn’t mean it’s closed", next: "Press n to write down what no tool can know, such as what the client told you."}
+	explainChecklist = explanation{title: "Checklist", kind: "case", text: "What a careful tester checks on a target, for the network and for a web app. Rogue ticks what your case proves. You tick or skip the rest and say why.",
+		matters: "It shows what nobody has looked at yet, and later what was left out on purpose", next: "Open it and look at the first line without a tick."}
+	explainReport = explanation{title: "Report", kind: "case", text: "What the client gets. You write the words, and Rogue adds the scope, the dates, the findings that you confirmed, and the list of evidence. Saving makes a new version and never changes an older one.",
+		matters: "It is the only thing most people will ever read of your test", next: "Write the summary last, and in words that someone without technical knowledge understands."}
+	explainGraph = explanation{title: "Graph", kind: "case", text: "How the names, machines, services and findings of this workspace are connected. Rogue makes it from the case each time. Things that say little are drawn as one, and what is excluded is marked.",
+		matters: "A problem on one machine may be reachable from a name you didn’t think of", next: "Press tab to see the way from one thing to another."}
+	explainPath = explanation{title: "Path", kind: "graph", text: "The shortest way from one thing to another, with at most eight steps, and the evidence for each. An excluded asset is never on it.",
+		matters: "It shows a client why a small problem matters: how somebody would get there", next: "Press e to check the evidence of each step."}
 	explainScope = explanation{title: "Scope", kind: "case", text: "The scope is what you may test. An exclusion beats everything else, and every change is kept as a new version.",
 		matters: "Testing outside your permission can be illegal", next: "Press n to add a target, or start it with ! to exclude one."}
 	explainJobs = explanation{title: "Jobs", kind: "case", text: "A job is one command that Rogue runs for you. Up to three run at once and the others wait.",
@@ -157,5 +167,6 @@ var (
 
 func (*findings) explain(*Model) explanation    { return explainFindings }
 func (*evidence) explain(*Model) explanation    { return explainEvidence }
+func (*timeline) explain(*Model) explanation    { return explainTimeline }
 func (*scopeEditor) explain(*Model) explanation { return explainScope }
 func (*jobs) explain(*Model) explanation        { return explainJobs }

@@ -122,6 +122,11 @@ func (r *run) tools() []tool {
 		}
 	case makesPlan:
 		return append(readTools(r.a.o.Skills != nil), planTools()...)
+	case drafts:
+		if r.mode == action.Autonomous { // it writes nothing that its brief does not name
+			return nil
+		}
+		return []tool{reportTool()}
 	case works:
 		return slices.Concat(readTools(r.a.o.Skills != nil), []tool{findingTool()}, actTools(), workTools())
 	}

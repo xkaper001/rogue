@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Direct
+────────────────────────────────────────────────────────────
+  Timeline   Everything   Changes   Notes         2 events
+────────────────────────────────────────────────────────────
+ ╭────────────────────────────────────────────────────────╮
+ │  Compare E-003 with which earlier scan?                │
+ │                                                        │
+ │   › E-002 Imported scan of 10.0.0.5                    │
+ │     today, 09:24                                       │
+ │     E-001 Imported scan of 10.0.0.5                    │
+ │     yesterday, 07:24                                   │
+ │                                                        │
+ │  enter choose   ↑↓ move                     esc close  │
+ ╰────────────────────────────────────────────────────────╯
+
+
+
+
+  ✓ Saved as E-004.
+  ↑↓ move   enter open    ^K search   ? explain   esc back

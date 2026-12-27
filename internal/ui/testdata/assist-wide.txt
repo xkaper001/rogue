@@ -10,12 +10,12 @@
   Case                        │  ────────────────────────────────────────────────────────────────────────────────────  │
    Findings                 0 │  22 OpenSSH                                                                            │
    Evidence                 1 │  First seen    10:24 (E-001)                                                           │
+   Timeline                   │                                                                                        │
+   Graph                      │                                                                                        │
+   Checklist                  │                                                                                        │
+   Report                     │                                                                                        │
    Scope                      │                                                                                        │
    Jobs             1 working │                                                                                        │
-                              │                                                                                        │
-                              │                                                                                        │
-                              │                                                                                        │
-                              │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │

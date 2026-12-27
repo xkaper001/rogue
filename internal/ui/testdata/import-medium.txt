@@ -9,12 +9,12 @@
   Case           ╭────────────────────────────────────────────────────────────────╮
    Findings      │  This looks like an nmap scan. Import it?                      │
    Evidence      │  Nothing is added until you say so.                            │
-   Scope         │  Hosts: 1. Open ports: 2, of which 2 are new.                  │
-   Jobs          │                                                                │
-                 │   No     Import                                                │
-                 │                                                                │
-                 │  y yes   n no   ←→ choose                           esc close  │
-                 ╰────────────────────────────────────────────────────────────────╯
+   Timeline      │  Hosts: 1. Open ports: 2, of which 2 are new.                  │
+   Graph         │                                                                │
+   Checklist     │   No     Import                                                │
+   Report        │                                                                │
+   Scope         │  y yes   n no   ←→ choose                           esc close  │
+   Jobs          ╰────────────────────────────────────────────────────────────────╯
                       │
                       │
                       │

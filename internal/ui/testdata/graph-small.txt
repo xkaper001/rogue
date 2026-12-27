@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Direct
+────────────────────────────────────────────────────────────
+  Graph   Map   Path                        10 of 10 items
+────────────────────────────────────────────────────────────
+
+      app.acme.test                             ● in scope
+     └ 10.0.0.5                                 ● in scope
+  ›     └ 8080/tcp http pinned  Tomcat
+           └ F-001 medium  Tomcat out of date
+        └ 22/tcp ssh  OpenSSH
+        └ 80/tcp http  nginx
+        └ 443/tcp https  nginx
+        └ 3306/tcp mysql  MySQL
+ ──────────────────────────────────────────────────────────
+  8080/tcp http on 10.0.0.5
+  Answers Tomcat   State open   Seen today, 10:24   Eviden…
+  Is offered by 10.0.0.5, has the finding F-001 medium.
+
+────────────────────────────────────────────────────────────
+  ↑↓ move   enter open    ^K search   ? explain   esc back

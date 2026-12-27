@@ -154,5 +154,34 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 148 | The mode changes to Autonomous once the brief is started, not when it is chosen in the menu | Until then nothing may work alone, and closing the questions halfway leaves the workspace as it was |
 | 149 | In Autonomous, the list on the left starts with "Overview": what runs, findings to review and recent activity | The design shows these in the middle, but the middle also has to show a chosen target |
 | 150 | "While you were away" opens when the agent stopped after a minute without a key, or on opening the workspace. The first key only shows that somebody is back | A key that was meant for something else should not close it |
+| 151 | A scan is compared with the last one before it that looked at the same host and the same protocol, by when the ports were seen, not when the file was imported | A UDP scan says nothing about TCP, and an old file imported today is still old |
+| 152 | A scan that finished without seeing a port counts as a scan. One that failed or was cut off without seeing any does not | "Not seen this time" would otherwise be missing where it matters most, or appear where nothing was looked at |
+| 153 | The timeline shows the newest 10,000 entries of the log | Nobody scrolls further, and the whole log stays in the workspace |
+| 154 | The `checklist` table names its target in words, not as an asset, and keeps no open items | A target from the scope may be something nobody has seen yet, and ticking it should not make it look seen. The table had never been used |
+| 155 | "Encryption settings reviewed" and "Security headers reviewed" can only be ticked by a person | Rogue has no action that reviews them, and a finding about something else on the same port would be a false proof |
+| 156 | A name and the addresses it leads to share what was looked at, unless one is excluded | A web app is scanned by its address and opened by its name |
+| 157 | The agent cannot read the checklist yet | It gets the same facts from its other tools, and a tool more costs tokens in every request |
+| 158 | The graph screen also makes the graph in memory, as in row 117. Only pins are saved, in a table of their own, and not in the log | Two copies of the same facts would drift apart. A pin only changes how the graph is drawn |
+| 159 | Details of the chosen item are below the map, not beside it as in the design | Four columns need the whole width, and it works the same in a small window |
+| 160 | In a low window the map draws one line for each item instead of a box | At 100×30 boxes would show four rows |
+| 161 | A workspace has one report, and its versions are numbered from 1 | Nobody asked for more than one, and one is easier to follow |
+| 162 | The findings, scope and dates in a report are read from the case each time, also for an older version, which says what changed since. A version keeps only the words and which findings were in it | A finding that lost its evidence must not stay in a report because an old version had it |
+| 163 | The text of a report knows only paragraphs and lines that begin with `- `. Nothing else has a meaning | Text that came from a target can then never become a link, an image or a heading |
+| 164 | A path is left out of the report as long as a finding on it is not confirmed or something on it must not be touched. A path with a step without evidence cannot be added | The report holds only what the case shows |
+| 165 | The operator's editor runs outside the action engine, with the file in a folder of its own inside `.rogue/`, which is removed afterwards and again when the workspace opens | It is the operator's own program on their own text, and what an editor leaves beside its file must not stay. The operator's own folders are never swept |
+| 166 | Hidden characters are taken out of what an editor or a paste brings, and the operator is told. Text over 64 KB or that is not UTF-8 is refused | Refusing one bad character would throw away good work |
+| 167 | The agent drafts a report in one request with one tool, not in a chat | It then cannot do anything else while it writes, and the draft is never cut off by a plan or a limit on steps |
+| 168 | No draft in Autonomous mode, also not beside a goal with a brief | A brief lists what the agent may do alone, and writing a report is not in it |
+| 169 | The findings that nobody confirmed are not sent for a draft | The AI cannot put into the report what it never saw |
+| 170 | PDFs are written with fpdf from Codeberg, in Noto Sans, and `rogue version --licences` prints both notices | MIT and the Open Font License fit AGPL. The project moved from GitHub, where it is no longer maintained. Without a font of its own a PDF can hold only Western letters |
+| 171 | Exports hide secrets before a format is written, not in the finished file | A format can split or escape a password so that nothing recognises it any more, and Rogue's own hashes stay readable |
+| 172 | An export of the report is always a saved version that a person wrote. The screen offers to save first | It is then always known what was sent, and the agent cannot write to a client |
+| 173 | While hiding is on, evidence that is not text or is over 4 MB stays out, and the manifest says why | Nothing can look for a password in a picture, and searching a very large file takes minutes |
+| 174 | Turning off hiding counts for one export | Nobody then leaves it off by accident |
+| 175 | A credential whose value cannot be read is named in the notes of the export, and does not stop it | It may be on another computer or deleted, and its shape is still looked for |
+| 176 | The files in a zip have fixed names made by Rogue, and evidence always ends in `.txt` | A name or a page from a target can then do nothing on the client's computer |
+| 177 | The screen offers the four formats of the design. The findings and the evidence alone are on the command line, and in the zip | The design wins on layout, and they are mostly for scripts |
+| 178 | Colours in pasted or edited text are taken out whole | What was left of a colour could split a password, so that an export did not recognise it |
+| 179 | The manifest gives the hash of the original also for the report and the findings, as they would be without hiding | The rule is the same for every file. It proves a file only together with the workspace |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

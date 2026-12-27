@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external                                  ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Timeline   Everything   Changes   Notes                                       Everyone  2 events
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                             │
+  Today                                            2 events  │  What changed
+                                                             │  Imported scan of 10.0.0.5, 1 new
+  › 11:24  scan      Imported scan of 10.0.0.5, 1 n… E-003   │  service
+    10:24  scan      Imported scan of 10.0.0.5, 1 c… E-002   │
+                                                             │  Before E-001  yesterday, 07:24
+                                                             │  After E-003   today, 11:24
+                                                             │  ──────────────────────────────────
+                                                             │  New
+                                                             │  +  8080/tcp Tomcat
+                                                             │  ──────────────────────────────────
+                                                             │  Different
+                                                             │  ~  80/tcp Apache
+                                                             │     was nginx
+                                                             │  ──────────────────────────────────
+                                                             │  Not seen this time
+                                                             │  –  3306/tcp MySQL
+                                                             │     This scan may not have looked.
+                                                             │     That doesn’t mean it’s closed.
+                                                             │  ──────────────────────────────────
+                                                             │  The same
+ ╭─────────────────────────────────────────────────────────╮ │  ↓ 1 more, pgdn
+ │ n write a note                                          │ │  ──────────────────────────────────
+ ╰─────────────────────────────────────────────────────────╯ │  enter open scan
+  ✓ Saved as E-004.
+  ↑↓ move   enter open   tab view   n note   / filter   w who     ^K search   ? explain   esc back

@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external                                  ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Report   Write   Preview   Versions                                    Version 1  saved just now
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ Sections                     │  Security test of Acme's public systems
+    Summary                   │  Prepared for Acme, 1 January 2000
+    Scope and method   empty  │
+  › Findings               1  │  Findings
+    What went well     empty  │  Press enter to write something above the table.
+    Evidence list          1  │
+                              │  Finding  What we found      Severity  Status
+ Saved versions               │  F-002    Weak SSH settings  medium    open
+   Version 1            10:24 │
+                              │  Left out, because nobody has confirmed it yet: F-001.
+                              │
+                              │  F-002 Weak SSH settings
+                              │
+                              │  Severity    medium
+                              │  Status      open
+                              │  Where       10.0.0.5:8080
+                              │  Evidence    E-001
+                              │
+                              │  Seen in the scan
+                              │
+                              │  The findings table fills itself in. You write everything else, or
+                              │  ask the agent for a first draft.
+                              │
+                              │
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  tab next pane   enter edit   a ask for a draft                  ^K search   ? explain   esc back

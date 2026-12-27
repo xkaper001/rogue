@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Direct
+────────────────────────────────────────────────────────────
+  Report   Write   Preview   Versions          Not started
+────────────────────────────────────────────────────────────
+ Sections
+  › Summary                                          empty
+    Scope and method                                 empty
+    Findings                                             0
+    What went well                                   empty
+    Evidence list                                        0
+
+ Saved versions
+   None yet. ^S saves one.
+
+
+
+
+
+────────────────────────────────────────────────────────────
+  tab next pane           ^K search   ? explain   esc back

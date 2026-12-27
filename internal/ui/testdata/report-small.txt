@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Direct
+────────────────────────────────────────────────────────────
+  Report   Write   Preview   Versions            Version 1
+────────────────────────────────────────────────────────────
+ Sections
+    Summary
+    Scope and method                                 empty
+  › Findings                                             1
+    What went well                                   empty
+    Evidence list                                        1
+
+ Saved versions
+   Version 1                                          10:24
+
+
+
+
+
+────────────────────────────────────────────────────────────
+  tab next pane           ^K search   ? explain   esc back

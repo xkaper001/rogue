@@ -9,12 +9,12 @@
   Case                        │   ╭──────────────────────────────────────────────────────────────────────────────────────────╮
    Findings                 0 │   │  Run on 10.0.0.0/24                                                                      │
    Evidence                 0 │   │                                                                                          │
-   Scope                      │   │   › Find live hosts                                                             active   │
-   Jobs                       │   │     Finds which addresses answer                                                         │
-                              │   │     Service scan                                                                active   │
-                              │   │     Write my own command                                                                 │
-                              │   │  ──────────────────────────────────────────────────────────────────────────────────────  │
-                              │   │  nmap -n --privileged --max-rate 300 -sn -oX - 10.0.0.0/24                               │
+   Timeline                   │   │   › Find live hosts                                                             active   │
+   Graph                      │   │     Finds which addresses answer                                                         │
+   Checklist                  │   │     Service scan                                                                active   │
+   Report                     │   │     Write my own command                                                                 │
+   Scope                      │   │  ──────────────────────────────────────────────────────────────────────────────────────  │
+   Jobs                       │   │  nmap -n --privileged --max-rate 300 -sn -oX - 10.0.0.0/24                               │
                               │   │                                                                                          │
                               │   │  Blocked: 10.0.0.0-10.0.0.255 includes 10.0.0.10, and 10.0.0.10 is excluded. Nothing     │
                               │   │  was sent.                                                                               │

@@ -10,12 +10,12 @@
   Case           │  Let the agent work alone now?                                 │
    Findings      │  It works only while Rogue is open, and this computer is       │
    Evidence      │  awake and connected. To stop every tool at once, even         │
-   Scope         │  without this window, run: rogue runner stop --all             │
-   Jobs          │                                                                │
-                 │   Not yet     Start                                            │s been sent yet.
-                 │                                                                │
-                 │  y yes   n no   ←→ choose                           esc close  │sks nothing.
-                 ╰────────────────────────────────────────────────────────────────╯
+   Timeline      │  without this window, run: rogue runner stop --all             │
+   Graph         │                                                                │
+   Checklist     │   Not yet     Start                                            │s been sent yet.
+   Report        │                                                                │
+   Scope         │  y yes   n no   ←→ choose                           esc close  │sks nothing.
+   Jobs          ╰────────────────────────────────────────────────────────────────╯
                       │                          │
                       │                          │
                       │                          │

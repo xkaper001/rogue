@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external                                  ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Report   Write   Preview   Versions                                                  Not started
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ Sections                     │  Security test: acme-external
+  › Summary            empty  │  1 January 2000
+    Scope and method   empty  │
+    Findings               0  │  Summary
+    What went well     empty  │  In two or three sentences: what was tested, and how bad is it?
+    Evidence list          0  │  Someone without technical knowledge reads this first. Press enter
+                              │  to write.
+ Saved versions               │
+   None yet. ^S saves one.    │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  tab next pane   enter edit   a ask for a draft                  ^K search   ? explain   esc back

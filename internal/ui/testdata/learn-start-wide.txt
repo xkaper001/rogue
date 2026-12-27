@@ -7,12 +7,12 @@
   Case                        │  A service scan shows what’s running here. Press r to run one.                         │ target, one question at a time. You
    Findings                 0 │                                                                                        │ start every step yourself.
    Evidence                 0 │                                                                                        │
-   Scope                      │                                                                                        │ l choose a lesson
-   Jobs                       │                                                                                        │ a ask about anything
-                              │                                                                                        │
-                              │                                                                                        │
-                              │                                                                                        │
-                              │                                                                                        │
+   Timeline                   │                                                                                        │ l choose a lesson
+   Graph                      │                                                                                        │ a ask about anything
+   Checklist                  │                                                                                        │
+   Report                     │                                                                                        │
+   Scope                      │                                                                                        │
+   Jobs                       │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │

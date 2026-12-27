@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Direct
+────────────────────────────────────────────────────────────
+  Report   Write   Preview   Versions                Draft
+────────────────────────────────────────────────────────────
+  Security test: acme-external
+  1 January 2000
+
+  Summary
+  ╭──────────────────────────────────────────────────────╮
+  │ We tested one system. No serious problems: h, l, p   │
+  │ and v.                                               │
+  │ Pasted red text                                      │
+  │                                                      │
+  │                                                      │
+  ╰──────────────────────────────────────────────────────╯
+  Kept as you type. An empty line starts a new paragraph.
+
+
+────────────────────────────────────────────────────────────
+  ^S save version                     ^K search   esc done

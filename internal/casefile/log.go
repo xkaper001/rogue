@@ -61,3 +61,8 @@ func (c *Case) VerifyLog(ctx context.Context) (head string, err error) {
 	}
 	return head, rows.Err()
 }
+
+// Exported writes down what left the workspace.
+func (c *Case) Exported(ctx context.Context, who string, details map[string]any) error {
+	return c.Tx(ctx, func(tx *Tx) error { return tx.Log(who, "exported", details) })
+}

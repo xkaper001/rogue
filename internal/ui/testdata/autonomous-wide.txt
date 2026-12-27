@@ -11,12 +11,12 @@
  › Overview                   │  ────────────────────────────────────────────────────────────────────────────────────  │ ◐ Scan the host
    Findings                 0 │  Recent activity                                                                       │ ○ Try the logins
    Evidence                 1 │  10:24  Skipped hydra -l root -P words.txt ssh://10.0.0.5: the brief does not allow …  │
-   Scope                      │                                                                                        │ ◐ Run action…
-   Jobs             1 working │                                                                                        │
-                              │                                                                                        │ Skipped for you to decide
-                              │                                                                                        │  › hydra -l root -P words.txt ssh:/…
-                              │                                                                                        │    The brief does not allow password
-                              │                                                                                        │    guessing
+   Timeline                   │                                                                                        │ ◐ Run action…
+   Graph                      │                                                                                        │
+   Checklist                  │                                                                                        │ Skipped for you to decide
+   Report                     │                                                                                        │  › hydra -l root -P words.txt ssh:/…
+   Scope                      │                                                                                        │    The brief does not allow password
+   Jobs             1 working │                                                                                        │    guessing
                               │                                                                                        │
                               │                                                                                        │ Anything outside the brief is skipped,
                               │                                                                                        │ never tried.

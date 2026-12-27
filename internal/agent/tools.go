@@ -32,6 +32,7 @@ type toolbox struct {
 	// deleting it can also clear the copy in the chat.
 	quoted []int64
 	action int64 // that the current call led to
+	draft  int64 // the version of the report that it wrote
 
 	planner
 	mode action.Mode

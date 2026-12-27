@@ -273,7 +273,7 @@ func TestNothingRefusedEverRuns(t *testing.T) {
 
 func TestNeedsPermissionToRunWithoutTheGateway(t *testing.T) {
 	w := newWorld(t)
-	if err := w.c.SetSetting(ctx, "operator", unprotectedSetting, ""); err != nil {
+	if err := w.c.SetSetting(ctx, "operator", UnprotectedSetting, ""); err != nil {
 		t.Fatal(err)
 	}
 	if p := w.propose(t, command("nmap 10.0.0.5"), action.Refuse); !strings.Contains(p.Reason, "gateway") {

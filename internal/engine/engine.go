@@ -31,9 +31,9 @@ const (
 // TargetRate is the same for each target.
 const TargetRate = 50
 
-// unprotectedSetting is saved once the operator agrees to run tools without the
+// UnprotectedSetting is saved once the operator agrees to run tools without the
 // gateway, where it cannot run.
-const unprotectedSetting = "run_without_gateway"
+const UnprotectedSetting = "run_without_gateway"
 
 // Runner starts tools. See package runner.
 type Runner interface {
@@ -394,13 +394,13 @@ func (o Options) Lookup(ctx context.Context, name string) (scope.Lookup, error) 
 // Unprotected reports whether the operator allowed running tools without the
 // gateway in this workspace.
 func (e *Engine) Unprotected(ctx context.Context) (bool, error) {
-	v, err := e.c.Setting(ctx, unprotectedSetting)
+	v, err := e.c.Setting(ctx, UnprotectedSetting)
 	return v == "yes", err
 }
 
 // AllowUnprotected saves that the operator allowed it.
 func (e *Engine) AllowUnprotected(ctx context.Context) error {
-	return e.c.SetSetting(ctx, string(operator), unprotectedSetting, "yes")
+	return e.c.SetSetting(ctx, string(operator), UnprotectedSetting, "yes")
 }
 
 // SaveScope adds a scope revision and gives it to the gateway. Then it stops

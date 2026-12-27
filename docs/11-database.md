@@ -67,9 +67,10 @@ The monthly spending limit covers every workspace, so its total is kept in `~/.r
 | `finding_revisions` | finding, what changed, who, when |
 | `finding_draft` | the answers of the one finding that is not finished |
 | `reports` | `R-` number, title |
-| `report_revisions` | report, text, saved at |
+| `report_revisions` | report, text as JSON (title, who it is for, one text for each section, paths), saved at, who (operator or agent) |
 | `report_findings` | report revision, finding, finding revision |
-| `checklist` | asset, item, state (open, done, skipped), reason, evidence |
+| `report_draft` | what the operator is writing, as JSON, saved at. One row, gone once it is saved as a version |
+| `checklist` | target, item, state (done, skipped), reason, who, when. Only what a person decided: what the case proves is worked out each time |
 
 ### Agent, graph and log
 
@@ -80,13 +81,14 @@ The monthly spending limit covers every workspace, so its total is kept in `~/.r
 | `chat_turns` | chat, job, role, text, time, and for a summary the last turn it covers |
 | `tool_calls` | chat turn, tool, input, result, state, action |
 | `tool_call_evidence` | tool call, evidence it quoted, so that deleting evidence can also clear the copy |
-| `aliases` | kind (`HOST` or `DOMAIN`), number, the real name. Used in [what the AI sees](05-agent-and-decisions.md#the-agent) |
+| `aliases` | kind (`HOST` or `DOMAIN`), number, the real name. Used in [what the AI sees](05-agent-and-decisions.md#the-agent) and in [exports](04-actions-and-data.md#reports-and-exports) |
 | `graph_nodes` | type, label, the record it came from |
 | `graph_links` | from, to, label, confidence, evidence |
+| `graph_pins` | type and label of what a person pinned |
 | `log` | time, actor, event, details, hash of the entry before, own hash |
 
 - The log can be added to, never changed. Someone with the file could still edit it, so each entry includes the hash of the one before, and every report and export prints the latest hash. A change made after a report was issued can then be detected. A change made before it cannot.
-- The graph can always be rebuilt from the other tables. Until the graph screen exists, Rogue builds it in memory each time and leaves its two tables empty. A credential node never holds the secret itself.
+- The graph can always be rebuilt from the other tables. Rogue builds it in memory each time and leaves `graph_nodes` and `graph_links` empty. Only what a person pinned is saved. A credential node never holds the secret itself.
 
 ### Search
 

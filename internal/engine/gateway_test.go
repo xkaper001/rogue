@@ -25,7 +25,7 @@ func guarded(t *testing.T, scopeText ...string) *world {
 	w := newWorld(t, scopeText...)
 	w.opts.NoGateway = false
 	w.setGateway("")
-	if err := w.c.SetSetting(ctx, "operator", unprotectedSetting, ""); err != nil {
+	if err := w.c.SetSetting(ctx, "operator", UnprotectedSetting, ""); err != nil {
 		t.Fatal(err)
 	}
 	return w

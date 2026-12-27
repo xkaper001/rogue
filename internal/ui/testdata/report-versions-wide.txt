@@ -1,0 +1,45 @@
+  💀 ROGUE  acme-external                                                                                              ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Report   Write   Preview   Versions                                                                                                Version 1  saved just now
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                               │
+  › Version 1  by you                                   10:24  │  Version 1  today, 10:24
+                                                               │  Findings since then: F-002 new.
+                                                               │  ────────────────────────────────────────────────────────────────────────────────────────────
+                                                               │  Security test of Acme's public systems
+                                                               │
+                                                               │  Prepared for Acme, 1 January 2000
+                                                               │
+                                                               │  Summary
+                                                               │  ────────────────────────────────────────────────────────────────────────────────────────────
+                                                               │
+                                                               │  We tested one system. No serious problems: h, l, p and v.
+                                                               │  Pasted red text
+                                                               │
+                                                               │  Scope and method
+                                                               │  ────────────────────────────────────────────────────────────────────────────────────────────
+                                                               │
+                                                               │  Permission  The owner of the lab, who did the test
+                                                               │  Tested      1 January 2000
+                                                               │  Allowed     any time
+                                                               │
+                                                               │  Scope          What it covers
+                                                               │  10.0.0.0/24    256 addresses
+                                                               │  app.acme.test  website only
+                                                               │  10.0.0.10      must not be touched
+                                                               │
+                                                               │  Findings
+                                                               │  ────────────────────────────────────────────────────────────────────────────────────────────
+                                                               │
+                                                               │  Finding  What we found      Severity  Status
+                                                               │  F-002    Weak SSH settings  medium    open
+                                                               │
+                                                               │  Left out, because nobody has confirmed it yet: F-001.
+                                                               │
+                                                               │  F-002 Weak SSH settings
+                                                               │
+                                                               │  Severity    medium
+                                                               │  Status      open
+                                                               │  Where       10.0.0.5:8080
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ↑↓ move   u go on from this one   pgdn scroll   v write                                                                     ^K search   ? explain   esc back

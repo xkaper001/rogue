@@ -10,12 +10,12 @@
   Case                │  ────────────────────────│ Plan
    Findings         0 │  22 OpenSSH              │  › 1 Scan the host
    Evidence         1 │  First seen    10:24 (E-0│      see what runs
-   Scope              │                          │    2 Try the logins
+   Timeline           │                          │    2 Try the logins
+   Graph              │                          │
+   Checklist          │                          │ Does this look right? Nothing has been sent yet.
+   Report             │                          │ ^S approve plan
+   Scope              │                          │ After that it works alone, and asks nothing.
    Jobs               │                          │
-                      │                          │ Does this look right? Nothing has been sent yet.
-                      │                          │ ^S approve plan
-                      │                          │ After that it works alone, and asks nothing.
-                      │                          │
                       │                          │
                       │                          │
                       │                          │

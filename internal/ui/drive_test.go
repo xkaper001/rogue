@@ -160,6 +160,16 @@ func (d *driver) sees(want ...string) {
 	d.t.Helper()
 	got := d.text()
 	flat := strings.Join(strings.Fields(strings.NewReplacer("│", " ", "\n", " ").Replace(got)), " ")
+	// A sentence may go on below in its own pane, with other panes beside it.
+	panes := map[int][]string{}
+	for _, line := range strings.Split(got, "\n") {
+		for i, part := range strings.Split(line, "│") {
+			panes[i] = append(panes[i], strings.Fields(part)...)
+		}
+	}
+	for _, words := range panes {
+		flat += "\n" + strings.Join(words, " ")
+	}
 	for _, w := range want {
 		if !strings.Contains(got, w) && !strings.Contains(flat, w) {
 			d.t.Fatalf("%q is not on the screen:\n%s", w, got)

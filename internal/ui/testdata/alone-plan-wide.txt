@@ -10,12 +10,12 @@
   Case                        │  ────────────────────────────────────────────────────────────────────────────────────  │ Plan
    Findings                 0 │  22 OpenSSH                                                                            │  › 1 Scan the host
    Evidence                 1 │  First seen    10:24 (E-001)                                                           │      see what runs
-   Scope                      │                                                                                        │    2 Try the logins
-   Jobs                       │                                                                                        │
-                              │                                                                                        │ Does this look right? Nothing has been
-                              │                                                                                        │ sent yet.
-                              │                                                                                        │ ^S approve plan
-                              │                                                                                        │ After that it works alone, and asks
+   Timeline                   │                                                                                        │    2 Try the logins
+   Graph                      │                                                                                        │
+   Checklist                  │                                                                                        │ Does this look right? Nothing has been
+   Report                     │                                                                                        │ sent yet.
+   Scope                      │                                                                                        │ ^S approve plan
+   Jobs                       │                                                                                        │ After that it works alone, and asks
                               │                                                                                        │ nothing.
                               │                                                                                        │
                               │                                                                                        │

@@ -10,12 +10,12 @@
   Case                        │  ────────────────────────────────────────────────────────────────────────────────────  │ Plan
    Findings                 0 │  22 OpenSSH                                                                            │  › 1 Scan the host
    Evidence                 1 │  First seen    10:24 (E-001)                                                           │      see what runs
-   Scope                      │                                                                                        │    2 Try the logins
-   Jobs                       │                                                                                        │
-                              │                ╭────────────────────────────────────────────────────────────────╮      │ Does this look right? Nothing has been
-                              │                │  Let the agent work alone now?                                 │      │ sent yet.
-                              │                │  It works only while Rogue is open, and this computer is       │      │ ^S approve plan
-                              │                │  awake and connected. To stop every tool at once, even         │      │ After that it works alone, and asks
+   Timeline                   │                                                                                        │    2 Try the logins
+   Graph                      │                                                                                        │
+   Checklist                  │                ╭────────────────────────────────────────────────────────────────╮      │ Does this look right? Nothing has been
+   Report                     │                │  Let the agent work alone now?                                 │      │ sent yet.
+   Scope                      │                │  It works only while Rogue is open, and this computer is       │      │ ^S approve plan
+   Jobs                       │                │  awake and connected. To stop every tool at once, even         │      │ After that it works alone, and asks
                               │                │  without this window, run: rogue runner stop --all             │      │ nothing.
                               │                │                                                                │      │
                               │                │   Not yet     Start                                            │      │

@@ -408,6 +408,14 @@ func (w *work) summary(m *Model, width int) []string {
 			out = append(out, l.dim.Render("Scan results appear here. Press i to import one."))
 		}
 		return append(out, "", l.dim.Render("Enter opens it."))
+	case navTimeline:
+		return append([]string{l.bold.Render("Timeline"), ""}, append(wrap("What happened in this workspace, day by day, and what each scan saw differently.", width, l.plain), "", l.dim.Render("Enter opens it."))...)
+	case navGraph:
+		return append([]string{l.bold.Render("Graph"), ""}, append(wrap("How the names, machines, services and findings here are connected.", width, l.plain), "", l.dim.Render("Enter opens it."))...)
+	case navChecklist:
+		return append([]string{l.bold.Render("Checklist"), ""}, append(wrap("What to check on each target, and what your case already proves.", width, l.plain), "", l.dim.Render("Enter opens it."))...)
+	case navReport:
+		return append([]string{l.bold.Render("Report"), ""}, append(wrap("What the client gets: your words, and the findings that you confirmed.", width, l.plain), "", l.dim.Render("Enter opens it."))...)
 	case navScope:
 		return []string{l.bold.Render("Scope"), "", line("Version", itoa(int(s.Scope.Version))), line("Permission", s.Scope.Permission), line("When", s.Scope.When),
 			line("Goal", s.Goal), line("To review", plural(len(s.Scope.Pending), "address", "addresses")), "", l.dim.Render("Enter opens the editor.")}

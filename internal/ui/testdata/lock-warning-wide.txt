@@ -9,12 +9,12 @@
   Case                        │
    Findings                 0 │
    Evidence                 0 │
-   Scope                      │
-   Jobs                       │   ╭──────────────────────────────────────────────────────────────────────────────────────────╮
-                              │   │  Run a command                                                                           │
-                              │   │            ╭────────────────────────────────────────────────────────────────╮            │
-                              │   │  ╭─────────│  This may lock accounts. Does the client allow it?             │─────────╮  │
-                              │   │  │ hydra -l│  Too many wrong passwords can lock people out of their         │         │  │
+   Timeline                   │
+   Graph                      │   ╭──────────────────────────────────────────────────────────────────────────────────────────╮
+   Checklist                  │   │  Run a command                                                                           │
+   Report                     │   │            ╭────────────────────────────────────────────────────────────────╮            │
+   Scope                      │   │  ╭─────────│  This may lock accounts. Does the client allow it?             │─────────╮  │
+   Jobs                       │   │  │ hydra -l│  Too many wrong passwords can lock people out of their         │         │  │
                               │   │  ╰─────────│  accounts.                                                     │─────────╯  │
                               │   │  ──────────│                                                                │──────────  │
                               │   │  hydra -l a│   No     Yes, the client allows it                             │            │

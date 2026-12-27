@@ -13,8 +13,8 @@
  │                                                        │
  │  y yes   n no   ←→ choose                   esc close  │
  ╰────────────────────────────────────────────────────────╯
-
-
+   Scope
+   Jobs                                           1 working
 
   ! Connected to kali-cloud again
   x stop   enter open   r run        ^K search   ? explain

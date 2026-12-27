@@ -9,12 +9,12 @@
   Case                        │
    Findings                 0 │
    Evidence                 0 │
-   Scope                      │   ╭──────────────────────────────────────────────────────────────────────────────────────────╮
-   Jobs                       │   │  Run on 10.0.0.0/24                                                                      │
-                              │   │                                                                                          │
-                              │   │   › Find live hosts                                                             active   │
-                              │   │     Finds which addresses answer                                                         │
-                              │   │     Service scan                                                                active   │
+   Timeline                   │   ╭──────────────────────────────────────────────────────────────────────────────────────────╮
+   Graph                      │   │  Run on 10.0.0.0/24                                                                      │
+   Checklist                  │   │                                                                                          │
+   Report                     │   │   › Find live hosts                                                             active   │
+   Scope                      │   │     Finds which addresses answer                                                         │
+   Jobs                       │   │     Service scan                                                                active   │
                               │   │     Write my own command                                                                 │
                               │   │  ──────────────────────────────────────────────────────────────────────────────────────  │
                               │   │  nmap -n --privileged --max-rate 300 -sn --exclude 10.0.0.10 -oX - 10.0.0.0/24           │

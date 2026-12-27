@@ -12,12 +12,12 @@
    Overview           │  Enter opens the editor.
    Findings         0 │
    Evidence         2 │
+   Timeline           │
+   Graph              │
+   Checklist          │
+   Report             │
  › Scope              │
    Jobs               │
-                      │
-                      │
-                      │
-                      │
                       │
                       │
                       │

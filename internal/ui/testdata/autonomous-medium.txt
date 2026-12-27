@@ -11,12 +11,12 @@
  › Overview           │  ────────────────────────│ ◐ Scan the host
    Findings         0 │  Recent activity         │ ○ Try the logins
    Evidence         1 │  10:24  Skipped hydra -l │
-   Scope              │                          │ ◐ Run action…
+   Timeline           │                          │ ◐ Run action…
+   Graph              │                          │
+   Checklist          │                          │ Skipped for you to decide
+   Report             │                          │  › hydra -l root -P words.txt ssh://10.0.0.5
+   Scope              │                          │    The brief does not allow password guessing
    Jobs     1 working │                          │
-                      │                          │ Skipped for you to decide
-                      │                          │  › hydra -l root -P words.txt ssh://10.0.0.5
-                      │                          │    The brief does not allow password guessing
-                      │                          │
                       │                          │ Anything outside the brief is skipped, never
                       │                          │ tried.
                       │                          │

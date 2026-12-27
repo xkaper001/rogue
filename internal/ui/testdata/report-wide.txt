@@ -1,0 +1,45 @@
+  💀 ROGUE  acme-external                                                                                              ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Report   Write   Preview   Versions                                                                                                Version 1  saved just now
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Sections                       │  Security test of Acme's public systems                                          │  Before you send it
+    Summary                     │  Prepared for Acme, 1 January 2000                                               │  ✓ Every finding has evidence
+    Scope and method     empty  │                                                                                  │  ✓ Scope and dates are included
+  › Findings                 1  │  Findings                                                                        │  ! 1 item is left out
+    What went well       empty  │  Press enter to write something above the table.                                 │    F-001 still needs review
+    Evidence list            1  │                                                                                  │  ! 2 sections are empty
+                                │  Finding  What we found      Severity  Status                                    │    Scope and method and What went well
+ Saved versions                 │  F-002    Weak SSH settings  medium    open                                      │  ! Findings changed since version 1
+   Version 1              10:24 │                                                                                  │    F-002 new
+                                │  Left out, because nobody has confirmed it yet: F-001.                           │
+                                │                                                                                  │  Export as
+                                │  F-002 Weak SSH settings                                                         │     (•) PDF
+                                │                                                                                  │     ( ) Web page
+                                │  Severity    medium                                                              │     ( ) Markdown
+                                │  Status      open                                                                │     ( ) Everything, as a zip
+                                │  Where       10.0.0.5:8080                                                       │
+                                │  Evidence    E-001                                                               │  Privacy
+                                │                                                                                  │     [x] Hide passwords and keys
+                                │  Seen in the scan                                                                │     [ ] Replace names with aliases
+                                │                                                                                  │
+                                │  The findings table fills itself in. You write everything else, or ask the       │   ^E  Export
+                                │  agent for a first draft.                                                        │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  tab next pane   enter edit   a ask for a draft   ^S save version   ^E export   p preview   v versions   ^O open in editor   ^K search   ? explain   esc back
