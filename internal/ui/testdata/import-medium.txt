@@ -12,9 +12,9 @@
    Timeline      │  Hosts: 1. Open ports: 2, of which 2 are new.                  │
    Graph         │                                                                │
    Checklist     │   No     Import                                                │
-   Scope         │                                                                │
-   Jobs          │  y yes   n no   ←→ choose                           esc close  │
-                 ╰────────────────────────────────────────────────────────────────╯
+   Report        │                                                                │
+   Scope         │  y yes   n no   ←→ choose                           esc close  │
+   Jobs          ╰────────────────────────────────────────────────────────────────╯
                       │
                       │
                       │

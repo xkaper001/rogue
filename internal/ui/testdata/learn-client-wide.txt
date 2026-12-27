@@ -10,9 +10,9 @@
    Timeline                   │                                                                                        │ own lab or a training platform.
    Graph                      │                                                                                        │
    Checklist                  │                                                                                        │ You can still ask about everything you
-   Scope                      │                                                                                        │ see. Press a.
+   Report                     │                                                                                        │ see. Press a.
+   Scope                      │                                                                                        │
    Jobs                       │                                                                                        │
-                              │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │

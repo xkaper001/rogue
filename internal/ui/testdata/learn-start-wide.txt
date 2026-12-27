@@ -10,9 +10,9 @@
    Timeline                   │                                                                                        │ l choose a lesson
    Graph                      │                                                                                        │ a ask about anything
    Checklist                  │                                                                                        │
+   Report                     │                                                                                        │
    Scope                      │                                                                                        │
    Jobs                       │                                                                                        │
-                              │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │

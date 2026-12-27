@@ -13,9 +13,9 @@
    Timeline           │                          │    2 Try the logins
    Graph              │                          │
    Checklist          │                          │ Does this look right? Nothing has been sent yet.
-   Scope              │                          │ ^S approve plan
-   Jobs               │                          │ After that it works alone, and asks nothing.
-                      │                          │
+   Report             │                          │ ^S approve plan
+   Scope              │                          │ After that it works alone, and asks nothing.
+   Jobs               │                          │
                       │                          │
                       │                          │
                       │                          │

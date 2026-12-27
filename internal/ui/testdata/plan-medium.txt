@@ -13,9 +13,9 @@
    Timeline           │                          │ AI budget     up to 1,000,000 tokens
    Graph              │                          │
    Checklist          │                          │ Does this look right? Nothing has been sent yet.
-   Scope              │                          │ ^S approve plan
-   Jobs               │                          │ You’ll still be asked before each step that
-                      │                          │ reaches a target.
+   Report             │                          │ ^S approve plan
+   Scope              │                          │ You’ll still be asked before each step that
+   Jobs               │                          │ reaches a target.
                       │                          │
                       │                          │
                       │                          │

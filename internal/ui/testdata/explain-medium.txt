@@ -13,9 +13,9 @@
    Timeline   │  Why it matters                                                      │────────────
    Graph      │  Admin pages sometimes sit here by mistake                           │nes 1–3 of 3
    Checklist  │                                                                      │
-   Scope      │  Next step                                                           │
-   Jobs       │  Run a web fingerprint, then look for pages that aren’t linked.      │
-              │                                                                      │
+   Report     │  Next step                                                           │
+   Scope      │  Run a web fingerprint, then look for pages that aren’t linked.      │
+   Jobs       │                                                                      │
               │  ──────────────────────────────────────────────────────────────────  │
               │  ? all keys                                               esc close  │
               ╰──────────────────────────────────────────────────────────────────────╯

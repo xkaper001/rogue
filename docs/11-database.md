@@ -67,8 +67,9 @@ The monthly spending limit covers every workspace, so its total is kept in `~/.r
 | `finding_revisions` | finding, what changed, who, when |
 | `finding_draft` | the answers of the one finding that is not finished |
 | `reports` | `R-` number, title |
-| `report_revisions` | report, text, saved at |
+| `report_revisions` | report, text as JSON (title, who it is for, one text for each section, paths), saved at, who (operator or agent) |
 | `report_findings` | report revision, finding, finding revision |
+| `report_draft` | what the operator is writing, as JSON, saved at. One row, gone once it is saved as a version |
 | `checklist` | target, item, state (done, skipped), reason, who, when. Only what a person decided: what the case proves is worked out each time |
 
 ### Agent, graph and log

@@ -10,9 +10,9 @@
    Timeline                   │                                                                                        │ anything, though very old or fragile
    Graph                      │   ╭──────────────────────────────────────────────────────────────────────────────────────────╮nes can struggle with scans.
    Checklist                  │   │  Run on 10.0.0.5                                                                         │
-   Scope                      │   │            ╭────────────────────────────────────────────────────────────────╮            │-n --privileged -Pn --max-rate 50
-   Jobs                       │   │   › Service│  Before you use this for the first time: service scan          │   active   │sV --top-ports 1000 -oX -
-                              │   │     Finds c│  What it sends: It knocks on the most common ports, then asks  │            │0.5
+   Report                     │   │            ╭────────────────────────────────────────────────────────────────╮            │-n --privileged -Pn --max-rate 50
+   Scope                      │   │   › Service│  Before you use this for the first time: service scan          │   active   │sV --top-ports 1000 -oX -
+   Jobs                       │   │     Finds c│  What it sends: It knocks on the most common ports, then asks  │            │0.5
                               │   │     Full po│  the open ones what they are.                                  │   active   │
                               │   │     UDP sca│                                                                │   active   │  10.0.0.5
                               │   │     Page ch│  What could go wrong: Old or fragile machines can slow down    │   active   │  Right. Always check that part

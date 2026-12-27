@@ -12,9 +12,9 @@
    Timeline                   │   │   › Find live hosts                                                             active   │
    Graph                      │   │     Finds which addresses answer                                                         │
    Checklist                  │   │     Service scan                                                                active   │
-   Scope                      │   │     Write my own command                                                                 │
-   Jobs                       │   │  ──────────────────────────────────────────────────────────────────────────────────────  │
-                              │   │  nmap -n --privileged --max-rate 300 -sn -oX - 10.0.0.0/24                               │
+   Report                     │   │     Write my own command                                                                 │
+   Scope                      │   │  ──────────────────────────────────────────────────────────────────────────────────────  │
+   Jobs                       │   │  nmap -n --privileged --max-rate 300 -sn -oX - 10.0.0.0/24                               │
                               │   │                                                                                          │
                               │   │  Blocked: 10.0.0.0-10.0.0.255 includes 10.0.0.10, and 10.0.0.10 is excluded. Nothing     │
                               │   │  was sent.                                                                               │

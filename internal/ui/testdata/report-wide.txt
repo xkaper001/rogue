@@ -1,0 +1,45 @@
+  💀 ROGUE  acme-external                                                                                              ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Report   Write   Preview   Versions                                                                                                Version 1  saved just now
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Sections                       │  Security test of Acme's public systems                                          │  Before you send it
+    Summary                     │  Prepared for Acme, 1 January 2000                                               │  ✓ Every finding has evidence
+    Scope and method     empty  │                                                                                  │  ✓ Scope and dates are included
+  › Findings                 1  │  Findings                                                                        │  ! 1 item is left out
+    What went well       empty  │  Press enter to write something above the table.                                 │    F-001 still needs review
+    Evidence list            1  │                                                                                  │  ! 2 sections are empty
+                                │  Finding  What we found      Severity  Status                                    │    Scope and method and What went well
+ Saved versions                 │  F-002    Weak SSH settings  medium    open                                      │  ! Findings changed since version 1
+   Version 1              10:24 │                                                                                  │    F-002 new
+                                │  Left out, because nobody has confirmed it yet: F-001.                           │
+                                │                                                                                  │
+                                │  F-002 Weak SSH settings                                                         │
+                                │                                                                                  │
+                                │  Severity    medium                                                              │
+                                │  Status      open                                                                │
+                                │  Where       10.0.0.5:8080                                                       │
+                                │  Evidence    E-001                                                               │
+                                │                                                                                  │
+                                │  Seen in the scan                                                                │
+                                │                                                                                  │
+                                │  The findings table fills itself in. You write everything else.                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  tab next pane   enter edit   ^S save version   p preview   v versions   ^O open in editor   n name it                       ^K search   ? explain   esc back

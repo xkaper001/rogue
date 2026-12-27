@@ -164,5 +164,11 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 158 | The graph screen also makes the graph in memory, as in row 117. Only pins are saved, in a table of their own, and not in the log | Two copies of the same facts would drift apart. A pin only changes how the graph is drawn |
 | 159 | Details of the chosen item are below the map, not beside it as in the design | Four columns need the whole width, and it works the same in a small window |
 | 160 | In a low window the map draws one line for each item instead of a box | At 100×30 boxes would show four rows |
+| 161 | A workspace has one report, and its versions are numbered from 1 | Nobody asked for more than one, and one is easier to follow |
+| 162 | The findings, scope and dates in a report are read from the case each time, also for an older version, which says what changed since. A version keeps only the words and which findings were in it | A finding that lost its evidence must not stay in a report because an old version had it |
+| 163 | The text of a report knows only paragraphs and lines that begin with `- `. Nothing else has a meaning | Text that came from a target can then never become a link, an image or a heading |
+| 164 | A path is left out of the report as long as a finding on it is not confirmed or something on it must not be touched. A path with a step without evidence cannot be added | The report holds only what the case shows |
+| 165 | The operator's editor runs outside the action engine, with the file in a folder of its own inside the workspace, which is removed afterwards and again when the workspace opens | It is the operator's own program on their own text, and what an editor leaves beside its file must not stay |
+| 166 | Hidden characters are taken out of what an editor or a paste brings, and the operator is told. Text over 64 KB or that is not UTF-8 is refused | Refusing one bad character would throw away good work |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

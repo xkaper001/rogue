@@ -10,9 +10,9 @@
    Timeline                   │                                                                                        │
    Graph                      │                                                                                        │ What should you be sure of before you
    Checklist                  │                                                                                        │ scan it?
-   Scope                      │                                                                                        │  › That I'm allowed to test this
-   Jobs                       │                                                                                        │    machine
-                              │                                                                                        │    That the machine is switched on
+   Report                     │                                                                                        │  › That I'm allowed to test this
+   Scope                      │                                                                                        │    machine
+   Jobs                       │                                                                                        │    That the machine is switched on
                               │                                                                                        │    That nobody will notice
                               │                                                                                        │ enter answer
                               │                                                                                        │

@@ -10,9 +10,9 @@
    T│  ╰────────────────────────────────────────────────────────────────────────────────────╯  │
    G│  ──────────────────────────────────────────────────────────────────────────────────────  │
    C│  nmap -sV 192.0.2.7                                                                      │
-   S│                                                                                          │
-   J│  Blocked: 192.0.2.7 is not in scope. Nothing was sent.                                   │
-    │  Why this matters: you may only test what somebody with the right to decide has          │
+   R│                                                                                          │
+   S│  Blocked: 192.0.2.7 is not in scope. Nothing was sent.                                   │
+   J│  Why this matters: you may only test what somebody with the right to decide has          │
     │  allowed, and never what is excluded. Testing anything else can be a crime, even by      │
     │  mistake. Read the address again. If your permission does cover it, change your scope    │
     │  first.                                                                                  │

@@ -13,9 +13,9 @@
    Timeline           │                          │
    Graph              │                          │
    Checklist          │                          │
-   Scope              │                          │
-   Jobs     1 working │                          │ ────────────────────────────────────────────────
-                      │                          │ Approve this step?                        active
+   Report             │                          │
+   Scope              │                          │ ────────────────────────────────────────────────
+   Jobs     1 working │                          │ Approve this step?                        active
                       │                          │ nmap -n --privileged -Pn --max-rate 50 -sS -sV
                       │                          │ --top-ports 1000 -oX - 10.0.0.5
                       │                          │ Reaches     10.0.0.5 in scope

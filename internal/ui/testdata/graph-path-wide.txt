@@ -42,4 +42,4 @@
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ←→ step   enter open   e evidence   f from   t to   tab map                                                                 ^K search   ? explain   esc back
+  ←→ step   enter open   e evidence   + add to the report   f from   t to   tab map                                           ^K search   ? explain   esc back

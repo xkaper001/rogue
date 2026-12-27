@@ -10,9 +10,9 @@
    T│     Full po│  the open ones what they are.                                  │   active   │
    G│     UDP sca│                                                                │   active   │
    C│     Page ch│  What could go wrong: Old or fragile machines can slow down    │   active   │V
-   S│     Write m│  or stop. The owner can see it.                                │            │
-   J│  ──────────│                                                                │──────────  │
-    │  nmap -n --│  How to undo it: It changes nothing on the target. Press x to  │.5          │
+   R│     Write m│  or stop. The owner can see it.                                │            │
+   S│  ──────────│                                                                │──────────  │
+   J│  nmap -n --│  How to undo it: It changes nothing on the target. Press x to  │.5          │
     │            │  stop it while it runs.                                        │            │
     │  Reaches   │                                                                │            │
     │  Runs on   │   Not yet     Run it                                           │            │

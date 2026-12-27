@@ -12,7 +12,7 @@
    Timeline
    Graph
    Checklist
-   Scope
+   Report
   ! There is no connection to kali-cloud. What runs there
     goes on for up to 30 minutes, and Rogue keeps trying
     to reconnect. To stop it from another computer: ssh

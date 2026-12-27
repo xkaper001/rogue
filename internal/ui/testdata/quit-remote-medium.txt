@@ -12,9 +12,9 @@
    Timeline      │  later to collect what was found. To stop everything from      │
    Graph         │  another computer: ssh kali@kali-cloud /opt/rogue/rogue        │
    Checklist     │  runner stop --all                                             │
-   Scope         │                                                                │
-   Jobs     1 wor│   Stay here     Quit                                           │
-                 │                                                                │
+   Report        │                                                                │
+   Scope         │   Stay here     Quit                                           │
+   Jobs     1 wor│                                                                │
                  │  y yes   n no   ←→ choose                           esc close  │
                  ╰────────────────────────────────────────────────────────────────╯
                       │

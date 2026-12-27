@@ -13,9 +13,9 @@
    Timeline                   │                                                                                        │    2 Try the logins
    Graph                      │                                                                                        │
    Checklist                  │                ╭────────────────────────────────────────────────────────────────╮      │ Does this look right? Nothing has been
-   Scope                      │                │  Let the agent work alone now?                                 │      │ sent yet.
-   Jobs                       │                │  It works only while Rogue is open, and this computer is       │      │ ^S approve plan
-                              │                │  awake and connected. To stop every tool at once, even         │      │ After that it works alone, and asks
+   Report                     │                │  Let the agent work alone now?                                 │      │ sent yet.
+   Scope                      │                │  It works only while Rogue is open, and this computer is       │      │ ^S approve plan
+   Jobs                       │                │  awake and connected. To stop every tool at once, even         │      │ After that it works alone, and asks
                               │                │  without this window, run: rogue runner stop --all             │      │ nothing.
                               │                │                                                                │      │
                               │                │   Not yet     Start                                            │      │

@@ -185,6 +185,7 @@ func (m *Model) commands() (out []hit) {
 		add("Timeline", "screen", (*Model).showTimeline)
 		add("Graph", "screen", (*Model).showGraph)
 		add("Checklist", "screen", (*Model).showChecklist)
+		add("Report", "screen", (*Model).showReport)
 		add("Write a note", "action", (*Model).writeNote)
 		add("Scope", "screen", goTo(func() screen { return &scopeEditor{} }))
 		if v := w.snap.VPN; v == nil {

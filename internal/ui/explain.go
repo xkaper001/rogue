@@ -95,7 +95,7 @@ func (w *work) explain(m *Model) explanation {
 		return (*vpnScreen)(nil).explain(m)
 	}
 	return map[string]explanation{
-		navFindings: explainFindings, navEvidence: explainEvidence, navTimeline: explainTimeline, navGraph: explainGraph, navChecklist: explainChecklist, navScope: explainScope, navJobs: explainJobs,
+		navFindings: explainFindings, navEvidence: explainEvidence, navTimeline: explainTimeline, navGraph: explainGraph, navChecklist: explainChecklist, navReport: explainReport, navScope: explainScope, navJobs: explainJobs,
 	}[w.left]
 }
 
@@ -153,6 +153,8 @@ var (
 		matters: "A client may ask what you did and when. A port that a newer scan does not name was not seen this time, which doesn’t mean it’s closed", next: "Press n to write down what no tool can know, such as what the client told you."}
 	explainChecklist = explanation{title: "Checklist", kind: "case", text: "What a careful tester checks on a target, for the network and for a web app. Rogue ticks what your case proves. You tick or skip the rest and say why.",
 		matters: "It shows what nobody has looked at yet, and later what was left out on purpose", next: "Open it and look at the first line without a tick."}
+	explainReport = explanation{title: "Report", kind: "case", text: "What the client gets. You write the words, and Rogue adds the scope, the dates, the findings that you confirmed, and the list of evidence. Saving makes a new version and never changes an older one.",
+		matters: "It is the only thing most people will ever read of your test", next: "Write the summary last, and in words that someone without technical knowledge understands."}
 	explainGraph = explanation{title: "Graph", kind: "case", text: "How the names, machines, services and findings of this workspace are connected. Rogue makes it from the case each time. Things that say little are drawn as one, and what is excluded is marked.",
 		matters: "A problem on one machine may be reachable from a name you didn’t think of", next: "Press tab to see the way from one thing to another."}
 	explainPath = explanation{title: "Path", kind: "graph", text: "The shortest way from one thing to another, with at most eight steps, and the evidence for each. An excluded asset is never on it.",

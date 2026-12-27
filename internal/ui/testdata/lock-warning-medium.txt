@@ -12,9 +12,9 @@
    T│  ╰─────────│  accounts.                                                     │─────────╯  │
    G│  ──────────│                                                                │──────────  │
    C│  hydra -l a│   No     Yes, the client allows it                             │            │
-   S│            │                                                                │            │
-   J│  Reaches   │  y yes   n no   ←→ choose                           esc close  │            │
-    │  Runs on   ╰────────────────────────────────────────────────────────────────╯            │
+   R│            │                                                                │            │
+   S│  Reaches   │  y yes   n no   ←→ choose                           esc close  │            │
+   J│  Runs on   ╰────────────────────────────────────────────────────────────────╯            │
     │  Time          stopped after 10m 00s                                                     │
     │  ──────────────────────────────────────────────────────────────────────────────────────  │
     │  enter run                                                                    esc close  │

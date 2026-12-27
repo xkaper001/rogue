@@ -11,6 +11,21 @@ import (
 	"github.com/xkaper001/rogue/internal/scope"
 )
 
+// Block is one piece of a report, ready to draw.
+type Block = export.Block
+
+// The kinds of block.
+const (
+	TitleBlock   = export.Title
+	HeadingBlock = export.Heading
+	SmallerBlock = export.Smaller
+	TextBlock    = export.Text
+	ListBlock    = export.List
+	TableBlock   = export.Table
+	FactsBlock   = export.Facts
+	WarningBlock = export.Warning
+)
+
 const longDay = "2 January 2006"
 
 // doc puts together what a person wrote and what Rogue knows.
@@ -29,7 +44,7 @@ func (f reportFacts) doc(t ReportText, clean func(string) string) export.Doc {
 	section := func(n int, text string) {
 		d = append(d, export.Block{Kind: export.Heading, Text: ReportSections[n]})
 		if strings.TrimSpace(text) == "" {
-			if n != 2 { // the table says enough
+			if n != 1 && n != 2 { // what is added says enough
 				d = append(d, export.Block{Kind: export.Text, Text: "Nothing was written here."})
 			}
 			return
@@ -280,4 +295,18 @@ func (r *Report) Filled(n int) int {
 		return r.Evidence
 	}
 	return len(strings.TrimSpace(*ReportSection(&r.Text, n)))
+}
+
+// Added is what Rogue puts below the words of a section.
+func (r *Report) Added(t ReportText, section int) export.Doc {
+	same := func(s string) string { return s }
+	switch section {
+	case 1:
+		return r.facts.scopeBlocks(same)
+	case 2:
+		return r.facts.findingBlocks(t, same)
+	case 4:
+		return r.facts.evidenceBlocks(t, same)[1:]
+	}
+	return nil
 }

@@ -354,9 +354,9 @@ func (m *Model) leave(why string, next func(*Model) tea.Cmd) tea.Cmd {
 		return next(m)
 	}
 	m.busy, m.popups = why, nil
-	ws := m.work.ws
+	ws, keep := m.work.ws, m.work.report.last(m.work.ws)
 	m.work.stop()
-	return task(m, func(context.Context) (struct{}, error) { return struct{}{}, ws.Close() }, func(m *Model, _ struct{}, err error) tea.Cmd {
+	return task(m, func(context.Context) (struct{}, error) { return struct{}{}, errors.Join(keep(), ws.Close()) }, func(m *Model, _ struct{}, err error) tea.Cmd {
 		m.busy, m.work, m.screen = "", nil, &home{}
 		if err != nil {
 			m.Err = err

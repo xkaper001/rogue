@@ -15,9 +15,9 @@
    Timeline                   │                                                                                        │ the brief was approved. Press b to
    Graph                      │                                                                                        │ look at it again.
    Checklist                  │                                                                                        │
- › Scope                      │                                                                                        │ Anything outside the brief is skipped,
-   Jobs                       │                                                                                        │ never tried.
-                              │                                                                                        │
+   Report                     │                                                                                        │ Anything outside the brief is skipped,
+ › Scope                      │                                                                                        │ never tried.
+   Jobs                       │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │

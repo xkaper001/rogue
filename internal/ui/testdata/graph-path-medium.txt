@@ -27,4 +27,4 @@
 
   Every step has saved evidence. F-001 still needs your review before it goes in the report.
 ────────────────────────────────────────────────────────────────────────────────────────────────────
-  ←→ step   enter open   e evidence   f from   t to   tab map     ^K search   ? explain   esc back
+  ←→ step   enter open   e evidence   + add to the report         ^K search   ? explain   esc back

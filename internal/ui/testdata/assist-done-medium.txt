@@ -13,9 +13,9 @@
    Timeline           │  First seen    10:24 (E-0│ Press g for a new goal.
    Graph              │                          │
    Checklist          │  ────────────────────────│
-   Scope              │  E-002 Service scan      │
-   Jobs               │  10.0.0.5                │
-                      │  Port       State        │
+   Report             │  E-002 Service scan      │
+   Scope              │  10.0.0.5                │
+   Jobs               │  Port       State        │
                       │  22/tcp     open         │
                       │  80/tcp     open         │
                       │                          │

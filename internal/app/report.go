@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -115,6 +116,14 @@ func (f reportFacts) version(v casefile.ReportVersion) ReportVersion {
 
 // KeepReport keeps what a person is writing, so that it survives a crash.
 func (w *Workspace) KeepReport(ctx context.Context, t ReportText) error {
+	saved, err := w.e.Case().Reports(ctx)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(saved, func(v casefile.ReportVersion) bool { return v.Who == operator })
+	if i >= 0 && reflect.DeepEqual(saved[i].Text, t) {
+		t = ReportText{} // it is in a version already
+	}
 	return w.e.Case().SaveReportDraft(ctx, t)
 }
 

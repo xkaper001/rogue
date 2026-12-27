@@ -12,9 +12,9 @@
  │  y yes   n no   ←→ choose                   esc close  │
  ╰────────────────────────────────────────────────────────╯
    Checklist
+   Report
    Scope
    Jobs
-
 
 ────────────────────────────────────────────────────────────
   enter open   r run   a ask         ^K search   ? explain

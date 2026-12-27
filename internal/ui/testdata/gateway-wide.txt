@@ -12,9 +12,9 @@
    Timeline                   │
    Graph                      │
    Checklist                  │
-   Scope                      │                ╭────────────────────────────────────────────────────────────────╮
-   Jobs                       │                │  Run tools in this workspace without the gateway?              │
-                              │                │  The gateway that blocks everything outside your scope is not  │
+   Report                     │                ╭────────────────────────────────────────────────────────────────╮
+   Scope                      │                │  Run tools in this workspace without the gateway?              │
+   Jobs                       │                │  The gateway that blocks everything outside your scope is not  │
                               │                │  running: it needs Linux. Without it Rogue only checks         │
                               │                │  commands before they run, and it can misread one.             │
                               │                │                                                                │

@@ -56,7 +56,7 @@ func (g *graphScreen) ends() (out []string) {
 }
 
 func (w *way) keys() []hint {
-	return []hint{{"←→", "step"}, {"enter", "open"}, {"e", "evidence"}, {"f", "from"}, {"t", "to"}, {"tab", "map"}}
+	return []hint{{"←→", "step"}, {"enter", "open"}, {"e", "evidence"}, {"+", "add to the report"}, {"f", "from"}, {"t", "to"}, {"tab", "map"}}
 }
 
 func (w *way) key(m *Model, g *graphScreen, k tea.KeyPressMsg) tea.Cmd {
@@ -82,6 +82,8 @@ func (w *way) key(m *Model, g *graphScreen, k tea.KeyPressMsg) tea.Cmd {
 		w.step = max(0, w.step-1)
 	case "right":
 		w.step = min(len(r.Steps)-1, w.step+1)
+	case "+":
+		return m.addPath(r)
 	case "enter":
 		return m.openItem(r.Items[w.step+1])
 	case "e":

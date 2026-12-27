@@ -14,9 +14,9 @@
    Timeline           │                          │ ◐ Run action…
    Graph              │                          │
    Checklist          │                          │ Skipped for you to decide
-   Scope              │                          │  › hydra -l root -P words.txt ssh://10.0.0.5
-   Jobs     1 working │                          │    The brief does not allow password guessing
-                      │                          │
+   Report             │                          │  › hydra -l root -P words.txt ssh://10.0.0.5
+   Scope              │                          │    The brief does not allow password guessing
+   Jobs     1 working │                          │
                       │                          │ Anything outside the brief is skipped, never
                       │                          │ tried.
                       │                          │

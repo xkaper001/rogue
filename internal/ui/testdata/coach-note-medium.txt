@@ -10,9 +10,9 @@
    Timeline           │  8080 Apache Tomcat      │ You    Fill in a note from the result for me to
    Graph              │  First seen    10:24 (E-0│        edit
    Checklist          │                          │ Coach  Here's a start. Change it into your own
-   Scope              │  ────────────────────────│        words.
-   Jobs               │  E-001 Service scan      │
-                      │  10.0.0.5                │ Write one sentence about what your scan found.
+   Report             │  ────────────────────────│        words.
+   Scope              │  E-001 Service scan      │
+   Jobs               │  10.0.0.5                │ Write one sentence about what your scan found.
                       │  Port       State        │ The scan of 10.0.0.5 found 8080/tcp open. It is
                       │  8080/tcp   open         │ saved as E-001.
                       │                          │ ╭──────────────────────────────────────────────╮

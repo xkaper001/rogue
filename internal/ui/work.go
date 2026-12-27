@@ -40,33 +40,8 @@ type work struct {
 	chatOf    string
 	chats     bool // it is kept up to date
 	coach     coach
-	rests     bool // the agent stopped, and the case is not loaded yet
-}
-
-// The lists under "Case".
-const (
-	navFindings  = "Findings"
-	navEvidence  = "Evidence"
-	navTimeline  = "Timeline"
-	navGraph     = "Graph"
-	navChecklist = "Checklist"
-	navScope     = "Scope"
-	navVPN       = "VPN"
-	navJobs      = "Jobs"
-	navWork      = "Overview" // of what an agent does alone
-)
-
-// navigation leaves out the VPN if there is none. Search can add one.
-func (w *work) navigation() []string {
-	var out []string
-	if w.alone() && w.snap.Away != nil {
-		out = append(out, navWork)
-	}
-	out = append(out, navFindings, navEvidence, navTimeline, navGraph, navChecklist, navScope)
-	if w.snap.VPN != nil {
-		out = append(out, navVPN)
-	}
-	return append(out, navJobs)
+	report    *reportScreen // once it was opened
+	rests     bool          // the agent stopped, and the case is not loaded yet
 }
 
 func newWork(m *Model, ws *app.Workspace, snap *app.Snapshot) *work {
@@ -371,6 +346,8 @@ func (w *work) enter(m *Model, rows []row) tea.Cmd {
 		return m.showGraph()
 	case navChecklist:
 		return m.showChecklist()
+	case navReport:
+		return m.showReport()
 	case navScope:
 		m.screen = &scopeEditor{}
 	case navVPN:

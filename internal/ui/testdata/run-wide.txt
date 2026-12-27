@@ -12,9 +12,9 @@
    Timeline                   │   ╭──────────────────────────────────────────────────────────────────────────────────────────╮
    Graph                      │   │  Run on 10.0.0.0/24                                                                      │
    Checklist                  │   │                                                                                          │
-   Scope                      │   │   › Find live hosts                                                             active   │
-   Jobs                       │   │     Finds which addresses answer                                                         │
-                              │   │     Service scan                                                                active   │
+   Report                     │   │   › Find live hosts                                                             active   │
+   Scope                      │   │     Finds which addresses answer                                                         │
+   Jobs                       │   │     Service scan                                                                active   │
                               │   │     Write my own command                                                                 │
                               │   │  ──────────────────────────────────────────────────────────────────────────────────────  │
                               │   │  nmap -n --privileged --max-rate 300 -sn --exclude 10.0.0.10 -oX - 10.0.0.0/24           │

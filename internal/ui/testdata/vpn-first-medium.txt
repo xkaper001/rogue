@@ -12,10 +12,10 @@
    Timeline    │   › Connect it, then go on                                         │
    Graph       │     Nothing here runs without it                                   │
    Checklist   │     Go on without connecting                                       │
-   Scope       │     What you start waits until the VPN is up                       │
-   VPN  not con│                                                                    │
-   Jobs        │  enter choose   ↑↓ move                                 esc close  │
-               ╰────────────────────────────────────────────────────────────────────╯
+   Report      │     What you start waits until the VPN is up                       │
+   Scope       │                                                                    │
+   VPN  not con│  enter choose   ↑↓ move                                 esc close  │
+   Jobs        ╰────────────────────────────────────────────────────────────────────╯
                       │
                       │
                       │

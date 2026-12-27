@@ -2,7 +2,6 @@
 ────────────────────────────────────────────────────────────
 
   Targets
-   ● 10.0.0.0/24
    ● app.acme.test
    × 10.0.0.10                                     excluded
    × 10.0.0.20                                     excluded
@@ -14,6 +13,7 @@
    Timeline
    Graph
    Checklist
+   Report
  › Scope
   ✓ 10.0.0.20 is excluded. If that machine has other
     addresses, add them too.

@@ -118,7 +118,7 @@ Points that are easy to miss:
 - **Checklist** has one list per target, with the tabs Network and Web app. The items are data in `internal/method`. Rogue works out what the case proves each time and never saves it, so its tick goes away with the evidence. Work that failed, was cut off or was blocked proves nothing. Only what a person ticks or skips is saved, always with a reason. The checklist never starts anything.
 - **Plan** shows the reason under each step, not whether it asks first. A step is only words until the agent works on it, so Rogue cannot know yet.
 - **VPN** appears under "Case" once the workspace has one. Before that, search adds it. There is no ping time, because Rogue does not measure one.
-- **Report** includes only confirmed and fixed findings, and names whatever was left out.
+- **Report** includes only confirmed and fixed findings, and names whatever was left out. Under Write the operator chooses a section, writes in it, or opens it in their own editor. Rogue adds who gave permission, the dates, the scope, the table of findings, the evidence behind them and the latest hash of the log. If the log was changed, the report says so at the top. "Before you send it" lists what is missing. What is typed is kept as a draft within a second and survives a crash. `^S` saves a version, which never changes. Under Versions, `u` goes on from an older one or from what the agent wrote.
 - **Graph** has a Map and a Path view, uses straight lines and fixed columns, groups low-interest items, and offers the same content as a tree. Hosts nobody knows anything about and most ports without a finding are the low-interest items, and `Enter` opens a group. Below 92 columns the map is always the tree.
 - **Path** is the shortest way with at most eight steps. Each step says how Rogue knows and which evidence shows it, or that none is saved. Nothing excluded is ever on a path or at its end.
 
@@ -161,7 +161,7 @@ Settings pages are lists, not forms: each change is saved by itself.
 | `p`, `t`, `b` | in Autonomous: pause or go on, take over, edit the brief. `x` stops everything there |
 | `Ctrl+C` | quit the screens; ask first if work is running, and say what will stop |
 
-In the timeline, `w` changes whose events are listed, `n` writes a note and `v` compares with another earlier scan. In the checklist, `Space` ticks, `s` skips, each a second time takes it back, and `t` changes the target. In the graph, `f` filters, `p` pins, `l` changes between map and tree, and on a path `f` and `t` choose where it starts and ends and `e` opens the evidence.
+In the timeline, `w` changes whose events are listed, `n` writes a note and `v` compares with another earlier scan. In the checklist, `Space` ticks, `s` skips, each a second time takes it back, and `t` changes the target. In the graph, `f` filters, `p` pins, `l` changes between map and tree, and on a path `f` and `t` choose where it starts and ends, `e` opens the evidence and `+` adds the path to the report. In the report, `^S` saves a version, `^O` opens the section in the editor that `VISUAL` or `EDITOR` names, `p` shows the preview, `v` the versions, `n` asks for its title and who it is for, and `x` takes a path out.
 
 A screen may add its own keys, shown along the bottom, and its own meaning wins there. Do not use `h` or `l` for movement, because `l` is used by screens. Never bind `Ctrl+H`, `Ctrl+I` or `Ctrl+M`: terminals send them as Backspace, Tab and Enter. In the coach's text box, use `Ctrl+G` for a hint, `Ctrl+O` for show me and `Ctrl+N` for skip.
 
