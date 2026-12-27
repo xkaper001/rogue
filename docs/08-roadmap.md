@@ -1,6 +1,6 @@
 # Roadmap
 
-The docs are agreed. Build one phase at a time, by the ground rules in [AGENTS.md](../AGENTS.md#ground-rules). **Phases 1 to 9 are finished.**
+The docs are agreed. Build one phase at a time, by the ground rules in [AGENTS.md](../AGENTS.md#ground-rules). **Phases 1 to 9 are finished. Phase 10 is built, and waits for the [Burp test](17-burp-test.md) by hand.**
 
 ## Still to define
 
