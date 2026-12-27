@@ -95,7 +95,7 @@ func (w *work) explain(m *Model) explanation {
 		return (*vpnScreen)(nil).explain(m)
 	}
 	return map[string]explanation{
-		navFindings: explainFindings, navEvidence: explainEvidence, navScope: explainScope, navJobs: explainJobs,
+		navFindings: explainFindings, navEvidence: explainEvidence, navTimeline: explainTimeline, navScope: explainScope, navJobs: explainJobs,
 	}[w.left]
 }
 
@@ -149,6 +149,8 @@ var (
 		matters: "The report holds only what somebody confirmed", next: "Read the evidence, then confirm the finding or discard it."}
 	explainEvidence = explanation{title: "Evidence", kind: "case", text: "Everything a tool printed is saved as it was. Reader is the easy view, and Original is the untouched text.",
 		matters: "A finding without proof is only a guess", next: "Mark a line and press f to write a finding from it."}
+	explainTimeline = explanation{title: "Timeline", kind: "case", text: "Everything that happened here, by day: scans, findings, notes, and every change to the scope or the mode. Changes lists only the scans that saw something else than the one before.",
+		matters: "A client may ask what you did and when. A port that a newer scan does not name was not seen this time, which doesn’t mean it’s closed", next: "Press n to write down what no tool can know, such as what the client told you."}
 	explainScope = explanation{title: "Scope", kind: "case", text: "The scope is what you may test. An exclusion beats everything else, and every change is kept as a new version.",
 		matters: "Testing outside your permission can be illegal", next: "Press n to add a target, or start it with ! to exclude one."}
 	explainJobs = explanation{title: "Jobs", kind: "case", text: "A job is one command that Rogue runs for you. Up to three run at once and the others wait.",
@@ -157,5 +159,6 @@ var (
 
 func (*findings) explain(*Model) explanation    { return explainFindings }
 func (*evidence) explain(*Model) explanation    { return explainEvidence }
+func (*timeline) explain(*Model) explanation    { return explainTimeline }
 func (*scopeEditor) explain(*Model) explanation { return explainScope }
 func (*jobs) explain(*Model) explanation        { return explainJobs }

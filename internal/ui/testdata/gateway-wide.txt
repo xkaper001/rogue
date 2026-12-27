@@ -9,9 +9,9 @@
   Case                        │
    Findings                 0 │
    Evidence                 0 │
+   Timeline                   │
    Scope                      │
    Jobs                       │
-                              │
                               │                ╭────────────────────────────────────────────────────────────────╮
                               │                │  Run tools in this workspace without the gateway?              │
                               │                │  The gateway that blocks everything outside your scope is not  │

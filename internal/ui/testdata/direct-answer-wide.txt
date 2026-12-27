@@ -10,9 +10,9 @@
   Case                        │  ────────────────────────────────────────────────────────────────────────────────────  │ ! There is no E-077 in this case.
    Findings                 0 │  8080 Apache Tomcat                                                                    │
    Evidence                 1 │  First seen    10:24 (E-001)                                                           │ It suggests
-   Scope                      │                                                                                        │ Nothing runs until you start it.
-   Jobs                       │  ────────────────────────────────────────────────────────────────────────────────────  │    Service scan on 10.0.0.5
-                              │  E-001 Imported scan                                                   lines 1–4 of 4  │
+   Timeline                   │                                                                                        │ Nothing runs until you start it.
+   Scope                      │  ────────────────────────────────────────────────────────────────────────────────────  │    Service scan on 10.0.0.5
+   Jobs                       │  E-001 Imported scan                                                   lines 1–4 of 4  │
                               │  10.0.0.5                                                                              │
                               │  Port       State           What runs there                                            │
                               │  22/tcp     open            OpenSSH                                                    │

@@ -10,9 +10,9 @@
   Case    │  Ask about 10.0.0.5:8080                                                     │────────
    Finding│  ╭────────────────────────────────────────────────────────────────────────╮  │
    Evidenc│  │ What should I look at first?                                           │  │
-   Scope  │  ╰────────────────────────────────────────────────────────────────────────╯  │
-   Jobs   │  The AI sees what the case knows, without passwords and excluded systems.    │────────
-          │                                                                              │1–4 of 4
+   Timelin│  ╰────────────────────────────────────────────────────────────────────────╯  │
+   Scope  │  The AI sees what the case knows, without passwords and excluded systems.    │────────
+   Jobs   │                                                                              │1–4 of 4
           │  enter ask                                                        esc close  │
           ╰──────────────────────────────────────────────────────────────────────────────╯
                       │  22/tcp     open            OpenSSH

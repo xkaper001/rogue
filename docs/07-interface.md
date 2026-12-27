@@ -113,7 +113,8 @@ Points that are easy to miss:
 - **Blocked** commands always explain why and offer a safe alternative when there is one.
 - **Findings:** three columns: Needs review, Confirmed and Fixed. Findings written by the agent are labelled, ask "Does the evidence support this?" and say what has not been checked. Accepting one confirms it.
 - **Evidence** has three views: Reader, Original, and What the AI sees. The last is the exact outbound text.
-- **Timeline:** a service missing from a newer scan is "Not seen this time", never "closed".
+- **Timeline** reads the log, evidence and findings when it opens and when the case changes. An action and its evidence are one line, and Rogue's own bookkeeping is left out. The words of a note come from its evidence, so deleting that removes them here too.
+- **What changed** compares a scan with the one before it of the same host. A service missing from the newer scan is "Not seen this time", never "closed". One that the firewall blocked is "Not tested this time". The Changes tab lists only scans that saw something else than the one before.
 - **Plan** shows the reason under each step, not whether it asks first. A step is only words until the agent works on it, so Rogue cannot know yet.
 - **VPN** appears under "Case" once the workspace has one. Before that, search adds it. There is no ping time, because Rogue does not measure one.
 - **Report** includes only confirmed and fixed findings, and names whatever was left out.
@@ -157,6 +158,8 @@ Settings pages are lists, not forms: each change is saved by itself.
 | `?` | explain the selection; press again for all keys |
 | `p`, `t`, `b` | in Autonomous: pause or go on, take over, edit the brief. `x` stops everything there |
 | `Ctrl+C` | quit the screens; ask first if work is running, and say what will stop |
+
+In the timeline, `w` changes whose events are listed, `n` writes a note and `v` compares with another earlier scan.
 
 A screen may add its own keys, shown along the bottom, and its own meaning wins there. Do not use `h` or `l` for movement, because `l` is used by screens. Never bind `Ctrl+H`, `Ctrl+I` or `Ctrl+M`: terminals send them as Backspace, Tab and Enter. In the coach's text box, use `Ctrl+G` for a hint, `Ctrl+O` for show me and `Ctrl+N` for skip.
 

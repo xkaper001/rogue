@@ -9,9 +9,9 @@
   Ca│     Write my own command                                                                 │
    F│  ──────────────────────────────────────────────────────────────────────────────────────  │
    E│  nmap -n --privileged --max-rate 300 -sn -oX - 10.0.0.0/24                               │
-   S│                                                                                          │
-   J│  Blocked: 10.0.0.0-10.0.0.255 includes 10.0.0.10, and 10.0.0.10 is excluded. Nothing     │
-    │  was sent.                                                                               │
+   T│                                                                                          │
+   S│  Blocked: 10.0.0.0-10.0.0.255 includes 10.0.0.10, and 10.0.0.10 is excluded. Nothing     │
+   J│  was sent.                                                                               │
     │                                                                                          │
     │  Run this instead                                                                        │
     │  nmap -n --privileged --max-rate 300 -sn --exclude 10.0.0.10 -oX - 10.0.0.0/24           │

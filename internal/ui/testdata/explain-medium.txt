@@ -10,9 +10,9 @@
   Case        │  A port is a numbered door into a computer. 8080: often a web app,   │
    Findings   │  a test site or an admin page. Here, Apache Tomcat is answering.     │
    Evidence   │                                                                      │
-   Scope      │  Why it matters                                                      │────────────
-   Jobs       │  Admin pages sometimes sit here by mistake                           │nes 1–3 of 3
-              │                                                                      │
+   Timeline   │  Why it matters                                                      │────────────
+   Scope      │  Admin pages sometimes sit here by mistake                           │nes 1–3 of 3
+   Jobs       │                                                                      │
               │  Next step                                                           │
               │  Run a web fingerprint, then look for pages that aren’t linked.      │
               │                                                                      │

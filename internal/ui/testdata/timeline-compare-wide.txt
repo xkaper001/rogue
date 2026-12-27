@@ -1,0 +1,45 @@
+  💀 ROGUE  acme-external                                                                                              ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Timeline   Everything   Changes   Notes                                                                                                   Everyone  2 events
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                                                                               │
+  Today                                                                                              2 events  │  What changed
+                                                                                                               │  Imported scan of 10.0.0.5, 1 new service
+  › 11:24  scan      Imported scan of 10.0.0.5, 1 new service                                  you     E-003   │
+    10:24  scan      Imported scan of 10.0.0.5, 1 changed, 1 not seen this time                you     E-002   │  Before E-002  today, 09:24
+                                                                                                               │  After E-003   today, 11:24
+                                                                                                               │  ────────────────────────────────────────────
+                                                                                                               │  New
+                                                                                                               │  +  8080/tcp Tomcat
+                                                                                                               │  ────────────────────────────────────────────
+                                             ╭────────────────────────────────────────────────────────────────────╮he same
+                                             │  Compare E-003 with which earlier scan?                            │  22/tcp OpenSSH
+                                             │                                                                    │  80/tcp Apache
+                                             │   › E-002 Imported scan of 10.0.0.5                                │  same versions as before
+                                             │     today, 09:24                                                   │
+                                             │     E-001 Imported scan of 10.0.0.5                                │
+                                             │     yesterday, 07:24                                               │
+                                             │                                                                    │
+                                             │  enter choose   ↑↓ move                                 esc close  │
+                                             ╰────────────────────────────────────────────────────────────────────╯
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+ ╭───────────────────────────────────────────────────────────────────────────────────────────────────────────╮ │
+ │ n write a note                                                                                            │ │  ────────────────────────────────────────────
+ ╰───────────────────────────────────────────────────────────────────────────────────────────────────────────╯ │  enter open scan   v compare another
+  ✓ Saved as E-004.
+  ↑↓ move   enter open   tab view   n note   / filter   w who   v compare another                                             ^K search   ? explain   esc back

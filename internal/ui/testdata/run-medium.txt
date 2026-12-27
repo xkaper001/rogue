@@ -9,9 +9,9 @@
   Ca│   › Find live hosts                                                             active   │
    F│     Finds which addresses answer                                                         │
    E│     Service scan                                                                active   │
-   S│     Write my own command                                                                 │
-   J│  ──────────────────────────────────────────────────────────────────────────────────────  │
-    │  nmap -n --privileged --max-rate 300 -sn --exclude 10.0.0.10 -oX - 10.0.0.0/24           │
+   T│     Write my own command                                                                 │
+   S│  ──────────────────────────────────────────────────────────────────────────────────────  │
+   J│  nmap -n --privileged --max-rate 300 -sn --exclude 10.0.0.10 -oX - 10.0.0.0/24           │
     │                                                                                          │
     │  Reaches       10.0.0.0/24 in scope                                                      │
     │  Runs on       this computer, not enforced                                               │

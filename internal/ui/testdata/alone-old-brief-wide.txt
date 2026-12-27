@@ -12,9 +12,9 @@
    Overview                   │  Enter opens the editor.                                                               │ ○ Try the logins
    Findings                 0 │                                                                                        │
    Evidence                 2 │                                                                                        │ Stands still: the scope changed since
- › Scope                      │                                                                                        │ the brief was approved. Press b to
-   Jobs                       │                                                                                        │ look at it again.
-                              │                                                                                        │
+   Timeline                   │                                                                                        │ the brief was approved. Press b to
+ › Scope                      │                                                                                        │ look at it again.
+   Jobs                       │                                                                                        │
                               │                                                                                        │ Anything outside the brief is skipped,
                               │                                                                                        │ never tried.
                               │                                                                                        │

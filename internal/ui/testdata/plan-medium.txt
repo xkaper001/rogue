@@ -10,9 +10,9 @@
   Case                │  ────────────────────────│      pages that aren’t linked
    Findings         0 │  22 OpenSSH              │    3 Summarise what was found
    Evidence         1 │  First seen    10:24 (E-0│
-   Scope              │                          │ AI budget     up to 1,000,000 tokens
-   Jobs               │                          │
-                      │                          │ Does this look right? Nothing has been sent yet.
+   Timeline           │                          │ AI budget     up to 1,000,000 tokens
+   Scope              │                          │
+   Jobs               │                          │ Does this look right? Nothing has been sent yet.
                       │                          │ ^S approve plan
                       │                          │ You’ll still be asked before each step that
                       │                          │ reaches a target.

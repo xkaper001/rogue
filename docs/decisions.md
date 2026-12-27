@@ -154,5 +154,8 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 148 | The mode changes to Autonomous once the brief is started, not when it is chosen in the menu | Until then nothing may work alone, and closing the questions halfway leaves the workspace as it was |
 | 149 | In Autonomous, the list on the left starts with "Overview": what runs, findings to review and recent activity | The design shows these in the middle, but the middle also has to show a chosen target |
 | 150 | "While you were away" opens when the agent stopped after a minute without a key, or on opening the workspace. The first key only shows that somebody is back | A key that was meant for something else should not close it |
+| 151 | A scan is compared with the last one before it that looked at the same host and the same protocol, by when the ports were seen, not when the file was imported | A UDP scan says nothing about TCP, and an old file imported today is still old |
+| 152 | A scan that finished without seeing a port counts as a scan. One that failed or was cut off without seeing any does not | "Not seen this time" would otherwise be missing where it matters most, or appear where nothing was looked at |
+| 153 | The timeline shows the newest 10,000 entries of the log | Nobody scrolls further, and the whole log stays in the workspace |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

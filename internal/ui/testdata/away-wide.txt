@@ -11,9 +11,9 @@
  › Overview                   │             ╭──────────────────────────────────────────────────────────────────────╮   │ ✓ Scan the host                  E-002
    Findings                 1 │  ───────────│  While you were away                                         7h 20m  │─  │ – Try the logins               skipped
    Evidence                 2 │  Recent acti│  The agent finished its brief at 11:44. It used 1h 20m and 8,800     │   │
-   Scope                      │  11:44  Serv│  tokens.                                                             │2  │ ✓ Done
-   Jobs                       │  10:24  Skip│                                                                      │…  │ Port 80 is new.
-                              │             │   › 1 finding to review                                              │   │
+   Timeline                   │  11:44  Serv│  tokens.                                                             │2  │ ✓ Done
+   Scope                      │  10:24  Skip│                                                                      │…  │ Port 80 is new.
+   Jobs                       │             │   › 1 finding to review                                              │   │
                               │             │     1 low                                                            │   │ Press b for a new brief.
                               │             │     1 new service                                                    │   │
                               │             │     10.0.0.5:80                                                      │   │ Skipped for you to decide

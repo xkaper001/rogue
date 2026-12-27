@@ -7,9 +7,9 @@
   Case                │   › 8080/tcp   http      │ Coach  Right. Always check that part before
    Findings         0 │                          │        pressing Enter.
    Evidence         1 │  ────────────────────────│
-   Scope              │  8080 Apache Tomcat      │ The scan is finished, and Rogue saved the full
-   Jobs               │  First seen    10:24 (E-0│ result as E-001. Each line shows a port, whether
-                      │                          │ it's open, and what seems to be running.
+   Timeline           │  8080 Apache Tomcat      │ The scan is finished, and Rogue saved the full
+   Scope              │  First seen    10:24 (E-0│ result as E-001. Each line shows a port, whether
+   Jobs               │                          │ it's open, and what seems to be running.
                       │  ────────────────────────│
                       │  E-001 Service scan      │ Which port is open?
                       │  10.0.0.5                │  › 8080

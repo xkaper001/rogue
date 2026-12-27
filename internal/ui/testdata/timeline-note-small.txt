@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Direct
+────────────────────────────────────────────────────────────
+  Timeline   Everything   Changes   Notes         6 events
+────────────────────────────────────────────────────────────
+
+  Today                                           3 events
+
+  › 11:24  note      Client confirmed testing may … E-004
+    11:24  scan      Imported scan of 10.0.0.5, 1 … E-003
+    10:24  scan      Imported scan of 10.0.0.5, 1 … E-002
+
+  Yesterday                                       3 events
+
+    10:24  scan      Imported scan of 10.0.0.5      E-001
+    10:24  workspace Goal: Check the public systems
+    10:24  scope     Workspace created, allowed 10…
+
+
+  ✓ Saved as E-004.
+  ↑↓ move   enter open    ^K search   ? explain   esc back

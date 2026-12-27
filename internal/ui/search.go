@@ -182,6 +182,8 @@ func (m *Model) commands() (out []hit) {
 		add("Targets", "screen", goTo(func() screen { return w }))
 		add("Findings", "screen", goTo(func() screen { return &findings{} }))
 		add("Evidence", "screen", func(m *Model) tea.Cmd { return m.showEvidence(0) })
+		add("Timeline", "screen", (*Model).showTimeline)
+		add("Write a note", "action", (*Model).writeNote)
 		add("Scope", "screen", goTo(func() screen { return &scopeEditor{} }))
 		if v := w.snap.VPN; v == nil {
 			add("Add a VPN", "action", (*Model).addVPN)

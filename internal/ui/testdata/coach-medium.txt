@@ -7,9 +7,9 @@
   Case                │  A service scan shows wha│ on a machine's doors to see which ones answer.
    Findings         0 │                          │ The machine's owner can see that knocking.
    Evidence         0 │                          │
-   Scope              │                          │ What should you be sure of before you scan it?
-   Jobs               │                          │  › That I'm allowed to test this machine
-                      │                          │    That the machine is switched on
+   Timeline           │                          │ What should you be sure of before you scan it?
+   Scope              │                          │  › That I'm allowed to test this machine
+   Jobs               │                          │    That the machine is switched on
                       │                          │    That nobody will notice
                       │                          │ enter answer
                       │                          │

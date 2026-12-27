@@ -9,10 +9,10 @@
   Case         ╭────────────────────────────────────────────────────────────────────╮
    Findings    │  The VPN of this workspace is not connected                        │
    Evidence    │                                                                    │
-   Scope       │   › Connect it, then go on                                         │
-   VPN  not con│     Nothing here runs without it                                   │
-   Jobs        │     Go on without connecting                                       │
-               │     What you start waits until the VPN is up                       │
+   Timeline    │   › Connect it, then go on                                         │
+   Scope       │     Nothing here runs without it                                   │
+   VPN  not con│     Go on without connecting                                       │
+   Jobs        │     What you start waits until the VPN is up                       │
                │                                                                    │
                │  enter choose   ↑↓ move                                 esc close  │
                ╰────────────────────────────────────────────────────────────────────╯

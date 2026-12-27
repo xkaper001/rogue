@@ -7,9 +7,9 @@
   Case                        │  A service scan shows what’s running here. Press r to run one.                         │ scan knocks on a machine's doors to
    Findings                 0 │                                                                                        │ see which ones answer. The machine's
    Evidence                 0 │                                                                                        │ owner can see that knocking.
-   Scope                      │                                                                                        │
-   Jobs                       │                                                                                        │ What should you be sure of before you
-                              │                                                                                        │ scan it?
+   Timeline                   │                                                                                        │
+   Scope                      │                                                                                        │ What should you be sure of before you
+   Jobs                       │                                                                                        │ scan it?
                               │                                                                                        │  › That I'm allowed to test this
                               │                                                                                        │    machine
                               │                                                                                        │    That the machine is switched on

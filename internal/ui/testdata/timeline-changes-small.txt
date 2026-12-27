@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Direct
+────────────────────────────────────────────────────────────
+  Timeline   Everything   Changes   Notes         2 events
+────────────────────────────────────────────────────────────
+
+  Today                                           2 events
+
+  › 11:24  scan      Imported scan of 10.0.0.5, 1 … E-003
+    10:24  scan      Imported scan of 10.0.0.5, 1 … E-002
+
+
+
+
+
+
+
+
+
+  ✓ Saved as E-004.
+  ↑↓ move   enter open    ^K search   ? explain   esc back

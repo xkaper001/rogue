@@ -7,9 +7,9 @@
   Case                │  A service scan shows what’s running here. Press r to run one.
    Findings         0 │
    Evidence         0 │
+   Timeline           │
    Scope              │
    Jobs               │
-                      │
                       │
                       │
                       │

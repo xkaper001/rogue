@@ -9,9 +9,9 @@
   Case                        │
    Findings                 0 │
    Evidence                 0 │
+   Timeline                   │
    Scope                      │
    Jobs                       │
-                              │
                               │                ╭────────────────────────────────────────────────────────────────╮
                               │                │  This looks like an nmap scan. Import it?                      │
                               │                │  Nothing is added until you say so.                            │

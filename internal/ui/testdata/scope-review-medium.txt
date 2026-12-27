@@ -26,5 +26,5 @@
                                                              │
                                                              │
                                                              │
-  ✓ DNS lookup on app.acme.test is done.
+────────────────────────────────────────────────────────────────────────────────────────────────────
   ↑↓ choose   n add   y allow   x exclude   l later   tab history             ? explain   esc back

@@ -47,6 +47,7 @@ type work struct {
 const (
 	navFindings = "Findings"
 	navEvidence = "Evidence"
+	navTimeline = "Timeline"
 	navScope    = "Scope"
 	navVPN      = "VPN"
 	navJobs     = "Jobs"
@@ -59,7 +60,7 @@ func (w *work) navigation() []string {
 	if w.alone() && w.snap.Away != nil {
 		out = append(out, navWork)
 	}
-	out = append(out, navFindings, navEvidence, navScope)
+	out = append(out, navFindings, navEvidence, navTimeline, navScope)
 	if w.snap.VPN != nil {
 		out = append(out, navVPN)
 	}
@@ -168,6 +169,9 @@ func (w *work) reload(m *Model) tea.Cmd {
 		}
 		w.snap = s
 		next := w.follow(m)
+		if r, ok := m.screen.(interface{ refresh(*Model) tea.Cmd }); ok {
+			next = tea.Batch(next, r.refresh(m))
+		}
 		if w.rests && !w.stale {
 			w.rests = false
 			next = tea.Batch(next, w.stopped(m))
@@ -359,6 +363,8 @@ func (w *work) enter(m *Model, rows []row) tea.Cmd {
 		m.screen = &findings{}
 	case navEvidence:
 		return m.showEvidence(0)
+	case navTimeline:
+		return m.showTimeline()
 	case navScope:
 		m.screen = &scopeEditor{}
 	case navVPN:

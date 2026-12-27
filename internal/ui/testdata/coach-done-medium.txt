@@ -7,9 +7,9 @@
   Case                │   › 8080/tcp   http      │ result and wrote it down. You also learned that
    Findings         0 │                          │ a scan gives clues, not proof. Next, you'll find
    Evidence         2 │  ────────────────────────│ out what one of those services really is.
-   Scope              │  8080 Apache Tomcat      │
-   Jobs               │  First seen    10:24 (E-0│ You practised: finding open ports, reading
-                      │                          │ services.
+   Timeline           │  8080 Apache Tomcat      │
+   Scope              │  First seen    10:24 (E-0│ You practised: finding open ports, reading
+   Jobs               │                          │ services.
                       │  ────────────────────────│ Saved in this case: E-001, E-002.
                       │  E-001 Service scan      │
                       │  10.0.0.5                │ enter choose a lesson

@@ -7,9 +7,9 @@
   Case                │   › 8080/tcp   http      │ note says what you saw, and which saved result
    Findings         0 │                          │ shows it. That way anyone can check it later.
    Evidence         1 │  ────────────────────────│
-   Scope              │  8080 Apache Tomcat      │ You    Fill in a note from the result for me to
-   Jobs               │  First seen    10:24 (E-0│        edit
-                      │                          │ Coach  Here's a start. Change it into your own
+   Timeline           │  8080 Apache Tomcat      │ You    Fill in a note from the result for me to
+   Scope              │  First seen    10:24 (E-0│        edit
+   Jobs               │                          │ Coach  Here's a start. Change it into your own
                       │  ────────────────────────│        words.
                       │  E-001 Service scan      │
                       │  10.0.0.5                │ Write one sentence about what your scan found.

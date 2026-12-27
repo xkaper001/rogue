@@ -63,7 +63,12 @@ func (f *field) box(l look, w int, focused bool) []string {
 	} else {
 		f.in.Blur()
 	}
-	return strings.Split(lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(c).Render(" "+f.line(w-4)+" "), "\n")
+	return framed(f.line(w-4), c)
+}
+
+// framed draws one line in a box.
+func framed(line string, c color.Color) []string {
+	return strings.Split(lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(c).Render(" "+line+" "), "\n")
 }
 
 // line draws only the text.

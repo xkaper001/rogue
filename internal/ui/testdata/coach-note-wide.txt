@@ -7,9 +7,9 @@
   Case                        │   › 8080/tcp   http        Apache Tomcat                open              E-001        │ A good note says what you saw, and
    Findings                 0 │                                                                                        │ which saved result shows it. That way
    Evidence                 1 │  ────────────────────────────────────────────────────────────────────────────────────  │ anyone can check it later.
-   Scope                      │  8080 Apache Tomcat                                                                    │
-   Jobs                       │  First seen    10:24 (E-001)                                                           │ You    Fill in a note from the result
-                              │                                                                                        │        for me to edit
+   Timeline                   │  8080 Apache Tomcat                                                                    │
+   Scope                      │  First seen    10:24 (E-001)                                                           │ You    Fill in a note from the result
+   Jobs                       │                                                                                        │        for me to edit
                               │  ────────────────────────────────────────────────────────────────────────────────────  │ Coach  Here's a start. Change it into
                               │  E-001 Service scan                                                    lines 1–3 of 3  │        your own words.
                               │  10.0.0.5                                                                              │

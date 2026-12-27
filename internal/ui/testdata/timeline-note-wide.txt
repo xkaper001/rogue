@@ -1,0 +1,45 @@
+  💀 ROGUE  acme-external                                                                                              ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Timeline   Everything   Changes   Notes                                                                                                   Everyone  6 events
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                                                                               │
+  Today                                                                                              3 events  │  Note
+                                                                                                               │  Client confirmed testing may go on this
+  › 11:24  note      Client confirmed testing may go on this evening                           you     E-004   │  evening
+    11:24  scan      Imported scan of 10.0.0.5, 1 new service                                  you     E-003   │
+    10:24  scan      Imported scan of 10.0.0.5, 1 changed, 1 not seen this time                you     E-002   │  When          today, 11:24
+                                                                                                               │  By            you
+  Yesterday                                                                                          3 events  │  Saved as      E-004
+                                                                                                               │
+    10:24  scan      Imported scan of 10.0.0.5                                                 you     E-001   │
+    10:24  workspace Goal: Check the public systems                                            you             │
+    10:24  scope     Workspace created, allowed 10.0.0.0/24, allowed app.acme.test, excluded … you             │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+                                                                                                               │
+ ╭───────────────────────────────────────────────────────────────────────────────────────────────────────────╮ │
+ │ n write a note                                                                                            │ │  ────────────────────────────────────────────
+ ╰───────────────────────────────────────────────────────────────────────────────────────────────────────────╯ │  enter open it
+  ✓ Saved as E-004.
+  ↑↓ move   enter open   tab view   n note   / filter   w who   v compare another                                             ^K search   ? explain   esc back

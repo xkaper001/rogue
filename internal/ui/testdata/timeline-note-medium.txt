@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external                                  ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Timeline   Everything   Changes   Notes                                       Everyone  6 events
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                             │
+  Today                                            3 events  │  Note
+                                                             │  Client confirmed testing may go on
+  › 11:24  note      Client confirmed testing may g… E-004   │  this evening
+    11:24  scan      Imported scan of 10.0.0.5, 1 n… E-003   │
+    10:24  scan      Imported scan of 10.0.0.5, 1 c… E-002   │  When          today, 11:24
+                                                             │  By            you
+  Yesterday                                        3 events  │  Saved as      E-004
+                                                             │
+    10:24  scan      Imported scan of 10.0.0.5       E-001   │
+    10:24  workspace Goal: Check the public systems          │
+    10:24  scope     Workspace created, allowed 10.…         │
+                                                             │
+                                                             │
+                                                             │
+                                                             │
+                                                             │
+                                                             │
+                                                             │
+                                                             │
+                                                             │
+ ╭─────────────────────────────────────────────────────────╮ │
+ │ n write a note                                          │ │  ──────────────────────────────────
+ ╰─────────────────────────────────────────────────────────╯ │  enter open it
+  ✓ Saved as E-004.
+  ↑↓ move   enter open   tab view   n note   / filter   w who     ^K search   ? explain   esc back
