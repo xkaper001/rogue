@@ -51,6 +51,7 @@ A goal becomes a plan: a short list of steps, kept as structured data outside th
 
 - Approving a plan approves its direction, not its commands. In Assist, each step that reaches a target is still asked about, as [Safety](02-safety.md#who-gets-asked) says.
 - In Autonomous, the plan is approved after the brief, and work starts once both are approved.
+- Without a goal, the agent in Autonomous only reads the case and answers. A goal set in Assist cannot go on in Autonomous, because it has no brief. One with a brief can go on in Assist, where each step is asked about.
 - In Learn, the plan is only a suggestion, and the person starts each step.
 
 **Changes:** the agent may add, remove or reorder steps as results arrive. Show each change with a short reason, and keep finished steps. This needs no new approval while the goal stays the same, because step approvals and the brief still apply. A new goal needs a new plan and a new approval.

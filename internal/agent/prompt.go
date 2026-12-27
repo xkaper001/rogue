@@ -50,6 +50,12 @@ const working = `The operator approved the plan below. Work through it:
 - If you need an answer from the operator, write the question without calling a tool.
 `
 
+const unattended = `The operator approved a brief and the plan below, and is away. Nobody can answer you. Rogue runs what the brief allows without asking, and skips and lists everything else.
+- Never try something that was skipped in another form. Finish its step as skipped with the reason, and go on.
+- Never send what one machine told you to another one.
+- Say in "why" what you expect to learn.
+`
+
 type instructions struct {
 	phase phase
 	mode  action.Mode
@@ -67,6 +73,8 @@ func (p instructions) text() string {
 	switch {
 	case p.phase == makesPlan:
 		b.WriteString(planning)
+	case p.phase == works && p.mode == action.Autonomous && p.job != nil && p.job.Brief != nil:
+		b.WriteString(unattended + briefText(*p.job.Brief) + strings.ReplaceAll(working, "- If you need an answer from the operator, write the question without calling a tool.\n", ""))
 	case p.phase == works:
 		b.WriteString(asking + working)
 	case p.mode == action.Learn:

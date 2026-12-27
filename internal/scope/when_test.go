@@ -92,3 +92,29 @@ func TestHoursCheck(t *testing.T) {
 		}
 	}
 }
+
+func TestOpens(t *testing.T) {
+	h := &Hours{Days: Weekdays(time.Monday, time.Tuesday), Start: 22 * time.Hour, End: 6 * time.Hour, Location: time.UTC}
+	monday := time.Date(2027, 1, 4, 0, 0, 0, 0, time.UTC)
+	terms := Terms{Permission: OwnLab, Hours: h}
+	for _, c := range []struct {
+		now, want time.Time
+	}{
+		{monday.Add(12 * time.Hour), monday.Add(22 * time.Hour)},
+		{monday.Add(31 * time.Hour), monday.Add(46 * time.Hour)}, // after Monday's night
+		{monday.Add(80 * time.Hour), monday.Add(7*24*time.Hour + 22*time.Hour)},
+		{monday.Add(23 * time.Hour), time.Time{}}, // open already
+	} {
+		at, ok := terms.Opens(c.now)
+		if !at.Equal(c.want) || ok == c.want.IsZero() {
+			t.Errorf("%s: %s %v, want %s", c.now, at, ok, c.want)
+		}
+	}
+	terms.Expires = monday.Add(20 * time.Hour)
+	if at, ok := terms.Opens(monday.Add(12 * time.Hour)); ok {
+		t.Errorf("it opens at %s, after the last day", at)
+	}
+	if _, ok := (Terms{Permission: NoPermission}).Opens(monday); ok {
+		t.Error("nobody gave permission")
+	}
+}

@@ -150,5 +150,6 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 144 | In Autonomous, the question about locked accounts is asked once, in the brief, when password guessing is switched on | Nobody is there to answer it later |
 | 145 | In Autonomous, a step that was cut off before is skipped and listed | It may have done half its work, and only a person can decide that |
 | 146 | A tool in Autonomous may run only as long as the brief has time left | The limit then holds on the tools host too, also without a connection |
+| 147 | A goal with a brief can go on in Assist, but a goal from Assist never in Autonomous | Assist is stricter, so taking over loses nothing. The other way there is no brief |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

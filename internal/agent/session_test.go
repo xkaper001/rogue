@@ -96,6 +96,7 @@ type office struct {
 	mode     action.Mode
 	settings Settings
 	waits    []time.Duration
+	sleeps   func(time.Duration)
 	changed  chan struct{}
 }
 
@@ -103,17 +104,29 @@ func newOffice(t *testing.T) *office {
 	t.Helper()
 	o := &office{lab: newLab(t), model: &script{}, mode: action.Assist, changed: make(chan struct{}, 1)}
 	o.lab.prints = func(string) string { return scanXML }
-	o.ai = providers.Provider{Address: "https://ai.example/v1", Model: "m1", KeyFrom: providers.NoKey, Priced: true, In: 1, Out: 10}
-	o.ai.Fill()
+	o.ai = priced()
 	o.hire(t)
 	return o
+}
+
+func priced() providers.Provider {
+	p := providers.Provider{Address: "https://ai.example/v1", Model: "m1", KeyFrom: providers.NoKey, Priced: true, In: 1, Out: 10}
+	p.Fill()
+	return p
 }
 
 func (o *office) hire(t *testing.T) {
 	t.Helper()
 	a, err := New(t.Context(), Options{Engine: o.lab.Engine, Mode: func() action.Mode { return o.mode }, Settings: func() Settings { return o.settings },
 		AI: func() (AI, error) { return AI{Provider: o.ai, Model: o.model, Key: "the-ai-key"}, nil }, Ledger: &providers.Ledger{File: filepath.Join(o.Case().Dir(), "..", "spent.json")},
-		Sleep: func(_ context.Context, d time.Duration) error { o.waits = append(o.waits, d); return nil },
+		Now: o.lab.clock,
+		Sleep: func(ctx context.Context, d time.Duration) error {
+			o.waits = append(o.waits, d)
+			if o.sleeps != nil {
+				o.sleeps(d)
+			}
+			return ctx.Err()
+		},
 		Changed: func() {
 			select {
 			case o.changed <- struct{}{}:

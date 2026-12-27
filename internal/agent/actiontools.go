@@ -116,7 +116,7 @@ func (b *toolbox) act(ctx context.Context, ask engine.Ask, in args) (string, err
 	case action.Hold:
 		return "", pause("%s", p.Reason)
 	case action.Skip:
-		return "", refuse("This was skipped: %s.", p.Reason)
+		return "", refuse("This was skipped and listed for the operator: %s. Do not try the same in another form.", p.Reason)
 	case action.Suggest:
 		return "This is now a suggestion. The operator decides whether to start it. You do not get its result in this answer.", nil
 	}
@@ -146,7 +146,9 @@ func (b *toolbox) wait(ctx context.Context, id int64) (casefile.Action, error) {
 		if !a.StartedAt.IsZero() && a.EndedAt.After(a.StartedAt) {
 			ran = a.EndedAt.Sub(a.StartedAt)
 		}
-		b.waited += max(0, time.Since(since)-ran)
+		if b.mode != action.Autonomous { // nobody is waited for there, so all of it counts
+			b.waited += max(0, time.Since(since)-ran)
+		}
 		return a, err
 	}
 	if errors.Is(context.Cause(ctx), ErrClosed) {

@@ -114,3 +114,23 @@ func (h Hours) at(day time.Time, clock time.Duration) time.Time {
 	y, m, d := day.Date()
 	return time.Date(y, m, d, int(clock/time.Hour), int(clock%time.Hour/time.Minute), int(clock%time.Minute/time.Second), 0, h.Location)
 }
+
+// Opens says when testing may go on, if only the hours stand in the way now.
+func (t Terms) Opens(now time.Time) (at time.Time, ok bool) {
+	if _, err := t.Allowed(now); err == nil || t.Hours == nil || t.Hours.Check() != nil {
+		return time.Time{}, false
+	}
+	local := now.In(t.Hours.Location)
+	for i := range 9 {
+		day := local.AddDate(0, 0, i)
+		if at = t.Hours.at(day, t.Hours.Start); !t.Hours.Has(day) || !at.After(now) {
+			continue
+		}
+		_, err := t.Allowed(at)
+		return at, err == nil
+	}
+	return time.Time{}, false
+}
+
+// Has reports whether the hours open on this day.
+func (h Hours) Has(day time.Time) bool { return h.Days.Has(day.Weekday()) }
