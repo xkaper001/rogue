@@ -80,7 +80,7 @@ func (f fakeSession) Call(ctx context.Context, tool string, input json.RawMessag
 	}
 	return mcp.Result{Text: "said by " + tool}, nil
 }
-func (f fakeSession) Gone() <-chan struct{} { return f.gone }
+func (f fakeSession) Gone() <-chan struct{} { f.mu.Lock(); defer f.mu.Unlock(); return f.gone }
 func (f fakeSession) Close()                {}
 
 func (f *fakeServers) got() []string {

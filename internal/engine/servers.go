@@ -42,7 +42,8 @@ const ServersSetting = "mcp_servers"
 type serverLink struct {
 	mu      sync.Mutex // held while it connects or asks for the tools
 	session Session
-	where   string // the server it was made for, which the operator may change
+	where   string        // the server it was made for, which the operator may change
+	over    chan struct{} // closed with the session. nil until somebody watches it
 
 	state   sync.Mutex
 	problem string
@@ -227,8 +228,32 @@ func (e *Engine) linkTo(ctx context.Context, id string) (Session, servers.Server
 		}
 	}
 	l.say(true, "")
+	if l.over == nil {
+		l.over = make(chan struct{})
+		was, over := l.session, l.over
+		e.background(func() { e.notice(l, was, over) })
+	}
 	s, err = e.opts.Servers.Learn(id, now)
 	return l.session, s, now, err
+}
+
+// notice waits until a server ends its connection, so that no screen calls it
+// connected after that. The next use connects again.
+func (e *Engine) notice(l *serverLink, was Session, over chan struct{}) {
+	select {
+	case <-was.Gone():
+	case <-over:
+		return
+	case <-e.ctx.Done():
+		return
+	}
+	l.mu.Lock()
+	if l.over == over {
+		l.drop()
+		l.say(false, "it ended the connection")
+	}
+	l.mu.Unlock()
+	e.emit(Event{})
 }
 
 // unreachable leaves out the words of the server, because this can end up in the
@@ -263,6 +288,10 @@ func (l *serverLink) drop() {
 	if l.session != nil {
 		l.session.Close()
 		l.session = nil
+		if l.over != nil {
+			close(l.over)
+			l.over = nil
+		}
 		l.state.Lock()
 		l.at, l.unread = netip.AddrPort{}, false // the next one is checked again
 		l.state.Unlock()
