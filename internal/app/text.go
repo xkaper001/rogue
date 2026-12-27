@@ -5,14 +5,13 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"unicode"
 	"unicode/utf8"
+
+	"github.com/xkaper001/rogue/internal/export"
 )
 
 // hidden reports characters that could change what a person sees.
-func hidden(r rune) bool {
-	return unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp)
-}
+func hidden(r rune) bool { return export.Hidden(r) }
 
 // Escape makes hidden characters visible, for text on one line.
 func Escape(s string) string {
