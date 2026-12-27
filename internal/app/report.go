@@ -264,3 +264,9 @@ func (f reportFacts) paths(t ReportText) (in []casefile.ReportPath, left int) {
 func (r *Report) Doc(t ReportText, clean func(string) string) export.Doc {
 	return r.facts.doc(t, clean)
 }
+
+// DraftReport lets the agent write a version of its own, which touches nothing
+// that a person wrote.
+func (w *Workspace) DraftReport(ctx context.Context) (version int64, err error) {
+	return w.agent.DraftReport(ctx)
+}

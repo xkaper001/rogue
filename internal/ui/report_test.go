@@ -151,3 +151,35 @@ func TestPathGoesInTheReport(t *testing.T) {
 		d.sees("No path is in the report.")
 	})
 }
+
+func TestTheAgentDraftsTheReport(t *testing.T) {
+	drive(t, func(_ *testing.T, d *driver) {
+		d.withAI()
+		d.press("ctrl+k")
+		d.write("report")
+		d.sees("› Report")
+		d.press("enter")
+		d.sees("Before you send it")
+		d.press("n")
+		d.answer("My title")
+		d.answer("Acme")
+		d.press("enter")
+		d.write("My own words")
+		d.press("esc")
+		d.world.AI.Does("write_report_draft", `{"summary":"Its \u003cb\u003ewords","method":"It looked at two ports."}`)
+		d.press("a")
+		d.soon()
+		d.sees("The agent wrote version 1.", "My own words", "Version 1, agent’s")
+		if s := d.world.AI.Sent(); len(s) == 0 {
+			d.t.Fatal("nothing was asked")
+		}
+		d.press("v")
+		d.sees("by the agent", "The agent wrote this. It is not exported until you go on from it and save it as yours.", "Its <b>words")
+		d.picture("report-draft")
+		d.press("u")
+		d.sees("Replace what you are writing with version 1?")
+		d.press("y")
+		d.sees("My title", "Prepared for Acme", "Its <b>words", "Draft")
+		d.hides("My own words")
+	})
+}

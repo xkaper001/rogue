@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Direct
+────────────────────────────────────────────────────────────
+  Report   Write   Preview   Versions                Draft
+────────────────────────────────────────────────────────────
+
+  › Version 1  by the agent                          10:24
+
+
+
+
+
+
+
+
+
+
+
+  ✓ The agent wrote version 1. Press v to read it. Your
+    text is as you left it.
+  ↑↓ move   enter read    ^K search   ? explain   esc back

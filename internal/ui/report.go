@@ -43,6 +43,8 @@ type reportScreen struct {
 	kept    int            // the change that is safe on disk
 	waiting bool           // a timer will keep it
 	area    *textarea.Model
+
+	drafting bool // the agent writes a draft
 }
 
 func (m *Model) showReport() tea.Cmd {
@@ -205,6 +207,8 @@ func (r *reportScreen) writeKey(m *Model, k tea.KeyPressMsg) tea.Cmd {
 	switch k.String() {
 	case "enter":
 		return r.edit(m)
+	case "a":
+		return r.draft(m)
 	case "n":
 		return r.name(m)
 	case "x":
@@ -301,6 +305,26 @@ func (r *reportScreen) outside(m *Model) tea.Cmd {
 	})
 }
 
+// draft asks the agent for a version of its own. The operator can go on writing
+// meanwhile.
+func (r *reportScreen) draft(m *Model) tea.Cmd {
+	if r.drafting {
+		return m.say("The agent is still writing.")
+	}
+	return m.withAI(func(m *Model) tea.Cmd {
+		w := m.work
+		r.drafting = true
+		write := task(m, func(context.Context) (int64, error) { return w.ws.DraftReport(w.ctx) }, func(m *Model, n int64, err error) tea.Cmd {
+			if r.drafting = false; err != nil {
+				return m.problem(err)
+			}
+			r.version = n
+			return tea.Batch(w.reload(m), m.say("The agent wrote version "+itoa(int(n))+". Press v to read it. Your text is as you left it."))
+		})
+		return tea.Batch(write, m.say("The agent writes a draft. It sees only what you confirmed, and changes nothing of yours."))
+	})
+}
+
 // name asks what the report is called and who it is for, one at a time.
 func (r *reportScreen) name(m *Model) tea.Cmd {
 	title := &prompt{title: "What is the report called?", help: "It stands at the top. Empty means the name of the workspace.", does: "next", size: 80,
@@ -383,7 +407,15 @@ func (r *reportScreen) versionKey(m *Model, k tea.KeyPressMsg) tea.Cmd {
 // version itself stays as it is.
 func (r *reportScreen) use(m *Model, v app.ReportVersion) tea.Cmd {
 	begin := func(m *Model) tea.Cmd {
-		r.text = v.Text
+		if v.By == "you" {
+			r.text = v.Text
+		} else { // the agent writes only the sections
+			for i := range app.ReportSections {
+				if to := app.ReportSection(&r.text, i); to != nil {
+					*to = *app.ReportSection(&v.Text, i)
+				}
+			}
+		}
 		r.typed++
 		r.show(reportWrite)
 		return tea.Batch(r.keep(m), m.say("This is version "+itoa(int(v.Number))+" now. Change what you like, then save it as yours."))

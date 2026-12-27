@@ -16,7 +16,7 @@ func (r *reportScreen) draw(m *Model, w, h int) []string {
 	}
 	rows := append(m.work.header(m, w), l.tabs(w, "Report", reportTabs, r.tab, state)...)
 	body := h - len(rows) - 2
-	keys := []hint{{"tab", "next pane"}, {"enter", "edit"}, {"^S", "save version"}, {"p", "preview"}, {"v", "versions"}, {"^O", "open in editor"}, {"n", "name it"}}
+	keys := []hint{{"tab", "next pane"}, {"enter", "edit"}, {"a", "ask for a draft"}, {"^S", "save version"}, {"p", "preview"}, {"v", "versions"}, {"^O", "open in editor"}, {"n", "name it"}}
 	switch {
 	case r.err != "":
 		rows = append(rows, inset(block(append([]string{""}, wrap(r.err, w-4, l.danger)...), w-4, body), 2)...)
@@ -57,6 +57,8 @@ func (r *reportScreen) state(m *Model) string {
 	}
 	last, now := r.data.Last(), m.opts.Now()
 	switch {
+	case r.drafting:
+		return "The agent is writing"
 	case r.unkept():
 		return "Draft"
 	case r.data.Unsaved:
@@ -118,7 +120,7 @@ func (r *reportScreen) drawSections(m *Model, w int) []string {
 		}
 		name := "Version " + itoa(int(v.Number))
 		if v.By != "you" {
-			name += ", by the agent"
+			name += ", agent’s"
 		}
 		out = append(out, ends(w, nil, []span{{"  " + name, l.plain}}, []span{{moment(v.At, m.opts.Now()), l.dim}}))
 	}
@@ -152,7 +154,7 @@ func (r *reportScreen) drawText(m *Model, w, h int) []string {
 	case 1:
 		hint = "Who gave permission, the dates and the scope are added for you."
 	case 2:
-		hint = "The findings table fills itself in. You write everything else."
+		hint = "The findings table fills itself in. You write everything else, or ask the agent for a first draft."
 	}
 	if own := drawDoc(l, r.data.Added(r.text, r.section), w); len(own) > 0 {
 		out = append(append(out, ""), own...)

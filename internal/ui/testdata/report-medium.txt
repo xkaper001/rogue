@@ -22,9 +22,9 @@
                               │
                               │  Seen in the scan
                               │
-                              │  The findings table fills itself in. You write everything else.
-                              │
+                              │  The findings table fills itself in. You write everything else, or
+                              │  ask the agent for a first draft.
                               │
                               │
 ────────────────────────────────────────────────────────────────────────────────────────────────────
-  tab next pane   enter edit   ^S save version   p preview        ^K search   ? explain   esc back
+  tab next pane   enter edit   a ask for a draft                  ^K search   ? explain   esc back

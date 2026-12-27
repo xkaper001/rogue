@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -96,13 +97,15 @@ func (s *search) hits(m *Model) []hit {
 	if w := m.work; w != nil && len(words) > 0 {
 		out = w.find(match, s.found)
 	}
+	var exact, others []hit // Report comes before Report answers
 	for _, c := range m.commands() {
-		if match(c.label, c.kind) {
-			c.group = "Do"
-			out = append(out, c)
+		if c.group = "Do"; strings.EqualFold(c.label, strings.Join(words, " ")) {
+			exact = append(exact, c)
+		} else if match(c.label, c.kind) {
+			others = append(others, c)
 		}
 	}
-	return out
+	return slices.Concat(out, exact, others)
 }
 
 func (w *work) find(match func(...string) bool, contents []string) (out []hit) {
