@@ -2,15 +2,14 @@ package agent
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
-	"slices"
 	"strings"
 
+	"github.com/xkaper001/rogue/internal/alias"
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/redact"
 	"github.com/xkaper001/rogue/internal/scope"
@@ -35,13 +34,9 @@ type source interface {
 // Filter decides what the AI may see. Everything that goes out passes through
 // it, in this order: exclusions, secrets, aliases, size.
 type Filter struct {
-	find    *scope.Finder
-	hider   *redact.Hider
-	c       *casefile.Case
-	roots   []string // the domains that aliases are for. nil without aliases
-	aliases map[string]string
-	real    map[string]string
-	err     error
+	find  *scope.Finder
+	hider *redact.Hider
+	names *alias.Names
 }
 
 // NewFilter reads what must be hidden right now. Without the scope or the
@@ -58,42 +53,16 @@ func NewFilter(ctx context.Context, from source, aiKey string, aliases bool) (*F
 	if err != nil {
 		return nil, err
 	}
-	f := &Filter{find: known.Finder(), hider: h, c: from.Case(), aliases: map[string]string{}}
-	// Old messages may hold aliases even if they are off now.
-	if f.real, err = f.c.Aliases(ctx); err != nil {
+	names, err := alias.New(ctx, from.Case(), known, aliases)
+	if err != nil {
 		return nil, err
 	}
-	for alias, value := range f.real {
-		f.aliases[value] = alias
-	}
-	if !aliases {
-		return f, nil
-	}
-	f.roots = []string{}
-	add := func(name string) {
-		if name, err := scope.ParseHost(name); err == nil && !slices.Contains(f.roots, name) {
-			f.roots = append(f.roots, name)
-		}
-	}
-	for _, e := range known.Entries {
-		if e.Type == scope.TypeWildcard {
-			add(strings.TrimPrefix(e.Value, "*."))
-		}
-		add(e.Host())
-	}
-	assets, err := f.c.Assets(ctx)
-	for _, a := range assets {
-		if a.Kind == casefile.DomainAsset {
-			add(a.Value)
-		}
-	}
-	slices.SortFunc(f.roots, func(a, b string) int { return cmp.Or(len(b)-len(a), strings.Compare(a, b)) })
-	return f, err
+	return &Filter{find: known.Finder(), hider: h, names: names}, nil
 }
 
 // Err is the first problem with writing down an alias. After one, nothing may be
 // sent.
-func (f *Filter) Err() error { return f.err }
+func (f *Filter) Err() error { return f.names.Err() }
 
 // Shows reports whether a host, a name or a web address may be mentioned.
 func (f *Filter) Shows(target string) bool { return len(f.find.Find(target)) == 0 }
@@ -173,44 +142,13 @@ func (f *Filter) JSON(ctx context.Context, input string) string {
 	return eachText(input, func(s string) string { return f.Words(ctx, s) })
 }
 
-func (f *Filter) alias(ctx context.Context, text string) string {
-	if f.roots == nil {
-		return text
-	}
-	var b strings.Builder
-	last := 0
-	for _, n := range scope.Names(text, f.roots) {
-		a, ok := f.aliases[n.Value]
-		if !ok {
-			kind := "DOMAIN"
-			if n.Address {
-				kind = "HOST"
-			}
-			var err error
-			if a, err = f.c.Alias(ctx, kind, n.Value); err != nil {
-				f.err = cmp.Or(f.err, err)
-				a = leftOut
-			}
-			f.aliases[n.Value], f.real[a] = a, n.Value
-		}
-		b.WriteString(text[last:n.From] + a)
-		last = n.To
-	}
-	return b.String() + text[last:]
-}
-
-var aliasText = regexp.MustCompile(`\b(?:HOST|DOMAIN)-[0-9]+\b`)
+func (f *Filter) alias(ctx context.Context, text string) string { return f.names.Replace(ctx, text) }
 
 // Real puts the real names back, for the operator's screen and for what runs.
-func (f *Filter) Real(text string) string { return RealNames(text, f.real) }
+func (f *Filter) Real(text string) string { return f.names.Real(text) }
 
 // RealNames turns aliases back into what they stand for.
-func RealNames(text string, names map[string]string) string {
-	if len(names) == 0 {
-		return text
-	}
-	return aliasText.ReplaceAllStringFunc(text, func(a string) string { return cmp.Or(names[a], a) })
-}
+func RealNames(text string, names map[string]string) string { return alias.Real(text, names) }
 
 // RealJSON does the same inside the input of a tool.
 func (f *Filter) RealJSON(input string) string { return eachText(input, f.Real) }
