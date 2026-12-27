@@ -43,6 +43,7 @@ These become part of the Rogue program, so they must work with AGPL version 3. A
 - 4 from HashiCorp, listed by Fantasy, use the Mozilla Public License 2.0. If any ends up in Rogue, its source must stay available, and so must any changes to it.
 - None uses only GPL or AGPL.
 - Fantasy, as it is built into Rogue, brings in: openai-go (Charm's copy) under Apache 2.0; mapstructure, jsonpointer, jsonschema, go-brrr, gjson, match, pretty, sjson and Charm's slice under MIT; websocket under ISC; uuid, uritemplate, x/net and x/text under BSD 3-clause. The four from HashiCorp are not among them.
+- The MCP Go SDK, as it is built into Rogue, brings in: Google's jsonschema-go and segmentio's encoding and asm under MIT; x/oauth2 and x/time under BSD 3-clause; uritemplate as above. Read on 27 December 2026. Rogue uses only its client.
 
 ## Run as separate programs
 
