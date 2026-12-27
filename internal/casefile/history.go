@@ -156,7 +156,8 @@ func (c *Case) Scans(ctx context.Context) ([]Scan, error) {
 func (c *Case) emptyScans(ctx context.Context) ([]Scan, error) {
 	return query(ctx, c, `SELECT h.value, e.created_at, e.number, a.kind FROM actions a JOIN evidence e ON e.action = a.id
 		JOIN assets h ON h.kind = 'host' AND h.value = json_extract(a.fields, '$.target')
-		WHERE a.kind IN ('service_scan', 'full_port_scan', 'udp_scan') AND a.state = 'done' AND NOT e.incomplete AND e.deleted_at IS NULL`, nil,
+		WHERE a.kind IN ('service_scan', 'full_port_scan', 'udp_scan') AND a.state = 'done' AND NOT e.incomplete AND e.deleted_at IS NULL
+		AND NOT EXISTS (SELECT 1 FROM blocked_connections b WHERE b.action = a.id)`, nil,
 		func(scan func(...any) error, s *Scan) error {
 			var at int64
 			err := scan(&s.Host, &at, &s.number, &s.Kind)
@@ -166,6 +167,12 @@ func (c *Case) emptyScans(ctx context.Context) ([]Scan, error) {
 			}
 			return err
 		})
+}
+
+// Looked reports whether the scan reached anything. The firewall may have
+// blocked all of it.
+func (s Scan) Looked() bool {
+	return len(s.Seen) == 0 || slices.ContainsFunc(s.Seen, func(x Service) bool { return x.State != PortNotTested })
 }
 
 func (s Scan) looksAt(protocol string) bool {

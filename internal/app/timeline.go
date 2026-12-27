@@ -12,6 +12,7 @@ import (
 	"github.com/xkaper001/rogue/internal/action"
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/engine"
+	"github.com/xkaper001/rogue/internal/method"
 	"github.com/xkaper001/rogue/internal/scope"
 )
 
@@ -305,6 +306,10 @@ func (b *teller) plain(e casefile.Entry) (Event, bool) {
 		return say("allowed", "Always allow "+action.Kind(e.Text("kind")).Title()+" on "+e.Text("target")+", for a day")
 	case "always_allowed_cleared":
 		return say("allowed", "Took back every “always allow”")
+	case "checklist_done", "checklist_skipped", "checklist_open":
+		item, _ := method.Find(e.Text("item"))
+		does := map[string]string{"checklist_done": "Ticked", "checklist_skipped": "Skipped", "checklist_open": "Took back"}[e.Event]
+		return say("checklist", because(does+" “"+cmp.Or(item.Title, e.Text("item"))+"” for "+e.Text("target")))
 	case "ai_sharing":
 		if yes, _ := e.Details["shared"].(bool); !yes {
 			return Event{}, false
