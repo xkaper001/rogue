@@ -1,0 +1,20 @@
+  💀 ROGUE  Settings                    applies everywhere
+────────────────────────────────────────────────────────────
+  ‹  While I’m away   Privacy   Skills   MCP servers   Le…
+────────────────────────────────────────────────────────────
+
+ Other security tools the agent can use. New workspaces
+ start with every server off.
+
+  › Burp Suite                                 ● connected
+    on in 1 workspace
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────
+  u stop using here   enter its tools            esc close

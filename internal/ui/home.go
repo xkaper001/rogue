@@ -22,7 +22,7 @@ func (m *Model) goHome() tea.Cmd {
 	return m.leave("Closing…", func(m *Model) tea.Cmd {
 		h := &home{}
 		m.screen = h
-		return h.load(m)
+		return tea.Batch(h.load(m), m.leftBehind(nothing))
 	})
 }
 

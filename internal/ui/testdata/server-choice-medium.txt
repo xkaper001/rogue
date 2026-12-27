@@ -1,0 +1,30 @@
+  💀 ROGUE                                                           1 Server  2 Prepare  3 Check
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+            Which tool do you want to connect?
+            The agent can use it alongside its own actions.
+
+             › Burp Suite
+               Look at and send web requests
+
+               Ghidra
+               Read compiled programs
+
+               Another server
+               You'll need its address or command
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  enter save and continue   ↑↓ choose                                         ? explain   esc back

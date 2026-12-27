@@ -1,0 +1,45 @@
+  💀 ROGUE  Settings                                                                                                                        applies everywhere
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+     AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP servers   Learning
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                                               │
+ Other security tools the agent can use. New workspaces start with every       │  Burp Suite
+ server off.                                                                   │  127.0.0.1:9876
+                                                                               │  Traffic       through Rogue’s firewall
+  › Burp Suite                                                       off here  │
+    has no connection. Press r                                                 │  What each tool may do
+                                                                               │     [x] Read history                                                 passive
+                                                                               │         looks at what’s already saved
+                                             ╭────────────────────────────────────────────────────────────────────╮                                    active
+                                             │  Burp Suite still points at Rogue’s firewall                       │
+                                             │  Nobody uses it in Rogue now, so it has no connection. With its    │                                    active
+                                             │  old network settings, tabs that are open in it could reach        │
+                                             │  targets directly.                                                 │                                    active
+                                             │                                                                    │
+                                             │   › Leave it without a connection                                  │                                 intrusive
+                                             │     Rogue asks again the next time it opens.                       │e
+                                             │     Give it its old settings back                                  │                                   passive
+                                             │     What it sends then no longer goes through Rogue.               │e
+                                             │     I’ll set it myself, don’t ask again                            │wn settings. The agent never gets them.
+                                             │     Rogue forgets the old settings. Change them in the program.    │
+                                             │                                                                    │
+                                             │  enter choose   ↑↓ move                                 esc close  │, when it connects.
+                                             ╰────────────────────────────────────────────────────────────────────╯e.
+                                                                               │  Everything it sends goes through Rogue’s firewall and VPN.
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+  ✓ Burp Suite is off in acme-external.
+  r old settings   u use here   enter its tools   n add server   t test   x remove   tab next page                                                   esc close

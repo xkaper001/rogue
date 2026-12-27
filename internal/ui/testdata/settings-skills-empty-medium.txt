@@ -1,6 +1,6 @@
   💀 ROGUE  Settings                                                            applies everywhere
 ────────────────────────────────────────────────────────────────────────────────────────────────────
-     AI providers   Tools hosts   While I’m away   Privacy   Skills   Learning
+     AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP servers   Learning
 ────────────────────────────────────────────────────────────────────────────────────────────────────
                                                  │
  Short guides the agent reads when it needs      │  What skills can’t do

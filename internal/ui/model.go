@@ -49,6 +49,8 @@ type Model struct {
 	work   *work // the open workspace
 	first  *form // the first launch, while it is not finished
 
+	askedOld map[string]bool // servers whose old settings were asked about
+
 	touched time.Time // the last key
 	notice  notice
 	spin    int
@@ -343,8 +345,10 @@ func (m *Model) quit() tea.Cmd {
 		return do(m, func(context.Context) error { _ = s.set.Close(); return nil }, (*Model).quit)
 	}
 	return m.leave("Closing…", func(m *Model) tea.Cmd {
-		m.cancel()
-		return tea.Quit
+		return m.leftBehind(func(m *Model) tea.Cmd {
+			m.cancel()
+			return tea.Quit
+		})
 	})
 }
 
@@ -398,10 +402,13 @@ func (m *Model) open(name string) tea.Cmd {
 			if o.vpn {
 				cmds = append(cmds, m.connectVPN(nil))
 			}
-			return tea.Batch(cmds...)
+			return tea.Batch(append(cmds, m.leftBehind(nothing))...)
 		})
 	})
 }
+
+// nothing is for what has no next step.
+func nothing(*Model) tea.Cmd { return nil }
 
 func lastPart(s string) string {
 	s = strings.TrimRight(s, "/")

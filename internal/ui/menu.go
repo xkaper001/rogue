@@ -12,6 +12,7 @@ type menu struct {
 	items       []menuItem
 	at          int
 	since       time.Time
+	closed      func(*Model) tea.Cmd // what follows if nothing is chosen
 }
 
 type menuItem struct {
@@ -29,7 +30,9 @@ func (p *menu) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 	}
 	switch k.String() {
 	case "esc":
-		m.pop()
+		if m.pop(); p.closed != nil {
+			return p.closed(m)
+		}
 	case "enter":
 		if tooEarly(m, p.since) {
 			return nil

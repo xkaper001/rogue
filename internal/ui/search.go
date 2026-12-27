@@ -231,6 +231,7 @@ func (m *Model) commands() (out []hit) {
 	add("While I’m away", "settings", func(m *Model) tea.Cmd { return m.openSettings(awayPage) })
 	add("Privacy", "settings", func(m *Model) tea.Cmd { return m.openSettings(privacyPage) })
 	add("Skills", "settings", func(m *Model) tea.Cmd { return m.openSettings(skillsPage) })
+	add("MCP servers", "settings", func(m *Model) tea.Cmd { return m.openSettings(serversPage) })
 	add("Learning", "settings", func(m *Model) tea.Cmd { return m.openSettings(learningPage) })
 	add("Quit", "rogue", (*Model).askQuit)
 	return out

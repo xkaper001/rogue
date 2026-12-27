@@ -352,6 +352,8 @@ func (w *work) enter(m *Model, rows []row) tea.Cmd {
 		m.screen = &scopeEditor{}
 	case navVPN:
 		return m.openVPN()
+	case navServers:
+		return m.openSettings(serversPage)
 	case navJobs:
 		m.screen = &jobs{}
 	default:

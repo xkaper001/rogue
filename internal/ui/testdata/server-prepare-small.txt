@@ -1,0 +1,20 @@
+  💀 ROGUE                                  2 of 3 Prepare
+────────────────────────────────────────────────────────────
+  Get Burp Suite ready
+  Do these in Burp, in the MCP tab.
+
+  1  Turn on “Enabled”
+     Lets Rogue connect
+
+  2  Turn on “Enable tools that can edit your config”
+     Lets Rogue send Burp’s traffic through its firewall
+
+  3  Allow the hosts you’re testing
+     Otherwise Burp stops to ask while the agent works
+
+  Rogue looks for Burp at 127.0.0.1:9876.
+
+  ✓ Saved. You can leave and finish later.
+
+────────────────────────────────────────────────────────────
+  enter done, check it                ? explain   esc back

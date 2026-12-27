@@ -10,11 +10,12 @@ const (
 	navReport    = "Report"
 	navScope     = "Scope"
 	navVPN       = "VPN"
+	navServers   = "MCP servers"
 	navJobs      = "Jobs"
 	navWork      = "Overview" // of what an agent does alone
 )
 
-// navigation leaves out the VPN if there is none. Search can add one.
+// navigation leaves out the VPN and the servers if there are none. Search can add one.
 func (w *work) navigation() []string {
 	var out []string
 	if w.alone() && w.snap.Away != nil {
@@ -23,6 +24,9 @@ func (w *work) navigation() []string {
 	out = append(out, navFindings, navEvidence, navTimeline, navGraph, navChecklist, navReport, navScope)
 	if w.snap.VPN != nil {
 		out = append(out, navVPN)
+	}
+	if len(w.snap.Servers) > 0 {
+		out = append(out, navServers)
 	}
 	return append(out, navJobs)
 }

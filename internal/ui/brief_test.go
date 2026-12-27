@@ -12,6 +12,7 @@ import (
 func (d *driver) guarded() {
 	d.t.Helper()
 	d.world.Guard("10.0.0.10", "tcp", 1, 1000)
+	d.world.App.Options.ProxyListen = apptest.Quiet // a real port has no place in a test with a made-up clock
 	d.withAI()
 }
 

@@ -39,6 +39,10 @@ type page struct {
 	toggle func(int)
 	enough func() error
 
+	// something to do elsewhere, before going on. change is the page that e opens
+	tasks  []option
+	change string
+
 	// the last page
 	review func() []option // value is the page to change
 	finish string
@@ -239,6 +243,12 @@ func (f *form) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 			}
 			return f.goOn(m, "")
 		}
+	case p.tasks != nil:
+		if key == "enter" {
+			return f.goOn(m, "")
+		} else if key == "e" && p.change != "" {
+			f.show(m, p.change)
+		}
 	case p.review != nil:
 		lines := p.review()
 		if at, ok := move(k, f.sel, len(lines)); ok {
@@ -385,6 +395,12 @@ func (f *form) draw(m *Model, w, h int) []string {
 	case p.toggle != nil:
 		body = append(body, f.rows(l, p.items(), bw, room, true, p.marked)...)
 		left = []hint{{"space", "on or off"}, {"enter", "save and continue"}, {"↑↓", "choose"}}
+	case p.tasks != nil:
+		body = append(body, taskRows(l, p.tasks, bw, room)...)
+		left = []hint{{"enter", "done, check it"}}
+		if p.change != "" {
+			left = append(left, hint{"e", "change the address"})
+		}
 	case p.review != nil:
 		body = append(body, f.rows(l, p.review(), bw, room-2, true, nil)...)
 		body = append(body, "", paint(bw, nil, span{" ^S ", l.button}, span{" " + p.finish, l.bold}, span{"   " + p.note, l.dim}))
@@ -402,6 +418,17 @@ func (f *form) draw(m *Model, w, h int) []string {
 	rows = append(rows, block(nil, w, at.Y)...)
 	rows = append(rows, inset(body, at.X)...)
 	return append(block(rows, w, h-2), l.footer(w, left, right)...)
+}
+
+// taskRows numbers what the operator has to do in another program.
+func taskRows(l look, tasks []option, w, room int) (out []string) {
+	for i, t := range tasks {
+		out = append(out, paint(w, nil, span{itoa(i+1) + "  ", l.key}, span{t.label, l.plain}), paint(w, nil, span{"   " + t.help, l.dim}))
+		if room >= 3*len(tasks) && i+1 < len(tasks) {
+			out = append(out, "")
+		}
+	}
+	return out
 }
 
 // rows draws a list, with help under each line if there is room for it.

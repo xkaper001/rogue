@@ -1,0 +1,20 @@
+  💀 ROGUE  Settings                    applies everywhere
+────────────────────────────────────────────────────────────
+ ╭────────────────────────────────────────────────────────╮
+─│  read                                                  │─
+ │  These are the words of Helper. Nobody checked them,   │
+ │  and they change nothing here.                         │
+ │  ────────────────────────────────────────────────────  │
+ │  Made-up tool read                                     │
+ │                                                        │
+ │  What it takes:                                        │
+ │  {                                                     │
+ │    "type": "object"                                    │
+ │  }                                                     │
+ │  ────────────────────────────────────────────────────  │
+ │                                             esc close  │
+ ╰────────────────────────────────────────────────────────╯
+
+
+  ✓ Helper is connected.
+  space on or off   l change label               esc close

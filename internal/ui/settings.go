@@ -20,11 +20,12 @@ type settings struct {
 	open    bool // a small window shows the details
 	ai      aiList
 	skills  skillList
+	servers serverList
 	learn   learning
 	choices app.AgentChoices
 }
 
-var settingPages = []string{"AI providers", "Tools hosts", "While I’m away", "Privacy", "Skills", "Learning"}
+var settingPages = []string{"AI providers", "Tools hosts", "While I’m away", "Privacy", "Skills", "MCP servers", "Learning"}
 
 // The pages, in the order of settingPages.
 const (
@@ -33,6 +34,7 @@ const (
 	awayPage
 	privacyPage
 	skillsPage
+	serversPage
 	learningPage
 )
 
@@ -46,7 +48,7 @@ func (m *Model) openSettings(page int) tea.Cmd {
 }
 
 func (s *settings) load(m *Model) tea.Cmd {
-	return tea.Batch(s.ai.load(m), s.loadHosts(m), s.skills.load(m), s.learn.load(m), task(m, func(context.Context) (app.AgentChoices, error) { return m.app.AgentChoices() }, func(m *Model, c app.AgentChoices, err error) tea.Cmd {
+	return tea.Batch(s.ai.load(m), s.loadHosts(m), s.skills.load(m), s.servers.load(m), s.learn.load(m), task(m, func(context.Context) (app.AgentChoices, error) { return m.app.AgentChoices() }, func(m *Model, c app.AgentChoices, err error) tea.Cmd {
 		if s.choices = c; err != nil {
 			return m.problem(err)
 		}
@@ -96,6 +98,8 @@ func (s *settings) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		return s.ai.key(m, s, k)
 	} else if s.page == skillsPage && key != "esc" && key != "tab" && key != "shift+tab" {
 		return s.skills.key(m, s, k)
+	} else if s.page == serversPage && key != "esc" && key != "tab" && key != "shift+tab" {
+		return s.servers.key(m, s, k)
 	} else if s.page == learningPage && key != "esc" && key != "tab" && key != "shift+tab" {
 		return s.learn.key(m, s, k)
 	}
@@ -225,6 +229,9 @@ func (s *settings) draw(m *Model, w, h int) []string {
 	case skillsPage:
 		rows = append(rows, l.split(w, body, w/2, s.open, func(w, h int) []string { return s.skills.draw(m, w, h) }, func(w, h int) []string { return s.skills.drawOne(m, w, h) })...)
 		keys = s.skills.keys()
+	case serversPage:
+		rows = append(rows, l.split(w, body, w/2, s.open, func(w, h int) []string { return s.servers.draw(m, s.open, w, h) }, func(w, h int) []string { return s.servers.drawOne(m, s.open, w, h) })...)
+		keys = s.servers.keys(m, s.open)
 	case learningPage:
 		if w < twoPanes {
 			lines := append(s.learn.draw(m, s, w-4), s.learn.drawDone(m, s, w-4)...)
@@ -342,6 +349,9 @@ func (s *settings) explain(*Model) explanation {
 	case skillsPage:
 		return explanation{title: "Skills", kind: "settings", text: "A skill is a short guide that the agent reads when a task needs it. Rogue checks its signature first.",
 			next: "Press enter to read one yourself."}
+	case serversPage:
+		return explanation{title: "MCP servers", kind: "settings", text: "An MCP server is another program that offers tools, such as Burp Suite. The agent may only use the tools that you allow here, and each call takes the same path as a command.",
+			matters: "Only Burp sends its traffic through Rogue’s firewall. Any other server that reaches a target does so on its own", next: "Press n to add one. Then open a workspace, come back here, and press u."}
 	case learningPage:
 		return explanation{title: "Learning", kind: "settings", text: "How much help the coach gives, and what you have practised so far.", next: "Press l in a workspace to choose a lesson."}
 	case awayPage:

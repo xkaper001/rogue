@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external                                   ● this computer   firewall on   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                      │
+  Targets             │  MCP servers
+   ● 10.0.0.5       2 │
+   ● 10.0.0.0/24      │  Burp Suite                                                    ● connected
+   ● app.acme.test    │  Traffic       through Rogue’s firewall
+   × 10.0.0… excluded │
+                      │  Enter opens their settings.
+  Case                │
+   Findings         0 │
+   Evidence         1 │
+   Timeline           │
+   Graph              │
+   Checklist          │
+   Report             │
+   Scope              │
+ › MCP servers   1 on │
+   Jobs               │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  a ask   f new finding   tab next pane   enter open   i import   / filter   ^K search   ? explain
