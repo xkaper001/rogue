@@ -38,6 +38,7 @@ type World struct {
 	SSH     []string        // the names in the SSH settings
 	Failing error           // what starting the runner answers
 	Docker  *labtest.Docker // the same on every host
+	Server  *Server         // the only MCP server, at every address
 }
 
 type output struct{ part, text string }
@@ -64,6 +65,8 @@ func New(t *testing.T) *World {
 		t.Fatal(err)
 	}
 	w.App.Docker = w.Docker.Run
+	w.Server = &Server{}
+	w.App.Dial = w.Server.dial
 	w.AI = &AI{Models: []app.AIModel{{Name: "example-large", Window: 200_000}, {Name: "example-small"}}}
 	w.AI.use(w)
 	return w

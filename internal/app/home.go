@@ -18,6 +18,7 @@ import (
 	"github.com/xkaper001/rogue/internal/export"
 	"github.com/xkaper001/rogue/internal/hosts"
 	"github.com/xkaper001/rogue/internal/lab"
+	"github.com/xkaper001/rogue/internal/mcp"
 	"github.com/xkaper001/rogue/internal/skills"
 )
 
@@ -41,6 +42,9 @@ type App struct {
 	// Connect and ModelList reach an AI service. Tests use their own.
 	Connect   func(AI) (agent.Model, error)
 	ModelList func(context.Context, AI) ([]AIModel, error)
+
+	// Dial connects to an MCP server. Tests use their own.
+	Dial func(context.Context, mcp.Server) (engine.Session, error)
 
 	files sync.Mutex // held while a file in the home folder changes
 }
