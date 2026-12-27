@@ -170,5 +170,8 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 164 | A path is left out of the report as long as a finding on it is not confirmed or something on it must not be touched. A path with a step without evidence cannot be added | The report holds only what the case shows |
 | 165 | The operator's editor runs outside the action engine, with the file in a folder of its own inside the workspace, which is removed afterwards and again when the workspace opens | It is the operator's own program on their own text, and what an editor leaves beside its file must not stay |
 | 166 | Hidden characters are taken out of what an editor or a paste brings, and the operator is told. Text over 64 KB or that is not UTF-8 is refused | Refusing one bad character would throw away good work |
+| 167 | The agent drafts a report in one request with one tool, not in a chat | It then cannot do anything else while it writes, and the draft is never cut off by a plan or a limit on steps |
+| 168 | No draft in Autonomous mode, also not beside a goal with a brief | A brief lists what the agent may do alone, and writing a report is not in it |
+| 169 | The findings that nobody confirmed are not sent for a draft | The AI cannot put into the report what it never saw |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.
