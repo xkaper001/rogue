@@ -21,6 +21,8 @@ func (d *driver) setting(name string) {
 }
 
 func TestGeneralSettings(t *testing.T) {
+	t.Setenv("VISUAL", "") // the page shows the editor of whoever runs this
+	t.Setenv("EDITOR", "")
 	drive(t, func(t *testing.T, d *driver) {
 		d.create()
 		d.setting("Open to")
