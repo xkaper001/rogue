@@ -288,6 +288,23 @@ func TestChoosingWhatTheAISees(t *testing.T) {
 	})
 }
 
+func TestTheSkillsPage(t *testing.T) {
+	drive(t, func(t *testing.T, d *driver) {
+		d.world.Skills(t, apptest.Guide{Name: "burp", Title: "Burp Suite", About: "Read what Burp saved, and repeat a request.", Risk: "active", Server: "burp"},
+			apptest.Guide{Name: "web", Title: "Web testing", About: "What to check, in order.", Risk: "active"},
+			apptest.Guide{Name: "words", Title: "Password testing", About: "Can lock accounts, so it starts off.", Risk: "intrusive"})
+		d.press("s", "tab", "tab", "tab", "u")
+		d.soon()
+		d.sees("Burp Suite", "not installed", "What to check, in order.")
+		d.press("down", "i")
+		d.sees("Web testing is installed.")
+		d.press("down", "i")
+		d.sees("off", "Password testing")
+		d.later()
+		d.picture("settings-skills")
+	})
+}
+
 // An AI that was never asked about this chat gets nothing of it by itself.
 func TestAnotherAIAsksFirst(t *testing.T) {
 	drive(t, func(t *testing.T, d *driver) {

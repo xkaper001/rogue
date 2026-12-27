@@ -186,7 +186,7 @@ func (s *skillList) draw(m *Model, w, h int) []string {
 		}
 		return append(out, wrap("The agent works without them. Press u to look for some.", w, l.dim)...)
 	}
-	room := max(1, h-len(out)-1)
+	room := max(1, (h-len(out)-1)/2)
 	s.top = window(s.top, s.at, len(s.list), room)
 	for i := s.top; i < min(len(s.list), s.top+room); i++ {
 		x := s.list[i]
@@ -199,7 +199,7 @@ func (s *skillList) draw(m *Model, w, h int) []string {
 		case x.On:
 			right.style = l.good
 		}
-		out = append(out, l.row(w, i == s.at, []span{{x.Title, l.plain}}, []span{right}))
+		out = append(out, l.row(w, i == s.at, []span{{x.Title, l.plain}}, []span{right}), l.under(w, i == s.at, x.Description))
 	}
 	return out
 }

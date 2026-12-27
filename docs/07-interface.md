@@ -144,6 +144,7 @@ Settings pages are lists, not forms: each change is saved by itself. `/` finds a
 
 - **General:** what opens at the start, the mode and the folder of new workspaces, the mouse, the key hints and the editor. A new folder moves nothing, and older workspaces stay in the list. `ROGUE_WORKSPACES` wins over it. The editor chosen here comes before `VISUAL` and `EDITOR`.
 - **Appearance:** without movement nothing turns while Rogue works. Without symbols the mark is `◉ ROGUE`, the emblem is left out and what turns is a plain character. Compact leaves out the lines under the header and over the keys, on every screen.
+- **Tools hosts:** `i` lists the tools Rogue found there.
 - **While I’m away:** the longest run and the AI budget only fill in new briefs. `w` changes them for the open workspace. An AI without a known price still counts tokens.
 
 ## Keys

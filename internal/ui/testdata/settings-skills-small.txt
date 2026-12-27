@@ -1,0 +1,20 @@
+  💀 ROGUE  Settings                    applies everywhere
+────────────────────────────────────────────────────────────
+  ‹  Tools hosts   While I’m away   Privacy   Skills   MC…
+────────────────────────────────────────────────────────────
+
+ Short guides the agent reads when it needs them.
+
+    Web testing                                         on
+    What to check, in order.
+    Password testing                                   off
+    Can lock accounts, so it starts off.
+  › Burp Suite                               not installed
+    Read what Burp saved, and repeat a request.
+
+
+
+
+
+────────────────────────────────────────────────────────────
+  space on or off   enter read   i install       esc close

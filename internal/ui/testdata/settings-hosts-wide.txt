@@ -42,4 +42,4 @@
                                                                                │
                                                                                │
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  n add host   d make default   t test   x remove   tab next page   / find a setting                                                                 esc close
+  n add host   d make default   t test   x remove   i see tools   tab next page   / find a setting                                                   esc close

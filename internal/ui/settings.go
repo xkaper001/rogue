@@ -2,6 +2,8 @@ package ui
 
 import (
 	"context"
+	"slices"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -151,6 +153,12 @@ func (s *settings) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		})
 	case "enter":
 		s.open = m.w < twoPanes && !s.open
+	case "i":
+		if len(h.Tools) == 0 {
+			return nil
+		}
+		names := slices.Sorted(slices.Values(h.Tools))
+		return m.read(reader{title: "Tools on " + h.Name, help: "What Rogue found when it last looked. Press t to look again.", text: strings.Join(names, "\n")})
 	case "u":
 		return s.use(m, h.Name)
 	case "x":
@@ -212,8 +220,11 @@ func (s *settings) draw(m *Model, w, h int) []string {
 	case hostsPage:
 		rows = append(rows, l.split(w, body, w/2, s.open, func(w, h int) []string { return s.drawHosts(m, w, h) }, func(w, h int) []string { return s.drawHost(m, w, h) })...)
 		keys = []hint{{"n", "add host"}, {"d", "make default"}}
-		if _, remote := s.chosen(); remote {
+		if h, remote := s.chosen(); remote {
 			keys = append(keys, hint{"t", "test"}, hint{"x", "remove"})
+			if len(h.Tools) > 0 {
+				keys = append(keys, hint{"i", "see tools"})
+			}
 		}
 		if w < twoPanes && !s.open {
 			keys = append([]hint{{"enter", "details"}}, keys...)
