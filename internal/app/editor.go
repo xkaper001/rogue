@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/xkaper001/rogue/internal/casefile"
+	"github.com/xkaper001/rogue/internal/export"
 )
 
 // Editor opens some text in the operator's own editor. It takes the terminal
@@ -104,7 +105,9 @@ func readEdited(file string) (text string, cleaned bool, err error) {
 	return strings.TrimRight(text, "\n"), cleaned, nil
 }
 
-// PlainText takes out every hidden character except line ends and tabs.
+// PlainText takes out the colours of pasted output, and every hidden character
+// except line ends and tabs. What is left of a colour could split a password in
+// two, and then an export would not recognise it.
 func PlainText(s string) (text string, cleaned bool) {
 	s = strings.TrimPrefix(strings.ReplaceAll(s, "\r\n", "\n"), "\ufeff")
 	text = strings.Map(func(r rune) rune {
@@ -112,7 +115,7 @@ func PlainText(s string) (text string, cleaned bool) {
 			return -1
 		}
 		return r
-	}, s)
+	}, export.NoColours(s))
 	return text, text != s
 }
 

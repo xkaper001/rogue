@@ -42,7 +42,7 @@ func TestReport(t *testing.T) {
 		d.write("We tested one system. No serious problems: h, l, p and v.")
 		d.sees("Draft", "Kept as you type")
 		d.send(tea.PasteMsg{Content: "\nPasted \x1b[31mred\u202e text"})
-		d.sees("Pasted [31mred text")
+		d.sees("Pasted red text")
 		time.Sleep(2 * time.Second)
 		d.settle()
 		d.sees("Draft kept")

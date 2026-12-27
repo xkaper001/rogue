@@ -8,7 +8,7 @@
     Findings                 0  │  Summary                                                                         │    in.
     What went well       empty  │  ╭────────────────────────────────────────────────────────────────────────────╮  │  ✓ Scope and dates are included
     Evidence list            0  │  │ We tested one system. No serious problems: h, l, p and v.                  │  │  ! 2 items are left out
-                                │  │ Pasted [31mred text                                                        │  │    F-001 and F-002 still need review
+                                │  │ Pasted red text                                                            │  │    F-001 and F-002 still need review
  Saved versions                 │  │                                                                            │  │  ! 2 sections are empty
    None yet. ^S saves one.      │  │                                                                            │  │    Scope and method and What went well
                                 │  │                                                                            │  │

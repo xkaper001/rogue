@@ -11,7 +11,7 @@
 
   We tested one system. No serious problems: h, l, p and
   v.
-  Pasted [31mred text
+  Pasted red text
 
   Scope and method
   ────────────────────────────────────────────────────────

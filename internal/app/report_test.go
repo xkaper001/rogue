@@ -216,7 +216,7 @@ func TestEditor(t *testing.T) {
 		t.Errorf("others can read it: %s", b)
 	}
 	script(`printf 'a\033[31mb\r\nc\342\200\256d' > "$2"`)
-	if got, cleaned, err := run(""); err != nil || !cleaned || got != "a[31mb\ncd" {
+	if got, cleaned, err := run(""); err != nil || !cleaned || got != "ab\ncd" {
 		t.Errorf("%q, %v, %v", got, cleaned, err)
 	}
 	for name, body := range map[string]string{
