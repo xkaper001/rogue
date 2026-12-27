@@ -43,8 +43,12 @@ func TestNoToolChangesTheRules(t *testing.T) {
 		allowed = append(allowed, x.Name)
 	}
 	r := &run{a: &Agent{o: Options{Skills: noSkills{}}}}
-	for _, r.phase = range []phase{talks, makesPlan, works} {
+	for i := range 6 {
+		r.phase, r.mode = []phase{talks, makesPlan, works}[i%3], []action.Mode{action.Assist, action.Autonomous}[i/3]
 		for _, x := range r.tools() {
+			if r.phase == talks && r.mode == action.Autonomous && slices.Contains([]string{"run_action", "shell"}, x.Name) {
+				t.Errorf("%q works in Autonomous without a brief", x.Name)
+			}
 			if !slices.Contains(allowed, x.Name) {
 				t.Errorf("a new tool %q. Can it change the scope, a mode, an approval, a setting or a password?", x.Name)
 			}
