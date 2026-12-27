@@ -147,5 +147,8 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 141 | On a Mac the practice lab answers on `127.0.0.1:3000`, and can itself reach the internet | Docker offers no port on a closed network there |
 | 142 | Rogue names the practice lab's download by its exact content, and raises it by hand | A new version could change what the lessons expect, or be a bad one |
 | 143 | `docker` runs as the signed-in user, never through sudo or the runner | Docker can do everything root can, so Rogue does not hand that out |
+| 144 | In Autonomous, the question about locked accounts is asked once, in the brief, when password guessing is switched on | Nobody is there to answer it later |
+| 145 | In Autonomous, a step that was cut off before is skipped and listed | It may have done half its work, and only a person can decide that |
+| 146 | A tool in Autonomous may run only as long as the brief has time left | The limit then holds on the tools host too, also without a connection |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

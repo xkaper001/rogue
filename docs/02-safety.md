@@ -37,12 +37,12 @@ These come before features, looks and speed.
 
 - Raw shell counts as at least active. In Autonomous, the agent may run its own commands if the brief allows it, which is on by default.
 - **What a command does:** parsers also label what each option they understand does. Trying a login or password list counts as password guessing. Attack scripts, and web requests that send or change data, count as exploitation. These run only if the brief names them. If Rogue cannot tell, the command is unclear, and Autonomous skips it and lists it.
-- **Limits of that check:** a plain web address can still delete something or carry an attack, and Rogue cannot always see it. In Autonomous, Rogue refuses web requests whose address contains words such as `delete`, `reset` or `logout`, and any command that carries a name, address or evidence from a different host. This catches common cases, not all of them.
+- **Limits of that check:** a plain web address can still delete something or carry an attack, and Rogue cannot always see it. In Autonomous, Rogue skips web requests whose address contains words such as `delete`, `reset` or `logout`, and any command that carries a name, an address or a long word from the evidence of a different host. This catches common cases, not all of them.
 - Hosts that are not approved are refused in every mode.
 - "Always allow" may skip the card only in Assist, for in-scope, non-intrusive built-in actions. It covers one action, on one target, within set field limits, in one workspace and one scope revision, and ends after 24 hours. It is never offered for raw commands.
 - A declined action is recorded by target and kind. Rogue refuses the same kind on that target from the agent, whatever tool it picks, until the operator asks for it. This also covers a command Rogue cannot fully read, such as a script inside `bash -c`, if its text names the target. A command declined word for word stays declined, even if Rogue found no target in it. If a script hides its target completely, Rogue cannot match it to an earlier no, so it asks again.
-- The agent's own password guessing that may lock accounts asks the same [extra question](#operator) as the operator's.
-- An action that was cut off before, for example by a crash, always asks before it runs again, even with "always allow".
+- The agent's own password guessing that may lock accounts asks the same [extra question](#operator) as the operator's. In Autonomous, the brief asks it once, when password guessing is switched on. After a no it stays off.
+- An action that was cut off before, for example by a crash, always asks before it runs again, even with "always allow". Autonomous skips it and lists it.
 - In Learn, the agent suggests nothing on client work. It reads the case and explains.
 - In Direct, a step of the agent is only a suggestion, and nothing can approve it. It can be made where tools may not run yet, because it runs nothing. When the operator starts it, it is checked as their own command.
 - The operator can run their own version of a step the agent asked for. The agent's step then ends without running, and the agent gets the result of the operator's.
@@ -51,6 +51,10 @@ These come before features, looks and speed.
 ### The Autonomous brief
 
 The brief is approved before work starts and saved with the job: goal, scope revision, exclusions, time limit, AI budget, traffic limit, which kinds of action are allowed, and whether the agent may read this job's evidence without asking. The operator then approves the agent's [plan](05-agent-and-decisions.md#plans) before anything runs. Changing scope or the brief pauses the job until the operator confirms, and [scope that gets smaller](#scope) also stops running actions. Anything outside the brief is skipped and listed, never tried.
+
+- The action engine reads the brief from the case for every step, never from the agent. It counts only for the job it was approved for, while that job runs, and for the scope revision it was approved with.
+- A tool never gets more time than the brief has left, so the tools host stops it then, even without a connection to Rogue.
+- More time or money needs a changed brief, not only a yes.
 
 ### Operator
 

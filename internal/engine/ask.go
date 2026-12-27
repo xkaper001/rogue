@@ -125,8 +125,10 @@ func (e *Engine) check(ctx context.Context, ask Ask) (checked, error) {
 
 	r := action.Request{Gateway: out.enforced, ForClient: rev.Terms.Permission == scope.Client, Actor: ask.Actor, Mode: ask.Mode, Kind: ask.Kind, Resolved: map[string][]netip.Addr{}}
 	limit := ask.TimeLimit
+	var scanned cmdscan.Result
 	if ask.Kind == action.Command {
 		s := cmdscan.Scan(ask.Command, cmdscan.Env{Scope: sc, ReadFile: e.reader(ask.Folder), Gateway: out.enforced})
+		scanned = s
 		r.Verdict, r.Effects, r.Programs, r.Text = s.Verdict, s.Effects, s.Programs, ask.Command
 		out.Reasons, out.Warnings, out.NotTested, out.Targets, out.files = s.Reasons, s.Warnings, s.NotTested, s.Targets, s.Files
 		out.Command, out.Passwords = ask.Command, s.Passwords
@@ -197,6 +199,19 @@ func (e *Engine) check(ctx context.Context, ask Ask) (checked, error) {
 	if ask.Actor == action.Agent {
 		if r.SaidNo, r.Interrupted, err = e.c.Before(ctx, string(ask.Kind), out.saved); err != nil {
 			return out, err
+		}
+	}
+	if ask.Actor == action.Agent && ask.Mode == action.Autonomous {
+		known, err := e.known(ctx, sc)
+		if err != nil {
+			return out, err
+		}
+		left, err := e.alone(ctx, ask, &r, known, scanned)
+		if err != nil {
+			return out, err
+		}
+		if left > 0 { // the tools host stops it then, even if Rogue cannot
+			limit = min(limit, left)
 		}
 	}
 	if e.vpnHolds() {
@@ -367,10 +382,10 @@ func (e *Engine) Propose(ctx context.Context, ask Ask) (Proposal, error) {
 	}
 	state := map[action.Answer]casefile.State{
 		action.Run: casefile.StateQueued, action.Ask: casefile.StateWaiting, action.TypeHost: casefile.StateWaiting,
-		action.Suggest: casefile.StateProposed, action.Hold: casefile.StateHeld, action.Skip: casefile.StateSkipped,
+		action.Suggest: casefile.StateProposed, action.Skip: casefile.StateSkipped,
 	}[c.Answer]
 	if state == "" {
-		state = casefile.StateRefused
+		state = casefile.StateRefused // also on hold: the agent asks again once it may go on
 	}
 	if ask.Actor == operator && c.Answer != action.Refuse {
 		// Asking for it is how the operator takes back an earlier no.

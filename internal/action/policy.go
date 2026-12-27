@@ -99,6 +99,10 @@ type Request struct {
 	// Interrupted means the same thing was cut off before, for example by a
 	// crash. It may have done half its work, so a person decides.
 	Interrupted bool
+	// Stuck is why an agent may not work alone just now.
+	Stuck error
+	// Elsewhere is something in a Command that belongs to another machine.
+	Elsewhere string
 }
 
 // Risk works out the level from what the action does. Only a kind that never
@@ -213,6 +217,8 @@ func (r Request) unattended() Decision {
 	switch b := r.Brief; {
 	case !r.Gateway:
 		return hold("Autonomous works only while the network gateway is on")
+	case r.Stuck != nil:
+		return hold(r.Stuck.Error())
 	case b == nil:
 		return hold("the operator has not approved a brief")
 	case r.Verdict != scope.InScope:
@@ -220,6 +226,10 @@ func (r Request) unattended() Decision {
 			return skip(r.Why)
 		}
 		return skip("nobody is here to decide whether this is in scope")
+	case r.Interrupted:
+		return skip("the same step was cut off before, and it may have done part of its work")
+	case r.Elsewhere != "":
+		return skip(r.Elsewhere + " belongs to another machine than the one this reaches")
 	case r.Effects&cmdscan.ChangesThings != 0:
 		return skip("this web address looks as if it changes something")
 	case r.Effects&cmdscan.GuessesPasswords != 0 && !b.Passwords:
