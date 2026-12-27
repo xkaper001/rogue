@@ -8,6 +8,7 @@ package cmdscan
 
 import (
 	"fmt"
+	"maps"
 	"net/netip"
 	"regexp"
 	"slices"
@@ -73,6 +74,7 @@ type Result struct {
 	Credentials []string // names of the credential placeholders used
 	Passwords   []string // passwords, keys and cookies written out in the command
 	Programs    []string // what the command starts, apart from harmless local tools
+	LeftOut     []string // words that name addresses a tool stays away from
 }
 
 type scanner struct {
@@ -175,6 +177,7 @@ func Scan(command string, env Env) Result {
 	if s.Verdict == scope.Unclear {
 		s.sweep(command)
 	}
+	s.LeftOut = slices.Sorted(maps.Keys(s.leftOut))
 	return s.Result
 }
 

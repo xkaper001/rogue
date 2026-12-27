@@ -167,6 +167,9 @@ func TestAutonomousNeedsTheGatewayAndABrief(t *testing.T) {
 	decide(t, "no gateway", r, Hold)
 	r.Gateway = true
 	decide(t, "gateway", r, Run)
+	r.Stuck = errors.New("the connection was lost")
+	decide(t, "something is not working", r, Hold)
+	r.Stuck = nil
 	r.Kind = UDPScan
 	decide(t, "not in the brief", r, Skip)
 	r.Brief = nil
@@ -180,8 +183,12 @@ func TestAutonomousNeedsTheGatewayAndABrief(t *testing.T) {
 	r.Effects = cmdscan.ChangesThings
 	r.Brief.Exploits = true
 	decide(t, "an address with delete in it", r, Skip)
+	r.Effects, r.Elsewhere = 0, "10.0.0.8"
+	decide(t, "something of another machine", r, Skip)
+	r.Elsewhere, r.Interrupted = "", true
+	decide(t, "it was cut off before", r, Skip)
+	r.Interrupted = false
 	r.Kind = "made_up"
-	r.Effects = 0
 	decide(t, "unknown kind", r, Skip)
 }
 

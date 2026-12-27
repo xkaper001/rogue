@@ -46,6 +46,7 @@ type GoalJob struct {
 	ApprovedBy string
 	ApprovedAt time.Time
 	Plan       []Step
+	Brief      *Brief // of a job that works alone
 }
 
 // StepState is where a step of a plan has got to.
@@ -89,26 +90,38 @@ func (c *Case) AddJob(ctx context.Context, who string, j GoalJob) (id int64, err
 		return 0, err
 	}
 	err = c.Tx(ctx, func(tx *Tx) error {
-		if id, err = tx.insert(`INSERT INTO jobs (chat, goal, mode, limits, state, scope_revision) VALUES (?, ?, ?, ?, 'draft', (SELECT id FROM scope_revisions ORDER BY number DESC LIMIT 1))`,
-			j.Chat, j.Goal, j.Mode, string(limits)); err != nil {
+		brief := "{}"
+		if j.Mode == Autonomous {
+			if brief, err = tx.approve(who, j.Brief, j.Limits); err != nil {
+				return err
+			}
+		}
+		if id, err = tx.insert(`INSERT INTO jobs (chat, goal, mode, limits, brief, state, scope_revision) VALUES (?, ?, ?, ?, ?, 'draft', (SELECT id FROM scope_revisions ORDER BY number DESC LIMIT 1))`,
+			j.Chat, j.Goal, j.Mode, string(limits), brief); err != nil {
 			return err
 		}
-		return tx.Log(who, "goal_added", map[string]any{"job": id, "goal": j.Goal, "limits": j.Limits})
+		return tx.Log(who, "goal_added", map[string]any{"job": id, "goal": j.Goal, "limits": j.Limits, "brief": json.RawMessage(brief)})
 	})
 	return id, err
 }
 
-const jobColumns = "id, coalesce(chat, 0), goal, mode, state, reason, limits, used, coalesce(plan_approved_by, ''), coalesce(plan_approved_at, 0)"
+const jobColumns = "id, coalesce(chat, 0), goal, mode, state, reason, limits, used, coalesce(plan_approved_by, ''), coalesce(plan_approved_at, 0), brief"
 
 // Jobs lists the goals, newest first, without their plans.
 func (c *Case) Jobs(ctx context.Context) ([]GoalJob, error) {
 	return query(ctx, c, "SELECT "+jobColumns+" FROM jobs ORDER BY id DESC", nil, func(scan func(...any) error, j *GoalJob) error {
-		var limits, used string
+		var limits, used, brief string
 		var at int64
-		if err := scan(&j.ID, &j.Chat, &j.Goal, &j.Mode, &j.State, &j.Reason, &limits, &used, &j.ApprovedBy, &at); err != nil {
+		if err := scan(&j.ID, &j.Chat, &j.Goal, &j.Mode, &j.State, &j.Reason, &limits, &used, &j.ApprovedBy, &at, &brief); err != nil {
 			return err
 		}
 		j.ApprovedAt = when(at)
+		if j.Mode == Autonomous {
+			j.Brief = &Brief{}
+			if err := json.Unmarshal([]byte(brief), j.Brief); err != nil {
+				return err
+			}
+		}
 		return errors.Join(json.Unmarshal([]byte(limits), &j.Limits), json.Unmarshal([]byte(used), &j.Used))
 	})
 }
@@ -194,6 +207,9 @@ func (c *Case) RaiseLimits(ctx context.Context, who string, id int64, more Limit
 	j, err := c.Job(ctx, id)
 	if err != nil {
 		return err
+	}
+	if j.Mode == Autonomous {
+		return errors.New("the limits of this job are in its brief. Change the brief")
 	}
 	l := Limits{Steps: j.Used.Steps + more.Steps, Time: j.Used.Time + more.Time}
 	if more.Dollars > 0 {
