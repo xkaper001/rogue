@@ -50,6 +50,7 @@ type Client struct {
 	mu      sync.Mutex
 	pipe    *pipe // nil while there is no connection
 	closed  bool
+	tunnels map[string]*Tunnel
 	problem error // why the last attempt to connect failed
 	hurry   chan struct{}
 
@@ -226,7 +227,7 @@ func (c *Client) Hurry() {
 }
 
 func newClient(workspace string) *Client {
-	c := &Client{workspace: workspace, silence: silence, beat: heartbeat, waiting: map[string]waiter{}, gone: make(chan struct{}), hurry: make(chan struct{}, 1),
+	c := &Client{workspace: workspace, silence: silence, beat: heartbeat, waiting: map[string]waiter{}, tunnels: map[string]*Tunnel{}, gone: make(chan struct{}), hurry: make(chan struct{}, 1),
 		gaps: []time.Duration{time.Second, 2 * time.Second, 5 * time.Second, 10 * time.Second, 30 * time.Second, time.Minute}}
 	c.ctx, c.stop = context.WithCancel(context.Background())
 	return c
@@ -410,8 +411,12 @@ func (c *Client) listen(p *pipe) {
 // hand gives a message to whoever waits for it. The lock is held meanwhile, so
 // that forget can be sure nothing more arrives.
 func (c *Client) hand(m Message) {
-	if m.Type == "vpn_state" {
+	switch m.Type {
+	case "vpn_state":
 		c.heardVPN(m.VPN)
+	case "proxy_data", "proxy_more":
+		c.carry(m)
+		return
 	}
 	c.handing.Lock()
 	defer c.handing.Unlock()
@@ -594,14 +599,7 @@ func (c *Client) Gone() <-chan struct{} { return c.gone }
 // runner to stop the tool, and returns once the runner says it did. If the
 // connection to a remote host is lost, it goes on once that is back.
 func (c *Client) Run(ctx context.Context, id string, st Start, stdout, stderr io.Writer, started func(Tool)) (End, error) {
-	c.mu.Lock()
-	if !st.EndsAt.IsZero() {
-		st.EndsAt = st.EndsAt.Round(0).Add(c.ahead) // the runner goes by its own clock
-	}
-	c.mu.Unlock()
-	if st.Allow != nil {
-		st.Allow = &Allow{Number: st.Allow.Number + c.base, Scope: st.Allow.Scope}
-	}
+	c.fit(&st)
 	return c.watch(ctx, id, Message{Type: "start", Action: id, Start: &st}, stdout, stderr, started)
 }
 

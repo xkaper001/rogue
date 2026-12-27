@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -38,6 +39,7 @@ type order struct {
 	Names []byte   `json:"names"` // the tool's resolv.conf
 	Tun   bool     `json:"tun"`   // it needs the VPN's network device
 	Third bool     `json:"third"` // it gets one more open file, as number 3
+	Self  bool     `json:"self"`  // it is this program, which the sandbox does not show
 }
 
 // word is what the first process says: that the tool started, or why not, and
@@ -149,6 +151,18 @@ func beginTool(in io.Reader) (pid int, err error) {
 	if !toolUser(o.UID) {
 		return 0, errors.New("a tool must have a user of its own")
 	}
+	files := []uintptr{0, 1, 2}
+	if o.Third {
+		files = append(files, 5)
+	}
+	if o.Self {
+		self, err := os.Open("/proc/self/exe")
+		if err != nil {
+			return 0, err
+		}
+		defer self.Close()
+		o.Path, files = "/proc/self/fd/"+strconv.Itoa(len(files)), append(files, self.Fd())
+	}
 	if err := furnish(o); err != nil {
 		return 0, fmt.Errorf("setting up the sandbox: %w", err)
 	}
@@ -170,10 +184,6 @@ func beginTool(in io.Reader) (pid int, err error) {
 		} else if err != nil {
 			return 0, err
 		}
-	}
-	files := []uintptr{0, 1, 2}
-	if o.Third {
-		files = append(files, 5)
 	}
 	return syscall.ForkExec(o.Path, o.Argv, &syscall.ProcAttr{Dir: o.Home, Env: o.Env, Files: files, Sys: attr})
 }

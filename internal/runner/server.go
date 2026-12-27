@@ -11,11 +11,9 @@ import (
 	"fmt"
 	"hash"
 	"io"
-	"maps"
 	"net"
 	"net/netip"
 	"os"
-	"os/exec"
 	"os/signal"
 	"os/user"
 	"path/filepath"
@@ -74,7 +72,8 @@ type server struct {
 	allowed  int64      // the newest list in force
 	onlyVPN  bool       // that list lets nothing out but through the VPN
 
-	vpn tunnel
+	vpn  tunnel
+	help func(ctx context.Context, c *carrier) // tests only: instead of the proxy's own process
 
 	mu      sync.Mutex
 	uid     uint32
@@ -108,7 +107,8 @@ type running struct {
 	more    bool
 	problem string // why it did not start
 
-	reaches bool // it may contact something
+	reaches bool     // it may contact something
+	carrier *carrier // set for the traffic proxy, which leaves nothing behind
 }
 
 type stopReason string
@@ -286,6 +286,10 @@ func (s *server) answer(l *link) error {
 		switch m.Type {
 		case "start":
 			err = s.start(m.Action, m.Start)
+		case "proxy_start":
+			err = s.startProxy(m.Action, m.Start)
+		case "proxy_data", "proxy_more":
+			s.carry(m)
 		case "allow":
 			err = s.allow(m.Allow)
 		case "cancel":
@@ -370,7 +374,7 @@ func (s *server) known(only string) []Finished {
 	defer s.mu.Unlock()
 	var out []Finished
 	for id, a := range s.actions {
-		if only == "" || id == only {
+		if a.carrier == nil && (only == "" || id == only) {
 			out = append(out, Finished{Action: id, End: a.end})
 		}
 	}
@@ -391,33 +395,51 @@ func (s *server) start(id string, st *Start) error {
 	if s.gate == nil && !st.Unprotected {
 		return s.fail(id, "no_gateway", "the gateway could not start, and nobody allowed running without it: "+s.noGate)
 	}
-	if s.gate != nil && st.Allow != nil {
-		if err := s.permit(st.Allow); err != nil {
-			return s.fail(id, "gateway", err.Error())
-		}
-	}
-	if st.Allow != nil && s.gate != nil && s.vpnMissing() {
-		return s.fail(id, "no_vpn", "the VPN of this workspace is not connected, so nothing may start")
-	}
-	if !st.EndsAt.IsZero() && !time.Now().Round(0).Before(st.EndsAt) {
-		return s.fail(id, "too_late", "the time allowed for testing is over")
-	}
-	s.mu.Lock()
-	stopped := s.stopped
-	s.mu.Unlock()
-	if stopped {
-		return s.fail(id, "stopped", "everything was stopped on the tools host")
+	if code, text := s.notNow(st); code != "" {
+		return s.fail(id, code, text)
 	}
 	tool, err := s.find(st.Argv[0])
 	if err != nil {
 		return s.fail(id, "no_tool", err.Error())
 	}
+	return s.begin(id, tool, st, nil)
+}
+
+// notNow gives the gateway its list, and says why nothing may start.
+func (s *server) notNow(st *Start) (code, text string) {
+	if s.gate != nil && st.Allow != nil {
+		if err := s.permit(st.Allow); err != nil {
+			return "gateway", err.Error()
+		}
+	}
+	if st.Allow != nil && s.gate != nil && s.vpnMissing() {
+		return "no_vpn", "the VPN of this workspace is not connected, so nothing may start"
+	}
+	if !st.EndsAt.IsZero() && !time.Now().Round(0).Before(st.EndsAt) {
+		return "too_late", "the time allowed for testing is over"
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopped {
+		return "stopped", "everything was stopped on the tools host"
+	}
+	return "", ""
+}
+
+// begin starts something that was checked. With a carrier it is the proxy.
+func (s *server) begin(id string, tool Tool, st *Start, c *carrier) error {
 	ctx, cancel := context.WithCancelCause(context.Background())
+	if c != nil {
+		c.stop = cancel
+	}
 	s.mu.Lock()
 	busy := 0
 	for _, a := range s.actions {
 		if a.end == nil {
 			busy++
+			if c != nil && a.carrier != nil {
+				busy = maxRunning // one for a workspace is enough
+			}
 		}
 	}
 	if busy >= maxRunning || s.stopped {
@@ -427,7 +449,7 @@ func (s *server) start(id string, st *Start) error {
 	}
 	uid := s.uid
 	s.uid++
-	a := &running{folder: filepath.Join(s.root, strconv.FormatUint(uint64(uid), 10)), cancel: cancel, away: cmp.Or(st.Away, usualAway)}
+	a := &running{folder: filepath.Join(s.root, strconv.FormatUint(uint64(uid), 10)), cancel: cancel, away: cmp.Or(st.Away, usualAway), carrier: c}
 	if st.LetFinish {
 		a.away = 0
 	}
@@ -443,13 +465,15 @@ func (s *server) start(id string, st *Start) error {
 	if err != nil {
 		cancel(nil)
 		s.finish(a, &End{Reason: SaveFailed, Exit: -1})
+		s.forgetProxy(id, a)
 		s.wg.Done()
 		return s.fail(id, "disk", "the runner could not make a folder for the tool: "+err.Error())
 	}
 	go func() {
 		defer s.wg.Done()
 		defer cancel(nil)
-		end, err := s.run(ctx, id, a.folder, home, uid, tool, st)
+		defer s.forgetProxy(id, a)
+		end, err := s.run(ctx, id, a, home, uid, tool, st)
 		if err != nil {
 			s.mu.Lock()
 			a.problem = err.Error()
@@ -510,72 +534,29 @@ func (s *server) prepare(folder string, uid uint32, files map[string][]byte) (ho
 	return home, nil
 }
 
-func (s *server) find(name string) (Tool, error) {
-	for _, dir := range s.path {
-		p, err := filepath.EvalSymlinks(filepath.Join(dir, name))
-		if err != nil {
-			continue
-		}
-		fi, err := os.Stat(p)
-		if err != nil || !fi.Mode().IsRegular() || fi.Mode()&0o111 == 0 {
-			continue
-		}
-		f, err := os.Open(p)
-		if err != nil {
-			return Tool{}, err
-		}
-		defer f.Close()
-		h := sha256.New()
-		if _, err := io.Copy(h, f); err != nil {
-			return Tool{}, err
-		}
-		return Tool{Name: name, Path: filepath.Join(dir, name), SHA256: hex.EncodeToString(h.Sum(nil))}, nil
-	}
-	return Tool{}, fmt.Errorf("%s is not installed on the tools host", name)
-}
-
-// process is a tool that can be started.
-type process struct {
-	*exec.Cmd
-	begin func() error         // finishes starting it
-	exit  func(wait error) int // -1 if a signal ended it
-	close func()
-}
-
-func plain(cmd *exec.Cmd) *process {
-	return &process{Cmd: cmd, begin: func() error { return nil }, close: func() {}, exit: func(wait error) int {
-		var exit *exec.ExitError
-		if wait == nil {
-			return 0
-		} else if errors.As(wait, &exit) {
-			return exit.ExitCode()
-		}
-		return -1
-	}}
-}
-
-func (s *server) command(path, home string, uid uint32, st *Start) *exec.Cmd {
-	cmd := &exec.Cmd{Path: path, Args: st.Argv, Dir: home, SysProcAttr: &syscall.SysProcAttr{}}
-	cmd.Env = []string{"PATH=" + strings.Join(s.path, ":"), "HOME=" + home, "TMPDIR=" + home, "LANG=C.UTF-8", "TERM=dumb"}
-	for name, value := range st.Env {
-		cmd.Env = append(cmd.Env, name+"="+value)
-	}
-	if !s.nobody {
-		cmd.SysProcAttr.Credential = &syscall.Credential{Uid: uid, Gid: uid, Groups: []uint32{}}
-	}
-	// A session of its own: no terminal to read from, and Ctrl-C in Rogue's
-	// terminal does not reach it.
-	cmd.SysProcAttr.Setsid = true
-	isolate(cmd.SysProcAttr, st.RawSockets && !s.nobody)
-	return cmd
-}
-
 // run starts the tool and waits for it and everything it started.
-func (s *server) run(ctx context.Context, id, folder, home string, uid uint32, tool Tool, st *Start) (*End, error) {
+func (s *server) run(ctx context.Context, id string, a *running, home string, uid uint32, tool Tool, st *Start) (*End, error) {
+	folder := a.folder
 	end := &End{Exit: -1, Reason: SaveFailed, Output: map[string]Sums{}}
 	cmd := plain(s.command(tool.Path, home, uid, st))
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
+	if s.gate != nil {
+		go func() {
+			select {
+			case <-s.gate.Lost():
+				stop(stopReason(NoGateway))
+			case <-ctx.Done():
+			}
+		}()
+	}
+	if a.carrier != nil && s.help != nil {
+		go s.timeLimit(ctx, st, stop)
+		_ = s.tell(Message{Type: "started", Action: id, Tool: &tool})
+		s.help(ctx, a.carrier)
+		end.Reason = why(ctx)
+		return end, nil
+	}
 	var names []byte
 	var ns *gateway.Namespace
 	enter, found := func() error { return nil }, func() []gateway.Found { return nil }
@@ -588,17 +569,10 @@ func (s *server) run(ctx context.Context, id, folder, home string, uid uint32, t
 		defer func() { _ = ns.Close() }()
 		enter, found = ns.Enter, ns.Found
 		names = fmt.Appendf(nil, "nameserver %s\n", ns.NameServer())
-		go func() {
-			select {
-			case <-s.gate.Lost():
-				stop(stopReason(NoGateway))
-			case <-ctx.Done():
-			}
-		}()
 	}
 	if !s.nobody {
 		var err error
-		o := order{Home: home, Stage: filepath.Join(folder, "stage"), UID: uid, Raw: st.RawSockets, Names: names}
+		o := order{Home: home, Stage: filepath.Join(folder, "stage"), UID: uid, Raw: st.RawSockets, Names: names, Self: a.carrier != nil}
 		if cmd, err = sandboxed(cmd.Cmd, o); err != nil {
 			return end, err
 		}
@@ -630,6 +604,17 @@ func (s *server) run(ctx context.Context, id, folder, home string, uid uint32, t
 		readers, writers = append(readers, r), append(writers, w)
 	}
 	cmd.Stdout, cmd.Stderr = writers[0], writers[1] // no stdin: exec opens /dev/null
+	if a.carrier != nil {
+		r, w, err := os.Pipe()
+		if err != nil {
+			closeAll(slices.Concat(readers, writers))
+			return end, err
+		}
+		cmd.Stdin = r
+		writers = append(writers, r) // closed here once the helper has it
+		defer w.Close()
+		go a.carrier.give(w)
+	}
 
 	exited := make(chan error, 1)
 	started := make(chan error)
@@ -660,14 +645,23 @@ func (s *server) run(ctx context.Context, id, folder, home string, uid uint32, t
 		return end, fmt.Errorf("%s did not start: %w", tool.Name, err)
 	}
 	s.mu.Lock()
-	s.actions[id].tool = &tool
+	a.tool = &tool
 	s.mu.Unlock()
 	_ = s.tell(Message{Type: "started", Action: id, Tool: &tool})
 
 	for i, name := range []string{Stdout, Stderr} {
 		streams.Go(func() {
-			if err := s.copyStream(id, name, readers[i], saved[name], sums[name]); err != nil {
-				stop(err)
+			var err error
+			switch {
+			case a.carrier == nil:
+				err = s.copyStream(id, name, readers[i], saved[name], sums[name])
+			case name == Stdout:
+				a.carrier.take(readers[i])
+			}
+			if err != nil || a.carrier != nil {
+				if err != nil {
+					stop(err)
+				}
 				_, _ = io.Copy(io.Discard, readers[i]) // let the tool end by itself
 			}
 		})
@@ -678,7 +672,11 @@ func (s *server) run(ctx context.Context, id, folder, home string, uid uint32, t
 	select {
 	case waitErr = <-exited:
 	case <-ctx.Done():
-		s.signal(uid, cmd.Process.Pid, syscall.SIGTERM)
+		if a.carrier != nil {
+			s.killAll(uid, cmd.Process.Pid) // it has nothing to finish
+		} else {
+			s.signal(uid, cmd.Process.Pid, syscall.SIGTERM)
+		}
 		select {
 		case waitErr = <-exited:
 		case <-time.After(gentle):
@@ -688,6 +686,9 @@ func (s *server) run(ctx context.Context, id, folder, home string, uid uint32, t
 	}
 	// Whatever the tool left running ends with it.
 	s.killAll(uid, cmd.Process.Pid)
+	if a.carrier != nil {
+		a.carrier.end()
+	}
 	streams.Wait()
 	closeAll(readers)
 	end.Found = found()
@@ -696,21 +697,13 @@ func (s *server) run(ctx context.Context, id, folder, home string, uid uint32, t
 		// If the list cannot be read, nobody can say which ports were tested.
 		if len(list) > 0 || more || err != nil {
 			s.mu.Lock()
-			s.actions[id].blocked, s.actions[id].more = list, more || err != nil
+			a.blocked, a.more = list, more || err != nil
 			s.mu.Unlock()
 			_ = s.tell(Message{Type: "blocked", Action: id, Blocked: list, More: more || err != nil})
 		}
 	}
 
-	end.Reason = Exited
-	if ctx.Err() != nil {
-		var why stopReason
-		if errors.As(context.Cause(ctx), &why) {
-			end.Reason = string(why)
-		} else {
-			end.Reason = SaveFailed
-		}
-	}
+	end.Reason = why(ctx)
 	end.Exit = cmd.exit(waitErr)
 	for name, sum := range sums {
 		if err := saved[name].Sync(); err != nil {
@@ -719,6 +712,18 @@ func (s *server) run(ctx context.Context, id, folder, home string, uid uint32, t
 		end.Output[name] = *sum
 	}
 	return end, os.RemoveAll(home)
+}
+
+// why says what ended a tool.
+func why(ctx context.Context) string {
+	var reason stopReason
+	switch {
+	case ctx.Err() == nil:
+		return Exited
+	case errors.As(context.Cause(ctx), &reason):
+		return string(reason)
+	}
+	return SaveFailed
 }
 
 func (s *server) copyStream(id, name string, r io.Reader, f io.Writer, sum *Sums) error {
@@ -782,7 +787,7 @@ func (s *server) fetch(m Message) error {
 	s.mu.Lock()
 	a := s.actions[m.Action]
 	s.mu.Unlock()
-	if a == nil || m.Stream != Stdout && m.Stream != Stderr || m.Position < 0 {
+	if a == nil || a.carrier != nil || m.Stream != Stdout && m.Stream != Stderr || m.Position < 0 {
 		return s.fail(m.Action, "unknown_action", "the runner does not have this output")
 	}
 	f, err := os.Open(filepath.Join(a.folder, m.Stream))
@@ -803,7 +808,7 @@ func (s *server) fetch(m Message) error {
 func (s *server) delete(id string) error {
 	s.mu.Lock()
 	a := s.actions[id]
-	done := a != nil && a.end != nil
+	done := a != nil && a.end != nil && a.carrier == nil
 	s.mu.Unlock()
 	if !done {
 		return s.fail(id, "unknown_action", "the runner has no finished action with this ID")
@@ -812,90 +817,4 @@ func (s *server) delete(id string) error {
 		return s.fail(id, "disk", "the output could not be removed")
 	}
 	return s.tell(Message{Type: "deleted", Action: id})
-}
-
-// versionArgs lists the tools Rogue knows and how each tells its version.
-var versionArgs = map[string]string{
-	"nmap": "--version", "dig": "-v", "whatweb": "--version", "curl": "--version", "ffuf": "-V", "nuclei": "-version",
-	"bash": "--version",
-}
-
-func (s *server) inventory() []Tool {
-	var out []Tool
-	for name := range versionArgs {
-		if t, err := s.find(name); err == nil {
-			out = append(out, t)
-		}
-	}
-	slices.SortFunc(out, func(a, b Tool) int { return strings.Compare(a.Name, b.Name) })
-	return out
-}
-
-// ToolNames lists the tools Rogue knows, and where a runner looks for them.
-func ToolNames() (names, folders []string) {
-	return slices.Sorted(maps.Keys(versionArgs)), slices.Clone(toolPath)
-}
-
-// VersionCommand is the command that shows a tool's version, or nil.
-func VersionCommand(tool string) []string {
-	if arg, ok := versionArgs[tool]; ok {
-		return []string{tool, arg}
-	}
-	return nil
-}
-
-// toolUser reports whether a user ID is one the runner hands out. Nothing that
-// belongs to anyone else is ever signalled.
-func toolUser(uid uint32) bool { return uid >= firstUID && uid <= lastUID }
-
-// groupOf turns a process ID into the number that means its whole group. It
-// refuses 0 and 1, which would mean the runner's own group, or every process.
-func groupOf(pid int) (int, bool) { return -pid, pid > 1 }
-
-// signal reaches every process of a tool.
-func (s *server) signal(uid uint32, pid int, sig syscall.Signal) {
-	if s.nobody {
-		if group, ok := groupOf(pid); ok {
-			_ = syscall.Kill(group, sig)
-		}
-		return
-	}
-	signalUser(uid, sig)
-}
-
-func (s *server) killAll(uid uint32, pid int) {
-	if s.nobody {
-		s.signal(uid, pid, syscall.SIGKILL)
-		return
-	}
-	killUser(uid)
-}
-
-// signalUser signals every process of a tool user, and returns how many it found.
-func signalUser(uid uint32, sig syscall.Signal) int {
-	if !toolUser(uid) {
-		return 0
-	}
-	pids, err := userProcesses(uid)
-	if err != nil {
-		return -1
-	}
-	for _, p := range pids {
-		if p > 1 {
-			_ = syscall.Kill(p, sig)
-		}
-	}
-	return len(pids)
-}
-
-// killUser ends every process of a tool user. Each round first freezes what it
-// finds, so that a tool cannot outrun it by starting copies of itself.
-func killUser(uid uint32) {
-	for range 200 {
-		if signalUser(uid, syscall.SIGSTOP) == 0 {
-			return
-		}
-		signalUser(uid, syscall.SIGKILL)
-		time.Sleep(10 * time.Millisecond)
-	}
 }

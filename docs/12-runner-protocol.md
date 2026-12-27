@@ -4,7 +4,7 @@ How Rogue on the operator's computer talks to the runner on the tools host. When
 
 ## Connection
 
-- Rogue connects over SSH and exchanges messages through that connection. The runner opens no network port. [Traffic proxy](05-agent-and-decisions.md#traffic-proxy) connections travel over SSH too, and the runner opens them inside the workspace's router namespace.
+- Rogue connects over SSH and exchanges messages through that connection. The runner opens no network port. Connections of the [traffic proxy](#the-traffic-proxy) travel over SSH too, and leave from a network of their own behind the workspace's router.
 - The runner needs root to build the gateway. `sudo` asks for the password in the terminal each time the runner starts, and Rogue never sees it. Never install a permanent permission. If the host already lets this user run `sudo` without a password, say so and leave it unchanged.
 - The part that runs as root only makes namespaces, firewall rules and the tunnel, and starts tools as their own users. It treats every message as hostile, including paths, sizes and file names.
 - Each workspace has its own runner, with its own socket, folder and network namespace. One runner never touches another's rules, VPN or output.
@@ -29,6 +29,8 @@ How Rogue on the operator's computer talks to the runner on the tools host. When
 | `delete` | remove output that has been collected and checked. The answer is `deleted` |
 | `ping` | still here. The answer is `pong` |
 | `bye` | Rogue is closing. Running tools go on for as long as they may |
+| `proxy_start` | start the helper of the [traffic proxy](#the-traffic-proxy). It carries the same limits and list as `start`, and never a command, a file or a variable |
+| `proxy_data`, `proxy_more` | bytes for the helper, and how many more the runner may send |
 | `stop` | the [emergency stop](#rules), the only message a second connection may send |
 | `vpn_start`, `vpn_stop` | control the workspace's tunnel. `vpn_start` carries [what was kept of the profile](03-architecture.md#engagement-vpn), its keys, the addresses of its servers and the name servers the operator chose |
 | `lookup` | ask the name servers in force for the addresses of a name, through the VPN if the operator chose its name servers |
@@ -43,9 +45,20 @@ How Rogue on the operator's computer talks to the runner on the tools host. When
 | `ended` | exit code, reason, output size and SHA-256, and the new addresses that names led to |
 | `vpn_state` | off, connecting, up, retrying or down, and why. Also this side's address, what the server says it reaches, the name servers it offers, and the last lines of the VPN program |
 | `looked_up` | the addresses of that name, or why there are none |
+| `proxy_data`, `proxy_more` | bytes from the helper, and how many more Rogue may send |
 | `error` | what failed, in plain words, with a code |
 
 `start` carries the action ID, the command as a list of arguments, needed files, allowed addresses, excluded addresses, time limit, disconnect limit and traffic limit. If testing times are set, the time limit is cut to the time left. The limit is sent both as a length and as an end time, corrected for the clock difference measured at `hello`. Whichever comes first wins, so a paused or sleeping host cannot carry on after the agreed time. It never carries the AI key, findings or chats.
+
+## The traffic proxy
+
+What a program such as Burp sends goes to a [proxy](05-agent-and-decisions.md#traffic-proxy) on the operator's computer. From there each connection travels to a small helper on the tools host, which makes it.
+
+- **The helper is started like a tool.** It is a hidden subcommand of Rogue with its own user, the tool sandbox and its own network from the gateway. So the scope, exclusions, web ports, the VPN, the speed and connection limits, the name server for tools and the list of what was blocked all hold for it without any code of their own. The router's own network would not do: the firewall rules are for traffic that passes through the router, not for what starts there. The sandbox does not show Rogue's program, so the helper is started from a file that was opened before.
+- **The runner reads nothing.** To it, `proxy_data` is bytes. SOCKS is read on the operator's computer, and only the helper reads the streams. A name goes to the helper as a name, and is looked up there.
+- **Limits.** One helper for each workspace. At most 256 KB is on its way in each direction. Whoever sends more loses the proxy, and nothing else. Inside, there are at most 256 connections with 128 KB each way, so one that nobody reads stops only itself. Neither side ever waits for the proxy while it reads messages, so a download cannot hold up a scan for longer than those 256 KB take.
+- **It ends** with the connection to Rogue, the gateway, the VPN, the time limit and the emergency stop. The tools host enforces the end of the testing hours, as for tools. Nothing of it is resumed, listed in `status` or kept: after a reconnect Rogue starts a new one.
+- **Never without the gateway,** also if the operator allowed tools without it.
 
 ## Rules
 

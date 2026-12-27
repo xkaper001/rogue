@@ -21,7 +21,7 @@ import (
 )
 
 // Version is the version of the messages. Both sides must match.
-const Version = 4
+const Version = 5
 
 const (
 	maxMessage = 8 << 20
@@ -63,6 +63,8 @@ type Message struct {
 	More    bool              `json:"more,omitempty"` // than fits in the list
 
 	End *End `json:"end,omitempty"`
+
+	Count int `json:"count,omitempty"` // proxy_more
 
 	Code string `json:"code,omitempty"` // error
 	Text string `json:"text,omitempty"`
@@ -122,6 +124,7 @@ const (
 	Alone       = "disconnected"
 	Stopped     = "stopped"     // by the emergency stop
 	Interrupted = "interrupted" // the runner or its host stopped
+	BrokeRules  = "broke_rules" // Rogue sent more than the proxy may hold
 )
 
 // End says how an action ended.
@@ -167,14 +170,9 @@ func (s *Start) check() error {
 		return errors.New("there is no command")
 	case strings.ContainsRune(s.Argv[0], '/') || !fileName.MatchString(s.Argv[0]):
 		return errors.New("name the program without a path")
-	case s.TimeLimit <= 0 || s.TimeLimit > maxLength:
-		return errors.New("the time limit is missing or too long")
-	case s.Away < 0 || s.Away > maxLength:
-		return errors.New("the time it may go on alone makes no sense")
-	case s.Rate < 0 || s.Rate > maxRate:
-		return errors.New("the traffic limit makes no sense")
-	case len(s.Files) > 16 || len(s.Env) > 64:
-		return errors.New("there are too many files or variables")
+	}
+	if err := s.limits(); err != nil {
+		return err
 	}
 	for _, a := range s.Argv {
 		if strings.ContainsRune(a, 0) {
@@ -190,6 +188,21 @@ func (s *Start) check() error {
 		if !envName.MatchString(name) || reserved.MatchString(name) || strings.ContainsRune(value, 0) {
 			return fmt.Errorf("the variable %q may not be set", name)
 		}
+	}
+	return nil
+}
+
+// limits checks the numbers.
+func (s *Start) limits() error {
+	switch {
+	case s.TimeLimit <= 0 || s.TimeLimit > maxLength:
+		return errors.New("the time limit is missing or too long")
+	case s.Away < 0 || s.Away > maxLength:
+		return errors.New("the time it may go on alone makes no sense")
+	case s.Rate < 0 || s.Rate > maxRate:
+		return errors.New("the traffic limit makes no sense")
+	case len(s.Files) > 16 || len(s.Env) > 64:
+		return errors.New("there are too many files or variables")
 	}
 	return nil
 }

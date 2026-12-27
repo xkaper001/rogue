@@ -24,6 +24,7 @@ import (
 	link "github.com/xkaper001/rogue/internal/app"
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/engine"
+	"github.com/xkaper001/rogue/internal/proxy"
 	"github.com/xkaper001/rogue/internal/runner"
 	"github.com/xkaper001/rogue/internal/runner/gateway"
 	"github.com/xkaper001/rogue/internal/ui"
@@ -122,6 +123,8 @@ func (a *app) command() *cobra.Command {
 		RunE: func(*cobra.Command, []string) error { return runner.Watch(os.Stdin, os.Stdout) }},
 		&cobra.Command{Use: "sandbox", Hidden: true, Args: cobra.NoArgs,
 			RunE: func(*cobra.Command, []string) error { return runner.Sandbox() }},
+		&cobra.Command{Use: "proxy", Hidden: true, Args: cobra.NoArgs,
+			RunE: func(*cobra.Command, []string) error { return proxy.Help(os.Stdin, os.Stdout, proxy.FromHere) }},
 		&cobra.Command{Use: "start", Hidden: true, Args: cobra.ExactArgs(1),
 			RunE: func(_ *cobra.Command, args []string) error { return runner.Begin(args[0]) }},
 		&cobra.Command{Use: "stay", Hidden: true, Args: cobra.ExactArgs(2),

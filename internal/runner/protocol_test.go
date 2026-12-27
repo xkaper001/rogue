@@ -63,7 +63,7 @@ func idle(t *testing.T, in string, out io.Writer) *server {
 	return &server{link: newLink(strings.NewReader(in), out), root: root, nobody: true, limit: 1000}
 }
 
-const hello = `{"type":"hello","version":4}` + "\n"
+const hello = `{"type":"hello","version":5}` + "\n"
 
 func TestHostileMessagesEndTheConnection(t *testing.T) {
 	for name, text := range map[string]string{
