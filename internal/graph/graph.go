@@ -16,6 +16,14 @@ const (
 	Finding = "finding"
 )
 
+// The kinds of link.
+const (
+	Offers  = "offers"
+	LeadsTo = "leads to"
+	IsAlias = "is another name for"
+	FoundOn = "was found on"
+)
+
 // Node is one thing in the case.
 type Node struct{ Type, Label string }
 
