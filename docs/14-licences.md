@@ -32,7 +32,10 @@ These become part of the Rogue program, so they must work with AGPL version 3. A
 | go-keyring | 0.2.9 | MIT |
 | go-yaml, from goccy | 1.19.2 | MIT |
 | Go's own x/sys | 0.51.0 | BSD 3-clause |
+| fpdf, for PDFs | 0.12.0 | MIT |
 | nftables, netlink (with its own netns, 0.0.5) | 0.3.0, 1.3.1 | Apache 2.0 |
+
+**Font:** PDFs are written in Noto Sans, Regular and Bold (Latin, Greek and Cyrillic, copyright 2022 The Noto Project Authors), under the SIL Open Font License 1.1. Both files and their notice are part of the program (`internal/export/font` and `internal/export/notices`). `rogue version --licences` prints the notices of the font and of fpdf, which were read on 27 December 2026. fpdf comes from `codeberg.org/go-pdf/fpdf`, where it is still maintained; the older address on GitHub is not. Its main package uses only Go's own library, so nothing comes with it.
 
 **Libraries they bring in:** these list 185 more between them. The real number in Rogue will be smaller, because some are only for tests or unused parts.
 

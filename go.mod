@@ -7,6 +7,7 @@ require (
 	charm.land/bubbletea/v2 v2.4.1
 	charm.land/fantasy v0.48.6
 	charm.land/lipgloss/v2 v2.1.1
+	codeberg.org/go-pdf/fpdf v0.12.0
 	github.com/goccy/go-yaml v1.19.2
 	github.com/google/nftables v0.3.0
 	github.com/mdlayher/netlink v1.7.3-0.20250113171957-fbb4dce95f42
