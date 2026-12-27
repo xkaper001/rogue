@@ -1,6 +1,6 @@
   💀 ROGUE  Settings                                                            applies everywhere
 ────────────────────────────────────────────────────────────────────────────────────────────────────
-     AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP servers   Learning
+  ‹  AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP servers   Learning
 ────────────────────────────────────────────────────────────────────────────────────────────────────
                                                  │
  Other security tools the agent can use. New     │  Burp Suite

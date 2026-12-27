@@ -1,6 +1,6 @@
   💀 ROGUE  Settings                                                                                                                        applies everywhere
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-     AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP servers   Learning
+     General   Appearance   AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP servers   Learning
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
                                                                                │
  Other security tools the agent can use. New workspaces start with every       │
@@ -42,4 +42,4 @@
                                                                                │
                                                                                │
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  n add server   tab next page                                                                                                                       esc close
+  n add server   tab next page   / find a setting                                                                                                    esc close

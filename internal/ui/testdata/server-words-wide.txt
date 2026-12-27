@@ -1,6 +1,6 @@
   💀 ROGUE  Settings                                                                                                                        applies everywhere
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-     AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP servers   Learning
+     General   Appearance   AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP servers   Learning
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
                                                                                │
  Other security tools the agent can use. New workspaces start with every       │  Helper
@@ -42,4 +42,4 @@
                                                                                │
                                                                                │
   ✓ Helper is connected.
-  space on or off   l change label   enter what it says   ↑↓ choose   t test   tab next page                                                         esc close
+  space on or off   l change label   enter what it says   ↑↓ choose   t test   tab next page   / find a setting                                      esc close

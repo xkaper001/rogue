@@ -1,6 +1,6 @@
   💀 ROGUE  Settings                    applies everywhere
 ────────────────────────────────────────────────────────────
-     AI providers   Tools hosts   While I’m away   Privac…
+  ‹  Appearance   AI providers   Tools hosts   While I’m …
 ────────────────────────────────────────────────────────────
 
  Where your tools run. Any Linux machine you can reach over

@@ -1,24 +1,24 @@
   💀 ROGUE  Settings                                                            applies everywhere
 ────────────────────────────────────────────────────────────────────────────────────────────────────
-     AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP servers   Learning
+     General   Appearance   AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP …
 ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-  Stop scans when disconnected
-  For tools on another machine, when Rogue closes or the connection drops. Tools
-  on this computer always stop with Rogue.
+  The agent on its own
+     Longest run                                                          4 hours
+     Fills in each new brief. You still approve every one
+     AI budget per job                                                      $5.00
+     Fills in each new brief too
 
-     after 5 minutes
-     after 30 minutes
-   › after 2 hours                                                            now
-     after 8 hours
-     never, always let them finish
+  If Rogue closes or this computer disconnects
+   › Stop scans                                                     after 2 hours
+     On another machine. Tools on this computer always stop with Rogue
 
+  Always
+  The agent     stops when Rogue closes, and waits for you to go on
   New scans     none start until Rogue is connected
-  Always        each scan’s own time limit and your agreed hours still hold
-
-
-
-
+  Scans         each one’s own time limit and your agreed hours still hold
+  AI key, case  never sent to the tools host
+  Results       removed there once they are copied here
 
 
 
@@ -27,4 +27,4 @@
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────
-  enter change   ↑↓ choose   tab next page                                               esc close
+  enter change   ↑↓ choose   tab next page   / find a setting                            esc close

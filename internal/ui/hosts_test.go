@@ -68,7 +68,7 @@ func TestAddingAToolsHost(t *testing.T) {
 		d.size(160, 45)
 		d.press("tab")
 		d.sees("after 30 minutes")
-		d.press("down", "enter")
+		d.press("down", "down", "enter", "down", "enter")
 		if got := d.world.App.Away(); got != 120 {
 			t.Errorf("away for %d minutes", got)
 		}

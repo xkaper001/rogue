@@ -226,6 +226,19 @@ func (m *Model) commands() (out []hit) {
 	if _, ok := m.screen.(*labScreen); !ok && m.first == nil {
 		add("Practice lab", "learn", (*Model).openLab)
 	}
+	add("General", "settings", func(m *Model) tea.Cmd { return m.openSettings(generalPage) })
+	add("Appearance", "settings", func(m *Model) tea.Cmd { return m.openSettings(lookPage) })
+	for _, c := range []struct {
+		page, at int
+		label    string
+	}{{generalPage, 0, "Open to"}, {generalPage, 1, "New workspaces start in"}, {generalPage, 2, "Workspaces folder"}, {generalPage, 3, "Mouse"}, {generalPage, 4, "Key hints"}, {generalPage, 5, "Editor for long text"},
+		{lookPage, 0, "Movement"}, {lookPage, 1, "Skull and other symbols"}, {lookPage, 2, "Spacing"}, {awayPage, longestLine, "Longest run"}, {awayPage, budgetLine, "AI budget per job"}, {awayPage, stopLine, "Stop scans when disconnected"}} {
+		add(c.label, "setting", func(m *Model) tea.Cmd {
+			cmd := m.openSettings(c.page)
+			m.screen.(*settings).at = c.at
+			return cmd
+		})
+	}
 	add("AI providers", "settings", func(m *Model) tea.Cmd { return m.openSettings(aiPage) })
 	add("Tools hosts", "settings", func(m *Model) tea.Cmd { return m.openSettings(hostsPage) })
 	add("While I’m away", "settings", func(m *Model) tea.Cmd { return m.openSettings(awayPage) })

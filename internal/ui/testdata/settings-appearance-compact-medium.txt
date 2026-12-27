@@ -1,0 +1,30 @@
+  ◉ ROGUE  Settings                                                             applies everywhere
+     General   Appearance   AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP …
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                 │
+ Comfort                                         │  Preview
+    Movement                                off  │
+    ROGUE_NO_ANIM switches it off for this start │    ◉ ROGUE  acme-external              Assist
+    Skull and other symbols                 off  │   › ● 10.0.0.5                        in scope
+    Turn off if they look broken in your termin… │     ◌ 10.0.0.8                    needs review
+  › Spacing                             compact  │   | Service scan on 10.0.0.5
+    Compact leaves out lines, so that more fits  │
+                                                 │  Colours never carry meaning alone. Every
+                                                 │  status also has a symbol or a word.
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+  enter change   ↑↓ choose   tab next page   / find a setting                            esc close

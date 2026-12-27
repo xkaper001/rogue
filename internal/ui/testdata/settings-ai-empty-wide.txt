@@ -1,6 +1,6 @@
   💀 ROGUE  Settings                                                                                                                        applies everywhere
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-     AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP servers   Learning
+     General   Appearance   AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP servers   Learning
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
                                                                                │
  Any service that works like OpenAI’s, including ones on your own computer.    │
@@ -42,4 +42,4 @@
                                                                                │
                                                                                │
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  n add AI   tab next page                                                                                                                           esc close
+  n add AI   tab next page   / find a setting                                                                                                        esc close

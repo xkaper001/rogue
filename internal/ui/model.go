@@ -49,6 +49,7 @@ type Model struct {
 	work   *work // the open workspace
 	first  *form // the first launch, while it is not finished
 
+	prefs    app.Preferences
 	askedOld map[string]bool // servers whose old settings were asked about
 
 	touched time.Time // the last key
@@ -165,6 +166,7 @@ func (m *Model) Init() tea.Cmd {
 		m.setTheme(name)
 		return nil
 	})
+	theme = tea.Batch(theme, m.loadPrefs(nothing))
 	if m.opts.Open != "" {
 		return tea.Batch(theme, m.open(m.opts.Open))
 	}
@@ -189,7 +191,7 @@ func (m *Model) animate() tea.Cmd {
 	}
 	m.ticking = true
 	every := frame
-	if m.opts.NoAnim {
+	if m.still() {
 		every = time.Second // the time still counts
 	}
 	return tea.Tick(every, func(time.Time) tea.Msg { return tick{} })
@@ -209,7 +211,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return msg(m)
 	case tick:
 		m.ticking = false
-		if !m.opts.NoAnim {
+		if !m.still() {
 			m.spin++
 		}
 	case tea.PasteMsg:
@@ -419,7 +421,9 @@ func lastPart(s string) string {
 func (m *Model) View() tea.View {
 	v := tea.NewView(m.draw())
 	v.AltScreen = true
-	v.MouseMode = tea.MouseModeCellMotion
+	if !m.prefs.NoMouse {
+		v.MouseMode = tea.MouseModeCellMotion
+	}
 	v.BackgroundColor = lipgloss.Color(background)
 	v.WindowTitle = "Rogue"
 	v.ProgramStatus = &tea.ProgramStatus{State: tea.ProgramStateIdle, App: "rogue"}
@@ -438,9 +442,9 @@ func (m *Model) draw() string {
 		rows := wrap("Rogue needs a window of at least 60 by 20. This one is "+itoa(m.w)+" by "+itoa(m.h)+".", max(1, m.w), m.look.plain)
 		return strings.Join(block(rows, max(1, m.w), max(1, m.h)), "\n")
 	}
-	rows := block(m.screen.draw(m, m.w, m.h), m.w, m.h)
+	rows, last := m.fit(), m.bottom()
 	if m.busy != "" {
-		rows[m.h-2] = paint(m.w, nil, span{"  " + m.spinner() + " ", m.look.info}, span{m.busy, m.look.bold})
+		rows[last] = paint(m.w, nil, span{"  " + m.spinner() + " ", m.look.info}, span{m.busy, m.look.bold})
 	} else if m.notice.text != "" {
 		st, mark := m.look.good, "  ✓ "
 		if m.notice.bad {
@@ -454,7 +458,7 @@ func (m *Model) draw() string {
 			if i > 0 {
 				mark = "    "
 			}
-			rows[m.h-1-len(lines)+i] = block([]string{st.Render(mark) + l}, m.w, 1)[0]
+			rows[last+1-len(lines)+i] = block([]string{st.Render(mark) + l}, m.w, 1)[0]
 		}
 	}
 	out := strings.Join(rows, "\n")
@@ -467,9 +471,17 @@ func (m *Model) draw() string {
 
 var spinner = []string{"◐", "◓", "◑", "◒"}
 
-func (m *Model) spinner() string { return spinner[m.spin%len(spinner)] }
+// bareSpinner is for terminals that cannot draw the other one.
+var bareSpinner = []string{"|", "/", "-", "\\"}
+
+func (m *Model) spinner() string {
+	if m.bare() {
+		return bareSpinner[m.spin%len(bareSpinner)]
+	}
+	return spinner[m.spin%len(spinner)]
+}
 
 // top line of every screen of a workspace.
 func (m *Model) head(w int, left, right []span) []string {
-	return m.look.header(w, !m.opts.NoEmoji, left, right)
+	return m.look.header(w, !m.bare(), left, right)
 }

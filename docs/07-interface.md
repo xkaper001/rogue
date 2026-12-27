@@ -6,7 +6,7 @@ Follow [the approved screens](design/README.md). Calm, open and quick: full-widt
 
 ## Identity
 
-- Header mark: `💀 ROGUE`, with `◉ ROGUE` when `ROGUE_NO_EMOJI` is set.
+- Header mark: `💀 ROGUE`, with `◉ ROGUE` when `ROGUE_NO_EMOJI` is set or symbols are off in Settings.
 - The braille emblem and block wordmark appear **only on Welcome and Home**. The exact characters are below.
 - Selected rows use a dark tint of the accent and `›`. Do not use titled boxes or a `▌` bar.
 - Status: `●` in scope, `◌` needs review, `×` excluded, always beside a word.
@@ -140,7 +140,11 @@ Points that are easy to miss:
 
 First launch, new workspace, the Autonomous brief, and adding a host, provider, MCP server, VPN or finding all follow this. First launch has four steps: mode, tools host, AI and first workspace. It shows only to somebody with no workspace, tools host or AI yet, goes on where it was left, and never comes back once it is finished or skipped. Autonomous cannot be chosen where the gateway cannot run, and Rogue says why. Any [sponsored provider](01-vision.md#sponsors) is labelled and never preselected. The AI step can be skipped: Learn then uses its built-in lessons, Direct works fully, and Assist and Autonomous ask for an AI before the agent can start. Step 4 runs the same questions as New workspace. If the operator has no permission yet, they can prepare the workspace, but nothing that reaches a target will run.
 
-Settings pages are lists, not forms: each change is saved by itself.
+Settings pages are lists, not forms: each change is saved by itself. `/` finds a page or a setting.
+
+- **General:** what opens at the start, the mode and the folder of new workspaces, the mouse, the key hints and the editor. A new folder moves nothing, and older workspaces stay in the list. `ROGUE_WORKSPACES` wins over it. The editor chosen here comes before `VISUAL` and `EDITOR`.
+- **Appearance:** without movement nothing turns while Rogue works. Without symbols the mark is `◉ ROGUE`, the emblem is left out and what turns is a plain character. Compact leaves out the lines under the header and over the keys, on every screen.
+- **While I’m away:** the longest run and the AI budget only fill in new briefs. `w` changes them for the open workspace. An AI without a known price still counts tokens.
 
 ## Keys
 
@@ -166,7 +170,7 @@ Settings pages are lists, not forms: each change is saved by itself.
 
 In Settings, MCP servers, `u` switches a server on or off in the open workspace, `Space` allows a tool, `l` changes its label, `t` tests the connection, `n` adds a server, `x` removes one and `r` answers the question about Burp's old settings.
 
-In the timeline, `w` changes whose events are listed, `n` writes a note and `v` compares with another earlier scan. In the checklist, `Space` ticks, `s` skips, each a second time takes it back, and `t` changes the target. In the graph, `f` filters, `p` pins, `l` changes between map and tree, and on a path `f` and `t` choose where it starts and ends, `e` opens the evidence and `+` adds the path to the report. In the report, `^S` saves a version, `^E` exports, `^O` opens the section in the editor that `VISUAL` or `EDITOR` names, `p` shows the preview, `v` the versions, `a` asks the agent for a first draft, `n` asks for its title and who it is for, and `x` takes a path out.
+In the timeline, `w` changes whose events are listed, `n` writes a note and `v` compares with another earlier scan. In the checklist, `Space` ticks, `s` skips, each a second time takes it back, and `t` changes the target. In the graph, `f` filters, `p` pins, `l` changes between map and tree, and on a path `f` and `t` choose where it starts and ends, `e` opens the evidence and `+` adds the path to the report. In the report, `^S` saves a version, `^E` exports, `^O` opens the section in your editor, `p` shows the preview, `v` the versions, `a` asks the agent for a first draft, `n` asks for its title and who it is for, and `x` takes a path out.
 
 A screen may add its own keys, shown along the bottom, and its own meaning wins there. Do not use `h` or `l` for movement, because `l` is used by screens. Never bind `Ctrl+H`, `Ctrl+I` or `Ctrl+M`: terminals send them as Backspace, Tab and Enter. In the coach's text box, use `Ctrl+G` for a hint, `Ctrl+O` for show me and `Ctrl+N` for skip.
 

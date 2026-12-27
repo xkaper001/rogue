@@ -1,0 +1,45 @@
+  💀 ROGUE  Settings                                                                                                                        applies everywhere
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+     General   Appearance   AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP servers   Learning
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                                               │
+ Comfort                                                                       │  Preview
+  › Movement                                                              off  │
+    ROGUE_NO_ANIM switches it off for this start                               │    💀 ROGUE  acme-external                                           Assist
+    Skull and other symbols                                                on  │  ────────────────────────────────────────────────────────────────────────────
+    Turn off if they look broken in your terminal                              │   › ● 10.0.0.5                                                      in scope
+    Spacing                                                       comfortable  │     ◌ 10.0.0.8                                                  needs review
+    Compact leaves out lines, so that more fits                                │   ◐ Service scan on 10.0.0.5
+                                                                               │
+                                                                               │  Colours never carry meaning alone. Every status also has a symbol or a word.
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  enter change   ↑↓ choose   tab next page   / find a setting                                                                                        esc close

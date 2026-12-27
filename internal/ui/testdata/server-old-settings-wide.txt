@@ -1,6 +1,6 @@
   💀 ROGUE  Settings                                                                                                                        applies everywhere
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-     AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP servers   Learning
+     General   Appearance   AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP servers   Learning
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
                                                                                │
  Other security tools the agent can use. New workspaces start with every       │  Burp Suite
@@ -42,4 +42,4 @@
                                                                                │
                                                                                │
   ✓ Burp Suite is off in acme-external.
-  r old settings   u use here   enter its tools   n add server   t test   x remove   tab next page                                                   esc close
+  r old settings   u use here   enter its tools   n add server   t test   x remove   tab next page   / find a setting                                esc close
