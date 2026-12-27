@@ -64,7 +64,7 @@ func (j *jobs) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		}
 	case "r":
 		if !isBusy(x) {
-			return m.runCommand(x.Command) // checked and shown again before it runs
+			return m.tryJob(x) // checked and shown again before it runs
 		}
 	}
 	return nil
@@ -86,6 +86,9 @@ func jobMark(l look, m *Model, x app.Job) span {
 
 func jobName(x app.Job) string {
 	if x.About == "" || x.Title == "Command" {
+		if x.Call {
+			return x.Title
+		}
 		return x.Title + " " + codes(x.Command)
 	}
 	return x.Title + " on " + x.About
@@ -172,7 +175,7 @@ func (j *jobs) drawJob(m *Model, x app.Job, w, h int) []string {
 	}
 	if x.Running {
 		text := "Closing Rogue stops it. What it found is kept."
-		if m.work.ws.Host().Remote {
+		if m.work.ws.Host().Remote && !x.Call {
 			text = "It goes on for a while if you close Rogue."
 		}
 		out = append(block(out, w, h-1), paint(w, nil, span{text, l.dim}))

@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external   ? waits for you                 ● this computer   firewall on   Assist
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                      │                          │
+  Targets             │  10.0.0.5 in scope       │ Agent                                         2s
+ › ● 10.0.0.5       2 │                          │ Look at the admin page
+   ● 10.0.0.0/24      │     Port       Service   │
+   ● app.acme.test    │   › 22/tcp     ssh       │ ○ Use server tool
+   × 10.0.0… excluded │     8080/tcp   http      │
+                      │                          │ ────────────────────────────────────────────────
+  Case                │  ────────────────────────│ Approve this step?                        active
+   Findings         0 │  22 OpenSSH              │ Server      Burp Suite
+   Evidence         1 │  First seen    10:24 (E-0│ Tool        Send a request
+   Timeline           │                          │             send_http1_request
+   Graph              │  ────────────────────────│ Sends exactly this
+   Checklist          │  E-001 Imported scan     │ "content": "GET /admin HTTP/1.1\r\n
+   Report             │  10.0.0.5                │ Host: 10.0.0.5\r\n
+   Scope              │  Port       State        │ \r\n",
+   MCP servers   1 on │  22/tcp     open         │ "targetHostname": "10.0.0.5",
+   Jobs     1 working │  8080/tcp   open         │ "targetPort": 80,
+                      │                          │ "usesHttps": false
+                      │                          │ Reaches     10.0.0.5 in scope
+                      │                          │ Traffic     through Rogue’s firewall
+                      │                          │ Time        at most 5m 00s
+                      │                          │ Why, the agent says
+                      │                          │ to see the page
+                      │                          │ enter run   d deny
+                      │                          │ You can keep working. The agent waits here until
+                      │                          │ you answer.
+  ✓ This workspace is in Assist mode now.
+  enter run   d deny   x stop agent   tab next pane   m mode                 ^K search   ? explain

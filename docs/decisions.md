@@ -197,5 +197,8 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 191 | Rogue sets Burp's proxy in the user's and in the project's settings, and knows every field or refuses | A project can override the user, and a field Rogue does not know could send traffic another way |
 | 192 | A missed request switches Burp off in the workspace, not only for the moment | Someone changed Burp by hand, so a person has to look |
 | 193 | Burp's old settings are never restored without a yes, also not after a crash | Its open tabs would reach targets directly, outside the gateway |
+| 194 | Rogue connects to a server when it is switched on, tested or first used, not when a workspace opens | Opening a workspace then never changes Burp's settings or asks for a password |
+| 195 | A call to a server can only be allowed or refused, never edited | What is sent has a form that Rogue checks. The operator tells the agent what to change |
+| 196 | `rogue mcp` only lists. Adding a server and allowing its tools happen in the screens | A script then cannot give a server more than a person saw |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

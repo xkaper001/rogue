@@ -66,6 +66,7 @@ A goal becomes a plan: a short list of steps, kept as structured data outside th
 ## MCP and skills
 
 - MCP over stdio and Streamable HTTP, plus legacy SSE if the SDK supports it. Include Burp Suite and Ghidra presets.
+- The Ghidra preset fits LaurieWired's GhidraMCP 2.0.0 and only reads and annotates programs that are open in Ghidra. Rogue does not install it. The operator gives the command that starts it, or its address.
 - Every tool has a risk label. Unlabelled tools count as active. Servers are off for new workspaces.
 - Stdio servers get a minimal environment. Plain HTTP is allowed only for local or private addresses.
 - MCP calls pass through the action engine. Servers that contact targets send their traffic through Rogue's [traffic proxy](#traffic-proxy), so the gateway covers it wherever the server runs.
