@@ -2,25 +2,11 @@ package export
 
 import (
 	"bytes"
-	"os/exec"
 	"strings"
 	"testing"
-)
 
-func pdfText(t *testing.T, b []byte) string {
-	t.Helper()
-	tool, err := exec.LookPath("pdftotext")
-	if err != nil {
-		t.Skip("pdftotext is not installed")
-	}
-	c := exec.Command(tool, "-raw", "-", "-")
-	c.Stdin = bytes.NewReader(b)
-	out, err := c.Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(out)
-}
+	"github.com/xkaper001/rogue/internal/export/exporttest"
+)
 
 func TestPDF(t *testing.T) {
 	for _, s := range hostile {
@@ -40,13 +26,13 @@ func TestPDF(t *testing.T) {
 	if !bytes.Equal(a, b) {
 		t.Error("the same report gives another file")
 	}
-	text := pdfText(t, a)
+	text := exporttest.PDFText(t, a)
 	for _, want := range []string{"Привет", "café", `\u4e2d`, "long words"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("%s is missing in %.500s", want, text)
 		}
 	}
-	if n := strings.Count(strings.Join(strings.Fields(text), " "), "long words and more"); n < 2000 {
+	if n := strings.Count(strings.Join(strings.Fields(text), " "), "long words and more"); n < 2*2000 {
 		t.Errorf("text was lost: %d", n)
 	}
 }

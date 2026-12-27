@@ -13,12 +13,15 @@ import (
 // the name in front of it.
 var colours = regexp.MustCompile("\x1b\\[[0-9;:]*[mK]")
 
+// NoColours takes the colours out of what a tool printed.
+func NoColours(s string) string { return colours.ReplaceAllString(s, "") }
+
 // Clean hides known credentials and whatever looks like a secret, and then runs
 // more. A nil hider hides nothing.
 func Clean(h *redact.Hider, more func(string) string) func(string) string {
 	return func(s string) string {
 		if h != nil {
-			s, _ = h.Hide(colours.ReplaceAllString(s, ""))
+			s, _ = h.Hide(NoColours(s))
 			s = redact.Secrets(s)
 		}
 		if more != nil {

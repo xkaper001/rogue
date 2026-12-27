@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"iter"
 	"time"
 )
 
@@ -44,8 +45,9 @@ type Missing struct {
 	Why  string `json:"why"`
 }
 
-// Bundle writes the files and then manifest.json as a zip.
-func Bundle(w io.Writer, now time.Time, m Manifest, files []File) error {
+// Bundle writes the files and then manifest.json as a zip. Whatever makes the
+// files may still add to the manifest what it had to leave out.
+func Bundle(w io.Writer, now time.Time, m *Manifest, files iter.Seq2[File, error]) error {
 	z := zip.NewWriter(w)
 	add := func(name string) (io.Writer, error) {
 		if err := safe(name); err != nil {
@@ -56,7 +58,10 @@ func Bundle(w io.Writer, now time.Time, m Manifest, files []File) error {
 		return z.CreateHeader(h)
 	}
 	seen := map[string]bool{"manifest.json": true}
-	for _, f := range files {
+	for f, err := range files {
+		if err != nil {
+			return err
+		}
 		if seen[f.Name] {
 			return fmt.Errorf("%s would be in the zip twice", f.Name)
 		}
