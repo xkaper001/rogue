@@ -343,7 +343,7 @@ func (a *App) Open(ctx context.Context, name string) (*Workspace, error) {
 		return nil, err
 	}
 	w.folder = dir
-	if err := errors.Join(sweep(dir), export.Sweep(filepath.Join(dir, "exports"))); err != nil {
+	if err := errors.Join(sweep(internalFolder(dir)), export.Sweep(filepath.Join(dir, "exports"))); err != nil {
 		return w, err
 	}
 	if err := w.hire(ctx); err != nil {

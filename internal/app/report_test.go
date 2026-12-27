@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/xkaper001/rogue/internal/app"
+	"github.com/xkaper001/rogue/internal/app/apptest"
 	"github.com/xkaper001/rogue/internal/export"
 )
 
@@ -199,10 +201,15 @@ func TestEditor(t *testing.T) {
 			t.Fatal(err)
 		}
 		err = e.Run()
-		list, _ := os.ReadDir(ws.Folder())
-		for _, x := range list {
-			if strings.HasPrefix(x.Name(), "editing-") {
-				t.Errorf("%s stayed", x.Name())
+		for _, dir := range []string{ws.Folder(), filepath.Join(ws.Folder(), ".rogue")} {
+			list, err := os.ReadDir(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, x := range list {
+				if strings.HasPrefix(x.Name(), "editing-") {
+					t.Errorf("%s stayed", x.Name())
+				}
 			}
 		}
 		got, cleaned := e.Text()
@@ -235,5 +242,31 @@ func TestEditor(t *testing.T) {
 	t.Setenv("EDITOR", "")
 	if _, err := ws.Editor(""); err == nil {
 		t.Error("opened no editor")
+	}
+}
+
+func TestOpeningRemovesOnlyWhatRogueLeft(t *testing.T) {
+	w := apptest.New(t)
+	ws := w.Workspace(t, app.Draft{Name: "acme", Targets: rules("10.0.0.5")})
+	dir := ws.Folder()
+	mine, left := filepath.Join(dir, "editing-notes"), filepath.Join(dir, ".rogue", "editing-123")
+	for _, d := range []string{mine, left} {
+		if err := errors.Join(os.Mkdir(d, 0o700), os.WriteFile(filepath.Join(d, "report.txt"), []byte("text"), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ws.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ws, err := w.App.Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.Close()
+	if _, err := os.Stat(filepath.Join(mine, "report.txt")); err != nil {
+		t.Errorf("a folder of the operator is gone: %v", err)
+	}
+	if _, err := os.Stat(left); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("what an editor left is still there: %v", err)
 	}
 }

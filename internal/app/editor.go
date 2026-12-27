@@ -19,7 +19,7 @@ import (
 // until the editor ends.
 type Editor struct {
 	command []string
-	folder  string // of the workspace
+	folder  string // where Rogue keeps its own files
 	before  string
 
 	in       io.Reader
@@ -32,6 +32,10 @@ type Editor struct {
 // editing begins the name of the folder that an editor works in.
 const editing = "editing-"
 
+// internalFolder is where a workspace keeps what is Rogue's own. The rest of
+// the workspace may hold files of the operator, so nothing is swept there.
+func internalFolder(workspace string) string { return filepath.Join(workspace, ".rogue") }
+
 // Editor prepares an editor for some text. It runs what VISUAL or EDITOR says.
 func (w *Workspace) Editor(text string) (*Editor, error) {
 	command := strings.Fields(os.Getenv("VISUAL"))
@@ -41,7 +45,7 @@ func (w *Workspace) Editor(text string) (*Editor, error) {
 	if len(command) == 0 {
 		return nil, errors.New("no editor is set. Run export EDITOR=nano, or name the one you like, and start Rogue again")
 	}
-	return &Editor{command: command, folder: w.folder, before: text}, nil
+	return &Editor{command: command, folder: internalFolder(w.folder), before: text}, nil
 }
 
 // SetStdin is for Bubble Tea, which hands over the terminal.
@@ -119,7 +123,8 @@ func PlainText(s string) (text string, cleaned bool) {
 	return text, text != s
 }
 
-// sweep removes what an editor left behind when Rogue was killed.
+// sweep removes what an editor left behind when Rogue was killed. Give it only
+// the internal folder.
 func sweep(folder string) error {
 	list, err := os.ReadDir(folder)
 	for _, x := range list {
