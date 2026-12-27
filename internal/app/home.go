@@ -295,10 +295,10 @@ func (a *App) SetSetup(step string) error {
 	return a.set(func(s *settings) { s.Setup = step })
 }
 
-// SetStartMode saves it. A mode that does not exist yet is not taken.
+// SetStartMode saves it.
 func (a *App) SetStartMode(mode string) error {
 	if modes[mode] == "" {
-		return errors.New("there is no mode " + mode + " yet")
+		return errors.New("there is no mode " + mode)
 	}
 	return a.set(func(s *settings) { s.Mode = mode })
 }

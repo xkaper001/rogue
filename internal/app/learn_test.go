@@ -226,7 +226,7 @@ func TestChangingModesKeepsTheLesson(t *testing.T) {
 			t.Errorf("%s: the running scan stopped", mode)
 		}
 	}
-	if ws.SetMode(t.Context(), "Autonomous") == nil {
+	if ws.SetMode(t.Context(), "Something else") == nil {
 		t.Error("a mode that does not exist was taken")
 	}
 	folder := ws.Folder()
@@ -294,7 +294,7 @@ func TestTheLearnersFile(t *testing.T) {
 
 func TestTheModeOfNewWorkspaces(t *testing.T) {
 	w := apptest.New(t)
-	if w.App.StartMode() != app.Direct || w.App.SetStartMode("Autonomous") == nil {
+	if w.App.StartMode() != app.Direct || w.App.SetStartMode("Something else") == nil {
 		t.Error(w.App.StartMode())
 	}
 	must(t, w.App.SetStartMode(app.Learn))
@@ -302,5 +302,13 @@ func TestTheModeOfNewWorkspaces(t *testing.T) {
 	defer ws.Close()
 	if ws.Mode() != app.Learn {
 		t.Error(ws.Mode())
+	}
+
+	// Where nothing can work alone, the nearest mode takes its place.
+	must(t, w.App.SetStartMode(app.Autonomous))
+	alone := w.Workspace(t, app.Draft{Name: "lab2", Targets: rules("10.0.0.5")})
+	defer alone.Close()
+	if alone.Mode() != app.Assist {
+		t.Error(alone.Mode())
 	}
 }

@@ -124,10 +124,10 @@ func (c *Case) Action(ctx context.Context, id int64) (Action, error) {
 	var limit, started, ended int64
 	var fields string
 	err := c.db.QueryRowContext(ctx, `SELECT a.actor, a.kind, a.command, a.fields, a.tools_host, a.risk, a.state, a.reason, coalesce(a.time_limit, 0),
-		coalesce(a.started_at, 0), coalesce(a.ended_at, 0), coalesce(r.number, 0), a.tool_path, a.tool_version, a.tool_hash
+		coalesce(a.started_at, 0), coalesce(a.ended_at, 0), coalesce(r.number, 0), a.tool_path, a.tool_version, a.tool_hash, coalesce(a.job, 0), coalesce(a.plan_step, 0)
 		FROM actions a LEFT JOIN scope_revisions r ON r.id = a.scope_revision WHERE a.id = ?`, id).Scan(
 		&a.Actor, &a.Kind, &a.Command, &fields, &a.ToolsHost, &a.Risk, &a.State, &a.Reason, &limit,
-		&started, &ended, &a.ScopeRevision, &a.Tool.Path, &a.Tool.Version, &a.Tool.Hash)
+		&started, &ended, &a.ScopeRevision, &a.Tool.Path, &a.Tool.Version, &a.Tool.Hash, &a.Job, &a.Step)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Action{}, fmt.Errorf("there is no action %d", id)
 	} else if err != nil {
@@ -401,7 +401,19 @@ func (c *Case) Allowances(ctx context.Context, now time.Time) ([]Allowance, erro
 
 // LastActions lists the newest actions, newest first.
 func (c *Case) LastActions(ctx context.Context, most int) ([]Action, error) {
-	rows, err := c.db.QueryContext(ctx, "SELECT id FROM actions ORDER BY id DESC LIMIT ?", most)
+	return c.actions(ctx, "SELECT id FROM actions ORDER BY id DESC LIMIT ?", most)
+}
+
+const mostSkipped = 100
+
+// SkippedOf lists what the agent asked for while it worked on a goal and what did
+// not run, oldest first.
+func (c *Case) SkippedOf(ctx context.Context, job int64) ([]Action, error) {
+	return c.actions(ctx, "SELECT id FROM actions WHERE job = ? AND actor = 'agent' AND state IN ('skipped', 'refused') ORDER BY id LIMIT ?", job, mostSkipped)
+}
+
+func (c *Case) actions(ctx context.Context, list string, args ...any) ([]Action, error) {
+	rows, err := c.db.QueryContext(ctx, list, args...)
 	if err != nil {
 		return nil, err
 	}

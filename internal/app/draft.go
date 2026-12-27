@@ -242,7 +242,11 @@ func (d *Draft) Revision() (casefile.Revision, error) {
 // Create makes the workspace and returns its folder. The draft goes only once
 // everything is saved.
 func (a *App) Create(ctx context.Context, d Draft) (dir string, err error) {
-	return a.create(ctx, d, a.StartMode(), a.defaultHost())
+	mode, host := a.StartMode(), a.defaultHost()
+	if guarded, _ := a.Options.Gateway(); mode == Autonomous && host == "" && !guarded {
+		mode = Assist // nothing works alone here
+	}
+	return a.create(ctx, d, mode, host)
 }
 
 // create is Create in a mode of its own, with its tools on this host.

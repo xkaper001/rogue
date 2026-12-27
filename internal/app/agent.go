@@ -16,17 +16,18 @@ import (
 	"github.com/xkaper001/rogue/internal/skills"
 )
 
-// The modes that can be chosen so far.
+// The modes.
 const (
-	Learn  = "Learn"
-	Direct = "Direct"
-	Assist = "Assist"
+	Learn      = "Learn"
+	Direct     = "Direct"
+	Assist     = "Assist"
+	Autonomous = "Autonomous"
 )
 
 const modeSetting = "mode"
 
 // modes are the names that are saved and shown.
-var modes = map[string]action.Mode{Learn: action.Learn, Direct: action.Direct, Assist: action.Assist}
+var modes = map[string]action.Mode{Learn: action.Learn, Direct: action.Direct, Assist: action.Assist, Autonomous: action.Autonomous}
 
 // Goal is something the agent works towards, with its plan.
 type Goal = casefile.GoalJob
@@ -58,6 +59,7 @@ type AgentView struct {
 	Problem     string // why it stopped
 	Step        *AgentStep
 	Asks        *Sharing
+	Until       time.Time // it waits for the testing hours until then
 }
 
 // AgentStep is an action the agent asked for.
@@ -167,7 +169,7 @@ func (w *Workspace) agentChanged() {
 	w.looking.Lock()
 	defer w.looking.Unlock()
 	v := w.agent.View()
-	now := &AgentView{Busy: v.Busy, Plans: v.Plans, Target: v.Target, Since: v.Since, Text: v.Text, Doing: v.Doing, Note: v.Note, Problem: v.Problem, Asks: v.Sharing}
+	now := &AgentView{Busy: v.Busy, Plans: v.Plans, Target: v.Target, Since: v.Since, Text: v.Text, Doing: v.Doing, Note: v.Note, Problem: v.Problem, Asks: v.Sharing, Until: v.Until}
 	if v.Text != "" && w.a.agentSettings().Aliases {
 		if text, err := w.agent.Real(context.Background(), v.Text); err == nil {
 			now.Text = text
@@ -199,7 +201,7 @@ func (w *Workspace) Agent() AgentView {
 	return v
 }
 
-// Mode is Learn, Direct or Assist.
+// Mode is one of the names above.
 func (w *Workspace) Mode() string {
 	for name, m := range modes {
 		if w.mode.Load() == m {
