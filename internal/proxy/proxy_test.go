@@ -15,8 +15,6 @@ import (
 	"time"
 )
 
-var ctx = context.Background()
-
 // world is a proxy, a helper and a target, with the made-up network between them.
 type world struct {
 	*Proxy

@@ -7,6 +7,15 @@ import (
 	"sync"
 )
 
+// Way is a connection to the traffic proxy's helper.
+type Way interface {
+	io.ReadWriteCloser
+	// Done is closed once the helper has ended, or nobody can say.
+	Done() <-chan struct{}
+	// End says how, after that.
+	End() (End, error)
+}
+
 // Tunnel is Rogue's connection to the traffic proxy's helper on the tools host.
 // It carries bytes. Package proxy knows what they mean.
 type Tunnel struct {
@@ -27,7 +36,7 @@ type Tunnel struct {
 
 // Proxy starts the helper. st holds its limits and what may pass, and no command.
 // The tunnel ends with the connection to the tools host, and is never resumed.
-func (c *Client) Proxy(ctx context.Context, id string, st Start) (*Tunnel, error) {
+func (c *Client) Proxy(ctx context.Context, id string, st Start) (Way, error) {
 	c.fit(&st)
 	t := &Tunnel{c: c, id: id, done: make(chan struct{}), room: carried, credit: carried}
 	t.changed = sync.NewCond(&t.mu)

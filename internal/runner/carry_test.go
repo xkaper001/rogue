@@ -76,7 +76,7 @@ func withHelper(t *testing.T, g *fakeGate) func(*server) {
 }
 
 // through is a proxy whose traffic leaves through a tunnel.
-func through(t *testing.T, tunnel *Tunnel) *proxy.Proxy {
+func through(t *testing.T, tunnel Way) *proxy.Proxy {
 	t.Helper()
 	p, err := proxy.Listen(proxy.Options{Check: func(context.Context, proxy.To) error { return nil }, Report: func(proxy.Report) {}})
 	if err != nil {
@@ -117,7 +117,7 @@ func socksTo(t *testing.T, p *proxy.Proxy, host string, port byte) (net.Conn, by
 	return c, got[5]
 }
 
-func ended(t *testing.T, tunnel *Tunnel) (End, error) {
+func ended(t *testing.T, tunnel Way) (End, error) {
 	t.Helper()
 	select {
 	case <-tunnel.Done():
@@ -305,7 +305,7 @@ func TestDownloadsHoldUpNoTool(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := through(t, tunnel)
+	p, tun := through(t, tunnel), tunnel.(*Tunnel)
 	for i := range 6 {
 		conn := dialSocks(t, p)
 		_, _ = conn.Write([]byte("!"))
@@ -323,11 +323,11 @@ func TestDownloadsHoldUpNoTool(t *testing.T) {
 			t.Errorf("an answer took %s", took)
 		}
 	}
-	tunnel.mu.Lock()
-	if len(tunnel.in) > carried {
-		t.Errorf("%d bytes wait here", len(tunnel.in))
+	tun.mu.Lock()
+	if len(tun.in) > carried {
+		t.Errorf("%d bytes wait here", len(tun.in))
 	}
-	tunnel.mu.Unlock()
+	tun.mu.Unlock()
 	if !c.Up() {
 		t.Error("the connection was lost")
 	}

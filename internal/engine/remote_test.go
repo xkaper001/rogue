@@ -40,6 +40,7 @@ type host struct {
 	links   []*link
 	hold    bool // tools go on until finish
 	vpn     madeUpVPN
+	carriers
 }
 
 func newHost() *host {
@@ -238,6 +239,9 @@ func (l *link) Close() error {
 		close(l.gone)
 	}
 	return nil
+}
+func (l *link) Proxy(ctx context.Context, id string, st runner.Start) (runner.Way, error) {
+	return l.h.Proxy(ctx, id, st)
 }
 func (l *link) Gateway() (bool, string) { return true, "" }
 func (l *link) Allow(_ context.Context, a runner.Allow) error {

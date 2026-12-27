@@ -50,9 +50,11 @@ func (e *Engine) startNext() {
 			busy, rate = busy+1, rate+j.rate
 		}
 	}
+	most := allRates - e.proxyShare()
 	for len(e.queue) > 0 && busy < atOnce {
 		j := e.jobs[e.queue[0]]
-		if rate+j.rate > allRates && rate > 0 {
+		j.rate = min(j.rate, most) // what the proxy keeps slows a large scan
+		if rate+j.rate > most && rate > 0 {
 			return // nothing overtakes it, or it might never start
 		}
 		e.queue = e.queue[1:]
@@ -124,6 +126,11 @@ func (e *Engine) run(ctx context.Context, j *job) {
 		stopped(err)
 		return
 	}
+	e.mu.Lock()
+	if j.rate > 0 { // some of it may be kept for the traffic proxy
+		st.Rate = min(st.Rate, j.rate)
+	}
+	e.mu.Unlock()
 	r, err := e.getRunner(ctx)
 	if err != nil {
 		stopped(err)

@@ -59,7 +59,7 @@ func (s Server) Check() error {
 	case !goodName.MatchString(s.Name) || strings.TrimSpace(s.Name) != s.Name:
 		return errors.New("a name has up to 40 letters, digits, spaces, dots, - and _")
 	case specs[s.Preset].Title == "":
-		return fmt.Errorf("Rogue does not know the kind of server %q", string(s.Preset))
+		return fmt.Errorf("unknown kind of server %q", string(s.Preset))
 	case (s.Address == "") == (len(s.Command) == 0):
 		return errors.New("a server has either an address or a command")
 	case len(s.Command) > 0:
@@ -73,7 +73,7 @@ func (s Server) Check() error {
 		return errors.New("the address is not written as Rogue saves it")
 	}
 	if s.UsesProxy() && !onThisComputer(a) {
-		return errors.New("Burp must run on this computer, because the traffic proxy it uses is only here. Type an address such as 127.0.0.1:9876")
+		return errors.New("this server must run on this computer, because the traffic proxy it uses is only here. Type an address such as 127.0.0.1:9876")
 	}
 	return nil
 }

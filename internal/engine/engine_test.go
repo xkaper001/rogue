@@ -34,6 +34,7 @@ func TestMain(m *testing.M) {
 
 // fakeRunner starts nothing. Each run does what the test tells it to.
 type fakeRunner struct {
+	carriers
 	noGate   string // why the gateway did not start
 	allowed  []runner.Allow
 	allowErr error

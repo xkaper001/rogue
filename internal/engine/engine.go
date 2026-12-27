@@ -113,6 +113,8 @@ type Engine struct {
 	linking sync.Mutex
 	links   map[string]*serverLink // the MCP servers this workspace talks to, by ID
 
+	traffic traffic
+
 	mu       sync.Mutex
 	closed   bool
 	jobs     map[int64]*job
@@ -262,6 +264,7 @@ func (e *Engine) Close() error {
 	e.mu.Lock()
 	e.closed = true
 	e.mu.Unlock()
+	e.closeProxy()
 	e.leave()
 	e.stop(errClosing)
 	e.wg.Wait()
@@ -424,11 +427,16 @@ func (e *Engine) SaveScope(ctx context.Context, r casefile.Revision) (number int
 		return number, nil, err
 	}
 	now := scope.Context{Entries: r.Entries, Lookups: last, ToolsHost: e.hostAddresses()}
+	e.reviewTraffic(now, r.Terms)
 	gateErr := e.tighten(ctx, &now)
+	e.reviewTraffic(now, r.Terms) // an excluded name may be at an address that is open
 	if e.remote != nil && errors.Is(gateErr, runner.ErrGone) {
 		gateErr = nil // its tools ended with it, and the next one gets this scope first
 	}
 	away, there := errors.Is(gateErr, runner.ErrAway), false
+	if gateErr != nil && !away {
+		e.dropTraffic()
+	}
 	_, notNow := r.Terms.Allowed(e.opts.Now())
 	var wait []*job
 	e.mu.Lock()
@@ -459,6 +467,7 @@ func (e *Engine) SaveScope(ctx context.Context, r casefile.Revision) (number int
 		}
 	}
 	slices.Sort(stopped)
+	e.mendLater() // the testing hours may have changed
 	if away && !there {
 		return number, stopped, nil // the gateway gets it before anything starts
 	}
@@ -557,5 +566,6 @@ func (e *Engine) finish(id int64, state casefile.State, reason string) error {
 	e.mu.Unlock()
 	e.emit(Event{Action: id, State: state, Reason: reason})
 	e.startNext()
+	e.mendLater() // it may have waited for room
 	return err
 }

@@ -485,3 +485,38 @@ func (c *Case) BlockedBy(ctx context.Context) (map[int64][]Blocked, error) {
 	}
 	return out, err
 }
+
+// AddTraffic saves where the traffic proxy went and what was refused there. It
+// belongs to no action, because the operator's own browsing is in it too.
+func (c *Case) AddTraffic(ctx context.Context, opened []string, blocked []Blocked) error {
+	if len(opened)+len(blocked) == 0 {
+		return nil
+	}
+	return c.Tx(ctx, func(tx *Tx) error {
+		var names []string
+		for _, b := range blocked {
+			if _, err := tx.exec("INSERT INTO blocked_connections (action, address, protocol, port, last_port, at) VALUES (NULL, ?, ?, ?, ?, ?)",
+				b.Address, b.Protocol, b.First, b.Last, tx.now.UnixMilli()); err != nil {
+				return err
+			}
+			names = append(names, b.String())
+		}
+		details := map[string]any{}
+		if len(opened) > 0 {
+			details["opened"] = opened
+		}
+		if len(names) > 0 {
+			details["blocked"] = names
+		}
+		return tx.Log("rogue", "proxy_traffic", details)
+	})
+}
+
+// BlockedTraffic lists the last things the traffic proxy was not let through to,
+// newest first.
+func (c *Case) BlockedTraffic(ctx context.Context, most int) ([]Blocked, error) {
+	return query(ctx, c, "SELECT address, protocol, coalesce(port, 0), coalesce(last_port, port, 0) FROM blocked_connections WHERE action IS NULL ORDER BY id DESC LIMIT ?", []any{most},
+		func(scan func(...any) error, b *Blocked) error {
+			return scan(&b.Address, &b.Protocol, &b.First, &b.Last)
+		})
+}

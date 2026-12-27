@@ -97,13 +97,17 @@ A goal becomes a plan: a short list of steps, kept as structured data outside th
 Burp Suite and similar servers may run on the operator's computer, which is a different network from the tools host. There, the same address can be a different machine. So their traffic goes through Rogue:
 
 ```
-Burp ──▶ Rogue on this computer ──▶ SSH ──▶ router namespace on the tools host ──▶ target
-         (password-protected)              (firewall, name lookups, VPN)
+Burp ──▶ Rogue on this computer ──▶ SSH ──▶ helper behind the gateway on the tools host ──▶ target
+         (login, scope check)              (firewall, name lookups, VPN)
 ```
 
-- The proxy speaks SOCKS5. On this computer it listens only on the local address, with a random username and password for each workspace.
-- Traffic leaves from the workspace's [router namespace](02-safety.md#the-gateway), so scope, exclusions, VPN, testing hours, speed limits and the blocked-connection log all apply, as for any other tool. Names are looked up there too.
-- If the proxy, SSH or the gateway stops, the server has no connection. Nothing falls back to a direct one.
+- The proxy speaks SOCKS5, and only its part for connections. On this computer it listens only on the local address, at a random port, with a random username and password for each workspace and each start. It is there only while a server that needs it is on.
+- **Two checks.** Rogue first checks the name or address and the port against the scope. Only what is clearly in scope passes: excluded, unclear and not yet confirmed destinations are refused. It checks again once it is known which address a name led to. Then the traffic leaves through the [gateway](02-safety.md#the-gateway) like that of any other tool, so scope, exclusions, VPN, testing hours, speed limits and the list of blocked connections apply there on their own. Names are looked up there too. How it gets there is in the [runner protocol](12-runner-protocol.md#the-traffic-proxy).
+- **Whole websites only.** The proxy sees no pages. Where one page is excluded, or only some pages are allowed, it refuses the website.
+- **Name lookups for the check** are used again for up to a minute. If an excluded name has moved, the gateway gets the new address then.
+- A new scope closes the connections it no longer allows, at once. If the proxy, SSH, the VPN or the gateway stops, or the testing hours end, the server has no connection. Nothing falls back to a direct one. What was open is never resumed. The proxy itself comes back with the connection or the VPN, with the same login, but not after an emergency stop: then a person or the next request starts it.
+- **Room:** it may open 50 connections a second, and tools share the rest of what the workspace may send. While one large scan uses everything, the proxy waits.
+- **Log:** each destination is noted once while the proxy is on, whether it was reached or refused, and never what was sent. After 500 destinations the log only says that there are more.
 - **Set once:** when the server connects, Rogue's own code points it at the proxy, turns on name lookups through it, empties its list of hosts that skip the proxy, and reads the settings back. The settings tools are never offered to the agent.
 - **Watch, do not re-check:** if a request the agent sent does not appear at the proxy, someone has changed the settings. Pause the work and tell the operator.
 - **Site names:** the proxy cannot see inside HTTPS. Before sending a request for the agent, compare its `Host` header and address with scope, and refuse it if they do not match.

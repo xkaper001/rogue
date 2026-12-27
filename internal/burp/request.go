@@ -63,7 +63,7 @@ func HTTP1(in map[string]any) (Request, error) {
 	for _, l := range lines[1:] {
 		name, value, ok := strings.Cut(l, ":")
 		if !ok {
-			return Request{}, fmt.Errorf("Rogue cannot read the header line %s", quoted(l))
+			return Request{}, fmt.Errorf("cannot read the header line %s", quoted(l))
 		}
 		headers = append(headers, [2]string{name, value})
 	}
@@ -102,7 +102,7 @@ func split(content string) (head, body string, err error) {
 	}
 	if strings.Contains(head, "\n\n") || strings.HasPrefix(head, "\n") || strings.HasSuffix(head, "\n") ||
 		strings.Contains(head, `\r`) || strings.Contains(head, `\n`) {
-		return "", "", errors.New("Rogue cannot tell where the headers end")
+		return "", "", errors.New("it is not clear where the headers end")
 	}
 	head = strings.ReplaceAll(head, "\n", "\r\n")
 	if !printable(strings.ReplaceAll(head, "\r\n", "")) {
@@ -134,7 +134,7 @@ func HTTP2(in map[string]any) (Request, error) {
 	for k, v := range pseudo {
 		k = strings.TrimPrefix(k, ":")
 		if _, twice := names[k]; twice || !slices.Contains([]string{"method", "path", "scheme", "authority"}, k) || !printable(v) {
-			return Request{}, fmt.Errorf("Rogue does not send the pseudo-header %s", quoted(k))
+			return Request{}, fmt.Errorf("the pseudo-header %s is not sent", quoted(k))
 		}
 		names[k] = v
 	}
@@ -169,7 +169,7 @@ func HTTP2(in map[string]any) (Request, error) {
 func connects(in map[string]any, more ...string) (site, error) {
 	for k := range in {
 		if !slices.Contains(append([]string{"targetHostname", "targetPort", "usesHttps"}, more...), k) {
-			return site{}, fmt.Errorf("Rogue does not know the field %s of this tool", quoted(k))
+			return site{}, fmt.Errorf("unknown field %s of this tool", quoted(k))
 		}
 	}
 	if v, given := in["tabName"]; given && v != nil {
@@ -234,7 +234,7 @@ func (s site) address(path string) (scope.Target, cmdscan.Effect, error) {
 	}
 	if _, err := scope.ParseAddr(host); err != nil {
 		if _, err := scope.ParseHost(host); err != nil || strings.Contains(host, ":") {
-			return scope.Target{}, 0, fmt.Errorf("Rogue cannot tell what %s is", quoted(s.host))
+			return scope.Target{}, 0, fmt.Errorf("it is not clear what %s is", quoted(s.host))
 		}
 	}
 	return cmdscan.WebAddress(scheme + "://" + net.JoinHostPort(host, strconv.Itoa(s.port)) + path)
@@ -263,7 +263,7 @@ func (s site) headers(list [][2]string, body string) (hosts int, err error) {
 	for _, h := range list {
 		name, value := h[0], strings.TrimPrefix(h[1], " ")
 		if !goodHeader.MatchString(name) || !printable(value) || strings.Contains(value, `\r`) || strings.Contains(value, `\n`) {
-			return 0, fmt.Errorf("Rogue cannot read the header %s with certainty", quoted(name))
+			return 0, fmt.Errorf("cannot read the header %s with certainty", quoted(name))
 		}
 		switch strings.ToLower(name) {
 		case "host":
@@ -276,7 +276,7 @@ func (s site) headers(list [][2]string, body string) (hosts int, err error) {
 				return 0, fmt.Errorf("the request needs one Content-Length, and the body has %d bytes", len(body))
 			}
 		case "transfer-encoding":
-			return 0, errors.New("Rogue sends no request in chunks, because another one could hide in them. Use Content-Length")
+			return 0, errors.New("no request is sent in chunks, because another one could hide in them. Use Content-Length")
 		}
 	}
 	return hosts, nil
@@ -285,7 +285,7 @@ func (s site) headers(list [][2]string, body string) (hosts int, err error) {
 // request puts together what the call reaches and does.
 func (s site) request(method, page string, headers [][2]string, body string) (Request, error) {
 	if !goodMethod.MatchString(method) || method == "CONNECT" {
-		return Request{}, fmt.Errorf("Rogue does not send the method %s", quoted(method))
+		return Request{}, fmt.Errorf("the method %s is not sent", quoted(method))
 	}
 	if !printable(body, '\r', '\n', '\t') {
 		return Request{}, errors.New("the body holds a character that is not plain text. Write it encoded, for example as %C3%A9 or \\u00e9")
@@ -315,7 +315,7 @@ func (s site) request(method, page string, headers [][2]string, body string) (Re
 // path takes the page out of the first line. A whole address must be the target.
 func (s site) path(page string) (string, error) {
 	if strings.ContainsAny(page, `#\ `) || strings.HasPrefix(page, "//") {
-		return "", fmt.Errorf("Rogue cannot read the page %s with certainty", quoted(page))
+		return "", fmt.Errorf("cannot read the page %s with certainty", quoted(page))
 	}
 	if strings.HasPrefix(page, "/") {
 		return page, nil

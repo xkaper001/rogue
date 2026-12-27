@@ -354,6 +354,7 @@ func (e *Engine) connection(up bool) {
 				e.reconcile(r)
 			}
 			e.startNext()
+			e.mendLater()
 		})
 	}
 }
@@ -390,6 +391,7 @@ func (e *Engine) refresh(r RemoteRunner) {
 			j.cancel(errScope)
 		}
 	}
+	e.background(e.dropTraffic)
 }
 
 func (e *Engine) sendScope(r Runner) error {

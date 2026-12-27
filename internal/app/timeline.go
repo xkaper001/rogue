@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -323,6 +324,8 @@ func (b *teller) plain(e casefile.Entry) (Event, bool) {
 			return Event{}, false
 		}
 		return say("shared", "Let the AI read "+e.Text("what"))
+	case "proxy_traffic":
+		return b.traffic(e)
 	case "chat_deleted":
 		return say("chat", "Deleted a chat")
 	}
@@ -382,4 +385,28 @@ func number(id string) int64 {
 	_, digits, _ := strings.Cut(id, "-")
 	n, _ := strconv.ParseInt(digits, 10, 64)
 	return n
+}
+
+// traffic is where the traffic proxy went.
+func (b *teller) traffic(e casefile.Entry) (Event, bool) {
+	few := func(name string) string {
+		list, _ := e.Details[name].([]any)
+		var out []string
+		for _, x := range list[:min(len(list), 3)] {
+			out = append(out, fmt.Sprint(x))
+		}
+		text := strings.Join(out, ", ")
+		if more := len(list) - len(out); more > 0 {
+			text += " and " + strconv.Itoa(more) + " more"
+		}
+		return text
+	}
+	var parts []string
+	if s := few("opened"); s != "" {
+		parts = append(parts, "The traffic proxy reached "+s)
+	}
+	if s := few("blocked"); s != "" {
+		parts = append(parts, "The traffic proxy was not let through to "+s)
+	}
+	return Event{Kind: "traffic", Text: strings.Join(parts, ". ")}, len(parts) > 0
 }

@@ -190,5 +190,9 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 184 | A call that Rogue cannot read is still searched for anything excluded, also after undoing the encoding | It can only refuse more than needed, never less |
 | 185 | The words of a server are never the reason of an action | The log holds no content, and a server could write anything there |
 | 186 | A suggested or skipped call can be started only while Rogue stays open | What is saved has its secrets hidden, so it is not what was suggested |
+| 187 | The helper of the traffic proxy is started like a tool, in a network of its own | The router's own network is not filtered as forwarded traffic is, and this way every rule for tools holds without new code |
+| 188 | The operator's computer reads SOCKS and the helper reads the streams. The part that runs as root reads neither | Less to attack where it matters most |
+| 189 | The traffic proxy refuses a whole website if one of its pages is excluded | It cannot see which page is asked for |
+| 190 | The traffic proxy never starts without the gateway, also where tools may | The gateway is what makes it safe to let another program send anything |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

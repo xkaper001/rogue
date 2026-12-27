@@ -104,6 +104,10 @@ func (e *Engine) UseServer(ctx context.Context, id string, on bool) error {
 	if !on {
 		e.endCalls(id)
 		e.unlink(id)
+		left, err := e.ServersInUse(ctx)
+		if err != nil || !slices.ContainsFunc(left, servers.Server.UsesProxy) {
+			e.closeProxy()
+		}
 	}
 	e.emit(Event{})
 	return nil
