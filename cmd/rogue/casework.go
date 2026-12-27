@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -43,6 +44,7 @@ func (a *app) changesCommand() *cobra.Command {
 func (a *app) with(ctx context.Context, name string, f func(*link.Workspace) error) error {
 	ws, err := a.link().Open(ctx, name)
 	if err == nil {
+		a.say("%s · %s", filepath.Base(ws.Folder()), enforcement(ws.Gateway()))
 		err = f(ws)
 	}
 	if ws != nil {

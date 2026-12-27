@@ -77,9 +77,15 @@ Who is asked before an action runs is defined in [Safety](02-safety.md#who-gets-
 ## Reports and exports
 
 - Reports from findings, with saved revisions, `$EDITOR` support and flags when a finding has changed since.
-- Export a bundle (zip with manifest and hashes), report (PDF, HTML, Markdown), findings (CSV, JSON, Markdown) and evidence.
-- Redaction is on by default and pseudonyms are optional. VPN profiles and credentials are never exported.
-- Protect CSV cells against formula injection and escape all target text in HTML.
+- What can be exported: the report as PDF, HTML or Markdown, the findings as CSV, JSON or Markdown, the evidence as a zip, and everything as a zip. A report is always the last version that a person saved. A finding that nobody confirmed is only named by its number.
+- A file goes to `exports/` in the workspace with mode 600. It is written completely or not at all, and never over another file. Each export is written to the log with the name and the SHA-256 of the file.
+- **Hide passwords and keys** is on for every export. It replaces the workspace's own credentials and [whatever looks like a secret](05-agent-and-decisions.md#the-agent), in text, commands, file names and the manifest. Turning it off needs a second yes after a warning, counts for one export, and is written to the log. It can miss unusual formats, so read a file before you send it.
+- **Replace names with aliases** is off unless asked for. It uses the same aliases as the text for the AI, also in evidence. It is not a guarantee.
+- A zip holds `manifest.json`, with the SHA-256 of each file and of the original it was made from, and whether they differ. It also lists deleted evidence, and what was left out and why.
+- While something is hidden or replaced, evidence that is not text, or is over 4 MB, stays out, because Rogue cannot check it. Colours are taken out of evidence and other hidden characters are written as `\u001b`. Without hiding, evidence is copied exactly.
+- VPN profiles, credentials, the database, settings, drafts and chats are never exported.
+- Text from a target means nothing in any format: no formula in a CSV cell, no tag in HTML, no link or image in Markdown or PDF. The HTML page is one file with no scripts, and its own policy lets it load nothing. Evidence always ends in `.txt`, so it never opens as a page.
+- A character that the PDF's font does not have, such as a Chinese one, is written as `\u4e2d`.
 
 ## Command line
 
@@ -98,5 +104,7 @@ Add `--json` where output is useful to scripts. If approval is needed and there 
 - `rogue new` asks one question at a time. With `--permission` it asks nothing and takes every answer from flags, for scripts.
 - `rogue`, `rogue <workspace>` and `rogue open` show the screens. Without a terminal, or with `--json`, the last two print the scope, ports and last actions instead.
 - `rogue run` connects the workspace's VPN first. `rogue vpn <workspace> connect` shows what the VPN reaches, and stays connected until you press Ctrl-C.
+- `rogue graph` prints each connection and the evidence for it. `rogue changes` compares the last scan of each host with the one before.
+- `rogue export` writes everything as a zip, or what `--as` names, and prints where the file is. `--aliases` replaces names. `--with-passwords` hides nothing, and needs a yes in a terminal.
 - Built-in actions print what was found. Your own commands print their output, without control characters.
 - Every command that opens a workspace says **not enforced** while there is no gateway.

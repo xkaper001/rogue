@@ -2,13 +2,15 @@
 
 ## Where things stand
 
-Phases 1 to 8 of the [build order](docs/08-roadmap.md#build-order) are finished: scope, command scanning, case database, evidence and migrations, then the engine, local runner, policy, approvals, credentials, result parsers and a basic command line, then the screens for Direct mode, then the gateway and the tool sandbox, then tools hosts over SSH and VPNs, then Assist mode, then Learn mode with one lesson, then Autonomous mode. The gateway needs Linux. On a Mac nothing on the network enforces the scope.
+Phases 1 to 9 of the [build order](docs/08-roadmap.md#build-order) are finished: scope, command scanning, case database, evidence and migrations, then the engine, local runner, policy, approvals, credentials, result parsers and a basic command line, then the screens for Direct mode, then the gateway and the tool sandbox, then tools hosts over SSH and VPNs, then Assist mode, then Learn mode with one lesson, then Autonomous mode, then the timeline, checklist, graph, report and exports. The gateway needs Linux. On a Mac nothing on the network enforces the scope.
 
 The gateway is in `internal/runner/gateway`, SSH in `internal/hosts` and the reading of VPN files in `internal/vpn`. Tests whose names start with `TestRoot` build networks and run tools as root. They run only in the automatic checks, never on the owner's computer.
 
 The agent is in `internal/agent`, and only `model.go` there may use Fantasy. Its tests use a made-up model, never a real service. `attack_test.go` holds the ones where the model or a target tries to break the rules: add to it whenever the agent gets a new tool.
 
 Autonomous mode is in `internal/agent/alone.go`, `internal/engine/unattended.go` and `internal/casefile/brief.go`. The engine reads the brief from the case for every step, never from the agent.
+
+The report is in `internal/app/report.go` and `reportdoc.go`, and exports in `internal/app/export.go`. They hide passwords before `internal/export` writes any format. `internal/app/exports_test.go` puts a secret of every form in every place and looks for it in every export: add to it whenever an export gets something new. The checklist's items are data in `internal/method`.
 
 Lessons are files in `internal/learn/lessons`, and the other nine wait until a beginner has tried the first. The practice lab is in `internal/lab`. Its tests use a made-up Docker, and the real one starts only in the automatic checks.
 

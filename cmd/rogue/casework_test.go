@@ -35,7 +35,7 @@ func TestExportCommand(t *testing.T) {
 	if info, err := os.Stat(path); err != nil || info.Mode() != 0o600 || filepath.Base(path) != "acme-everything.zip" {
 		t.Errorf("%q %v", path, err)
 	}
-	has(t, errs, "SHA-256 ", "Passwords and keys are hidden", "Left out: the report, because nobody has saved a version of it.")
+	has(t, errs, "NOT ENFORCED", "SHA-256 ", "Passwords and keys are hidden", "Left out: the report, because nobody has saved a version of it.")
 	out, _ = s.must(nil, "export", "acme", "--as", "findings-json", "--aliases", "--json")
 	var got struct {
 		File    string `json:"file"`
@@ -71,7 +71,7 @@ func TestGraphAndChangesCommands(t *testing.T) {
 	s := newShell(t)
 	s.workspace()
 	_, errs := s.must(nil, "graph", "acme")
-	has(t, errs, "Nothing is connected yet.")
+	has(t, errs, "Nothing is connected yet.", "NOT ENFORCED")
 	_, errs = s.must(nil, "changes", "acme")
 	has(t, errs, "no two scans of one host")
 	out, _ := s.must(nil, "changes", "acme", "--json")

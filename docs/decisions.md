@@ -173,5 +173,15 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 167 | The agent drafts a report in one request with one tool, not in a chat | It then cannot do anything else while it writes, and the draft is never cut off by a plan or a limit on steps |
 | 168 | No draft in Autonomous mode, also not beside a goal with a brief | A brief lists what the agent may do alone, and writing a report is not in it |
 | 169 | The findings that nobody confirmed are not sent for a draft | The AI cannot put into the report what it never saw |
+| 170 | PDFs are written with fpdf from Codeberg, in Noto Sans, and `rogue version --licences` prints both notices | MIT and the Open Font License fit AGPL. The project moved from GitHub, where it is no longer maintained. Without a font of its own a PDF can hold only Western letters |
+| 171 | Exports hide secrets before a format is written, not in the finished file | A format can split or escape a password so that nothing recognises it any more, and Rogue's own hashes stay readable |
+| 172 | An export of the report is always a saved version that a person wrote. The screen offers to save first | It is then always known what was sent, and the agent cannot write to a client |
+| 173 | While hiding is on, evidence that is not text or is over 4 MB stays out, and the manifest says why | Nothing can look for a password in a picture, and searching a very large file takes minutes |
+| 174 | Turning off hiding counts for one export | Nobody then leaves it off by accident |
+| 175 | A credential whose value cannot be read is named in the notes of the export, and does not stop it | It may be on another computer or deleted, and its shape is still looked for |
+| 176 | The files in a zip have fixed names made by Rogue, and evidence always ends in `.txt` | A name or a page from a target can then do nothing on the client's computer |
+| 177 | The screen offers the four formats of the design. The findings and the evidence alone are on the command line, and in the zip | The design wins on layout, and they are mostly for scripts |
+| 178 | Colours in pasted or edited text are taken out whole | What was left of a colour could split a password, so that an export did not recognise it |
+| 179 | The manifest gives the hash of the original also for the report and the findings, as they would be without hiding | The rule is the same for every file. It proves a file only together with the workspace |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.
