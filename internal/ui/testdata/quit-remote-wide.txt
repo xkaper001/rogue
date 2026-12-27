@@ -10,9 +10,9 @@
    Findings                 0 │
    Evidence                 0 │
    Timeline                   │
-   Scope                      │
-   Jobs             1 working │                ╭────────────────────────────────────────────────────────────────╮
-                              │                │  1 action goes on without Rogue, on kali-cloud. Quit now?      │
+   Checklist                  │
+   Scope                      │                ╭────────────────────────────────────────────────────────────────╮
+   Jobs             1 working │                │  1 action goes on without Rogue, on kali-cloud. Quit now?      │
                               │                │  After 30 minutes without Rogue, what still runs is stopped.   │
                               │                │  Open this workspace again before that to keep it going, or    │
                               │                │  later to collect what was found. To stop everything from      │

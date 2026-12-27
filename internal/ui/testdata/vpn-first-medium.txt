@@ -10,10 +10,10 @@
    Findings    │  The VPN of this workspace is not connected                        │
    Evidence    │                                                                    │
    Timeline    │   › Connect it, then go on                                         │
-   Scope       │     Nothing here runs without it                                   │
-   VPN  not con│     Go on without connecting                                       │
-   Jobs        │     What you start waits until the VPN is up                       │
-               │                                                                    │
+   Checklist   │     Nothing here runs without it                                   │
+   Scope       │     Go on without connecting                                       │
+   VPN  not con│     What you start waits until the VPN is up                       │
+   Jobs        │                                                                    │
                │  enter choose   ↑↓ move                                 esc close  │
                ╰────────────────────────────────────────────────────────────────────╯
                       │

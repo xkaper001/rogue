@@ -13,8 +13,8 @@
    Findings                                               0
    Evidence                                               2
    Timeline
+   Checklist
  › Scope
-   Jobs
   ✓ 10.0.0.20 is excluded. If that machine has other
     addresses, add them too.
   p go on   t take over              ^K search   ? explain

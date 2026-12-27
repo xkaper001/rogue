@@ -11,9 +11,9 @@
    Findings                 0 │  First seen    10:24 (E-001)
    Evidence                 1 │
    Timeline                   │  ───────────╭──────────────────────────────────────────────────────────────────────╮──────────────────────────────────────────
-   Scope                      │  E-001 Impor│  8080/tcp                                                      port  │                            lines 1–3 of 3
-   Jobs                       │  10.0.0.5   │                                                                      │
-                              │  Port       │  A port is a numbered door into a computer. 8080: often a web app,   │
+   Checklist                  │  E-001 Impor│  8080/tcp                                                      port  │                            lines 1–3 of 3
+   Scope                      │  10.0.0.5   │                                                                      │
+   Jobs                       │  Port       │  A port is a numbered door into a computer. 8080: often a web app,   │
                               │  8080/tcp   │  a test site or an admin page. Here, Apache Tomcat is answering.     │
                               │             │                                                                      │
                               │             │  Why it matters                                                      │

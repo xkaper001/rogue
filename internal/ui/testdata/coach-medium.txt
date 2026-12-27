@@ -8,9 +8,9 @@
    Findings         0 │                          │ The machine's owner can see that knocking.
    Evidence         0 │                          │
    Timeline           │                          │ What should you be sure of before you scan it?
-   Scope              │                          │  › That I'm allowed to test this machine
-   Jobs               │                          │    That the machine is switched on
-                      │                          │    That nobody will notice
+   Checklist          │                          │  › That I'm allowed to test this machine
+   Scope              │                          │    That the machine is switched on
+   Jobs               │                          │    That nobody will notice
                       │                          │ enter answer
                       │                          │
                       │                          │

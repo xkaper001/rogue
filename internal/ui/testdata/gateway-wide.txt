@@ -10,9 +10,9 @@
    Findings                 0 │
    Evidence                 0 │
    Timeline                   │
+   Checklist                  │
    Scope                      │
-   Jobs                       │
-                              │                ╭────────────────────────────────────────────────────────────────╮
+   Jobs                       │                ╭────────────────────────────────────────────────────────────────╮
                               │                │  Run tools in this workspace without the gateway?              │
                               │                │  The gateway that blocks everything outside your scope is not  │
                               │                │  running: it needs Linux. Without it Rogue only checks         │

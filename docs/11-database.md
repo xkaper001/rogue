@@ -69,7 +69,7 @@ The monthly spending limit covers every workspace, so its total is kept in `~/.r
 | `reports` | `R-` number, title |
 | `report_revisions` | report, text, saved at |
 | `report_findings` | report revision, finding, finding revision |
-| `checklist` | asset, item, state (open, done, skipped), reason, evidence |
+| `checklist` | target, item, state (done, skipped), reason, who, when. Only what a person decided: what the case proves is worked out each time |
 
 ### Agent, graph and log
 

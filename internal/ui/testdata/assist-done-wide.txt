@@ -11,9 +11,9 @@
    Findings                 0 │  ────────────────────────────────────────────────────────────────────────────────────  │ Port 80 is new. See E-002.
    Evidence                 2 │  22 OpenSSH                                                                            │
    Timeline                   │  First seen    10:24 (E-001)                                                           │ Press g for a new goal.
-   Scope                      │                                                                                        │
-   Jobs                       │  ────────────────────────────────────────────────────────────────────────────────────  │
-                              │  E-002 Service scan                                                    lines 1–4 of 4  │
+   Checklist                  │                                                                                        │
+   Scope                      │  ────────────────────────────────────────────────────────────────────────────────────  │
+   Jobs                       │  E-002 Service scan                                                    lines 1–4 of 4  │
                               │  10.0.0.5                                                                              │
                               │  Port       State           What runs there                                            │
                               │  22/tcp     open            OpenSSH                                                    │

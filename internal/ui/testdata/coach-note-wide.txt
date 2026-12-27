@@ -8,9 +8,9 @@
    Findings                 0 │                                                                                        │ which saved result shows it. That way
    Evidence                 1 │  ────────────────────────────────────────────────────────────────────────────────────  │ anyone can check it later.
    Timeline                   │  8080 Apache Tomcat                                                                    │
-   Scope                      │  First seen    10:24 (E-001)                                                           │ You    Fill in a note from the result
-   Jobs                       │                                                                                        │        for me to edit
-                              │  ────────────────────────────────────────────────────────────────────────────────────  │ Coach  Here's a start. Change it into
+   Checklist                  │  First seen    10:24 (E-001)                                                           │ You    Fill in a note from the result
+   Scope                      │                                                                                        │        for me to edit
+   Jobs                       │  ────────────────────────────────────────────────────────────────────────────────────  │ Coach  Here's a start. Change it into
                               │  E-001 Service scan                                                    lines 1–3 of 3  │        your own words.
                               │  10.0.0.5                                                                              │
                               │  Port       State           What runs there                                            │ Write one sentence about what your

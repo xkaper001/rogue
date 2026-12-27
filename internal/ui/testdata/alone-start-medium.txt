@@ -11,9 +11,9 @@
    Findings      │  It works only while Rogue is open, and this computer is       │
    Evidence      │  awake and connected. To stop every tool at once, even         │
    Timeline      │  without this window, run: rogue runner stop --all             │
-   Scope         │                                                                │
-   Jobs          │   Not yet     Start                                            │s been sent yet.
-                 │                                                                │
+   Checklist     │                                                                │
+   Scope         │   Not yet     Start                                            │s been sent yet.
+   Jobs          │                                                                │
                  │  y yes   n no   ←→ choose                           esc close  │sks nothing.
                  ╰────────────────────────────────────────────────────────────────╯
                       │                          │

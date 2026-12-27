@@ -157,5 +157,9 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 151 | A scan is compared with the last one before it that looked at the same host and the same protocol, by when the ports were seen, not when the file was imported | A UDP scan says nothing about TCP, and an old file imported today is still old |
 | 152 | A scan that finished without seeing a port counts as a scan. One that failed or was cut off without seeing any does not | "Not seen this time" would otherwise be missing where it matters most, or appear where nothing was looked at |
 | 153 | The timeline shows the newest 10,000 entries of the log | Nobody scrolls further, and the whole log stays in the workspace |
+| 154 | The `checklist` table names its target in words, not as an asset, and keeps no open items | A target from the scope may be something nobody has seen yet, and ticking it should not make it look seen. The table had never been used |
+| 155 | "Encryption settings reviewed" and "Security headers reviewed" can only be ticked by a person | Rogue has no action that reviews them, and a finding about something else on the same port would be a false proof |
+| 156 | A name and the addresses it leads to share what was looked at, unless one is excluded | A web app is scanned by its address and opened by its name |
+| 157 | The agent cannot read the checklist yet | It gets the same facts from its other tools, and a tool more costs tokens in every request |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

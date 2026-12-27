@@ -12,8 +12,8 @@
  │                                                        │
  │  enter choose   ↑↓ move                     esc close  │
  ╰────────────────────────────────────────────────────────╯
+   VPN                                        not connected
    Jobs
-
 
 
   ✓ The VPN is added. Press c to connect it.

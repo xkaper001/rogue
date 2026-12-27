@@ -10,9 +10,9 @@
    F│  │ curl http://10.0.0.10/                                                             │  │
    E│  ╰────────────────────────────────────────────────────────────────────────────────────╯  │
    T│  ──────────────────────────────────────────────────────────────────────────────────────  │
-   S│  curl http://10.0.0.10/                                                                  │
-   J│                                                                                          │
-    │  Blocked: 10.0.0.10 is excluded. Nothing was sent.                                       │
+   C│  curl http://10.0.0.10/                                                                  │
+   S│                                                                                          │
+   J│  Blocked: 10.0.0.10 is excluded. Nothing was sent.                                       │
     │  Exclusions apply to you as well as the agent.                                           │
     │  Reaches       10.0.0.10 refused                                                         │
     │  Runs on       this computer, not enforced                                               │

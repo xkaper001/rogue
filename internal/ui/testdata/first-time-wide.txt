@@ -8,9 +8,9 @@
    Findings                 0 │                                                                                        │ else. It only connects and asks
    Evidence                 0 │                                                                                        │ questions. It shouldn't change
    Timeline                   │                                                                                        │ anything, though very old or fragile
-   Scope                      │   ╭──────────────────────────────────────────────────────────────────────────────────────────╮nes can struggle with scans.
-   Jobs                       │   │  Run on 10.0.0.5                                                                         │
-                              │   │            ╭────────────────────────────────────────────────────────────────╮            │-n --privileged -Pn --max-rate 50
+   Checklist                  │   ╭──────────────────────────────────────────────────────────────────────────────────────────╮nes can struggle with scans.
+   Scope                      │   │  Run on 10.0.0.5                                                                         │
+   Jobs                       │   │            ╭────────────────────────────────────────────────────────────────╮            │-n --privileged -Pn --max-rate 50
                               │   │   › Service│  Before you use this for the first time: service scan          │   active   │sV --top-ports 1000 -oX -
                               │   │     Finds c│  What it sends: It knocks on the most common ports, then asks  │            │0.5
                               │   │     Full po│  the open ones what they are.                                  │   active   │

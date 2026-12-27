@@ -45,13 +45,14 @@ type work struct {
 
 // The lists under "Case".
 const (
-	navFindings = "Findings"
-	navEvidence = "Evidence"
-	navTimeline = "Timeline"
-	navScope    = "Scope"
-	navVPN      = "VPN"
-	navJobs     = "Jobs"
-	navWork     = "Overview" // of what an agent does alone
+	navFindings  = "Findings"
+	navEvidence  = "Evidence"
+	navTimeline  = "Timeline"
+	navChecklist = "Checklist"
+	navScope     = "Scope"
+	navVPN       = "VPN"
+	navJobs      = "Jobs"
+	navWork      = "Overview" // of what an agent does alone
 )
 
 // navigation leaves out the VPN if there is none. Search can add one.
@@ -60,7 +61,7 @@ func (w *work) navigation() []string {
 	if w.alone() && w.snap.Away != nil {
 		out = append(out, navWork)
 	}
-	out = append(out, navFindings, navEvidence, navTimeline, navScope)
+	out = append(out, navFindings, navEvidence, navTimeline, navChecklist, navScope)
 	if w.snap.VPN != nil {
 		out = append(out, navVPN)
 	}
@@ -365,6 +366,8 @@ func (w *work) enter(m *Model, rows []row) tea.Cmd {
 		return m.showEvidence(0)
 	case navTimeline:
 		return m.showTimeline()
+	case navChecklist:
+		return m.showChecklist()
 	case navScope:
 		m.screen = &scopeEditor{}
 	case navVPN:

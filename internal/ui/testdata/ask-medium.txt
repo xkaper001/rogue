@@ -11,9 +11,9 @@
    Finding│  ╭────────────────────────────────────────────────────────────────────────╮  │
    Evidenc│  │ What should I look at first?                                           │  │
    Timelin│  ╰────────────────────────────────────────────────────────────────────────╯  │
-   Scope  │  The AI sees what the case knows, without passwords and excluded systems.    │────────
-   Jobs   │                                                                              │1–4 of 4
-          │  enter ask                                                        esc close  │
+   Checkli│  The AI sees what the case knows, without passwords and excluded systems.    │────────
+   Scope  │                                                                              │1–4 of 4
+   Jobs   │  enter ask                                                        esc close  │
           ╰──────────────────────────────────────────────────────────────────────────────╯
                       │  22/tcp     open            OpenSSH
                       │  8080/tcp   open            Apache Tomcat

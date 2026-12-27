@@ -8,9 +8,9 @@
    Findings                 0 │                                                                                        │ client's systems are not for
    Evidence                 0 │                                                                                        │ practising. Make a workspace for your
    Timeline                   │                                                                                        │ own lab or a training platform.
-   Scope                      │                                                                                        │
-   Jobs                       │                                                                                        │ You can still ask about everything you
-                              │                                                                                        │ see. Press a.
+   Checklist                  │                                                                                        │
+   Scope                      │                                                                                        │ You can still ask about everything you
+   Jobs                       │                                                                                        │ see. Press a.
                               │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │

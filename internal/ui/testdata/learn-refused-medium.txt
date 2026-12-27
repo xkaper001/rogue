@@ -8,9 +8,9 @@
    F│  ╭────────────────────────────────────────────────────────────────────────────────────╮  │
    E│  │ nmap -sV 192.0.2.7                                                                 │  │
    T│  ╰────────────────────────────────────────────────────────────────────────────────────╯  │
-   S│  ──────────────────────────────────────────────────────────────────────────────────────  │
-   J│  nmap -sV 192.0.2.7                                                                      │
-    │                                                                                          │
+   C│  ──────────────────────────────────────────────────────────────────────────────────────  │
+   S│  nmap -sV 192.0.2.7                                                                      │
+   J│                                                                                          │
     │  Blocked: 192.0.2.7 is not in scope. Nothing was sent.                                   │
     │  Why this matters: you may only test what somebody with the right to decide has          │
     │  allowed, and never what is excluded. Testing anything else can be a crime, even by      │

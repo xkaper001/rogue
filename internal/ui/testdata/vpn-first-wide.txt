@@ -10,10 +10,10 @@
    Findings                 0 │
    Evidence                 0 │
    Timeline                   │
+   Checklist                  │
    Scope                      │
-   VPN          not connected │
-   Jobs                       │              ╭────────────────────────────────────────────────────────────────────╮
-                              │              │  The VPN of this workspace is not connected                        │
+   VPN          not connected │              ╭────────────────────────────────────────────────────────────────────╮
+   Jobs                       │              │  The VPN of this workspace is not connected                        │
                               │              │                                                                    │
                               │              │   › Connect it, then go on                                         │
                               │              │     Nothing here runs without it                                   │

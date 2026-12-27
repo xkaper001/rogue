@@ -11,9 +11,9 @@
    Findings         0 │  22 OpenSSH              │  › 1 Scan the host
    Evidence         1 │  First seen    10:24 (E-0│      see what runs
    Timeline           │                          │    2 Try the logins
-   Scope              │                          │
-   Jobs               │                          │ Does this look right? Nothing has been sent yet.
-                      │                          │ ^S approve plan
+   Checklist          │                          │
+   Scope              │                          │ Does this look right? Nothing has been sent yet.
+   Jobs               │                          │ ^S approve plan
                       │                          │ After that it works alone, and asks nothing.
                       │                          │
                       │                          │

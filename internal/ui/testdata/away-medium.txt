@@ -12,9 +12,9 @@
    Findings   │     1 new service                                                    │      skipped
    Evidence   │     10.0.0.5:80                                                      │
    Timeline   │     1 skipped step for you to decide                                 │
-   Scope      │     hydra -l root -P words.txt ssh://10.0.0.5                        │
-   Jobs       │     1 blocked connection                                             │
-              │     10.0.0.10 ports 1-1000/tcp                                       │
+   Checklist  │     hydra -l root -P words.txt ssh://10.0.0.5                        │
+   Scope      │     1 blocked connection                                             │
+   Jobs       │     10.0.0.10 ports 1-1000/tcp                                       │
               │                                                                      │
               │  Everything is saved on this computer.                               │
               │                                                                      │/10.0.0.5

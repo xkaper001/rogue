@@ -330,7 +330,7 @@ func (t *timeline) lines(l look, now time.Time, list []app.Event, w, room int) [
 func (t *timeline) line(l look, e app.Event, w int, chosen bool) string {
 	left := []span{{e.At.Local().Format("15:04") + "  ", l.dim}}
 	kind := l.event(e.Kind)
-	kind.text += spaces(10 - cellWidth(kind.text))
+	kind.text += spaces(max(1, 10-cellWidth(kind.text)))
 	left = append(left, kind, span{e.Text, l.plain})
 	right := []span{{e.Ref + spaces(6-cellWidth(e.Ref)), l.dim}}
 	if w >= 70 {

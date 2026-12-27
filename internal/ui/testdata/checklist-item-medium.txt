@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external                                  ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Checklist   Network   Web app                                        app.acme.test  0 of 17 done
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                           │
+  Look around                                      0 of 4  │  First page saved
+    ○ Address looked up                           not yet  │
+  › ○ First page saved                            not yet  │  The first page shows what the app
+    ○ Technologies identified                     not yet  │  is, and is the evidence that it was
+    ○ Pages that aren’t linked looked for         not yet  │  there. The action is a page check.
+                                                           │  ────────────────────────────────────
+  Understand the app                               0 of 3  │  How it gets ticked
+    ○ Sign-in and roles written down                       │  Rogue ticks this when a page of this
+    ○ Forms and inputs listed                              │  target is saved. You can also tick
+    ○ Other services it talks to listed                    │  it yourself and say why.
+                                                           │
+  Check for problems                               0 of 7  │
+    ○ Encryption settings reviewed                         │
+    ○ Security headers reviewed                            │
+    ○ Known issues reviewed                       not yet  │
+    ○ Access control tested                                │
+    ○ Input handling tested                                │
+    ○ Findings confirmed                         none yet  │
+    ○ Password testing                                     │
+                                                           │
+  Finish up                                        0 of 3  │
+    ○ Every finding has evidence                 none yet  │  ────────────────────────────────────
+    ○ Anything we created is removed                       │
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  ↑↓ move   space tick   s skip, with a reason                    ^K search   ? explain   esc back

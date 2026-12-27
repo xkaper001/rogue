@@ -8,9 +8,9 @@
    Findings                 0 │                                                                                        │        before pressing Enter.
    Evidence                 1 │  ────────────────────────────────────────────────────────────────────────────────────  │
    Timeline                   │  8080 Apache Tomcat                                                                    │ The scan is finished, and Rogue saved
-   Scope                      │  First seen    10:24 (E-001)                                                           │ the full result as E-001. Each line
-   Jobs                       │                                                                                        │ shows a port, whether it's open, and
-                              │  ────────────────────────────────────────────────────────────────────────────────────  │ what seems to be running.
+   Checklist                  │  First seen    10:24 (E-001)                                                           │ the full result as E-001. Each line
+   Scope                      │                                                                                        │ shows a port, whether it's open, and
+   Jobs                       │  ────────────────────────────────────────────────────────────────────────────────────  │ what seems to be running.
                               │  E-001 Service scan                                                    lines 1–3 of 3  │
                               │  10.0.0.5                                                                              │ Which port is open?
                               │  Port       State           What runs there                                            │  › 8080

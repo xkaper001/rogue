@@ -11,9 +11,9 @@
    Findings                 0 │  22 OpenSSH                                                                            │    3 Summarise what was found
    Evidence                 1 │  First seen    10:24 (E-001)                                                           │
    Timeline                   │                                                                                        │ AI budget     up to 1,000,000 tokens
-   Scope                      │                                                                                        │
-   Jobs                       │                                                                                        │ Does this look right? Nothing has been
-                              │                                                                                        │ sent yet.
+   Checklist                  │                                                                                        │
+   Scope                      │                                                                                        │ Does this look right? Nothing has been
+   Jobs                       │                                                                                        │ sent yet.
                               │                                                                                        │ ^S approve plan
                               │                                                                                        │ You’ll still be asked before each step
                               │                                                                                        │ that reaches a target.

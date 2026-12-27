@@ -12,9 +12,9 @@
    Findings                 0 │  Recent activity                                                                       │ ○ Try the logins
    Evidence                 1 │  10:24  Skipped hydra -l root -P words.txt ssh://10.0.0.5: the brief does not allow …  │
    Timeline                   │                                                                                        │ ◐ Run action…
-   Scope                      │                                                                                        │
-   Jobs             1 working │                                                                                        │ Skipped for you to decide
-                              │                                                                                        │  › hydra -l root -P words.txt ssh:/…
+   Checklist                  │                                                                                        │
+   Scope                      │                                                                                        │ Skipped for you to decide
+   Jobs             1 working │                                                                                        │  › hydra -l root -P words.txt ssh:/…
                               │                                                                                        │    The brief does not allow password
                               │                                                                                        │    guessing
                               │                                                                                        │

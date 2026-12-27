@@ -8,9 +8,9 @@
    Findings         0 │                          │ shows it. That way anyone can check it later.
    Evidence         1 │  ────────────────────────│
    Timeline           │  8080 Apache Tomcat      │ You    Fill in a note from the result for me to
-   Scope              │  First seen    10:24 (E-0│        edit
-   Jobs               │                          │ Coach  Here's a start. Change it into your own
-                      │  ────────────────────────│        words.
+   Checklist          │  First seen    10:24 (E-0│        edit
+   Scope              │                          │ Coach  Here's a start. Change it into your own
+   Jobs               │  ────────────────────────│        words.
                       │  E-001 Service scan      │
                       │  10.0.0.5                │ Write one sentence about what your scan found.
                       │  Port       State        │ The scan of 10.0.0.5 found 8080/tcp open. It is
