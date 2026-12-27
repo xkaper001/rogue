@@ -219,7 +219,8 @@ func TestEditor(t *testing.T) {
 	if got, cleaned, err := run("first\n"); err != nil || cleaned || got != "first\nmore" {
 		t.Errorf("%q, %v, %v", got, cleaned, err)
 	}
-	if b, _ := os.ReadFile(seen); !strings.HasPrefix(string(b), "-rw------- ") {
+	// On a Mac, ls may add a sign such as @ after the permissions.
+	if b, _ := os.ReadFile(seen); !strings.HasPrefix(string(b), "-rw-------") {
 		t.Errorf("others can read it: %s", b)
 	}
 	script(`printf 'a\033[31mb\r\nc\342\200\256d' > "$2"`)
