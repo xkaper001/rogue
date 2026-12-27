@@ -1,0 +1,45 @@
+  💀 ROGUE  acme-external                                                                                           ● this computer   firewall on   Autonomous
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                              │                                                                                        │
+  Targets                     │  Running now                                                  0 jobs on this computer  │ Brief
+   ● 10.0.0.5               3 │  No tool runs just now.                                                                │ Map all in-scope hosts
+   ● 10.0.0.0/24              │                                                                                        │
+   ● app.acme.test            │  ────────────────────────────────────────────────────────────────────────────────────  │ Time          1h 20m of 1h 30m
+   × 10.0.0.10       excluded │  Findings to review                                          you confirm what is real  │ AI tokens     8,800 of 1,000,000
+                              │  F-001 SSH accepts passwords                                                           │
+  Case                        │        10.0.0.5:22 · E-002 · suggested severity: low                                   │ Plan
+ › Overview                   │             ╭──────────────────────────────────────────────────────────────────────╮   │ ✓ Scan the host                  E-002
+   Findings                 1 │  ───────────│  While you were away                                         7h 20m  │─  │ – Try the logins               skipped
+   Evidence                 2 │  Recent acti│  The agent finished its brief at 11:44. It used 1h 20m and 8,800     │   │
+   Scope                      │  11:44  Serv│  tokens.                                                             │2  │ ✓ Done
+   Jobs                       │  10:24  Skip│                                                                      │…  │ Port 80 is new.
+                              │             │   › 1 finding to review                                              │   │
+                              │             │     1 low                                                            │   │ Press b for a new brief.
+                              │             │     1 new service                                                    │   │
+                              │             │     10.0.0.5:80                                                      │   │ Skipped for you to decide
+                              │             │     1 skipped step for you to decide                                 │   │  › hydra -l root -P words.txt ssh:/…
+                              │             │     hydra -l root -P words.txt ssh://10.0.0.5                        │   │    The brief does not allow password
+                              │             │     1 blocked connection                                             │   │    guessing
+                              │             │     10.0.0.10 ports 1-1000/tcp                                       │   │
+                              │             │                                                                      │   │ Anything outside the brief is skipped,
+                              │             │  Everything is saved on this computer.                               │   │ never tried.
+                              │             │                                                                      │   │
+                              │             │  enter review   ↑↓ choose                                 esc close  │   │
+                              │             ╰──────────────────────────────────────────────────────────────────────╯   │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  b write a brief   enter try it yourself   ↑↓ choose   tab next pane   m mode                                                           ^K search   ? explain

@@ -49,6 +49,7 @@ type Model struct {
 	work   *work // the open workspace
 	first  *form // the first launch, while it is not finished
 
+	touched time.Time // the last key
 	notice  notice
 	spin    int
 	ticking bool
@@ -70,6 +71,7 @@ func New(a *app.App, opts Options) *Model {
 	}
 	m := &Model{app: a, exec: tea.Exec, opts: opts, look: newLook(Themes[0]), w: 80, h: 24}
 	m.ctx, m.cancel = context.WithCancel(context.Background())
+	m.touched = opts.Now()
 	m.screen = &home{}
 	return m
 }
@@ -239,6 +241,7 @@ func (m *Model) pasteTarget() any {
 }
 
 func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
+	defer func() { m.touched = m.opts.Now() }()
 	if k.String() == "ctrl+c" {
 		return m.askQuit()
 	}
@@ -391,10 +394,11 @@ func (m *Model) open(name string) tea.Cmd {
 			}
 			m.work = newWork(m, o.ws, o.snap)
 			m.screen = m.work
+			cmds := []tea.Cmd{m.work.begin(m), m.work.back(m)}
 			if o.vpn {
-				return tea.Batch(m.work.begin(m), m.connectVPN(nil))
+				cmds = append(cmds, m.connectVPN(nil))
 			}
-			return m.work.begin(m)
+			return tea.Batch(cmds...)
 		})
 	})
 }

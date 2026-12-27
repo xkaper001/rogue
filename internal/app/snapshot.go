@@ -30,11 +30,12 @@ const (
 
 // Snapshot is the whole case at one moment, ready to draw.
 type Snapshot struct {
-	Mode       string     // Learn, Direct or Assist
+	Mode       string
 	Lesson     *LessonNow // nil if none was started
 	Level      string     // how much help the coach gives
 	NoLessons  string     // why there are none here, or ""
 	Work       *Goal      // what the agent works on, or worked on last
+	Away       *Away      // what came of it, if it had a brief
 	Name, Goal string
 	Targets    []Target
 	Ports      []Port
@@ -101,6 +102,7 @@ type Evidence struct {
 // Job is one action.
 type Job struct {
 	ID               int64
+	Goal             int64 // that it was for, or 0
 	Title, About     string
 	Command, By      string
 	Host             string // where it ran
@@ -178,6 +180,18 @@ func (w *Workspace) Load(ctx context.Context) (*Snapshot, error) {
 	keep(err)
 	s.Work, err = w.goal(ctx)
 	keep(err)
+	if s.Work != nil && s.Work.Brief != nil {
+		list, err := c.SkippedOf(ctx, s.Work.ID)
+		keep(err)
+		var skipped []Job
+		for _, a := range list {
+			j := jobView(a)
+			if !slices.ContainsFunc(skipped, func(o Job) bool { return o.Title == j.Title && o.About == j.About && o.Command == j.Command }) {
+				skipped = append(skipped, j)
+			}
+		}
+		s.Away = s.away(skipped)
+	}
 	s.Lesson, err = w.study(ctx, nil)
 	keep(err)
 	p, err := w.a.learner()
@@ -341,7 +355,7 @@ func who(actor string) string {
 
 func jobView(a casefile.Action) Job {
 	j := Job{
-		ID: a.ID, Title: action.Kind(a.Kind).Title(), Command: a.Command, By: who(a.Actor), State: strings.ReplaceAll(string(a.State), "_", " "),
+		ID: a.ID, Goal: a.Job, Title: action.Kind(a.Kind).Title(), Command: a.Command, By: who(a.Actor), State: strings.ReplaceAll(string(a.State), "_", " "),
 		Reason: a.Reason, Started: a.StartedAt, Ended: a.EndedAt, Limit: a.TimeLimit, Host: a.ToolsHost,
 		Running: a.State == casefile.StateRunning,
 		Waiting: a.State == casefile.StateQueued || a.State == casefile.StateWaiting || a.State == casefile.StateHeld,

@@ -25,9 +25,11 @@ import (
 const (
 	atOnce       = 3   // actions running on one tools host
 	allRates     = 300 // packets or requests a second, for the whole workspace
-	targetRate   = 50  // the same, for each target
 	commandLimit = 10 * time.Minute
 )
+
+// TargetRate is the same for each target.
+const TargetRate = 50
 
 // unprotectedSetting is saved once the operator agrees to run tools without the
 // gateway, where it cannot run.

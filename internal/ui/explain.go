@@ -46,7 +46,7 @@ func (e *explanation) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 var allKeys = []hint{
 	{"↑ ↓ j k", "move"}, {"tab", "next pane or view"}, {"enter", "open"}, {"esc", "close or go back"}, {"r", "run an action on the selection"},
 	{"a", "ask about the selection"}, {"g", "give the agent a goal"}, {"c", "chat with the agent"}, {"l", "lessons"}, {"m", "change mode"},
-	{"f", "new finding from the selection"}, {"x", "stop the selected job, after asking"}, {"i", "import a scan"}, {"/", "filter the list, or find in text"},
+	{"f", "new finding from the selection"}, {"x", "stop the selected job, after asking"}, {"i", "import a scan"}, {"p t b", "in Autonomous: pause, take over, edit the brief"}, {"/", "filter the list, or find in text"},
 	{"^K", "search everything, or run any command"}, {"?", "explain the selection, then these keys"}, {"^C", "quit"},
 }
 
@@ -80,6 +80,9 @@ func (w *work) explain(m *Model) explanation {
 	switch {
 	case w.coaches() && w.toRight:
 		return (*lessons)(nil).explain(m)
+	case w.alone() && (w.toRight || w.left == navWork):
+		return explanation{title: "Working alone", kind: w.snap.Mode + " mode", text: "The agent does what the brief allows without asking. Everything else is skipped and listed, so that you can decide.",
+			matters: "It works only while Rogue is open and the firewall is on. If either stops, so does the agent", next: "Read what it found, and confirm only what the evidence shows."}
 	case w.toRight:
 		return explanation{title: "The agent", kind: w.snap.Mode + " mode", text: "The AI reads what Rogue lets it read, and asks for each step that would reach a target. In Direct it only suggests.",
 			matters: "It may have read text that somebody wrote to mislead it, so look at the command and not only at its reason", next: "Press d to say no. It may not try the same thing again."}

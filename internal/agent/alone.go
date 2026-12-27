@@ -103,7 +103,68 @@ func briefText(b casefile.Brief) string {
 		add(slices.Contains(b.Kinds, string(k)), string(k))
 	}
 	add(b.Commands, "your own commands with shell")
-	add(b.Passwords, "password guessing, if it is useful")
+	add(b.Passwords, "password guessing")
 	add(b.Exploits, "attacks and changing data")
-	return fmt.Sprintf("Allowed: %s.\nNot allowed: %s.\n", strings.Join(can, ", "), strings.Join(append(not, "anything outside the scope"), ", "))
+	return fmt.Sprintf("Allowed: %s.\nNot allowed: %s.\n", strings.Join(can, ", "), strings.Join(append(not, "anything outside the scope"), ", ")) + useful(b)
+}
+
+func useful(b casefile.Brief) string {
+	if !b.Passwords {
+		return ""
+	}
+	return "Guess passwords only if that is useful for the goal.\n"
+}
+
+// SetBrief is SetGoal for work that nobody watches. The brief is what the
+// operator just approved.
+func (a *Agent) SetBrief(ctx context.Context, target, goal string, b casefile.Brief, l casefile.Limits) error {
+	if a.o.Mode() != action.Autonomous {
+		return ErrMode
+	}
+	if err := a.o.Engine.CanWorkAlone(); err != nil {
+		return err
+	}
+	return a.newGoal(ctx, target, casefile.GoalJob{Goal: goal, Mode: casefile.Autonomous, Brief: &b, Limits: l})
+}
+
+// ChangeBrief gives the goal another brief, or approves the same one for a scope
+// that changed. The agent stands still until it is told to go on.
+func (a *Agent) ChangeBrief(ctx context.Context, b casefile.Brief, l casefile.Limits) error {
+	if err := a.Stop(ctx); err != nil {
+		return err
+	}
+	g, err := a.Goal(ctx)
+	if err != nil {
+		return err
+	}
+	if g == nil {
+		return errNoGoal
+	}
+	return a.c().ChangeBrief(ctx, casefile.ByOperator, g.ID, b, l)
+}
+
+// ScopeChanged stops work that was approved for another scope.
+func (a *Agent) ScopeChanged(ctx context.Context) error {
+	a.mu.Lock()
+	alone := a.now != nil && a.now.alone()
+	a.mu.Unlock()
+	if !alone {
+		return nil
+	}
+	return a.halt(ctx, casefile.ErrScopeMoved)
+}
+
+// mayWorkOn reports whether the mode suits a goal. One that has a brief may also
+// go on in Assist, where the operator sees each step.
+func (a *Agent) mayWorkOn(g casefile.GoalJob) error {
+	switch a.o.Mode() {
+	case action.Assist:
+		return nil
+	case action.Autonomous:
+		if g.Mode != casefile.Autonomous {
+			return ErrNeedsBrief
+		}
+		return nil
+	}
+	return ErrMode
 }

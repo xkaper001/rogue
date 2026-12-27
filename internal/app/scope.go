@@ -153,7 +153,10 @@ func (w *Workspace) changeScope(ctx context.Context, change func(*casefile.Revis
 		return 0, err
 	}
 	_, ids, err := w.e.SaveScope(ctx, r)
-	return len(ids), err
+	if err != nil {
+		return len(ids), err
+	}
+	return len(ids), w.agent.ScopeChanged(ctx)
 }
 
 // AddToScope adds an entry. Text that starts with ! is excluded.

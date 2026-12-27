@@ -101,6 +101,12 @@ func (w *work) draw(m *Model, width, height int) []string {
 		return append(rows, l.footer(width, w.coachKeys(), []hint{{"^K", "search"}})...)
 	}
 	if w.toRight {
+		if keys := append(w.aloneKeys(), w.agentKeys()...); w.alone() {
+			if w.planWaits() { // approving comes first
+				keys = append(w.agentKeys(), w.aloneKeys()...)
+			}
+			return append(rows, l.footer(width, append(keys, hint{"tab", "next pane"}, hint{"m", "mode"}), []hint{{"^K", "search"}, {"?", "explain"}})...)
+		}
 		return append(rows, l.footer(width, append(w.agentKeys(), hint{"tab", "next pane"}, hint{"m", "mode"}), []hint{{"^K", "search"}, {"?", "explain"}})...)
 	}
 	keys := []hint{{"r", "run"}, {"a", "ask"}, {"f", "new finding"}}
@@ -122,7 +128,9 @@ func (w *work) draw(m *Model, width, height int) []string {
 	if at.OnePane && w.running() {
 		keys = append([]hint{{"x", "stop"}}, slices.DeleteFunc(keys, func(h hint) bool { return h.key == "x" })...)
 	}
-	if w.assists() {
+	if w.alone() {
+		keys = append(w.aloneKeys(), slices.DeleteFunc(keys, func(h hint) bool { return h.key == "x" })...)
+	} else if w.assists() {
 		keys = append(keys, hint{"g", "goal"})
 	}
 	if w.learns() {
@@ -190,7 +198,7 @@ func (w *work) drawCentre(m *Model, width, height int) []string {
 func (w *work) jobLine(m *Model, width int) []string {
 	l := m.look
 	busy := w.jobs(func(j app.Job) bool { return isBusy(j) && j.State != "waiting approval" }) // the agent's pane has that
-	if len(busy) == 0 {
+	if len(busy) == 0 || w.left == navWork {                                                   // which lists them all
 		return nil
 	}
 	j := busy[len(busy)-1] // the oldest
@@ -210,6 +218,9 @@ func (w *work) jobLine(m *Model, width int) []string {
 func (w *work) centre(m *Model, width, height int) []string {
 	l := m.look
 	t, ok := w.target()
+	if w.left == navWork && w.snap.Away != nil {
+		return w.overview(m, width, height)
+	}
 	if !ok {
 		return w.summary(m, width)
 	}

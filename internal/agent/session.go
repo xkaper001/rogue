@@ -199,45 +199,6 @@ func (a *Agent) SetGoal(ctx context.Context, target, goal string) error {
 	return a.newGoal(ctx, target, casefile.GoalJob{Goal: goal, Mode: string(action.Assist)})
 }
 
-// SetBrief does the same for work that nobody watches. The brief is what the
-// operator just approved.
-func (a *Agent) SetBrief(ctx context.Context, target, goal string, b casefile.Brief, l casefile.Limits) error {
-	if a.o.Mode() != action.Autonomous {
-		return ErrMode
-	}
-	if err := a.o.Engine.CanWorkAlone(); err != nil {
-		return err
-	}
-	return a.newGoal(ctx, target, casefile.GoalJob{Goal: goal, Mode: casefile.Autonomous, Brief: &b, Limits: l})
-}
-
-// ChangeBrief gives the goal another brief, or approves the same one for a scope
-// that changed. The agent stands still until it is told to go on.
-func (a *Agent) ChangeBrief(ctx context.Context, b casefile.Brief, l casefile.Limits) error {
-	if err := a.Stop(ctx); err != nil {
-		return err
-	}
-	g, err := a.Goal(ctx)
-	if err != nil {
-		return err
-	}
-	if g == nil {
-		return errNoGoal
-	}
-	return a.c().ChangeBrief(ctx, casefile.ByOperator, g.ID, b, l)
-}
-
-// ScopeChanged stops work that was approved for another scope.
-func (a *Agent) ScopeChanged(ctx context.Context) error {
-	a.mu.Lock()
-	alone := a.now != nil && a.now.alone()
-	a.mu.Unlock()
-	if !alone {
-		return nil
-	}
-	return a.halt(ctx, casefile.ErrScopeMoved)
-}
-
 func (a *Agent) newGoal(ctx context.Context, target string, j casefile.GoalJob) error {
 	if a.busy() {
 		return ErrWorking
@@ -337,21 +298,6 @@ func (a *Agent) resume(ctx context.Context, g casefile.GoalJob, words string) er
 }
 
 var errNoGoal = errors.New("there is no goal")
-
-// mayWorkOn reports whether the mode suits a goal. One that has a brief may also
-// go on in Assist, where the operator sees each step.
-func (a *Agent) mayWorkOn(g casefile.GoalJob) error {
-	switch a.o.Mode() {
-	case action.Assist:
-		return nil
-	case action.Autonomous:
-		if g.Mode != casefile.Autonomous {
-			return ErrNeedsBrief
-		}
-		return nil
-	}
-	return ErrMode
-}
 
 // waiting is the goal, if the agent is not working.
 func (a *Agent) waiting(ctx context.Context) (casefile.GoalJob, error) {

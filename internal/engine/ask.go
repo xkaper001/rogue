@@ -245,7 +245,7 @@ func commandRate(targets []cmdscan.Reached) int {
 			count++
 		}
 	}
-	return int(min(max(count, 1)*targetRate, allRates))
+	return int(min(max(count, 1)*TargetRate, allRates))
 }
 
 // loopback is a computer's own address for itself. Inside the gateway each tool

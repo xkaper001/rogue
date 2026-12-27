@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external                               ● this computer   firewall on   Autonomous
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                      │
+  Targets             │  Scope
+   ● 10.0.0.5       2 │
+   ● 10.0.0.0/24      │  Version       2
+   ● app.acme.test    │  Permission    It's my own lab
+   × 10.0.0… excluded │  When          any time
+   × 10.0.0… excluded │  Goal          Check the public systems
+                      │  To review     0 addresses
+  Case                │
+   Overview           │  Enter opens the editor.
+   Findings         0 │
+   Evidence         2 │
+ › Scope              │
+   Jobs               │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+  ✓ 10.0.0.20 is excluded. If that machine has other addresses, add them too.
+  p go on   t take over   b edit brief   a ask   f new finding               ^K search   ? explain

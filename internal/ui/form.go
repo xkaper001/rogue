@@ -45,7 +45,10 @@ type page struct {
 	note   string
 }
 
-type option struct{ value, label, help, right string }
+type option struct {
+	value, label, help, right string
+	fixed                     string // why this line of a review cannot be changed
+}
 
 // form asks one question at a time. Every answer is saved, so closing loses
 // nothing.
@@ -60,6 +63,7 @@ type form struct {
 	inList  bool // the arrows went from the field to the list
 	err     string
 	saved   bool
+	unsaved bool                                          // the answers count only at the end
 	inWork  bool                                          // it was opened from a workspace
 	editing bool                                          // it goes back to the review
 	changes bool                                          // it starts at the review, to change something that exists
@@ -154,7 +158,7 @@ func (f *form) store(m *Model, step string, next func(*Model) tea.Cmd) tea.Cmd {
 			f.err = "This could not be saved: " + err.Error()
 			return nil
 		}
-		f.saved = true
+		f.saved = !f.unsaved
 		return next(m)
 	})
 }
@@ -239,8 +243,10 @@ func (f *form) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		lines := p.review()
 		if at, ok := move(k, f.sel, len(lines)); ok {
 			f.sel = at
+		} else if why := lines[f.sel].fixed; key == "enter" && why != "" {
+			f.err = why
 		} else if key == "enter" {
-			f.editing = true
+			f.editing, f.err = true, ""
 			f.show(m, lines[f.sel].value)
 		} else if key == "ctrl+s" {
 			return f.finish(m)

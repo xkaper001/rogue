@@ -1,0 +1,45 @@
+  💀 ROGUE                                                                                                 ✓ Goal  ✓ Time  3 AI spending  4 Allowed  5 Review
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+
+
+
+
+
+
+                                          How much may it spend on AI?
+                                          Rogue doesn’t know the price of this AI, so the limit counts tokens.
+
+                                             500,000 tokens
+                                           › 1,000,000 tokens
+                                             3,000,000 tokens
+                                             Something else
+
+                                          ✓ Saved. You can leave and finish later.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  enter save and continue   ↑↓ choose                                                                                                     ? explain   esc back

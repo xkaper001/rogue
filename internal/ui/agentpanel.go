@@ -71,6 +71,15 @@ func (w *work) rightKey(m *Model, k tea.KeyPressMsg) (tea.Cmd, bool) {
 		case "enter", "d", "[", "]":
 			return m.planKey(key), true
 		}
+	case len(w.skipped()) > 0:
+		list := w.skipped()
+		if at, ok := move(k, min(w.planAt, len(list)-1), len(list)); ok {
+			w.planAt = at
+			return nil, true
+		}
+		if key == "enter" {
+			return m.runCommand(list[min(w.planAt, len(list)-1)].Command), true
+		}
 	case w.goal() != nil && !w.agent.Busy:
 		if key == "enter" && w.goal().State != "draft" {
 			return m.goOn(), true
@@ -106,6 +115,10 @@ func (w *work) rightKeys() []hint {
 		return append(w.card.keys(*w.agent.Step), hint{"x", "stop agent"})
 	case w.planWaits():
 		return []hint{{"^S", "approve"}, {"↑↓", "choose"}, {"enter", "edit step"}, {"d", "remove"}, {"] [", "move"}, {"g", "change goal"}, {"x", "cancel plan"}}
+	case len(w.skipped()) > 0:
+		return []hint{{"enter", "try it yourself"}, {"↑↓", "choose"}}
+	case w.alone() && (w.agent.Busy || g != nil):
+		return []hint{{"a", "ask"}, {"c", "chat"}}
 	case w.agent.Busy:
 		return []hint{{"a", "ask"}, {"x", "stop agent"}, {"c", "chat"}}
 	case g != nil && g.State == "draft":
@@ -120,6 +133,9 @@ func (w *work) rightKeys() []hint {
 		return []hint{{"enter", does}, {"g", "change goal"}, {"x", "end goal"}, {"c", "chat"}}
 	case len(w.suggested()) > 0:
 		return []hint{{"enter", "look at it"}, {"a", "ask"}, {"c", "chat"}}
+	}
+	if w.alone() {
+		return []hint{{"a", "ask"}, {"c", "chat"}}
 	}
 	return []hint{{"a", "ask"}, {"g", "give a goal"}, {"c", "chat"}}
 }
@@ -158,7 +174,7 @@ func (w *work) drawRight(m *Model, width, height int) []string {
 	}
 	space := max(0, height-1-len(card))
 	if len(top) > space { // the newest matters more than the start
-		if len(card) == 0 && !w.planWaits() {
+		if len(card) == 0 && !w.planWaits() && !w.alone() {
 			top = append(top[:1:1], top[len(top)-space+1:]...)
 		} else {
 			top = top[:space]
@@ -191,8 +207,14 @@ func (w *work) agentTop(m *Model, in int) []string {
 	if g == nil && !w.asked && w.snap.Work != nil && !v.Busy && w.assists() {
 		g = w.snap.Work // how the last one ended
 	}
+	brief := g != nil && g.Brief != nil && w.alone()
+	if brief {
+		title = "Brief"
+	}
 	if g != nil && g.State == "draft" {
-		title = "Plan"
+		if !brief {
+			title = "Plan"
+		}
 		if w.planWaits() {
 			state = "waiting for you"
 		}
@@ -203,11 +225,21 @@ func (w *work) agentTop(m *Model, in int) []string {
 	}
 	out := []string{ends(in, nil, []span{{title, bold}}, []span{{state, l.dim}})}
 	add := func(rows ...string) { out = append(out, rows...) }
+	if g == nil && w.alone() && !w.asked && !v.Busy {
+		add(wrap("There is no brief yet. Press b to say what the agent may do alone.", in, l.dim)...)
+		return append(out, w.problem(l, in, "")...)
+	}
 	if g == nil {
 		return append(out, w.lastAnswer(m, in)...)
 	}
 	add(wrap(g.Goal, in, l.bold)...)
 	add("")
+	if brief {
+		add(l.fact(in, "Time", span{clock(g.Used.Time), l.plain}, span{" of " + timeText(g.Limits.Time), l.dim}), w.budget(l, in, *g), "")
+		if len(g.Plan) > 0 {
+			add(l.dim.Render("Plan"))
+		}
+	}
 	for i, s := range g.Plan {
 		mark := stepMark(l, string(s.State))
 		var right []span
@@ -236,6 +268,11 @@ func (w *work) agentTop(m *Model, in int) []string {
 		}
 	}
 	switch {
+	case w.planWaits() && brief:
+		add("")
+		add(wrap("Does this look right? Nothing has been sent yet.", in, l.bold)...)
+		add(l.hints(in, []hint{{"^S", "approve plan"}}, nil))
+		add(wrap("After that it works alone, and asks nothing.", in, l.dim)...)
 	case w.planWaits():
 		budget := "up to " + app.Commas(g.Limits.Tokens) + " tokens"
 		if g.Limits.Dollars > 0 {
@@ -248,10 +285,17 @@ func (w *work) agentTop(m *Model, in int) []string {
 	case v.Busy:
 		add("")
 		add(w.live(m, in)...)
+	case brief && w.oldBrief(g) && !g.State.Ended():
+		add("")
+		add(wrap("Stands still: the scope changed since the brief was approved. Press b to look at it again.", in, l.attention)...)
 	case g.State == "done":
 		add("", l.good.Render("✓ Done"))
 		add(wrap(g.Reason, in, l.plain)...)
-		add("", l.dim.Render("Press g for a new goal."))
+		if brief {
+			add("", l.dim.Render("Press b for a new brief."))
+		} else {
+			add("", l.dim.Render("Press g for a new goal."))
+		}
 	case g.State == "stopped":
 		add("", l.dim.Render("You ended this goal. Press g for a new one."))
 	default:
@@ -264,7 +308,18 @@ func (w *work) agentTop(m *Model, in int) []string {
 		}
 		add(w.problem(l, in, g.Reason)...)
 	}
+	if brief && w.snap.Away != nil {
+		add(w.skippedRows(l, in)...)
+	}
 	return out
+}
+
+// budget is what the agent used of what it may.
+func (w *work) budget(l look, in int, g app.Goal) string {
+	if g.Limits.Dollars > 0 {
+		return l.fact(in, "AI budget", span{"$" + money(g.Used.Dollars), l.plain}, span{" of $" + money(g.Limits.Dollars), l.dim})
+	}
+	return l.fact(in, "AI tokens", span{app.Commas(g.Used.Tokens), l.plain}, span{" of " + app.Commas(g.Limits.Tokens), l.dim})
 }
 
 func (w *work) problem(l look, in int, known string) []string {
@@ -280,11 +335,14 @@ func (w *work) live(m *Model, in int) []string {
 	if v.Step != nil && v.Step.Waits || v.Asks != nil {
 		return nil
 	}
+	if !v.Until.IsZero() {
+		return wrap("Waits for the testing hours, until "+moment(v.Until, m.opts.Now())+". This doesn’t count as work.", in, l.attention)
+	}
 	out := []string{paint(in, nil, span{m.spinner() + " ", l.info}, span{w.waitingLine(m), l.plain})}
 	if v.Note != "" {
 		out = append(out, wrap(v.Note, in, l.attention)...)
 	}
-	if v.Text != "" {
+	if v.Text != "" && !w.alone() {
 		out = append(out, wrap(v.Text, in, l.plain)...)
 	}
 	return out

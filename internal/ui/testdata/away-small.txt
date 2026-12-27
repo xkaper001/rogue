@@ -1,0 +1,20 @@
+ ╭────────────────────────────────────────────────────────╮
+─│  While you were away                           7h 20m  │─
+ │  The agent finished its brief at 11:44. It used 1h     │
+ │  20m and 8,800 tokens.                                 │
+ │                                                        │
+ │   › 1 finding to review                                │
+ │     1 low                                              │
+ │     1 new service                                      │
+ │     10.0.0.5:80                                        │
+ │     1 skipped step for you to decide                   │
+ │     hydra -l root -P words.txt ssh://10.0.0.5          │
+ │     1 blocked connection                               │
+ │     10.0.0.10 ports 1-1000/tcp                         │
+ │                                                        │
+ │  Everything is saved on this computer.                 │
+ │                                                        │
+ │  enter review   ↑↓ choose                   esc close  │
+ ╰────────────────────────────────────────────────────────╯
+────────────────────────────────────────────────────────────
+  b write a brief                    ^K search   ? explain
