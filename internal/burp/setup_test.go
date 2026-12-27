@@ -83,6 +83,21 @@ func TestBurpThatDoesNotFollow(t *testing.T) {
 	if unread, err := h.Point(ctx, b, way); err != nil || !unread {
 		t.Errorf("%v, %v", unread, err)
 	}
+	before := burptest.New().Text("user_options")
+	b.Hides = false
+	if r, err := h.Restore(ctx, b); err != nil || r.Lost || b.Text("user_options") != before {
+		t.Errorf("%+v, %v", r, err)
+	}
+	b = burptest.New() // hides from the start, and has a password that nobody can keep
+	b.Hides = true
+	b.Change(string(User), socks, "username", "me")
+	b.Change(string(User), socks, "password", "old"+"-word")
+	if _, err := h.Point(ctx, b, way); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := h.Restore(ctx, b); err != nil || !r.Lost || strings.Contains(b.Text("user_options"), "****") || !strings.Contains(b.Text("user_options"), `"username":"me"`) {
+		t.Errorf("%+v, %v: %s", r, err, b.Text("user_options"))
+	}
 	b = burptest.New()
 	b.Change(string(Project), socks, "a_new_proxy_field", "x")
 	if _, err := h.Point(ctx, b, way); err == nil || b.Changes() > 0 {

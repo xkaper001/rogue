@@ -2,6 +2,8 @@
 
 A test by hand of a real Burp Suite with Rogue's [traffic proxy](05-agent-and-decisions.md#traffic-proxy). **It has not been run yet.** Until it passes, Autonomous mode never reaches a target through Burp: `CallsWorkAlone` in `internal/action/policy.go` stays `false`. The automatic tests use a made-up Burp, so they cannot answer these questions.
 
+PortSwigger's server writes the settings it is given to its own output in Burp, with the password of the proxy. That is expected: the password works only on this computer, and only until Rogue closes.
+
 Do it once with Burp Community and once with Professional, and again after a big new version of either.
 
 ## What you need
@@ -22,7 +24,7 @@ First show that `tcpdump` would notice: before Burp is connected, open A in Burp
 | Make a workspace that allows A and its name, and excludes B and its name | |
 | Leave “Enable tools that can edit your config” off. Add Burp in Rogue and switch it on for the workspace | it is **not** connected, and Rogue says which box to tick |
 | Turn it on, and test again | connected. Both levels in Burp show 127.0.0.1, a random port, a name that starts with `rogue-`, and lookups over SOCKS. The three lists are empty |
-| Turn on “filter credentials”, if this version of the MCP server has it, and connect again | connected, and Rogue says that it cannot see whether the password is right |
+| Turn on the option of the MCP server that hides credentials in settings, and connect again | connected, and Rogue says that it cannot see whether the password is right |
 
 If Rogue says that a part of Burp's settings is missing or unknown, stop here. Save both levels to files in Burp, remove what is private and add the shape to `internal/burp/options.go` with a test. The names of its fields come from settings that others published, not from a newer Burp. In particular, check the name of the list of hosts that skip the proxy, and that Rogue finds it.
 

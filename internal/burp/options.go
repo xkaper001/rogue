@@ -237,31 +237,51 @@ func (o Options) Ours() bool {
 // Back is what to give the tool that changes this level to have these settings
 // again. lost is true if Burp did not show a password, which then stays empty.
 func (o Options) Back() (text string, lost bool) {
-	clean := func(name string, v any) any {
-		if p, ok := v.(string); ok && strings.Contains(strings.ToLower(name), "password") && p != "" && masked(p) {
-			lost = true
-			return ""
-		}
-		return v
-	}
-	c := map[string]any{socks: change(o.socks, clean), upstream: change(o.upstream, clean)}
-	if _, there := o.socks["password"]; !there {
-		s := c[socks].(map[string]any)
+	s := unmask(o.socks, &lost).(map[string]any)
+	if _, there := s["password"]; !there {
 		s["password"] = "" // or Rogue's own would stay
-		lost = o.socks["username"] != ""
+		lost = lost || s["username"] != ""
 	}
+	c := map[string]any{socks: s, upstream: unmask(o.upstream, &lost)}
 	if o.byHand != nil {
 		c[byHand] = o.byHand
 	}
 	return o.wrap(c), lost
 }
 
+// unmask empties each password that Burp did not show. Burp's server hides empty
+// ones too, so only one that belongs to a name counts as lost.
+func unmask(v any, lost *bool) any {
+	switch v := v.(type) {
+	case map[string]any:
+		out := maps.Clone(v)
+		for name, x := range v {
+			if p, ok := x.(string); ok && isPassword(name) && p != "" && masked(p) {
+				out[name] = ""
+				*lost = *lost || v["username"] != ""
+				continue
+			}
+			out[name] = unmask(x, lost)
+		}
+		return out
+	case []any:
+		out := slices.Clone(v)
+		for i := range out {
+			out[i] = unmask(out[i], lost)
+		}
+		return out
+	}
+	return v
+}
+
+func isPassword(name string) bool { return strings.Contains(strings.ToLower(name), "password") }
+
 // Same reports whether two readings of a level say the same, apart from
 // passwords.
 func (o Options) Same(other Options) bool {
 	plain := func(o Options) string {
 		skip := func(name string, v any) any {
-			if strings.Contains(strings.ToLower(name), "password") {
+			if isPassword(name) {
 				return ""
 			}
 			return v
@@ -276,7 +296,7 @@ func (o Options) Same(other Options) bool {
 // HasPassword reports whether these settings hold one.
 func (o Options) HasPassword() (has bool) {
 	look := func(name string, v any) any {
-		if p, ok := v.(string); ok && p != "" && strings.Contains(strings.ToLower(name), "password") {
+		if p, ok := v.(string); ok && p != "" && isPassword(name) {
 			has = true
 		}
 		return v

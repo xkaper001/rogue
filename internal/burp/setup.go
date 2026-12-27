@@ -94,7 +94,8 @@ func (h *Hold) remember(now map[Level]Options) error {
 		}
 		var o Old
 		o.Text, o.Lost = now[l].Back()
-		old[l], secret[l], changed = o, now[l].HasPassword(), true
+		r, err := ReadOptions(l, o.Text) // without what Burp did not show
+		old[l], secret[l], changed = o, err != nil || r.HasPassword(), true
 	}
 	if !changed {
 		return nil

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -133,12 +134,9 @@ func (b *Burp) Call(ctx context.Context, tool string, in json.RawMessage) (mcp.R
 }
 
 func (b *Burp) show(level string) string {
-	b.mu.Lock()
-	word, _ := b.part(level, "socks_proxy")["password"].(string)
-	b.mu.Unlock()
 	text := b.Text(level)
-	if b.Hides && word != "" {
-		text = strings.ReplaceAll(text, word, "***[ENCRYPTED]***x")
+	if b.Hides { // the empty ones too
+		text = regexp.MustCompile(`"password":"[^"]*"`).ReplaceAllString(text, `"password":"*****"`)
 	}
 	return text
 }
