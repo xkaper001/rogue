@@ -312,6 +312,12 @@ func (b *teller) plain(e casefile.Entry) (Event, bool) {
 		return say("checklist", because(does+" “"+cmp.Or(item.Title, e.Text("item"))+"” for "+e.Text("target")))
 	case "report_saved":
 		return say("report", "Wrote version "+strconv.FormatInt(e.Number("version"), 10)+" of the report")
+	case "exported":
+		text := "Exported " + exportWords(e.Text("what")) + " as " + e.Text("file")
+		if hidden, _ := e.Details["hidden"].(bool); !hidden {
+			text += ", WITH passwords and keys"
+		}
+		return say("export", text)
 	case "ai_sharing":
 		if yes, _ := e.Details["shared"].(bool); !yes {
 			return Event{}, false

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"slices"
 	"strings"
@@ -82,7 +83,8 @@ func (e *Engine) Content(ctx context.Context, number int64) (Content, error) {
 }
 
 // Hider hides every credential of the workspace. Unlike a command, which says
-// what is missing, text for the AI must not go out if one cannot be read.
+// what is missing, text for the AI or for an export must not go out if one
+// cannot be read.
 func (e *Engine) Hider(ctx context.Context, more map[string]string) (*redact.Hider, error) {
 	values, err := e.credentials(ctx)
 	if err != nil {
@@ -97,7 +99,7 @@ func (e *Engine) Hider(ctx context.Context, more map[string]string) (*redact.Hid
 			continue
 		}
 		if _, err := keyring.Get(keychainService, c.Reference); err != nil && !errors.Is(err, keyring.ErrNotFound) {
-			return nil, fmt.Errorf("reading the credential %s, to keep it from the AI: %w", c.Name, err)
+			return nil, fmt.Errorf("reading the credential %s, to hide it: %w", c.Name, err)
 		}
 	}
 	if e.savedVPN() != nil {
@@ -190,4 +192,35 @@ func (e *Engine) Missing(ctx context.Context) (map[action.Kind]string, error) {
 		}
 	}
 	return out, nil
+}
+
+// Original opens evidence exactly as it was saved, after checking that nobody
+// changed it. If it can no longer be trusted, why says so and there is nothing
+// to read.
+func (e *Engine) Original(ctx context.Context, number int64) (r io.ReadCloser, why string, err error) {
+	r, err = evidence.Open(ctx, e.c, number)
+	switch {
+	case errors.Is(err, evidence.ErrChanged):
+		return nil, "its file was changed after it was saved, so it proves nothing any more", nil
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, "its file is missing", nil
+	}
+	return r, "", err
+}
+
+// Unreadable names the credentials whose value cannot be found right now, so
+// that nothing can look for them in a text.
+func (e *Engine) Unreadable(ctx context.Context) ([]string, error) {
+	values, err := e.credentials(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := e.c.Credentials(ctx)
+	var out []string
+	for _, c := range list {
+		if values[c.Name] == "" {
+			out = append(out, c.Name)
+		}
+	}
+	return out, err
 }
