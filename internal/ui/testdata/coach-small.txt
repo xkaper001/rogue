@@ -1,0 +1,20 @@
+  💀 ROGUE  home-lab         not enforced   Learn · Guided
+────────────────────────────────────────────────────────────
+
+ Your first scan                                step 1 of 7
+
+ We're going to look at 10.0.0.5. A scan knocks on a
+ machine's doors to see which ones answer. The machine's
+ owner can see that knocking.
+
+ What should you be sure of before you scan it?
+  › That I'm allowed to test this machine
+    That the machine is switched on
+    That nobody will notice
+ enter answer
+
+
+
+
+  ✓ This workspace is in Learn mode now.
+  enter answer   ^G hint 1 of 4   ^O show me     ^K search

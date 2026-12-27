@@ -15,9 +15,11 @@ import (
 
 	"github.com/xkaper001/rogue/internal/app"
 	"github.com/xkaper001/rogue/internal/engine"
+	"github.com/xkaper001/rogue/internal/lab/labtest"
 	"github.com/xkaper001/rogue/internal/runner"
 	"github.com/xkaper001/rogue/internal/runner/gateway"
 	"github.com/xkaper001/rogue/internal/scope"
+	"github.com/xkaper001/rogue/internal/skills"
 )
 
 // World is everything outside Rogue.
@@ -33,8 +35,9 @@ type World struct {
 	hold    chan struct{}
 	guarded bool
 	blocked []gateway.Blocked
-	SSH     []string // the names in the SSH settings
-	Failing error    // what starting the runner answers
+	SSH     []string        // the names in the SSH settings
+	Failing error           // what starting the runner answers
+	Docker  *labtest.Docker // the same on every host
 }
 
 type output struct{ part, text string }
@@ -46,8 +49,9 @@ func New(t *testing.T) *World {
 	t.Setenv("ROGUE_HOME", t.TempDir())
 	t.Setenv("ROGUE_WORKSPACES", t.TempDir())
 	t.Setenv("TZ", "UTC")
-	w := &World{names: map[string]string{}}
-	w.App = &app.App{SSHNames: func() []string { return w.SSH }, SSHUser: func(context.Context, string) string { return "kali" }, Options: engine.Options{
+	w := &World{names: map[string]string{}, Docker: labtest.New()}
+	// The list of skills is on a real website, so tests get an empty one.
+	w.App = &app.App{SkillStore: &skills.Store{Dir: t.TempDir()}, SSHNames: func() []string { return w.SSH }, SSHUser: func(context.Context, string) string { return "kali" }, Options: engine.Options{
 		OS: "linux", NoGateway: true, Resolver: w, ToolsHost: func() []netip.Addr { return nil },
 		Launch: func(context.Context) (engine.Runner, error) {
 			if w.Failing != nil {
@@ -56,6 +60,10 @@ func New(t *testing.T) *World {
 			return fake{w, make(chan struct{})}, nil
 		},
 	}}
+	if err := w.App.SetSetup(app.SetupDone); err != nil {
+		t.Fatal(err)
+	}
+	w.App.Docker = w.Docker.Run
 	w.AI = &AI{Models: []app.AIModel{{Name: "example-large", Window: 200_000}, {Name: "example-small"}}}
 	w.AI.use(w)
 	return w

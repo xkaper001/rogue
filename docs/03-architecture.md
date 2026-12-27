@@ -37,6 +37,7 @@ The messages between the app and the runner are in [Runner protocol](12-runner-p
 cmd/rogue/            entry point
 internal/
   learn/              lessons, hints, progress
+  lab/                the practice lab in Docker
   scope/              pure scope rules, no I/O
   cmdscan/            finds what a shell command may reach
   engine/             owns the case and jobs, handles disconnects, collects tool output and checks its hashes
@@ -128,6 +129,7 @@ Labs and many client tests need a VPN. Each workspace can keep one profile, Open
 | Shell parsing | `mvdan.cc/sh/v3/syntax` |
 | CLI | `github.com/spf13/cobra` |
 | Keychain | `github.com/zalando/go-keyring` |
+| Lesson files | `github.com/goccy/go-yaml` |
 | Firewall (Linux runner) | `github.com/google/nftables`, `github.com/vishvananda/netlink` |
 
 Rules:

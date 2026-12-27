@@ -62,6 +62,23 @@ func TestAgentTable(t *testing.T) {
 	}
 }
 
+// Client systems are not for practising. The agent may read and explain, and the
+// operator keeps every right they have.
+func TestLearningOnClientWork(t *testing.T) {
+	r := Request{Actor: Agent, Mode: Learn, Kind: ServiceScan, Gateway: true, ForClient: true, Targets: at("10.0.0.5")}
+	decide(t, "a scan", r, Refuse)
+	r.Kind, r.Text = Command, "nmap 10.0.0.5"
+	decide(t, "a command", r, Refuse)
+	r.Grants = []Grant{{Kind: Command, Target: "10.0.0.5"}}
+	decide(t, "with a grant", r, Refuse)
+	r.Mode, r.Grants = Direct, nil
+	decide(t, "in Direct", r, Suggest)
+	r.Mode, r.Actor = Learn, Operator
+	decide(t, "the operator", r, Run)
+	r.Actor, r.Kind, r.Targets, r.Text = Agent, ReadCase, nil, ""
+	decide(t, "reading", r, Run)
+}
+
 func TestRisk(t *testing.T) {
 	for _, c := range []struct {
 		r    Request
@@ -112,6 +129,14 @@ func TestOperator(t *testing.T) {
 	// What the agent was told not to do, a person still may.
 	decide(t, "declined", Request{Actor: Operator, Kind: ServiceScan, Targets: at("10.0.0.5"),
 		Declined: []Decline{{Kind: ServiceScan, Target: "10.0.0.5"}}}, Run)
+}
+
+func TestLearnersNeverLeaveTheScope(t *testing.T) {
+	for verdict, want := range map[scope.Verdict]Answer{
+		scope.InScope: Run, scope.Pending: Refuse, scope.NotApproved: Refuse, scope.Unclear: Ask, scope.Refused: Refuse,
+	} {
+		decide(t, verdict.String(), Request{Actor: Operator, Mode: Learn, Kind: Command, Verdict: verdict}, want)
+	}
 }
 
 func TestPermissionAndTimesStopEveryone(t *testing.T) {

@@ -123,7 +123,7 @@ func (e *Engine) check(ctx context.Context, ask Ask) (checked, error) {
 	out.allow.Scope = sc.Gateway()
 	out.allow.Scope.OnlyVPN = e.onlyVPN()
 
-	r := action.Request{Gateway: out.enforced, Actor: ask.Actor, Mode: ask.Mode, Kind: ask.Kind, Resolved: map[string][]netip.Addr{}}
+	r := action.Request{Gateway: out.enforced, ForClient: rev.Terms.Permission == scope.Client, Actor: ask.Actor, Mode: ask.Mode, Kind: ask.Kind, Resolved: map[string][]netip.Addr{}}
 	limit := ask.TimeLimit
 	if ask.Kind == action.Command {
 		s := cmdscan.Scan(ask.Command, cmdscan.Env{Scope: sc, ReadFile: e.reader(ask.Folder), Gateway: out.enforced})

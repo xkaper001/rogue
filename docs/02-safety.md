@@ -43,6 +43,7 @@ These come before features, looks and speed.
 - A declined action is recorded by target and kind. Rogue refuses the same kind on that target from the agent, whatever tool it picks, until the operator asks for it. This also covers a command Rogue cannot fully read, such as a script inside `bash -c`, if its text names the target. A command declined word for word stays declined, even if Rogue found no target in it. If a script hides its target completely, Rogue cannot match it to an earlier no, so it asks again.
 - The agent's own password guessing that may lock accounts asks the same [extra question](#operator) as the operator's.
 - An action that was cut off before, for example by a crash, always asks before it runs again, even with "always allow".
+- In Learn, the agent suggests nothing on client work. It reads the case and explains.
 - In Direct, a step of the agent is only a suggestion, and nothing can approve it. It can be made where tools may not run yet, because it runs nothing. When the operator starts it, it is checked as their own command.
 - The operator can run their own version of a step the agent asked for. The agent's step then ends without running, and the agent gets the result of the operator's.
 - Password guessing and exploitation are always separate choices, off by default. The Autonomous brief words the first one as "Password guessing: allowed if the agent finds it useful".
@@ -54,7 +55,7 @@ The brief is approved before work starts and saved with the job: goal, scope rev
 ### Operator
 
 - Running an action shows the exact command and scope result. Enter runs it.
-- Host not in scope yet: offer to add it as a new scope revision, or approve it once by typing the host name. Log either.
+- Host not in scope yet: offer to add it as a new scope revision, or approve it once by typing the host name. Log either. In Learn it is refused until it is in scope, and Rogue explains why.
 - Host excluded: refuse and link to the scope editor.
 - Command not fully understood: show what is unclear and ask for confirmation.
 - Command that may try many passwords, or one login on many machines, such as hydra with a list, an nmap `brute` script, a login inside a loop or netexec on a range: ask "This may lock accounts. Does the client allow it?" and wait for a yes, every time, besides any other question. A single login on one machine does not ask. When Rogue cannot tell whether it is one or many, it asks.

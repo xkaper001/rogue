@@ -169,6 +169,7 @@ func (m *Model) commands() (out []hit) {
 			add("Ask about the selection", "agent", (*Model).askAgent)
 		}
 		add("Give the agent a goal", "agent", (*Model).giveGoal)
+		add("Lessons", "learn", func(m *Model) tea.Cmd { return m.openLessons() })
 		add("Change mode", w.snap.Mode, (*Model).chooseMode)
 		add("Chat about the whole engagement", "agent", func(m *Model) tea.Cmd { return m.openChat("") })
 		if c, ok := m.screen.(*chat); ok {
@@ -214,11 +215,15 @@ func (m *Model) commands() (out []hit) {
 			return do(m, func(context.Context) error { return m.app.SetTheme(t.Name) }, nil)
 		})
 	}
+	if _, ok := m.screen.(*labScreen); !ok && m.first == nil {
+		add("Practice lab", "learn", (*Model).openLab)
+	}
 	add("AI providers", "settings", func(m *Model) tea.Cmd { return m.openSettings(aiPage) })
 	add("Tools hosts", "settings", func(m *Model) tea.Cmd { return m.openSettings(hostsPage) })
 	add("While I’m away", "settings", func(m *Model) tea.Cmd { return m.openSettings(awayPage) })
 	add("Privacy", "settings", func(m *Model) tea.Cmd { return m.openSettings(privacyPage) })
 	add("Skills", "settings", func(m *Model) tea.Cmd { return m.openSettings(skillsPage) })
+	add("Learning", "settings", func(m *Model) tea.Cmd { return m.openSettings(learningPage) })
 	add("Quit", "rogue", (*Model).askQuit)
 	return out
 }

@@ -63,6 +63,8 @@ func (h *home) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		return m.newWorkspace(app.NewDraft())
 	case "o":
 		return m.openFolder()
+	case "p":
+		return m.openLab()
 	case "s":
 		return m.openSettings(hostsPage)
 	case "enter":
@@ -128,7 +130,7 @@ func (h *home) draw(m *Model, w, height int) []string {
 	case len(h.list) == 0 && h.archived:
 		put(" " + l.dim.Render("Nothing is archived."))
 	case len(h.list) == 0:
-		put(" "+l.bold.Render("No workspaces yet"), " "+l.dim.Render("Create one, or open a folder that holds one."))
+		put(" "+l.bold.Render("No workspaces yet"), " "+l.dim.Render("Create one, open a folder, or start the practice lab."))
 	default:
 		gap := height >= 36 // the design leaves a line between them
 		room := height - 2 - len(rows) - 2
@@ -151,6 +153,9 @@ func (h *home) draw(m *Model, w, height int) []string {
 	above := max(0, (height-2-len(rows))*2/5)
 	out := append(block(nil, w, above), body...)
 	left := []hint{{"n", "new workspace"}, {"o", "open folder"}}
+	if h.loaded && len(h.list) == 0 && !h.archived {
+		left = append(left, hint{"p", "practice lab"})
+	}
 	if x, ok := h.chosen(); ok {
 		does := "archive"
 		if x.Draft != "" {

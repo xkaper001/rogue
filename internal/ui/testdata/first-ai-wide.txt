@@ -1,0 +1,45 @@
+  💀 ROGUE                                                                                                      ✓ Mode  ✓ Tools host  3 AI  4 First workspace
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+
+
+
+
+                                          Which AI should Rogue use?
+                                          It answers questions, coaches and plans. You can change it at any time.
+
+                                           › An online service
+                                             You’ll need an account and a key from them
+
+                                             An AI on this computer
+                                             Private, but needs a fairly powerful machine
+
+                                             None for now
+                                             You can add one later in Settings
+
+                                          Without one, lessons and everything you run yourself still work. Assist
+                                          needs one before its agent can start.
+
+                                          ✓ Saved. You can leave and finish later.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  enter save and continue   ↑↓ choose                                                                                                     ? explain   esc back

@@ -30,6 +30,7 @@ These become part of the Rogue program, so they must work with AGPL version 3. A
 | mvdan sh | 3.15.0 | BSD 3-clause |
 | Cobra | 1.10.2 | Apache 2.0 |
 | go-keyring | 0.2.9 | MIT |
+| go-yaml, from goccy | 1.19.2 | MIT |
 | Go's own x/sys | 0.51.0 | BSD 3-clause |
 | nftables, netlink (with its own netns, 0.0.5) | 0.3.0, 1.3.1 | Apache 2.0 |
 
@@ -38,7 +39,7 @@ These become part of the Rogue program, so they must work with AGPL version 3. A
 - 181 use MIT, Apache 2.0, BSD or ISC.
 - 4 from HashiCorp, listed by Fantasy, use the Mozilla Public License 2.0. If any ends up in Rogue, its source must stay available, and so must any changes to it.
 - None uses only GPL or AGPL.
-- Fantasy, as it is built into Rogue, brings in: openai-go (Charm's copy) under Apache 2.0; mapstructure, go-yaml, jsonpointer, jsonschema, go-brrr, gjson, match, pretty, sjson and Charm's slice under MIT; websocket under ISC; uuid, uritemplate, x/net and x/text under BSD 3-clause. The four from HashiCorp are not among them.
+- Fantasy, as it is built into Rogue, brings in: openai-go (Charm's copy) under Apache 2.0; mapstructure, jsonpointer, jsonschema, go-brrr, gjson, match, pretty, sjson and Charm's slice under MIT; websocket under ISC; uuid, uritemplate, x/net and x/text under BSD 3-clause. The four from HashiCorp are not among them.
 
 ## Run as separate programs
 
@@ -54,7 +55,7 @@ Rogue does not include these. The customer has them already, or installs them.
 | WireGuard tools | VPN | GPL version 2 |
 | OpenSSH | tools hosts | BSD and similar |
 | Docker (Moby) | practice lab | Apache 2.0. Docker Desktop is a separate product with its own terms |
-| OWASP Juice Shop | practice lab | MIT |
+| OWASP Juice Shop 20.5.0 | practice lab, downloaded from Docker Hub only after a yes | MIT |
 
 **Connected over MCP:** PortSwigger's Burp MCP server uses GPL version 3, and Burp Suite has its own commercial terms. Ghidra uses Apache 2.0. The customer sets these up.
 

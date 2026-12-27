@@ -108,7 +108,7 @@ Adding a tools host reuses ToolsHost, HostUser and HostCheck. Adding an AI provi
 
 Points that are easy to miss:
 
-- **Home** has no header. Show about six workspaces, most recent first, then scroll. With none, offer to create one, open a folder or start the practice lab.
+- **Home** has no header. Show about six workspaces, most recent first, then scroll. With none, offer to create one, open a folder or start the practice lab (`p`, which also works in the list of lessons).
 - **Welcome** shows only Enter. `Esc` still skips setup quietly.
 - **Blocked** commands always explain why and offer a safe alternative when there is one.
 - **Findings:** three columns: Needs review, Confirmed and Fixed. Findings written by the agent are labelled, ask "Does the evidence support this?" and say what has not been checked. Accepting one confirms it.
@@ -132,7 +132,7 @@ Points that are easy to miss:
 - End with a review page. Choosing a line goes to that question and then straight back to the review.
 - **Saving a draft never starts anything.** No target is contacted, and no agent runs, until the operator confirms on the review page. Drafts never contain passwords or keys.
 
-First launch, new workspace, the Autonomous brief, and adding a host, provider, MCP server, VPN or finding all follow this. First launch has four steps: mode, tools host, AI and first workspace. Any [sponsored provider](01-vision.md#sponsors) is labelled and never preselected. The AI step can be skipped: Learn then uses its built-in lessons, Direct works fully, and Assist and Autonomous ask for an AI before the agent can start. Step 4 runs the same questions as New workspace. If the operator has no permission yet, they can prepare the workspace, but nothing that reaches a target will run.
+First launch, new workspace, the Autonomous brief, and adding a host, provider, MCP server, VPN or finding all follow this. First launch has four steps: mode, tools host, AI and first workspace. It shows only to somebody with no workspace, tools host or AI yet, goes on where it was left, and never comes back once it is finished or skipped. A mode that is not built yet is listed, but cannot be chosen. Any [sponsored provider](01-vision.md#sponsors) is labelled and never preselected. The AI step can be skipped: Learn then uses its built-in lessons, Direct works fully, and Assist and Autonomous ask for an AI before the agent can start. Step 4 runs the same questions as New workspace. If the operator has no permission yet, they can prepare the workspace, but nothing that reaches a target will run.
 
 Settings pages are lists, not forms: each change is saved by itself.
 
@@ -150,6 +150,7 @@ Settings pages are lists, not forms: each change is saved by itself.
 | `c` | chat with the agent about the selected target |
 | `f` | new finding from the selection |
 | `x` | stop the selected job (asks first) |
+| `l` | choose a lesson |
 | `m` | change mode |
 | `/` | filter this list |
 | `Ctrl+K` | search everything and run any command |
@@ -173,8 +174,9 @@ Use these where the terminal supports them, and lose nothing where it does not:
 
 ## Behaviour
 
-- `a` opens a small prompt that already knows the selection. The answer appears in the agent panel. In Direct, `Esc` closes that panel again.
-- A new workspace opens in Direct. The mode is saved with the workspace. Changing it stops what the agent does.
+- `a` opens a small prompt that already knows the selection. The answer appears in the agent panel. In Direct, `Esc` closes that panel again, and in Learn it goes back to the coach.
+- **Learn:** the coach has the right pane. While it has the keys and waits for words, every letter goes into its box, and `Esc` gives the keys back to the app. When a step is about a port, Rogue selects it and marks its line in the evidence.
+- A new workspace opens in the mode chosen at first launch, and in Direct before there is one. The mode is saved with the workspace. Changing it stops what the agent does.
 - `r` lists actions that fit the selection, then shows the exact command, where it runs, what it reaches and its scope result.
 - **Approvals never steal focus or accept a key typed for something else.** Show a badge and the card in the agent panel. It must be focused before Enter works, and it ignores input for the first 300 ms.
 - An approval card shows the full command, host, targets, scope result, risk and reason. The reason is labelled "the agent says", because the model may have read hostile text. Any non-ASCII character in a command is shown as a code, so lookalike or reordered text cannot hide anything. Long commands scroll and are never cut without saying so.

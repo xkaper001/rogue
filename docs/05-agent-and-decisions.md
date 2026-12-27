@@ -72,15 +72,18 @@ A goal becomes a plan: a short list of steps, kept as structured data outside th
 - Skills for a tool install when Rogue finds that tool on the host. Skills marked intrusive start switched off.
 - Keep trusted public keys in a list so they can be rotated. A build without any trusted key downloads nothing.
 - Every file is checked again each time the agent reads it. A plugin that becomes intrusive in a newer version switches off.
-- **The index** is `index.json`, with its signature beside it in `index.json.sig`: 64 bytes, raw or in base64, over the exact bytes of the index.
+- **The index** is `index.json`, with its signature beside it in `index.json.sig`. That file is `{"keyId": …, "sig": …}`. `sig` is the signature in base64, over the exact bytes of the index. Nobody signed `keyId`, so Rogue ignores it and tries each key it trusts.
 
 | Field | What it holds |
 |---|---|
-| `format` | `1` |
-| `released` | the date and time. An index with an earlier one than Rogue has seen is refused |
-| `plugins` | for each: `id`, `version`, `title`, `made_by`, `risk`, `tools` it belongs to, `for_everyone`, `skills` and `files` |
-| `skills` | `name` and `description`. The text is in `<name>/SKILL.md` |
-| `files` | `path`, `sha256` and an https `url`. Only `.md` files, at most 256 KB each |
+| `schema` | `1` |
+| `generated` | the date and time. An index with an earlier one than Rogue has seen is refused |
+| `plugins` | for each: `name`, `displayName`, `version`, `description`, `risk`, `tools` it belongs to (each with `id` and `bin`), `autoInstall`, `baseUrl` (https), `skills` and `files` |
+| `skills` | `name`, `description` and `risk`, which may not be higher than the risk of its plugin. The text is in `skills/<name>/SKILL.md` |
+| `files` | `path`, `sha256` and `size`. Rogue gets each from `baseUrl` followed by the path. Only `.md` files, at most 256 KB each |
+
+- `autoInstall` counts only for passive plugins.
+- Other fields are ignored. That includes `minRogue` and the versions in `tools`: Rogue has no release number yet, and only shows what a tool says about its own version.
 
 ### Traffic proxy
 

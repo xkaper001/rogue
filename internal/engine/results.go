@@ -142,6 +142,24 @@ func (e *Engine) Import(ctx context.Context, name string) (Imported, error) {
 	return e.importFile(ctx, name, false)
 }
 
+// SaveNote keeps something the operator wrote as evidence.
+func (e *Engine) SaveNote(ctx context.Context, text string) (id string, err error) {
+	if text = strings.TrimSpace(text); text == "" {
+		return "", errors.New("write something first")
+	}
+	values, err := e.credentials(ctx)
+	if err != nil {
+		return "", err
+	}
+	shown, sensitive := redact.NewHider(values).Hide(text)
+	ev, err := evidence.Save(ctx, e.c, string(operator), casefile.NewEvidence{Kind: casefile.Note, Sensitive: sensitive, SearchText: shown}, strings.NewReader(text+"\n"))
+	if err != nil {
+		return "", err
+	}
+	e.emit(Event{})
+	return ev.ID(), nil
+}
+
 // LookAt says what Import would do. It saves nothing.
 func (e *Engine) LookAt(ctx context.Context, name string) (Imported, error) {
 	return e.importFile(ctx, name, true)

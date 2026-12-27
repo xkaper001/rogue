@@ -1,0 +1,45 @@
+  💀 ROGUE                                                                                                      1 Mode  2 Tools host  3 AI  4 First workspace
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+
+
+
+
+                                          How do you want to start?
+                                          You can switch at any time. Your work stays where it is.
+
+                                           › Teach me                                                           Learn
+                                             A coach guides you through a real target, one question at a time.
+
+                                             I’ll drive                                                        Direct
+                                             You choose and run every step. Ask for help when you want it.
+
+                                             Work with me                                                      Assist
+                                             The agent plans and runs steps, and asks before touching a target.
+
+                                             Do it for me                                    Autonomous, coming later
+                                             The agent works on its own, inside limits you set first.
+
+                                          Only test systems you own or have written permission to test.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  enter save and continue   ↑↓ choose                                                                                                     ? explain   esc back

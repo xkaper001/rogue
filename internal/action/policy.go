@@ -87,11 +87,12 @@ type Request struct {
 	Why     string // the reason for the verdict
 	NotNow  error  // why nothing may be sent now: see scope.Terms
 
-	Gateway  bool
-	VPNDown  bool // the workspace has a VPN that is not up, and nobody lifted the hold
-	Brief    *Brief
-	Grants   []Grant // still valid for this workspace and scope revision
-	Declined []Decline
+	Gateway   bool
+	ForClient bool // the scope belongs to a client engagement
+	VPNDown   bool // the workspace has a VPN that is not up, and nobody lifted the hold
+	Brief     *Brief
+	Grants    []Grant // still valid for this workspace and scope revision
+	Declined  []Decline
 	// SaidNo means the operator declined this very command before, and has not
 	// run it themselves since.
 	SaidNo bool
@@ -168,6 +169,10 @@ func Decide(r Request) Decision {
 		switch r.Verdict {
 		case scope.InScope:
 			d = Decision{Answer: Run}
+		case scope.NotApproved, scope.Pending:
+			if r.Mode == Learn { // a beginner never leaves the scope, not even once
+				d = say(Refuse, "%s", why("this is not in the scope"))
+			}
 		case scope.Unclear:
 			d = say(Ask, "%s", why("Rogue cannot tell what this would reach"))
 		}
@@ -180,6 +185,10 @@ func Decide(r Request) Decision {
 		return d
 	}
 	switch r.Mode {
+	case Learn:
+		if r.ForClient {
+			return say(Refuse, "Learn mode only explains on client work. Practise on your own lab or a training platform")
+		}
 	case Assist:
 		if r.grantable() && !r.Interrupted && slices.ContainsFunc(r.Grants, r.granted) {
 			return Decision{Answer: Run}

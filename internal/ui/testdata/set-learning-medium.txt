@@ -1,0 +1,30 @@
+  💀 ROGUE  Settings                                                            applies everywhere
+────────────────────────────────────────────────────────────────────────────────────────────────────
+     AI providers   Tools hosts   While I’m away   Privacy   Skills   Learning
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                 │
+ How I want to learn                             │  What I’ve learned
+  › Level                                Guided  │  Finding open ports                  introduced
+    Explains terms and helps build commands      │  Reading services                    introduced
+    Suggest another level when it fits       on  │
+    It never changes without asking              │  Worth another look
+                                                 │  Finding open ports needed help with 1 of its
+ Hints come only when you ask for one.           │  steps last time.
+                                                 │     Practise now
+ Practice lab                                    │
+    Lab                              not set up  │  Kept on this computer only, with no target
+    A safe app to practise on, on your own mach… │  names.
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+  ✓ This workspace is in Learn mode now.
+  enter change   ↑↓ choose   e export   x delete   tab next page                         esc close

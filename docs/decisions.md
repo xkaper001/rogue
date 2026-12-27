@@ -135,5 +135,17 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 129 | Goals are worked on in the chat about the whole engagement | A goal often covers several targets, and one place to look is easier to follow |
 | 130 | A plan does not say which steps will ask first | A step is only words until the agent works on it, and a wrong promise is worse than none |
 | 131 | `c` opens the chat | It had no key, and search alone was too far away |
+| 132 | Rogue reads the skills index in the format the skills repo already publishes. This changes the format from row 126, not the strictness | That index is live and signed, and other tools may read it too |
+| 133 | A plugin installs for everyone only if it is passive, and a guide may not be riskier than its plugin | The risk of the plugin decides what starts switched off, so it must never look lower than it is |
+| 134 | Lesson files are read with `goccy/go-yaml` | Fantasy already brings it into Rogue, so it adds nothing new to trust |
+| 135 | Without an AI, an answer in the learner's own words counts if it holds one of the ideas in `accept`. Otherwise Rogue shows the choices | It cannot judge more than that, and it must not call a good answer wrong |
+| 136 | The place in a lesson is a file in the workspace, not a row in the case | It is about the learner and not evidence, so it does not belong in the audit log |
+| 137 | A model that judges an answer gets no other tool, no evidence and no chat | Even if it is fooled, it can only say that one question was answered |
+| 138 | Lessons are about one machine in scope, on the learner's own lab or a training platform | The first lesson scans a whole machine, so a single website or a range does not fit |
+| 139 | In Learn mode the operator cannot approve a host outside the scope once, only add it to the scope | A beginner may not see what is at stake, and the scope keeps the answer for later |
+| 140 | On Linux the practice lab has no open port at all, only a Docker network without a way in or out. Programs on that computer can still reach it | Even a wrong firewall setting then does not open it to the network, and tools behind the gateway need a real address |
+| 141 | On a Mac the practice lab answers on `127.0.0.1:3000`, and can itself reach the internet | Docker offers no port on a closed network there |
+| 142 | Rogue names the practice lab's download by its exact content, and raises it by hand | A new version could change what the lessons expect, or be a bad one |
+| 143 | `docker` runs as the signed-in user, never through sudo or the runner | Docker can do everything root can, so Rogue does not hand that out |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

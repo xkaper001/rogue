@@ -1,0 +1,30 @@
+  💀 ROGUE  home-lab                               ● this computer   not enforced   Learn · Guided
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Learn   Lessons   Free exploration                                                        Guided
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                           │
+     1  Permission and scope                 coming later  │  Your first scan
+        what you may test, and why it matters              │  Find out which doors are open on a
+     2  Networks and ports                   coming later  │  machine you're allowed to test.
+        how computers find each other                      │
+  ›  3  Your first scan                            15 min  │  You’ll practise
+        find what's open                                   │    Finding open ports
+     4  Your first web server                coming later  │    Reading services
+        read what a server says about itself               │
+     5  Web basics                           coming later  │  Time          about 15 minutes
+        pages, requests and responses                      │  Where         home-lab, 10.0.0.5
+     6  Finding hidden pages                 coming later  │
+        what isn't linked                                  │
+     7  Common web problems                  coming later  │
+        the ones you'll meet most                          │
+     8  Is it real?                          coming later  │
+        proving a finding                                  │
+     9  Writing a good finding               coming later  │
+        so someone can fix it                              │
+    10  A full test, start to finish         coming later  │
+        everything together                                │
+                                                           │
+                                                           │
+                                                           │
+  ✓ This workspace is in Learn mode now.
+  enter start   ↑↓ choose   v level   p practice lab              ^K search   ? explain   esc back

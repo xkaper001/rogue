@@ -33,7 +33,9 @@ func (m *Model) status(w int) []span {
 	mark, host, away := span{"● ", l.good}, span{"this computer", l.dim}, false
 	mode := app.Direct
 	if m.work != nil {
-		mode = m.work.snap.Mode
+		if mode = m.work.snap.Mode; mode == app.Learn {
+			mode += " · " + app.LevelName(m.work.snap.Level)
+		}
 		h := m.work.ws.Host()
 		if host.text = h.Name; h.Problem != "" {
 			mark, host, away = span{"× ", l.attention}, span{h.Name + ", no connection", l.attention}, true
@@ -95,8 +97,11 @@ func (w *work) draw(m *Model, width, height int) []string {
 			}
 		}
 	}
+	if w.toRight && w.coaches() {
+		return append(rows, l.footer(width, w.coachKeys(), []hint{{"^K", "search"}})...)
+	}
 	if w.toRight {
-		return append(rows, l.footer(width, append(w.rightKeys(), hint{"tab", "next pane"}, hint{"m", "mode"}), []hint{{"^K", "search"}, {"?", "explain"}})...)
+		return append(rows, l.footer(width, append(w.agentKeys(), hint{"tab", "next pane"}, hint{"m", "mode"}), []hint{{"^K", "search"}, {"?", "explain"}})...)
 	}
 	keys := []hint{{"r", "run"}, {"a", "ask"}, {"f", "new finding"}}
 	if at.OnePane {
@@ -119,6 +124,9 @@ func (w *work) draw(m *Model, width, height int) []string {
 	}
 	if w.assists() {
 		keys = append(keys, hint{"g", "goal"})
+	}
+	if w.learns() {
+		keys = slices.Insert(keys, 2, hint{"l", "lessons"})
 	}
 	if w.needsYou() && at.OnePane {
 		keys = append([]hint{{"tab", "to the agent"}}, keys...)
@@ -318,7 +326,11 @@ func (w *work) portDetails(m *Model, p app.Port, width, height int) []string {
 		out = append(out, l.fact(width, "", span{"and " + itoa(pages-5) + " more", l.dim}))
 	}
 	doc := w.docs[evidenceNumber(p.Evidence)]
-	if room := height - len(out) - 3; room >= 2 && len(doc.Reader) > 0 {
+	room := height - len(out) - 3
+	if w.noted(p) {
+		room--
+	}
+	if room >= 2 && len(doc.Reader) > 0 {
 		from := 0
 		for i, line := range doc.Reader {
 			if strings.HasPrefix(line, p.Name()) {
@@ -330,7 +342,15 @@ func (w *work) portDetails(m *Model, p app.Port, width, height int) []string {
 		where := "lines " + itoa(from+1) + "–" + itoa(to) + " of " + itoa(len(doc.Reader))
 		out = append(out, "", l.rule(width), ends(width, nil, []span{{p.Evidence + " " + w.evidenceTitle(p.Evidence), l.bold}}, []span{{where, l.dim}}))
 		for _, line := range doc.Reader[from:to] {
+			if w.noted(p) && strings.HasPrefix(line, p.Name()) {
+				bg := lipgloss.NewStyle().Background(l.selected)
+				out = append(out, paint(width, &bg, span{line, l.active}))
+				continue
+			}
 			out = append(out, paint(width, nil, span{line, l.plain}))
+		}
+		if w.noted(p) {
+			out = append(out, l.dim.Render("The coach is asking about the highlighted line."))
 		}
 	}
 	return out

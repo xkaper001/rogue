@@ -232,7 +232,7 @@ func (r *run) idle(ctx context.Context, nudged string) (string, error) {
 
 // messages is everything the model reads.
 func (r *run) messages(ctx context.Context, nudge string) (out []Message, summary string, turns []casefile.Turn, err error) {
-	in := instructions{phase: r.phase, mode: r.mode, style: r.a.o.Settings().Style, chat: r.chat, tag: r.tag}
+	in := instructions{phase: r.phase, mode: r.mode, style: r.a.o.Settings().Style, chat: r.chat, tag: r.tag, teach: r.a.o.Settings().Teach}
 	if styleRules[in.style] == "" {
 		in.style = Styles[0]
 	}

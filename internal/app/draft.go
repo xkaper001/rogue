@@ -242,6 +242,11 @@ func (d *Draft) Revision() (casefile.Revision, error) {
 // Create makes the workspace and returns its folder. The draft goes only once
 // everything is saved.
 func (a *App) Create(ctx context.Context, d Draft) (dir string, err error) {
+	return a.create(ctx, d, a.StartMode(), a.defaultHost())
+}
+
+// create is Create in a mode of its own, with its tools on this host.
+func (a *App) create(ctx context.Context, d Draft, mode, host string) (dir string, err error) {
 	rev, err := d.Revision()
 	if err != nil {
 		return "", err
@@ -260,7 +265,10 @@ func (a *App) Create(ctx context.Context, d Draft) (dir string, err error) {
 	if err == nil && d.Goal != "" {
 		err = c.SetSetting(ctx, who, GoalSetting, d.Goal)
 	}
-	if host := a.defaultHost(); err == nil && host != "" {
+	if err == nil && mode != Direct {
+		err = c.SetSetting(ctx, who, modeSetting, mode)
+	}
+	if err == nil && host != "" {
 		err = c.SetSetting(ctx, who, engine.HostSetting, host)
 	}
 	if err = errors.Join(err, c.Close()); err != nil {

@@ -27,6 +27,7 @@ type page struct {
 	choices []option
 	chosen  func() string
 	pick    func(string) string
+	able    func(string) error // refuses an answer
 
 	// a list, one item at a time. add may name the page to go to
 	items  func() []option
@@ -248,6 +249,12 @@ func (f *form) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		if at, ok := move(k, f.sel, len(p.choices)); ok {
 			f.sel = at
 		} else if key == "enter" {
+			if p.able != nil {
+				if err := p.able(p.choices[f.sel].value); err != nil {
+					f.err = sentence(err.Error())
+					return nil
+				}
+			}
 			return f.goOn(m, p.pick(p.choices[f.sel].value))
 		}
 	}

@@ -211,7 +211,8 @@ func (s *skillList) drawOne(m *Model, w, _ int) []string {
 		return limits
 	}
 	x := s.list[s.at]
-	out := []string{"", paint(w, nil, span{x.Title, l.bold}), l.fact(w, "Version", span{x.Version, l.plain}), l.fact(w, "Made by", span{x.MadeBy, l.plain}), l.fact(w, "Risk", span{x.Risk, l.plain}), l.fact(w, "Checked", span{"the list’s signature is valid", l.good}), "", l.dim.Render("Includes")}
+	out := []string{"", paint(w, nil, span{x.Title, l.bold}), l.fact(w, "Version", span{x.Version, l.plain}), l.fact(w, "Risk", span{x.Risk, l.plain}), l.fact(w, "Checked", span{"the list’s signature is valid", l.good}), ""}
+	out = append(append(out, wrap(x.Description, w, l.plain)...), "", l.dim.Render("Includes"))
 	for _, g := range x.Skills {
 		out = append(out, paint(w, nil, span{g.Name, l.plain}))
 	}

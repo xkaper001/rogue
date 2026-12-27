@@ -1,0 +1,20 @@
+  💀 ROGUE
+────────────────────────────────────────────────────────────
+
+
+
+  Start the practice lab?
+  It is OWASP Juice Shop, a web shop that is full of holes
+  on purpose. Rogue starts it with Docker and makes a
+  workspace for it, so you can try everything there.
+
+  Runs on       this computer
+  Download      about 115 MB, from Docker Hub
+  Reachable by  only programs on this computer
+
+
+
+
+
+────────────────────────────────────────────────────────────
+  enter yes, start it                 ? explain   esc back

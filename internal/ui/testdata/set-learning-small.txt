@@ -1,0 +1,20 @@
+  💀 ROGUE  Settings                    applies everywhere
+────────────────────────────────────────────────────────────
+  ‹  While I’m away   Privacy   Skills   Learning
+────────────────────────────────────────────────────────────
+
+  How I want to learn
+   › Level                                         Guided
+     Explains terms and helps build commands
+     Suggest another level when it fits                on
+     It never changes without asking
+
+  Practice lab
+     Lab                                       not set up
+     A safe app to practise on, on your own machine
+
+  What I’ve learned
+  Finding open ports                            introduced
+  Reading services                              introduced
+  ✓ This workspace is in Learn mode now.
+  enter change   ↑↓ choose   e export            esc close

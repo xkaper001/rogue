@@ -16,6 +16,7 @@ import (
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/engine"
 	"github.com/xkaper001/rogue/internal/hosts"
+	"github.com/xkaper001/rogue/internal/lab"
 	"github.com/xkaper001/rogue/internal/skills"
 )
 
@@ -32,6 +33,8 @@ type App struct {
 	// SSHNames and SSHUser read the operator's SSH settings.
 	SSHNames func() []string
 	SSHUser  func(ctx context.Context, name string) string
+	// Docker runs the program docker on this computer. Tests use their own.
+	Docker lab.Docker
 	// Program finds the runner for a kind of processor.
 	Program func(arch string) (hosts.Program, error)
 	// Connect and ModelList reach an AI service. Tests use their own.
@@ -237,6 +240,9 @@ type settings struct {
 	Style     string `json:"answers,omitempty"`
 	Aliases   bool   `json:"aliases,omitempty"`
 	ShareAlso bool   `json:"share_without_asking,omitempty"`
+
+	Mode  string `json:"mode,omitempty"`  // that new workspaces open in
+	Setup string `json:"setup,omitempty"` // how far the first launch is
 }
 
 // Theme is the name of the chosen theme, or "".
@@ -244,6 +250,57 @@ func (a *App) Theme() string {
 	var s settings
 	_ = readFile(settingsFile, &s) // colours are not worth an error
 	return s.Theme
+}
+
+// StartMode is the mode that new workspaces open in.
+func (a *App) StartMode() string {
+	var s settings
+	if _ = readFile(settingsFile, &s); modes[s.Mode] == "" {
+		return Direct
+	}
+	return s.Mode
+}
+
+// Steps of the first launch that are not a question.
+const (
+	SetupNew  = "new"
+	SetupDone = "done"
+)
+
+// Setup is the step of the first launch to go on with, or "" if there is nothing
+// to set up. Somebody who used Rogue before never sees it.
+func (a *App) Setup() (string, error) {
+	var s settings
+	if err := readFile(settingsFile, &s); err != nil {
+		return "", err
+	}
+	switch s.Setup {
+	case SetupDone:
+		return "", nil
+	case "":
+	default:
+		return s.Setup, nil
+	}
+	list, err1 := a.List()
+	hosts, err2 := a.Hosts()
+	ais, err3 := a.AIs()
+	if err := errors.Join(err1, err2, err3); err != nil || len(list)+len(hosts)+len(ais) > 0 {
+		return "", err
+	}
+	return SetupNew, nil
+}
+
+// SetSetup saves how far the first launch is.
+func (a *App) SetSetup(step string) error {
+	return a.set(func(s *settings) { s.Setup = step })
+}
+
+// SetStartMode saves it. A mode that does not exist yet is not taken.
+func (a *App) SetStartMode(mode string) error {
+	if modes[mode] == "" {
+		return errors.New("there is no mode " + mode + " yet")
+	}
+	return a.set(func(s *settings) { s.Mode = mode })
 }
 
 // SetTheme saves the chosen theme.

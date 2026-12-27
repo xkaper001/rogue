@@ -30,8 +30,11 @@ const (
 
 // Snapshot is the whole case at one moment, ready to draw.
 type Snapshot struct {
-	Mode       string // Direct or Assist
-	Work       *Goal  // what the agent works on, or worked on last
+	Mode       string     // Learn, Direct or Assist
+	Lesson     *LessonNow // nil if none was started
+	Level      string     // how much help the coach gives
+	NoLessons  string     // why there are none here, or ""
+	Work       *Goal      // what the agent works on, or worked on last
 	Name, Goal string
 	Targets    []Target
 	Ports      []Port
@@ -175,6 +178,14 @@ func (w *Workspace) Load(ctx context.Context) (*Snapshot, error) {
 	keep(err)
 	s.Work, err = w.goal(ctx)
 	keep(err)
+	s.Lesson, err = w.study(ctx, nil)
+	keep(err)
+	p, err := w.a.learner()
+	keep(err)
+	s.Level = string(p.Level)
+	if err := w.MayPractise(ctx); err != nil {
+		s.NoLessons = err.Error()
+	}
 	return s, errors.Join(errs...)
 }
 

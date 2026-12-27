@@ -109,6 +109,7 @@ type hostSetup struct {
 	stage      int
 	failed     int // the stage to try again
 	err        string
+	saved      bool
 }
 
 func (m *Model) setUpHost(name, user string) tea.Cmd {
@@ -127,6 +128,13 @@ func (s *hostSetup) typing() bool { return false }
 func (s *hostSetup) leave(m *Model, next func(*Model) tea.Cmd) tea.Cmd {
 	set := s.set
 	return do(m, func(context.Context) error { return set.Close() }, func(m *Model) tea.Cmd {
+		if m.first != nil {
+			m.screen = m.first
+			if !s.saved {
+				return nil
+			}
+			return do(m, func(context.Context) error { return m.app.DefaultHost(s.name) }, func(m *Model) tea.Cmd { return m.setupGoesOn("ai") })
+		}
 		var home screen = &home{}
 		if m.work != nil {
 			home = m.work
@@ -212,6 +220,7 @@ func (s *hostSetup) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		now := s.set.Now
 		save := func(m *Model) tea.Cmd {
 			return do(m, func(context.Context) error { return errors.Join(s.set.Save(), m.app.SaveHostDraft(app.HostDraft{})) }, func(m *Model) tea.Cmd {
+				s.saved = true
 				return s.leave(m, func(m *Model) tea.Cmd { return m.say(s.name + " is ready.") })
 			})
 		}

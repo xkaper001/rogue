@@ -1,0 +1,45 @@
+  💀 ROGUE  home-lab                                                                                           ● this computer   not enforced   Learn · Guided
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                              │                                                                                        │
+  Targets                     │  10.0.0.5 in scope                                                 Last scan just now  │ Your first scan               finished
+ › ● 10.0.0.5               1 │                                                                                        │
+                              │     Port       Service     Product                      State             Evidence     │ You checked permission, ran a scan,
+  Case                        │   › 8080/tcp   http        Apache Tomcat                open              E-001        │ read the result and wrote it down. You
+   Findings                 0 │                                                                                        │ also learned that a scan gives clues,
+   Evidence                 2 │  ────────────────────────────────────────────────────────────────────────────────────  │ not proof. Next, you'll find out what
+   Scope                      │  8080 Apache Tomcat                                                                    │ one of those services really is.
+   Jobs                       │  First seen    10:24 (E-001)                                                           │
+                              │                                                                                        │ You practised: finding open ports,
+                              │  ────────────────────────────────────────────────────────────────────────────────────  │ reading services.
+                              │  E-001 Service scan                                                    lines 1–3 of 3  │ Saved in this case: E-001, E-002.
+                              │  10.0.0.5                                                                              │
+                              │  Port       State           What runs there                                            │ enter choose a lesson
+                              │  8080/tcp   open            Apache Tomcat                                              │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+  ✓ Service scan on 10.0.0.5 is done.
+  enter choose a lesson   l lessons   a ask   esc use the app                                                                                        ^K search
