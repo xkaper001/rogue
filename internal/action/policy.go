@@ -77,8 +77,11 @@ type Request struct {
 	Mode     Mode
 	Kind     Kind
 	Programs []string          // for a Command: the programs it starts
-	Text     string            // for a Command: all of it
+	Text     string            // for a Command or a Call: all of it
 	Fields   map[string]string // for a built-in action
+	Label    Risk              // for a Call: what its tool counts as
+	Web      bool              // for a Call: it is a web request
+	Covered  bool              // for a Call: the gateway holds what it sends to the scope
 	Targets  []scope.Target
 	Effects  cmdscan.Effect
 	Resolved map[string][]netip.Addr // the addresses of each name in Targets
@@ -109,13 +112,20 @@ type Request struct {
 // reaches a target can be passive.
 func (r Request) Risk() Risk {
 	switch {
-	case r.Effects&(cmdscan.GuessesPasswords|cmdscan.Exploits) != 0:
+	case r.Effects&(cmdscan.GuessesPasswords|cmdscan.Exploits) != 0, r.Kind == Call && r.Label == Intrusive:
 		return Intrusive
+	case r.Kind == Call && r.Label == Passive && len(r.Targets) == 0:
+		return Passive
 	case r.Kind == ReadCase && len(r.Targets) == 0:
 		return Passive
 	}
 	return Active
 }
+
+// CallsWorkAlone lets Autonomous reach targets through a server that the gateway
+// holds to the scope, which is Burp. It stays off until the test in
+// docs/17-burp-test.md has passed. No setting changes it.
+const CallsWorkAlone = false
 
 // Decision is an answer and the reason for it.
 type Decision struct {
@@ -221,6 +231,10 @@ func (r Request) unattended() Decision {
 		return hold(r.Stuck.Error())
 	case b == nil:
 		return hold("the operator has not approved a brief")
+	case r.Kind == Call && !r.Covered:
+		return skip("this server is outside the network gateway, so it reaches targets only in Assist")
+	case r.Kind == Call && !CallsWorkAlone:
+		return skip("Burp has not passed its test for work that nobody watches, so it reaches targets only in Assist")
 	case r.Verdict != scope.InScope:
 		if r.Why != "" {
 			return skip(r.Why)
@@ -236,9 +250,9 @@ func (r Request) unattended() Decision {
 		return skip("the brief does not allow password guessing")
 	case r.Effects&cmdscan.Exploits != 0 && !b.Exploits:
 		return skip("the brief does not allow attacks or changing data")
-	case r.Kind == Command && !b.Commands:
+	case (r.Kind == Command || r.Kind == Call) && !b.Commands:
 		return skip("the brief does not allow the agent's own commands")
-	case r.Kind != Command && !slices.Contains(b.Kinds, r.Kind):
+	case r.Kind != Command && r.Kind != Call && !slices.Contains(b.Kinds, r.Kind):
 		return skip("the brief does not include this kind of action")
 	}
 	return Decision{Answer: Run}
@@ -343,9 +357,9 @@ func (r Request) DeclinedBefore() []Decline {
 		if !sameKind {
 			continue
 		}
-		// Rogue cannot say what an unclear command reaches, such as a script
+		// Rogue cannot say what an unclear command or call reaches, such as a script
 		// inside it. Then naming the target is enough.
-		hinted := r.Kind == Command && r.Verdict == scope.Unclear && scope.Mentions(r.Text, d.Target)
+		hinted := (r.Kind == Command || r.Kind == Call) && r.Verdict == scope.Unclear && scope.Mentions(r.Text, d.Target)
 		if hinted || slices.ContainsFunc(r.Targets, func(t scope.Target) bool { return d.covers(t, r.Resolved[t.Host]) }) {
 			out = append(out, d)
 		}

@@ -8,11 +8,12 @@ import (
 // Kind names a kind of action. It is saved with the action.
 type Kind string
 
-// The kinds. All but ReadCase and Command are built-in actions, described in
+// The kinds. All but ReadCase, Command and Call are built-in actions, described in
 // docs/10-action-catalogue.md.
 const (
 	ReadCase         Kind = "read_case" // reads what is already saved
 	Command          Kind = "command"   // written by a person or the agent
+	Call             Kind = "server_call" // a tool of an MCP server
 	FindHosts        Kind = "find_hosts"
 	DNSLookup        Kind = "dns_lookup"
 	ServiceScan      Kind = "service_scan"
@@ -70,7 +71,14 @@ func (k Kind) group() string {
 
 // kinds is the request's own kind, or one for each group its programs are in.
 func (r Request) kinds() []Kind {
-	if r.Kind != Command {
+	switch r.Kind {
+	case Command:
+	case Call:
+		if r.Web {
+			return []Kind{Kind(groupPrefix + web)}
+		}
+		return []Kind{Kind(groupPrefix + unknown)}
+	default:
 		return []Kind{r.Kind}
 	}
 	var out []Kind
