@@ -59,23 +59,33 @@ type placed struct {
 // openProxy makes sure that the proxy listens and that its traffic reaches the
 // tools host. Without the gateway it never starts.
 func (e *Engine) openProxy(ctx context.Context) (*proxy.Proxy, error) {
+	p, err := e.listen()
+	if err != nil {
+		return nil, err
+	}
+	e.traffic.mu.Lock()
+	e.traffic.stopped = false
+	e.traffic.mu.Unlock()
+	return p, e.mendProxy(ctx, true)
+}
+
+// listen starts the proxy on this computer, unless it is there. Nothing passes
+// before mendProxy.
+func (e *Engine) listen() (*proxy.Proxy, error) {
 	t := &e.traffic
 	if on, why := e.Gateway(); !on {
 		return nil, errors.New("the traffic proxy needs the network gateway, which is not on: " + why)
 	}
 	t.mu.Lock()
+	defer t.mu.Unlock()
 	if t.proxy == nil {
 		p, err := proxy.Listen(proxy.Options{Check: e.mayPass, Report: e.passed})
 		if err != nil {
-			t.mu.Unlock()
 			return nil, fmt.Errorf("starting the traffic proxy: %w", err)
 		}
 		t.proxy, t.log, t.known = p, newTrafficLog(e), map[string]*placed{}
 	}
-	p := t.proxy
-	t.stopped = false
-	t.mu.Unlock()
-	return p, e.mendProxy(ctx, true)
+	return t.proxy, nil
 }
 
 // closeProxy stops it. Every connection through it ends.

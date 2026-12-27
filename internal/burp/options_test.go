@@ -4,22 +4,13 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/xkaper001/rogue/internal/burp/burptest"
 )
 
-// The shape of these settings comes from settings that people saved and made
-// public. All values are made up.
 const (
-	userOptions = `{"user_options": {"connections": {
-		"platform_authentication": {"credentials": [], "do_platform_authentication": true, "prompt_on_authentication_failure": false},
-		"socks_proxy": {"dns_over_socks": false, "host": "", "password": "", "port": 0, "use_proxy": false, "username": ""},
-		"upstream_proxy": {"servers": []}}, "display": {"user_interface": {"font_size": 12}}}}`
-	projectOptions = `{"project_options": {"connections": {
-		"hostname_resolution": [{"enabled": true, "hostname": "app.acme.test", "ip_address": "10.0.0.9"}],
-		"out_of_scope_requests": {"drop_all_out_of_scope": false, "exclude": [], "include": [], "scope_option": "suite"},
-		"platform_authentication": {"credentials": [], "do_platform_authentication": true, "use_user_options": true},
-		"socks_proxy": {"dns_over_socks": false, "host": "", "password": "", "port": 0, "use_proxy": false, "use_user_options": true, "username": ""},
-		"timeouts": {"domain_name_resolution_timeout": 300000, "normal_timeout": 120000},
-		"upstream_proxy": {"servers": [], "use_user_options": true}}}, "proxy": {"request_listeners": [{"listener_port": 8080}]}, "target": {"scope": {}}}`
+	userOptions    = burptest.UserOptions
+	projectOptions = burptest.ProjectOptions
 )
 
 var way = Way{"127.0.0.1", 40123, "rogue-abc", "a" + "-made-up-one"}

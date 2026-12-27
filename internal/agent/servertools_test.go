@@ -3,12 +3,14 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/xkaper001/rogue/internal/action"
+	"github.com/xkaper001/rogue/internal/burp"
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/engine"
 	"github.com/xkaper001/rogue/internal/mcp"
@@ -41,6 +43,7 @@ func (m *madeUp) Learn(string, []mcp.Tool) (servers.Server, error) {
 	m.server.Learn(m.tools)
 	return *m.server, nil
 }
+func (m *madeUp) Hold(servers.Server, string) (*burp.Hold, error)              { return nil, errors.New("none") }
 func (m *madeUp) Dial(context.Context, servers.Server) (engine.Session, error) { return m, nil }
 func (m *madeUp) Tools(context.Context) ([]mcp.Tool, []mcp.Odd, error)         { return m.tools, nil, nil }
 func (m *madeUp) Gone() <-chan struct{}                                        { return nil }

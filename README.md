@@ -22,6 +22,7 @@ A terminal app for **authorised** penetration testing. A tool and an AI harness 
 | [docs/14-licences.md](docs/14-licences.md) | licences of every library and tool Rogue plans to use |
 | [docs/15-security-review.md](docs/15-security-review.md) | brief for an outside security reviewer |
 | [docs/16-firewall-test.md](docs/16-firewall-test.md) | what the firewall prototype proved, and what it changed |
+| [docs/17-burp-test.md](docs/17-burp-test.md) | the test by hand of a real Burp Suite, not run yet |
 | [docs/decisions.md](docs/decisions.md) | what was decided and why |
 | [docs/design/](docs/design/README.md) | the approved screens |
 

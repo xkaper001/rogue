@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/xkaper001/rogue/internal/action"
+	"github.com/xkaper001/rogue/internal/burp"
 	"github.com/xkaper001/rogue/internal/engine"
 	"github.com/xkaper001/rogue/internal/mcp"
 	"github.com/xkaper001/rogue/internal/servers"
@@ -92,14 +93,23 @@ func (a *App) changeServer(id string, change func(*Server) error) error {
 	return a.changeServers(func(list []Server) ([]Server, error) {
 		i := slices.IndexFunc(list, func(s Server) bool { return s.ID == id })
 		if i < 0 {
-			return nil, errors.New("this server is not in your list any more")
+			return nil, errGone
 		}
 		return list, change(&list[i])
 	})
 }
 
+var errGone = errors.New("this server is not in your list any more")
+
 // RemoveServer forgets a server and its token. Nothing changes on the server.
 func (a *App) RemoveServer(id string) error {
+	left, err := a.LeftBehind()
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(left, func(s Server) bool { return s.ID == id }) {
+		return ErrOldSettings
+	}
 	return a.changeServers(func(list []Server) ([]Server, error) {
 		return slices.DeleteFunc(list, func(s Server) bool { return s.ID == id }), nil
 	})
@@ -413,6 +423,14 @@ func (l serverList) List() ([]Server, error) { return l.a.Servers() }
 
 func (l serverList) Dial(ctx context.Context, s Server) (engine.Session, error) {
 	return l.a.dial(ctx, s)
+}
+
+func (l serverList) Hold(s Server, who string) (*burp.Hold, error) {
+	dir, err := home()
+	if err != nil {
+		return nil, err
+	}
+	return burp.Take(dir, s.Port(), who)
 }
 
 func (l serverList) Learn(id string, now []mcp.Tool) (out Server, err error) {

@@ -83,6 +83,6 @@ Until phase 4 is complete, show **not enforced** in the header and treat unclear
 - Test that a paused and resumed host does not scan past the agreed time, that the emergency stop works, that a scan stops after 30 minutes without a connection but survives a shorter drop, and that tools die with the runner.
 - Test that a deleted word is gone from the database file and the search index, that an edited log entry is detected, and that the file tools' output is redacted.
 - Compare scans with and without the gateway in a lab. Check what other programs can read from the keychain on a Mac.
-- Test against a real Burp Suite, by hand on a local lab, that all its traffic, including name lookups, goes through the traffic proxy; that excluded and out-of-scope hosts are blocked; that it works through a VPN; and that stopping the proxy leaves Burp with no connection. Autonomous may not use Burp until this passes.
+- Test against a real Burp Suite, by hand on a local lab ([the steps](17-burp-test.md)), that all its traffic, including name lookups, goes through the traffic proxy; that excluded and out-of-scope hosts are blocked; that it works through a VPN; and that stopping the proxy leaves Burp with no connection. Autonomous may not use Burp until this passes.
 - Run `go vet`, `staticcheck`, `govulncheck` and `go test -race ./...` in CI on Linux for every push, and also on macOS for `dev` and `main`.
 - For manual end-to-end checks, use only deliberately vulnerable local labs such as OWASP Juice Shop.

@@ -8,9 +8,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
-	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -23,95 +21,11 @@ import (
 	"github.com/xkaper001/rogue/internal/servers"
 )
 
-// carriers is the part of a made-up runner that carries the traffic proxy. Its
-// helper reaches an echo, whatever it was asked for.
-type carriers struct {
-	mu      sync.Mutex
-	starts  []runner.Start
-	ways    []*fakeWay
-	dialled []string
-	refuse  []error // what the next starts answer
-	names   map[string]string
-}
-
-type fakeWay struct {
-	io.Reader
-	io.Writer
-	once sync.Once
-	done chan struct{}
-	stop func()
-	end  runner.End
-	err  error
-}
-
-func (w *fakeWay) finish(end runner.End, err error) {
-	w.once.Do(func() { w.end, w.err = end, err; w.stop(); close(w.done) })
-}
-func (w *fakeWay) Close() error             { w.finish(runner.End{Reason: runner.Cancelled}, nil); return nil }
-func (w *fakeWay) Done() <-chan struct{}    { return w.done }
-func (w *fakeWay) End() (runner.End, error) { return w.end, w.err }
-
-// landed says where a connection arrived.
-type landed struct {
-	net.Conn
-	at netip.AddrPort
-}
-
-func (l landed) RemoteAddr() net.Addr { return net.TCPAddrFromAddrPort(l.at) }
-
-func (f *carriers) dial(_ context.Context, host string, port uint16) (net.Conn, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.dialled = append(f.dialled, net.JoinHostPort(host, "")+itoa(port))
-	at, err := netip.ParseAddr(host)
-	if err != nil {
-		if at, err = netip.ParseAddr(f.names[host]); err != nil {
-			return nil, errors.New("no such name")
-		}
-	}
-	near, far := net.Pipe()
-	go func() { _, _ = io.Copy(far, far); _ = far.Close() }()
-	return landed{near, netip.AddrPortFrom(at, port)}, nil
-}
-
-func itoa(n uint16) string { return netip.AddrPortFrom(netip.IPv4Unspecified(), n).String()[8:] }
-
-func (f *carriers) Proxy(_ context.Context, id string, st runner.Start) (runner.Way, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if !strings.HasPrefix(id, "proxy-") {
-		return nil, errors.New("a strange number")
-	}
-	f.starts = append(f.starts, st)
-	if len(f.refuse) > 0 {
-		err := f.refuse[0]
-		f.refuse = f.refuse[1:]
-		return nil, err
-	}
-	r1, w1 := io.Pipe()
-	r2, w2 := io.Pipe()
-	w := &fakeWay{Reader: r1, Writer: w2, done: make(chan struct{})}
-	w.stop = func() { _ = r1.Close(); _ = w1.Close(); _ = r2.Close(); _ = w2.Close() }
-	go func() { _ = proxy.Help(r2, w1, f.dial); w.finish(runner.End{Reason: runner.Exited}, nil) }()
-	f.ways = append(f.ways, w)
-	return w, nil
-}
-
-func (f *carriers) last() *fakeWay {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.ways[len(f.ways)-1]
-}
-
-func (f *carriers) count() int { f.mu.Lock(); defer f.mu.Unlock(); return len(f.starts) }
-
-func (f *carriers) went() []string { f.mu.Lock(); defer f.mu.Unlock(); return slices.Clone(f.dialled) }
-
 // carrying is a guarded world whose traffic proxy is on.
 func carrying(t *testing.T, scopeText ...string) (*world, *proxy.Proxy) {
 	t.Helper()
 	w := guarded(t, scopeText...)
-	w.run.names = map[string]string{"app.acme.test": "203.0.113.5"}
+	w.run.Leads("app.acme.test", "203.0.113.5")
 	p, err := w.openProxy(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -170,12 +84,12 @@ func isTimeout(err error) bool {
 
 func TestTheProxyPassesOnlyWhatIsInScope(t *testing.T) {
 	w, p := carrying(t, "10.0.0.0/24", "!10.0.0.10", "app.acme.test", "https://pages.acme.test/shop", "https://10.9.0.1:8443", "!http://10.0.0.20/admin")
-	w.run.names["pages.acme.test"] = "203.0.113.7"
+	w.run.Leads("pages.acme.test", "203.0.113.7")
 	opens(t, p, "10.0.0.5", 80)
 	opens(t, p, "10.9.0.1", 8443)
 	opens(t, p, "app.acme.test", 443)
 	opens(t, p, "APP.acme.test.", 443)
-	before := len(w.run.went())
+	before := len(w.run.Went())
 	for host, port := range map[string]uint16{
 		"10.0.0.10": 80, "10.0.1.1": 80, "other.test": 80, "new.test": 443, "pages.acme.test": 443, "10.0.0.20": 80,
 		"10.9.0.1": 80, "127.0.0.1": 80, "::1": 80, "192.0.2.77": 22, "169.254.169.254": 80, "::ffff:10.0.0.10": 80, "0x0a.0.0.10": 80, "localhost": 80,
@@ -184,22 +98,18 @@ func TestTheProxyPassesOnlyWhatIsInScope(t *testing.T) {
 			t.Errorf("%s port %d: answered %d", host, port, code)
 		}
 	}
-	if got := w.run.went()[before:]; len(got) > 0 {
+	if got := w.run.Went()[before:]; len(got) > 0 {
 		t.Errorf("left this computer: %v", got)
 	}
 }
 
 func TestANameThatLeadsElsewhereIsRefused(t *testing.T) {
 	w, p := carrying(t)
-	w.run.mu.Lock()
-	w.run.names["app.acme.test"] = "10.0.0.10" // here it is right, there it is excluded
-	w.run.mu.Unlock()
+	w.run.Leads("app.acme.test", "10.0.0.10") // here it is right, there it is excluded
 	if _, code := goTo(t, p, "app.acme.test", 443); code == 0 {
 		t.Error("it reached an excluded machine")
 	}
-	w.run.mu.Lock()
-	w.run.names["app.acme.test"] = "203.0.113.200" // nobody confirmed this one
-	w.run.mu.Unlock()
+	w.run.Leads("app.acme.test", "203.0.113.200") // nobody confirmed this one
 	if _, code := goTo(t, p, "app.acme.test", 443); code == 0 {
 		t.Error("it reached an address that nobody confirmed")
 	}
@@ -210,18 +120,18 @@ func TestTheProxyNeedsTheGateway(t *testing.T) {
 	if _, err := w.openProxy(ctx); err == nil || !strings.Contains(err.Error(), "gateway") {
 		t.Errorf("%v", err)
 	}
-	if st := w.ProxyState(); st.On || st.Up || w.run.count() > 0 {
+	if st := w.ProxyState(); st.On || st.Up || w.run.Count() > 0 {
 		t.Errorf("%+v", st)
 	}
 	w = guarded(t)
 	w.run.noGate = "no nftables"
-	if _, err := w.openProxy(ctx); err == nil || !strings.Contains(err.Error(), "no nftables") || w.run.count() > 0 {
+	if _, err := w.openProxy(ctx); err == nil || !strings.Contains(err.Error(), "no nftables") || w.run.Count() > 0 {
 		t.Errorf("%v", err)
 	}
 	if err := w.AllowUnprotected(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.openProxy(ctx); err == nil || w.run.count() > 0 {
+	if _, err := w.openProxy(ctx); err == nil || w.run.Count() > 0 {
 		t.Errorf("%v", err)
 	}
 }
@@ -233,17 +143,11 @@ func TestTheProxyStartsWithEveryLimit(t *testing.T) {
 	if _, err := w.openProxy(ctx); err != nil {
 		t.Fatal(err)
 	}
-	st := w.run.begun()[0]
+	st := w.run.Starts()[0]
 	if len(st.Argv) > 0 || st.Unprotected || st.RawSockets || len(st.Files) > 0 || st.Rate != proxyRate || st.EndsAt.IsZero() || st.TimeLimit <= 0 || st.TimeLimit > proxyTime ||
 		st.Allow == nil || !blocks(st.Allow.Scope, "10.0.0.10") {
 		t.Errorf("%+v", st)
 	}
-}
-
-func (f *carriers) begun() []runner.Start {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return slices.Clone(f.starts)
 }
 
 func TestASmallerScopeCutsTheProxy(t *testing.T) {
@@ -305,7 +209,7 @@ func TestTheProxyComesBack(t *testing.T) {
 	w, p := carrying(t)
 	user, word := p.Login()
 	c := opens(t, p, "10.0.0.5", 80)
-	w.run.refuse = []error{&runner.Error{Code: "busy"}, &runner.Error{Code: "busy"}}
+	w.run.Refusing(&runner.Error{Code: "busy"}, &runner.Error{Code: "busy"})
 	w.dropTraffic()
 	isOver(t, c)
 	until(t, "a retry", func() bool { return !w.ProxyState().Up })
@@ -323,13 +227,13 @@ func TestTheProxyComesBack(t *testing.T) {
 
 func TestAStopIsNotUndone(t *testing.T) {
 	w, p := carrying(t)
-	w.run.last().finish(runner.End{Reason: runner.Stopped}, nil)
+	w.run.Last().Finish(runner.End{Reason: runner.Stopped}, nil)
 	until(t, "the end", func() bool { st := w.ProxyState(); return !st.Up && strings.Contains(st.Problem, "stopped") })
 	w.mendLater()
 	id := w.propose(t, command("nmap 10.0.0.5"), action.Run).ID
 	w.ends(t, id, casefile.StateDone)
 	time.Sleep(50 * time.Millisecond)
-	if n := w.run.count(); n != 1 {
+	if n := w.run.Count(); n != 1 {
 		t.Errorf("it was started %d times", n)
 	}
 	if _, code := goTo(t, p, "10.0.0.5", 80); code == 0 {
@@ -376,7 +280,7 @@ func TestWhereTheProxyWentIsLoggedOnce(t *testing.T) {
 		_ = opens(t, p, "app.acme.test", 443).Close()
 		_, _ = goTo(t, p, "10.0.0.10", 80)
 	}
-	w.run.last().finish(runner.End{Reason: runner.Exited, Blocked: []gateway.Blocked{{Address: netip.MustParseAddr("10.0.0.66"), Protocol: "udp", First: 53, Last: 53}}}, nil)
+	w.run.Last().Finish(runner.End{Reason: runner.Exited, Blocked: []gateway.Blocked{{Address: netip.MustParseAddr("10.0.0.66"), Protocol: "udp", First: 53, Last: 53}}}, nil)
 	until(t, "the end", func() bool { return !w.ProxyState().Up })
 	w.closeProxy()
 	entries, err := w.c.History(ctx, 100)
@@ -419,7 +323,7 @@ func TestTheProxyOverSSH(t *testing.T) {
 	}
 	c := opens(t, p, "10.0.0.5", 80)
 	l := h.links[0]
-	h.last().finish(runner.End{}, runner.ErrAway)
+	h.Last().Finish(runner.End{}, runner.ErrAway)
 	l.set(false)
 	isOver(t, c)
 	if _, code := goTo(t, p, "10.0.0.5", 80); code == 0 {

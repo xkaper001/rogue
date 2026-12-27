@@ -194,5 +194,8 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 188 | The operator's computer reads SOCKS and the helper reads the streams. The part that runs as root reads neither | Less to attack where it matters most |
 | 189 | The traffic proxy refuses a whole website if one of its pages is excluded | It cannot see which page is asked for |
 | 190 | The traffic proxy never starts without the gateway, also where tools may | The gateway is what makes it safe to let another program send anything |
+| 191 | Rogue sets Burp's proxy in the user's and in the project's settings, and knows every field or refuses | A project can override the user, and a field Rogue does not know could send traffic another way |
+| 192 | A missed request switches Burp off in the workspace, not only for the moment | Someone changed Burp by hand, so a person has to look |
+| 193 | Burp's old settings are never restored without a yes, also not after a crash | Its open tabs would reach targets directly, outside the gateway |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 	"sync"
 
+	"github.com/xkaper001/rogue/internal/burp"
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/mcp"
 	"github.com/xkaper001/rogue/internal/servers"
@@ -19,6 +21,9 @@ type Servers interface {
 	// Learn saves which tools a server has now. New and changed ones are off.
 	Learn(id string, now []mcp.Tool) (servers.Server, error)
 	Dial(ctx context.Context, s servers.Server) (Session, error)
+	// Hold makes this workspace the only one that uses a server with one set of
+	// settings for everything it sends. who is what the others are told.
+	Hold(s servers.Server, who string) (*burp.Hold, error)
 }
 
 // Session is a connection to a server. See package mcp.
@@ -42,6 +47,7 @@ type serverLink struct {
 	state   sync.Mutex
 	problem string
 	up      bool
+	guided
 }
 
 func (l *serverLink) say(up bool, problem string) {
@@ -55,6 +61,8 @@ type ServerState struct {
 	On        bool
 	Connected bool
 	Problem   string // why the last attempt failed
+	ReadOnly  string // why it can only be read here, if it uses the traffic proxy
+	Unread    bool   // it does not show the password of the proxy, so nobody can tell whether it is right
 }
 
 // ServersOn lists the IDs of the servers this workspace uses.
@@ -83,6 +91,10 @@ func (e *Engine) ServersInUse(ctx context.Context) (out []servers.Server, err er
 // UseServer switches a server on or off for this workspace. Only the operator
 // does this. Off ends the connection and what still ran there.
 func (e *Engine) UseServer(ctx context.Context, id string, on bool) error {
+	return e.useServer(ctx, string(operator), id, on)
+}
+
+func (e *Engine) useServer(ctx context.Context, by, id string, on bool) error {
 	ids, err := e.ServersOn(ctx)
 	if err != nil {
 		return err
@@ -98,7 +110,7 @@ func (e *Engine) UseServer(ctx context.Context, id string, on bool) error {
 	if err != nil {
 		return err
 	}
-	if err := e.c.SetSetting(ctx, string(operator), ServersSetting, string(b)); err != nil {
+	if err := e.c.SetSetting(ctx, by, ServersSetting, string(b)); err != nil {
 		return err
 	}
 	if !on {
@@ -144,8 +156,15 @@ func (e *Engine) ServerState(ctx context.Context, id string) (ServerState, error
 	e.linking.Unlock()
 	if l != nil {
 		l.state.Lock()
-		defer l.state.Unlock()
-		st.Connected, st.Problem = l.up, l.problem
+		st.Connected, st.Problem, st.Unread = l.up, l.problem, l.unread
+		l.state.Unlock()
+	}
+	if st.Connected {
+		if s, err := e.server(id); err == nil {
+			if err := e.mayReach(s); err != nil {
+				st.ReadOnly = err.Error()
+			}
+		}
 	}
 	return st, err
 }
@@ -197,6 +216,16 @@ func (e *Engine) linkTo(ctx context.Context, id string) (Session, servers.Server
 		}
 		return none(errors.Join(ctx.Err(), unreachable(s)))
 	}
+	if s.UsesProxy() {
+		if err := e.guide(ctx, l, s, now); err != nil {
+			l.drop()
+			if ctx.Err() != nil {
+				return none(ctx.Err())
+			}
+			l.say(false, err.Error())
+			return none(fmt.Errorf("%s is not connected: %w", s.Name, err))
+		}
+	}
 	l.say(true, "")
 	s, err = e.opts.Servers.Learn(id, now)
 	return l.session, s, now, err
@@ -234,6 +263,9 @@ func (l *serverLink) drop() {
 	if l.session != nil {
 		l.session.Close()
 		l.session = nil
+		l.state.Lock()
+		l.at, l.unread = netip.AddrPort{}, false // the next one is checked again
+		l.state.Unlock()
 	}
 }
 
@@ -247,6 +279,10 @@ func (e *Engine) unlink(id string) {
 		defer l.mu.Unlock()
 		l.drop()
 		l.say(false, "")
+		if l.hold != nil {
+			_ = l.hold.Close()
+			l.hold = nil
+		}
 	}
 }
 
@@ -297,17 +333,12 @@ func (e *Engine) ServerTools(ctx context.Context) ([]ServerTools, error) {
 // ConnectServer connects to a server that is on, so that the screens can show how
 // it is doing.
 func (e *Engine) ConnectServer(ctx context.Context, id string) error {
-	_, _, _, err := e.linkTo(ctx, id)
+	_, s, _, err := e.linkTo(ctx, id)
+	if on, _ := e.Gateway(); err == nil && on && s.UsesProxy() {
+		_, _ = e.openProxy(ctx) // ProxyState says how that went
+	}
 	e.emit(Event{})
 	return err
-}
-
-// mayReach says why a server may not send anything to a target now, or nil.
-func (e *Engine) mayReach(s servers.Server) error {
-	if !s.UsesProxy() {
-		return nil
-	}
-	return errors.New("the traffic proxy that " + s.Name + " needs is not part of Rogue yet, so it can only read")
 }
 
 // placeOf names the computer an action runs on.

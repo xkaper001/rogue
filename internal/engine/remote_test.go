@@ -15,6 +15,7 @@ import (
 	"github.com/xkaper001/rogue/internal/action"
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/evidence"
+	"github.com/xkaper001/rogue/internal/proxy/proxytest"
 	"github.com/xkaper001/rogue/internal/runner"
 	"github.com/xkaper001/rogue/internal/scope"
 )
@@ -40,7 +41,7 @@ type host struct {
 	links   []*link
 	hold    bool // tools go on until finish
 	vpn     madeUpVPN
-	carriers
+	proxytest.Helper
 }
 
 func newHost() *host {
@@ -241,7 +242,7 @@ func (l *link) Close() error {
 	return nil
 }
 func (l *link) Proxy(ctx context.Context, id string, st runner.Start) (runner.Way, error) {
-	return l.h.Proxy(ctx, id, st)
+	return l.h.Helper.Proxy(ctx, id, st)
 }
 func (l *link) Gateway() (bool, string) { return true, "" }
 func (l *link) Allow(_ context.Context, a runner.Allow) error {

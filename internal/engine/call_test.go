@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/xkaper001/rogue/internal/action"
+	"github.com/xkaper001/rogue/internal/burp"
+	"github.com/xkaper001/rogue/internal/burp/burptest"
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/mcp"
 	"github.com/xkaper001/rogue/internal/scope"
@@ -26,6 +28,12 @@ type fakeServers struct {
 	dials  int
 	do     func(ctx context.Context, tool string) (mcp.Result, error)
 	gone   chan struct{}
+	burp   *burptest.Burp // answers instead of do
+	dir    string         // where the hold on Burp is
+}
+
+func (f *fakeServers) Hold(s servers.Server, who string) (*burp.Hold, error) {
+	return burp.Take(f.dir, 9876, who)
 }
 
 func (f *fakeServers) List() ([]servers.Server, error) {
@@ -62,8 +70,11 @@ func (f fakeSession) Tools(context.Context) ([]mcp.Tool, []mcp.Odd, error) {
 func (f fakeSession) Call(ctx context.Context, tool string, input json.RawMessage) (mcp.Result, error) {
 	f.mu.Lock()
 	f.calls = append(f.calls, tool+" "+string(input))
-	do := f.do
+	do, made := f.do, f.burp
 	f.mu.Unlock()
+	if made != nil {
+		return made.Call(ctx, tool, input)
+	}
 	if do != nil {
 		return do(ctx, tool)
 	}
@@ -87,7 +98,7 @@ func (f *fakeServers) change(do func()) {
 // serves gives the world a server with the tools read (passive) and send.
 func serves(t *testing.T, w *world, preset servers.Preset) *fakeServers {
 	t.Helper()
-	f := &fakeServers{server: servers.Server{ID: "s1", Name: "Helper", Preset: preset}}
+	f := &fakeServers{server: servers.Server{ID: "s1", Name: "Helper", Preset: preset}, dir: t.TempDir()}
 	if preset == servers.Burp {
 		f.server.Name = "Burp Suite"
 	}
@@ -241,25 +252,6 @@ func TestAServerIsOffUntilTheWorkspaceUsesIt(t *testing.T) {
 	}
 	if err := w.UseServer(ctx, "s2", true); err == nil {
 		t.Error("a server that does not exist was switched on")
-	}
-}
-
-// Without a finished proxy, nothing may send through Burp.
-func TestBurpOnlyReads(t *testing.T) {
-	w := guarded(t)
-	f := serves(t, w, servers.Burp)
-	f.change(func() { _ = f.server.Allow("send_http1_request", true) })
-	w.ends(t, w.propose(t, toServer(action.Assist, "get_proxy_http_history", nil), action.Run).ID, casefile.StateDone)
-	send := func(page string) map[string]any {
-		return map[string]any{"content": "GET " + page + " HTTP/1.1\r\nHost: app.acme.test\r\n\r\n", "targetHostname": "app.acme.test", "targetPort": 80, "usesHttps": false}
-	}
-	w.propose(t, toServer(action.Assist, "send_http1_request", send("/")), action.Refuse)
-	w.propose(t, toServer(action.Assist, "send_http1_request", send(`/ HTTP/1.1\r\nHost: 10.0.0.10\r\nX: `)), action.Refuse)
-	if _, err := w.Propose(ctx, toServer(action.Assist, "set_user_options", map[string]any{"json": "{}"})); err == nil {
-		t.Error("the agent changed Burp's settings")
-	}
-	if got := f.got(); len(got) != 1 {
-		t.Errorf("got %v", got)
 	}
 }
 

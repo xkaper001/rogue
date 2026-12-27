@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -103,6 +104,18 @@ func (s Server) At() (mcp.Server, error) {
 	var err error
 	at.Token, err = token(s.TokenID)
 	return at, err
+}
+
+// Port is where a server on this computer listens, or 0.
+func (s Server) Port() int {
+	u, err := url.Parse(s.Address)
+	if err != nil || s.Address == "" {
+		return 0
+	}
+	if p, err := strconv.Atoi(u.Port()); err == nil {
+		return p
+	}
+	return map[string]int{"http": 80, "https": 443}[u.Scheme]
 }
 
 // Where is the address or command, as people read it.

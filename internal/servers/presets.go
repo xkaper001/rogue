@@ -44,6 +44,7 @@ type known struct {
 	label       action.Risk
 	on          bool // allowed when the server is added
 	reaches     bool // it sends something to a target, or is made to
+	sends       bool // the request has left when the call is over
 	never       bool // the agent never gets it, whatever the operator says
 	shape       Shape
 }
@@ -66,8 +67,8 @@ var specs = map[Preset]Spec{
 			{name: "get_organizer_items", title: "Read the organizer", label: passive, on: true},
 			{name: "get_organizer_items_regex", title: "Search the organizer", label: passive, on: true},
 			{name: "get_scanner_issues", title: "Read scanner issues", label: passive, on: true},
-			{name: "send_http1_request", title: "Send a request", label: active, on: true, reaches: true, shape: HTTP1},
-			{name: "send_http2_request", title: "Send a request, HTTP/2", label: active, on: true, reaches: true, shape: HTTP2},
+			{name: "send_http1_request", title: "Send a request", label: active, on: true, reaches: true, sends: true, shape: HTTP1},
+			{name: "send_http2_request", title: "Send a request, HTTP/2", label: active, on: true, reaches: true, sends: true, shape: HTTP2},
 			{name: "create_repeater_tab", title: "Open a Repeater tab", label: active, on: true, reaches: true, shape: HTTP1},
 			{name: "create_repeater_tab_http2", title: "Open a Repeater tab, HTTP/2", label: active, on: true, reaches: true, shape: HTTP2},
 			{name: "send_to_intruder", title: "Repeat with changes", label: intrusive, reaches: true, shape: HTTP1},
@@ -143,6 +144,10 @@ func (s Server) place(tool string) int {
 // Never reports whether the agent never gets a tool, whatever the operator says.
 // They are the ones that change or show how the server itself works.
 func (s Server) Never(tool string) bool { return s.known(tool).never }
+
+// Sends reports whether the request of a call has left the server when the call is
+// over. A tab that opens sends nothing yet.
+func (s Server) Sends(tool string) bool { return s.known(tool).sends }
 
 // Shape says how to read the target of a call.
 func (s Server) Shape(tool string) Shape { return s.known(tool).shape }

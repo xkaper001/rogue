@@ -219,6 +219,9 @@ func (e *Engine) checkCall(_ context.Context, sc scope.Context, out *checked, r 
 		raise(scope.Refused, c.odd.Error())
 	case c.target != nil:
 		d := sc.Check(*c.target)
+		if r.Covered {
+			d = wholeSite(sc, *c.target, d)
+		}
 		out.Targets = []cmdscan.Reached{{Target: *c.target, Decision: d}}
 		out.Warnings, out.NotTested = append(out.Warnings, d.Warnings...), d.NotTested
 		raise(d.Verdict, d.Reason)
@@ -272,9 +275,14 @@ func (e *Engine) runCall(ctx context.Context, j *job, c checked, h *redact.Hider
 	e.emit(Event{Action: j.id, State: casefile.StateRunning})
 	limited, cancel := context.WithTimeoutCause(ctx, c.TimeLimit, errTimeIsUp)
 	defer cancel()
-	result, err := c.call.session.Call(limited, c.call.tool.Name, c.call.input)
+	result, missed, err := e.send(limited, c.call, c.request.Risk())
 	if saveErr := e.saveResult(j.id, result, err, h); saveErr != nil {
 		end(casefile.StateFailed, "the result could not be saved as evidence: "+saveErr.Error())
+		return
+	}
+	if missed {
+		end(casefile.StateFailed, Missed)
+		e.loseBurp(c.call.server)
 		return
 	}
 	e.endCall(limited, end, result, err)
@@ -284,7 +292,10 @@ var errTimeIsUp = errors.New("the time limit was reached")
 
 func (e *Engine) endCall(ctx context.Context, end func(casefile.State, string), result mcp.Result, err error) {
 	var said mcp.Refusal
+	var kept notSent
 	switch cause := context.Cause(ctx); {
+	case errors.As(err, &kept):
+		end(casefile.StateFailed, "nothing was sent: "+kept.Error())
 	case err == nil && result.Failed:
 		end(casefile.StateFailed, "the server says that it did not work")
 	case err == nil:

@@ -16,6 +16,7 @@ import (
 	"github.com/xkaper001/rogue/internal/app"
 	"github.com/xkaper001/rogue/internal/engine"
 	"github.com/xkaper001/rogue/internal/lab/labtest"
+	"github.com/xkaper001/rogue/internal/proxy/proxytest"
 	"github.com/xkaper001/rogue/internal/runner"
 	"github.com/xkaper001/rogue/internal/runner/gateway"
 	"github.com/xkaper001/rogue/internal/scope"
@@ -35,10 +36,11 @@ type World struct {
 	hold    chan struct{}
 	guarded bool
 	blocked []gateway.Blocked
-	SSH     []string        // the names in the SSH settings
-	Failing error           // what starting the runner answers
-	Docker  *labtest.Docker // the same on every host
-	Server  *Server         // the only MCP server, at every address
+	SSH     []string          // the names in the SSH settings
+	Failing error             // what starting the runner answers
+	Docker  *labtest.Docker   // the same on every host
+	Proxy   *proxytest.Helper // where the traffic proxy leads, on every host
+	Server  *Server           // the only MCP server, at every address
 }
 
 type output struct{ part, text string }
@@ -50,7 +52,7 @@ func New(t *testing.T) *World {
 	t.Setenv("ROGUE_HOME", t.TempDir())
 	t.Setenv("ROGUE_WORKSPACES", t.TempDir())
 	t.Setenv("TZ", "UTC")
-	w := &World{names: map[string]string{}, Docker: labtest.New()}
+	w := &World{names: map[string]string{}, Docker: labtest.New(), Proxy: &proxytest.Helper{}}
 	// The list of skills is on a real website, so tests get an empty one.
 	w.App = &app.App{SkillStore: &skills.Store{Dir: t.TempDir()}, SSHNames: func() []string { return w.SSH }, SSHUser: func(context.Context, string) string { return "kali" }, Options: engine.Options{
 		OS: "linux", NoGateway: true, Resolver: w, ToolsHost: func() []netip.Addr { return nil },
@@ -186,9 +188,12 @@ func (fake) Inventory(context.Context) ([]runner.Tool, error) {
 	}
 	return out, nil
 }
-func (f fake) Gone() <-chan struct{}                   { return f.gone }
-func (fake) Close() error                              { return nil }
-func (f fake) Gateway() (bool, string)                 { return f.w.guarded, "there is none in this test" }
+func (f fake) Gone() <-chan struct{}   { return f.gone }
+func (fake) Close() error              { return nil }
+func (f fake) Gateway() (bool, string) { return f.w.guarded, "there is none in this test" }
+func (f fake) Proxy(ctx context.Context, id string, st runner.Start) (runner.Way, error) {
+	return f.w.Proxy.Proxy(ctx, id, st)
+}
 func (fake) Allow(context.Context, runner.Allow) error { return nil }
 
 // answer notes that a tool ran, and says what it prints and whether it goes on.

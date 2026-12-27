@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/xkaper001/rogue/internal/burp/burptest"
 	"github.com/xkaper001/rogue/internal/engine"
 	"github.com/xkaper001/rogue/internal/mcp"
 )
@@ -16,7 +17,8 @@ type Server struct {
 	tools  []mcp.Tool
 	calls  []string
 	tokens []string
-	Err    error // what connecting answers
+	Err    error          // what connecting answers
+	Burp   *burptest.Burp // if set, it has this one's tools and answers
 	Answer func(tool string, input json.RawMessage) (mcp.Result, error)
 }
 
@@ -75,14 +77,24 @@ type serverSession struct {
 func (l *serverSession) Tools(context.Context) ([]mcp.Tool, []mcp.Odd, error) {
 	l.s.mu.Lock()
 	defer l.s.mu.Unlock()
+	if l.s.Burp != nil {
+		var out []mcp.Tool
+		for _, n := range burptest.Tools {
+			out = append(out, mcp.Tool{Name: n, Hash: "first " + n})
+		}
+		return out, nil, l.s.Err
+	}
 	return slices.Clone(l.s.tools), nil, l.s.Err
 }
 
-func (l *serverSession) Call(_ context.Context, tool string, input json.RawMessage) (mcp.Result, error) {
+func (l *serverSession) Call(ctx context.Context, tool string, input json.RawMessage) (mcp.Result, error) {
 	l.s.mu.Lock()
 	l.s.calls = append(l.s.calls, tool+" "+string(input))
-	answer := l.s.Answer
+	answer, made := l.s.Answer, l.s.Burp
 	l.s.mu.Unlock()
+	if made != nil {
+		return made.Call(ctx, tool, input)
+	}
 	if answer == nil {
 		return mcp.Result{Text: "the answer of " + tool}, nil
 	}
