@@ -98,6 +98,7 @@ rogue run <workspace> <action> <target>     # same engine and approvals
 rogue run <workspace> command "<command>"   # your own command
 rogue graph | changes | export <workspace>
 rogue vpn <workspace> add | connect | status | disconnect
+rogue mcp list                              # the MCP servers you added
 rogue inventory | runner | version
 ```
 
@@ -108,5 +109,6 @@ Add `--json` where output is useful to scripts. If approval is needed and there 
 - `rogue run` connects the workspace's VPN first. `rogue vpn <workspace> connect` shows what the VPN reaches, and stays connected until you press Ctrl-C.
 - `rogue graph` prints each connection and the evidence for it. `rogue changes` compares the last scan of each host with the one before.
 - `rogue export` writes everything as a zip, or what `--as` names, and prints where the file is. `--aliases` replaces names. `--with-passwords` hides nothing, and needs a yes in a terminal.
+- `rogue mcp list` contacts no server. Servers are added, and their tools allowed, only in the screens.
 - Built-in actions print what was found. Your own commands print their output, without control characters.
 - Every command that opens a workspace says **not enforced** while there is no gateway.
