@@ -112,6 +112,7 @@ const (
 // Check is everything the operator sees before an action runs.
 type Check struct {
 	Command   string
+	Call      *Call  // if this uses a server instead of a command
 	Answer    string // one of the values above
 	Reason    string
 	Confirm   string // a question that needs its own yes
@@ -134,7 +135,7 @@ type Check struct {
 
 func checkOf(ask engine.Ask, p engine.Proposal) Check {
 	c := Check{
-		Command: p.Command, Answer: string(p.Answer), Reason: p.Reason, Confirm: p.Confirm, Reasons: slices.Compact(slices.Clone(p.Reasons)),
+		Command: p.Command, Call: p.Call, Answer: string(p.Answer), Reason: p.Reason, Confirm: p.Confirm, Reasons: slices.Compact(slices.Clone(p.Reasons)),
 		Warnings: slices.Compact(slices.Clone(p.Warnings)), Names: p.Names, Estimate: p.Estimate, Limit: p.TimeLimit,
 		Passwords: len(p.Passwords), ask: ask, passwords: p.Passwords,
 	}

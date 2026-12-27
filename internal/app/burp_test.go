@@ -3,6 +3,7 @@ package app_test
 import (
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/xkaper001/rogue/internal/app"
@@ -46,6 +47,15 @@ func TestBurpGetsItsOldSettingsBackOnlyWithAYes(t *testing.T) {
 	if err != nil || len(left) != 1 || left[0].ID != d.ID {
 		t.Fatalf("%v, %v", left, err)
 	}
+	var wg sync.WaitGroup
+	for range 20 { // several screens may look at once
+		wg.Go(func() {
+			if left, err := w.App.LeftBehind(); err != nil || len(left) != 1 {
+				t.Errorf("another look hid it: %v, %v", left, err)
+			}
+		})
+	}
+	wg.Wait()
 	if got := b.Send(ctx, "10.0.0.5", 80, "hello"); got != "<no response>" || len(b.Direct()) > 0 {
 		t.Errorf("without a yes it reached something: %q %v", got, b.Direct())
 	}

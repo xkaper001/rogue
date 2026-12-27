@@ -430,6 +430,8 @@ func (l serverList) Hold(s Server, who string) (*burp.Hold, error) {
 	if err != nil {
 		return nil, err
 	}
+	l.a.holds.Lock()
+	defer l.a.holds.Unlock()
 	return burp.Take(dir, s.Port(), who)
 }
 
@@ -453,7 +455,10 @@ func (l serverList) Learn(id string, now []mcp.Tool) (out Server, err error) {
 
 // UseServer switches a server on or off for this workspace.
 func (w *Workspace) UseServer(ctx context.Context, id string, on bool) error {
-	return w.e.UseServer(ctx, id, on)
+	if err := w.e.UseServer(ctx, id, on); err != nil {
+		return err
+	}
+	return w.rememberServers()
 }
 
 // ServerState reports how a server is doing here. It contacts nobody.

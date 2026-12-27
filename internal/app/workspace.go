@@ -157,6 +157,7 @@ func (w *Workspace) Close() error {
 	if err == nil {
 		err = w.a.remember(w.folder, func(r *recent) { r.Used, r.Review = time.Now(), review })
 	}
+	err = errors.Join(err, w.rememberServers())
 	if w.agent != nil {
 		err = errors.Join(err, w.agent.Close()) // before the engine, which it uses
 	}

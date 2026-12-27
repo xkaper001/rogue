@@ -225,3 +225,35 @@ func TestStartingASuggestedCall(t *testing.T) {
 		t.Error("a call that nobody suggested can be started")
 	}
 }
+
+func TestWhatTheScreensShowOfAServer(t *testing.T) {
+	w := apptest.New(t)
+	ws := w.Workspace(t, app.Draft{Name: "acme", Targets: rules("10.0.0.0/24")})
+	s := helper(t, w)
+	count := func(open *app.Workspace, want int) {
+		t.Helper()
+		if n, err := w.App.ServerUsers(ctx, open); err != nil || n[s.ID] != want {
+			t.Errorf("on in %d workspaces, %v", n[s.ID], err)
+		}
+	}
+	count(ws, 0)
+	if err := errors.Join(ws.UseServer(ctx, s.ID, true), ws.ConnectServer(ctx, s.ID)); err != nil {
+		t.Fatal(err)
+	}
+	count(ws, 1)
+	count(nil, 1)
+	snap, err := ws.Load(ctx)
+	if err != nil || len(snap.Servers) != 1 || !snap.Servers[0].Connected || snap.Servers[0].Covered || snap.Servers[0].Name != "Helper" {
+		t.Errorf("%+v, %v", snap.Servers, err)
+	}
+	if text, err := w.App.ReadTool(ctx, s, "read"); err != nil || !strings.Contains(text, "Made-up tool read") || !strings.Contains(text, `"type": "object"`) {
+		t.Errorf("%q, %v", text, err)
+	}
+	if _, err := w.App.ReadTool(ctx, s, "gone"); err == nil {
+		t.Error("read a tool that is not there")
+	}
+	if err := ws.Close(); err != nil {
+		t.Fatal(err)
+	}
+	count(nil, 1)
+}

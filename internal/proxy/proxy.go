@@ -42,6 +42,7 @@ type Report struct {
 
 // Options are what the proxy needs from the workspace.
 type Options struct {
+	Listen func() (net.Listener, error) // tests use their own
 	// Check says why a connection may not be made, or nil. It is asked before the
 	// connection, and again once it is known which address a name led to.
 	Check func(ctx context.Context, to To) error
@@ -78,7 +79,11 @@ type passing struct {
 // Listen starts the proxy at a random port of this computer, with a random
 // login. Nothing passes until Use.
 func Listen(o Options) (*Proxy, error) {
-	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	listen := o.Listen
+	if listen == nil {
+		listen = func() (net.Listener, error) { return net.Listen("tcp4", "127.0.0.1:0") }
+	}
+	ln, err := listen()
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +95,10 @@ func Listen(o Options) (*Proxy, error) {
 }
 
 // Address is where the proxy listens.
-func (p *Proxy) Address() netip.AddrPort { return p.ln.Addr().(*net.TCPAddr).AddrPort() }
+func (p *Proxy) Address() netip.AddrPort {
+	a := p.ln.Addr().(*net.TCPAddr).AddrPort()
+	return netip.AddrPortFrom(a.Addr().Unmap(), a.Port())
+}
 
 // Login is what a program must say to use it.
 func (p *Proxy) Login() (user, password string) { return p.user, p.word }

@@ -20,11 +20,13 @@ func (a *App) LeftBehind() (out []Server, err error) {
 	if err != nil {
 		return nil, err
 	}
+	a.holds.Lock()
+	defer a.holds.Unlock()
 	for _, s := range list {
 		if !s.UsesProxy() {
 			continue
 		}
-		if h, err := a.holdOld(s); err == nil {
+		if h, err := takeOld(s); err == nil {
 			out = append(out, s)
 			_ = h.Close()
 		} else if used := (*burp.UsedError)(nil); !errors.As(err, &used) && !errors.Is(err, errNothingOld) {
@@ -38,6 +40,12 @@ var errNothingOld = errors.New("no old settings of this server are kept")
 
 // holdOld takes a server whose old settings are kept.
 func (a *App) holdOld(s Server) (*burp.Hold, error) {
+	a.holds.Lock()
+	defer a.holds.Unlock()
+	return takeOld(s)
+}
+
+func takeOld(s Server) (*burp.Hold, error) {
 	dir, err := home()
 	if err != nil {
 		return nil, err

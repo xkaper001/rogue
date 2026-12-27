@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -64,6 +65,8 @@ type Options struct {
 	Away func() Away
 	// Servers are the MCP servers the operator added. Nil means none.
 	Servers Servers
+	// ProxyListen is where the traffic proxy listens. Tests use their own.
+	ProxyListen func() (net.Listener, error)
 }
 
 // Event tells the screens and the command line what happened.

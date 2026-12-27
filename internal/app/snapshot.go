@@ -48,6 +48,10 @@ type Snapshot struct {
 	Known      map[string]bool // every host and name that was seen
 	NoGateway  bool            // nobody needs to be asked about running without the gateway
 	VPN        *VPN            // nil without one
+
+	Servers      []ServerUse // the MCP servers that are on
+	Proxy        ProxyState
+	ProxyBlocked []string // what the traffic proxy or the gateway refused, newest first
 }
 
 // Target is something in the list on the left.
@@ -105,6 +109,7 @@ type Job struct {
 	Goal             int64 // that it was for, or 0
 	Title, About     string
 	Command, By      string
+	Call             bool   // it used a server, not a command
 	Host             string // where it ran
 	State, Reason    string
 	Running, Waiting bool
@@ -128,6 +133,7 @@ func (w *Workspace) Load(ctx context.Context) (*Snapshot, error) {
 	keep(err)
 	s.VPN, err = w.vpn()
 	keep(err)
+	keep(w.serversNow(ctx, s))
 	sc, err := w.scopeNow(ctx)
 	keep(err)
 	ports, err := c.Ports(ctx)
@@ -352,13 +358,16 @@ func who(actor string) string {
 
 func jobView(a casefile.Action) Job {
 	j := Job{
-		ID: a.ID, Goal: a.Job, Title: action.Kind(a.Kind).Title(), Command: a.Command, By: who(a.Actor), State: strings.ReplaceAll(string(a.State), "_", " "),
+		ID: a.ID, Goal: a.Job, Title: action.Kind(a.Kind).Title(), Command: a.Command, Call: a.Kind == string(action.Call), By: who(a.Actor), State: strings.ReplaceAll(string(a.State), "_", " "),
 		Reason: a.Reason, Started: a.StartedAt, Ended: a.EndedAt, Limit: a.TimeLimit, Host: a.ToolsHost,
 		Running: a.State == casefile.StateRunning,
 		Waiting: a.State == casefile.StateQueued || a.State == casefile.StateWaiting || a.State == casefile.StateHeld,
 	}
 	if a.Kind == OwnCommand || j.Title == "" {
 		j.Title = "Command"
+	}
+	if j.Call {
+		j.Title = callName(a.Command)
 	}
 	for _, t := range a.Targets {
 		j.Reaches = append(j.Reaches, short(t.Target)+" "+t.Verdict)
@@ -379,6 +388,8 @@ func evidenceView(e casefile.EvidenceLine, about string) Evidence {
 		out.Title, out.About, out.By = "Imported scan", "from a file", "you"
 	case e.ActionKind == OwnCommand:
 		out.Title = "Command"
+	case e.ActionKind == string(action.Call):
+		out.Title = callName(e.Command)
 	case e.ActionKind != "":
 		out.Title = action.Kind(e.ActionKind).Title()
 	default:

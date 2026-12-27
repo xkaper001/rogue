@@ -47,6 +47,7 @@ type App struct {
 	Dial func(context.Context, mcp.Server) (engine.Session, error)
 
 	files sync.Mutex // held while a file in the home folder changes
+	holds sync.Mutex // held while Rogue looks who holds a Burp, so that two looks do not see each other
 }
 
 const (
@@ -152,7 +153,8 @@ type recent struct {
 	Used     time.Time `json:"used"`
 	Review   int       `json:"to_review,omitempty"`
 	Archived bool      `json:"archived,omitempty"`
-	VPN      string    `json:"vpn,omitempty"` // tells whether two workspaces use the same profile
+	VPN      string    `json:"vpn,omitempty"`     // tells whether two workspaces use the same profile
+	Servers  []string  `json:"servers,omitempty"` // the MCP servers that are on
 }
 
 // Listed is a line on Home: a workspace, or one that is not finished yet.

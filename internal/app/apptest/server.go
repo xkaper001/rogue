@@ -3,6 +3,7 @@ package apptest
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"slices"
 	"sync"
 
@@ -20,6 +21,14 @@ type Server struct {
 	Err    error          // what connecting answers
 	Burp   *burptest.Burp // if set, it has this one's tools and answers
 	Answer func(tool string, input json.RawMessage) (mcp.Result, error)
+}
+
+// IsBurp gives the server the tools and answers of a made-up Burp.
+func (s *Server) IsBurp() *burptest.Burp {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Burp = burptest.New()
+	return s.Burp
 }
 
 // Has gives the server these tools, each with a made-up description.
@@ -103,3 +112,15 @@ func (l *serverSession) Call(ctx context.Context, tool string, input json.RawMes
 
 func (l *serverSession) Gone() <-chan struct{} { return l.gone }
 func (l *serverSession) Close()                { l.once.Do(func() { close(l.gone) }) }
+
+// Quiet listens at a made-up port of this computer, where nobody ever connects.
+func Quiet() (net.Listener, error) { return &quiet{closed: make(chan struct{})}, nil }
+
+type quiet struct {
+	once   sync.Once
+	closed chan struct{}
+}
+
+func (q *quiet) Accept() (net.Conn, error) { <-q.closed; return nil, net.ErrClosed }
+func (q *quiet) Close() error              { q.once.Do(func() { close(q.closed) }); return nil }
+func (q *quiet) Addr() net.Addr            { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1).To4(), Port: 40123} }

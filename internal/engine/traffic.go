@@ -79,7 +79,7 @@ func (e *Engine) listen() (*proxy.Proxy, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.proxy == nil {
-		p, err := proxy.Listen(proxy.Options{Check: e.mayPass, Report: e.passed})
+		p, err := proxy.Listen(proxy.Options{Listen: e.opts.ProxyListen, Check: e.mayPass, Report: e.passed})
 		if err != nil {
 			return nil, fmt.Errorf("starting the traffic proxy: %w", err)
 		}
