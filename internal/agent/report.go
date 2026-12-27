@@ -82,17 +82,17 @@ func (a *Agent) DraftReport(ctx context.Context) (version int64, err error) {
 	if r.box.f, err = r.filter(ctx, ai); err != nil { // it knows the aliases that were just made
 		return 0, err
 	}
-	for _, c := range got.Calls {
-		x, err := r.box.call(ctx, tools, c)
-		if err != nil {
-			return 0, err
-		}
-		if x.Failed {
-			return 0, errors.New("the AI wrote a draft that Rogue cannot use: " + x.Text)
-		}
-		return r.box.draft, nil // one is enough
+	if len(got.Calls) == 0 {
+		return 0, errors.New("the AI wrote no draft")
 	}
-	return 0, errors.New("the AI wrote no draft")
+	x, err := r.box.call(ctx, tools, got.Calls[0]) // one is enough
+	if err != nil {
+		return 0, err
+	}
+	if x.Failed {
+		return 0, errors.New("the AI wrote a draft that Rogue cannot use: " + x.Text)
+	}
+	return r.box.draft, nil
 }
 
 // reportFacts is what the draft may rest on. Everything went through the filter,
