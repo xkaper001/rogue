@@ -60,6 +60,9 @@ const AliasNote = "Aliases are not a guarantee: a name that is written in an unu
 // Notices are the licences that must come with what writes the PDFs.
 func Notices() string { return export.Notices() }
 
+// VisibleJSON makes hidden characters in JSON visible. It stays the same JSON.
+func VisibleJSON(b []byte) []byte { return export.VisibleJSON(b) }
+
 // ExportOptions say what to export and what to hide. The zero value hides
 // passwords and keys, and keeps names.
 type ExportOptions struct {

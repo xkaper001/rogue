@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -100,6 +101,21 @@ func TestGraphAndChangesCommands(t *testing.T) {
 		if p.Port == "80/tcp" && p.Change != casefile.Missing {
 			t.Errorf("%+v", p)
 		}
+	}
+	file := filepath.Join(t.TempDir(), "x.xml")
+	if err := os.WriteFile(file, []byte(strings.NewReplacer(`time="1"`, `time="95000"`, "Apache", "Apa\u202e\u2066che").Replace(scan)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.must(nil, "import", "acme", file)
+	for _, name := range []string{"graph", "changes"} {
+		if out, _ = s.must(nil, name, "acme"); strings.ContainsAny(out, "\u202e\u2066\x1b") {
+			t.Errorf("%s: %q", name, out)
+		}
+	}
+	has(t, out, "80/tcp Apa") // reading the scan took the rest out
+	var b bytes.Buffer
+	if err := (&app{out: &b}).print(map[string]string{"x": "a\u202e\u009b2J<"}); err != nil || b.String() != "{\n  \"x\": \"a\\u202e\\u009b2J<\"\n}\n" {
+		t.Errorf("%q %v", b.String(), err)
 	}
 	out, _ = s.must(nil, "version", "--licences")
 	has(t, out, "SIL OPEN FONT LICENSE", "Kurt Jung")

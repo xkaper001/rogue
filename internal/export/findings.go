@@ -75,9 +75,11 @@ func (f Findings) JSON() ([]byte, error) { return plainJSON(f) }
 
 func plainJSON(v any) ([]byte, error) {
 	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return nil, err
-	}
+	return append(VisibleJSON(b), '\n'), err
+}
+
+// VisibleJSON writes hidden characters in JSON as \u001b. It stays the same JSON.
+func VisibleJSON(b []byte) []byte {
 	var out bytes.Buffer
 	for _, r := range string(b) {
 		switch {
@@ -90,6 +92,5 @@ func plainJSON(v any) ([]byte, error) {
 			fmt.Fprintf(&out, `\u%04x`, r)
 		}
 	}
-	out.WriteByte('\n')
-	return out.Bytes(), nil
+	return out.Bytes()
 }

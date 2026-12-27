@@ -32,7 +32,7 @@ const known = "Zebra/crossing 77"
 var planted = func() map[string]string {
 	b32, h32 := strings.Repeat("0a1B", 8), strings.Repeat("0a1b", 8)
 	pass := "pass" + "word"
-	return map[string]string{
+	out := map[string]string{
 		"at " + known + " it opened": known, "form=Zebra%2Fcrossing+77&go": "crossing+77", "Zebra%2Fcrossing%2077": "crossing%2077",
 		pass + ": hunter-a": "hunter-a", "DB_" + strings.ToUpper(pass) + "=hunter-b": "hunter-b", `{"` + pass + `":"hunter-c"}`: "hunter-c",
 		"<" + pass + ">hunter-d</" + pass + ">": "hunter-d", `<input name="csrf_token" value="hunter-e">`: "hunter-e",
@@ -43,7 +43,21 @@ var planted = func() map[string]string {
 		"AGE-SECRET-KEY-1" + "HUNTERM": "HUNTERM", "id AKIA" + "HUNTERNHUNTERNHH": "HUNTERNHUNTERNHH", "ghp_" + b32: b32, "sk-" + b32: b32,
 		"eyJ" + "hbGciOi.eyJzdWIi.hunterq": "hunterq", "root:$6$salt$hunterr/.:19000": "hunterr", "admin:500:" + h32 + ":::": h32,
 		"mail hunter.s@acme.test": "hunter.s", "\x1b[1m" + pass + "\x1b[0m=hunter-t": "hunter-t", "Zebra\x1b[31m/crossing 77": "crossing 77",
+		"PuTTY-User-Key-File-3: ssh-rsa\nhunterputty\nPrivate-MAC: " + h32: "hunterputty", `{\"` + pass + `\":\"hunter-u\"}`: "hunter-u",
+		`"X-Api-Key": "hunter-v"`: "hunter-v", `curl -H 'Cookie: a=hunter-w'`: "hunter-w", `value="hunter-x" name="` + pass + `"`: "hunter-x",
+		"pin='hunter-y'": "hunter-y", "$db_pass => 'hunter-z';": "hunter-z", "smbclient -U bob%" + "hunter-0 //10.0.0.5/c": "hunter-0",
+		"bob::CORP:1122334455667788:" + h32 + ":0101": "1122334455667788", "{SSHA}" + "hunter1hunter1": "hunter1hunter1", "hunter.2%40acme.test": "hunter.2",
+		"hooks.slack.com/services/" + "T0/B0/hunter3": "hunter3", "discord.com/api/webhooks/" + "1/hunter4": "hunter4",
 	}
+	for _, start := range []string{"AIza", "ya29.", "GOCSPX-", "github_pat_", "glpat-", "xoxb-", "xapp-", "sk_live_", "whsec_", "npm_", "pypi-", "hf_", "hvs.", "12345678:AA"} {
+		secret := "Hu" + strings.Repeat("nT5", 11) // 35 letters
+		out["key "+start+secret+" end"] = start + secret
+	}
+	out["key SG."+b32+"."+b32+" end"] = "SG." + b32
+	for _, start := range []string{"dop_v1_", "shpat_"} {
+		out["key "+start+h32+" end"] = start + h32
+	}
+	return out
 }()
 
 // secretive is a workspace with a secret of every form in every place that a
