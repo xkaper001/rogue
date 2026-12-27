@@ -206,7 +206,7 @@ func (s *skillList) draw(m *Model, w, h int) []string {
 
 func (s *skillList) drawOne(m *Model, w, _ int) []string {
 	l := m.look
-	limits := append([]string{"", l.bold.Render("What skills can’t do")}, wrap("A skill is only advice. It can’t run anything, change your scope or skip an approval. Skills install by themselves when a matching tool is found.", w, l.dim)...)
+	limits := append([]string{"", l.bold.Render("What skills can’t do")}, wrap("A skill is only advice. It can’t run anything, change your scope or skip an approval. Skills install by themselves when a matching tool is found, or when you add an MCP server they are about.", w, l.dim)...)
 	if len(s.list) == 0 {
 		return limits
 	}

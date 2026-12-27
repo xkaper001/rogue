@@ -5,8 +5,8 @@
                                                                                │
  Short guides the agent reads when it needs them.                              │  What skills can’t do
                                                                                │  A skill is only advice. It can’t run anything, change your scope or skip an
- No skills yet                                                                 │  approval. Skills install by themselves when a matching tool is found.
- The agent works without them. Press u to look for some.                       │
+ No skills yet                                                                 │  approval. Skills install by themselves when a matching tool is found, or
+ The agent works without them. Press u to look for some.                       │  when you add an MCP server they are about.
                                                                                │
                                                                                │
                                                                                │

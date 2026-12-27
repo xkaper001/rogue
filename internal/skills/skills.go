@@ -61,16 +61,17 @@ const (
 
 // Plugin is a set of guides about one tool or one kind of work.
 type Plugin struct {
-	ID          string  `json:"name"`
-	Version     string  `json:"version"`
-	Title       string  `json:"displayName"`
-	Description string  `json:"description"`
-	Risk        string  `json:"risk"`
-	Tools       []Tool  `json:"tools"`       // it installs when one of them is found
-	ForEveryone bool    `json:"autoInstall"` // it installs always, if it is passive
-	BaseURL     string  `json:"baseUrl"`     // the paths of the files follow it
-	Skills      []Skill `json:"skills"`
-	Files       []File  `json:"files"`
+	ID          string   `json:"name"`
+	Version     string   `json:"version"`
+	Title       string   `json:"displayName"`
+	Description string   `json:"description"`
+	Risk        string   `json:"risk"`
+	Tools       []Tool   `json:"tools"`       // it installs when one of them is found
+	Servers     []string `json:"mcp"`         // or when the operator adds one of these MCP servers, such as burp
+	ForEveryone bool     `json:"autoInstall"` // it installs always, if it is passive
+	BaseURL     string   `json:"baseUrl"`     // the paths of the files follow it
+	Skills      []Skill  `json:"skills"`
+	Files       []File   `json:"files"`
 }
 
 // Tool is a program that a plugin is about.
@@ -255,9 +256,10 @@ func (p Plugin) check() error {
 func guide(name string) string { return "skills/" + name + "/SKILL.md" }
 
 // fits reports whether the plugin installs by itself.
-func (p Plugin) fits(tools []string) bool {
+func (p Plugin) fits(tools, servers []string) bool {
 	return p.ForEveryone && p.Risk == Passive ||
-		slices.ContainsFunc(p.Tools, func(t Tool) bool { return slices.Contains(tools, t.ID) || slices.Contains(tools, t.Bin) })
+		slices.ContainsFunc(p.Tools, func(t Tool) bool { return slices.Contains(tools, t.ID) || slices.Contains(tools, t.Bin) }) ||
+		slices.ContainsFunc(p.Servers, func(s string) bool { return slices.Contains(servers, s) })
 }
 
 func (s *Store) fetch(ctx context.Context, from string, most int64) ([]byte, error) {
@@ -286,8 +288,8 @@ func (s *Store) fetch(ctx context.Context, from string, most int64) ([]byte, err
 }
 
 // Update gets the newest index, then newer versions of what is installed, and
-// what fits the tools that were found. What is switched off stays off.
-func (s *Store) Update(ctx context.Context, tools []string) error {
+// what fits the tools that were found and the MCP servers that were added. What is switched off stays off.
+func (s *Store) Update(ctx context.Context, tools []string, servers ...string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.Keys) == 0 {
@@ -320,11 +322,11 @@ func (s *Store) Update(ctx context.Context, tools []string) error {
 	if err := errors.Join(s.write(st), s.save("index.json.sig", sig), s.save("index.json", b)); err != nil {
 		return err
 	}
-	return s.fit(ctx, x, st, tools)
+	return s.fit(ctx, x, st, tools, servers)
 }
 
-// Fit installs what belongs to the tools that were found, from the saved index.
-func (s *Store) Fit(ctx context.Context, tools []string) error {
+// Fit installs what belongs to these tools and MCP servers, from the saved index.
+func (s *Store) Fit(ctx context.Context, tools []string, servers ...string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	x, err := s.known()
@@ -335,14 +337,14 @@ func (s *Store) Fit(ctx context.Context, tools []string) error {
 	if err != nil {
 		return err
 	}
-	return s.fit(ctx, x, st, tools)
+	return s.fit(ctx, x, st, tools, servers)
 }
 
-func (s *Store) fit(ctx context.Context, x index, st state, tools []string) error {
+func (s *Store) fit(ctx context.Context, x index, st state, tools, servers []string) error {
 	var errs []error
 	for _, p := range x.Plugins {
 		have, ok := st.Have[p.ID]
-		wanted := ok || p.fits(tools)
+		wanted := ok || p.fits(tools, servers)
 		if !wanted || ok && have.Version == p.Version {
 			continue
 		}

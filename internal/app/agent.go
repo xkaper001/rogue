@@ -13,6 +13,7 @@ import (
 	"github.com/xkaper001/rogue/internal/engine"
 	"github.com/xkaper001/rogue/internal/providers"
 	"github.com/xkaper001/rogue/internal/scope"
+	"github.com/xkaper001/rogue/internal/servers"
 	"github.com/xkaper001/rogue/internal/skills"
 )
 
@@ -462,7 +463,40 @@ func (a *App) UpdateSkills(ctx context.Context, w *Workspace) error {
 			return err
 		}
 	}
-	return s.Update(ctx, tools)
+	kinds, err := a.serverKinds()
+	if err != nil {
+		return err
+	}
+	return s.Update(ctx, tools, kinds...)
+}
+
+// serverKinds are the presets of the servers that were added.
+func (a *App) serverKinds() (kinds []string, err error) {
+	list, err := a.Servers()
+	for _, s := range list {
+		if s.Preset != servers.Other {
+			kinds = append(kinds, string(s.Preset))
+		}
+	}
+	return kinds, err
+}
+
+// ServerSkills installs the guides about the servers that were added.
+func (a *App) ServerSkills(ctx context.Context) error {
+	s, err := a.skills()
+	if err != nil || len(s.Keys) == 0 {
+		return err
+	}
+	kinds, err := a.serverKinds()
+	if err != nil || len(kinds) == 0 {
+		return err
+	}
+	if _, checked, err := s.All(); err != nil {
+		return err
+	} else if checked.IsZero() {
+		return a.UpdateSkills(ctx, nil)
+	}
+	return s.Fit(ctx, nil, kinds...)
 }
 
 const skillsAge = 24 * time.Hour

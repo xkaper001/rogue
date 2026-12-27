@@ -7,8 +7,8 @@
  them.                                           │  A skill is only advice. It can’t run anything,
                                                  │  change your scope or skip an approval. Skills
  No skills yet                                   │  install by themselves when a matching tool is
- The agent works without them. Press u to look   │  found.
- for some.                                       │
+ The agent works without them. Press u to look   │  found, or when you add an MCP server they are
+ for some.                                       │  about.
                                                  │
                                                  │
                                                  │

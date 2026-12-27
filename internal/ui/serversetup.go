@@ -185,7 +185,7 @@ func (c *serverCheck) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		s := c.d.Server
 		return do(m, func(context.Context) error { return m.app.AddServer(s) }, func(m *Model) tea.Cmd {
 			m.screen = c.back
-			said := m.say(s.Name + " is in your list. It is off in every workspace until you switch it on there.")
+			said := tea.Batch(m.say(s.Name+" is in your list. It is off in every workspace until you switch it on there."), m.serverSkills(s))
 			if back, ok := c.back.(*settings); ok {
 				return tea.Batch(back.load(m), said)
 			}
@@ -193,6 +193,19 @@ func (c *serverCheck) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		})
 	}
 	return nil
+}
+
+// serverSkills gets the guides about a server. The server works without them.
+func (m *Model) serverSkills(s app.Server) tea.Cmd {
+	return task(m, func(ctx context.Context) (struct{}, error) { return struct{}{}, m.app.ServerSkills(ctx) }, func(m *Model, _ struct{}, err error) tea.Cmd {
+		if err != nil {
+			return m.tell(s.Name+" is in your list, but its skills are not here yet. "+sentence(err.Error()), true)
+		}
+		if page, ok := m.screen.(*settings); ok {
+			return page.skills.load(m)
+		}
+		return nil
+	})
 }
 
 func (c *serverCheck) draw(m *Model, w, h int) []string {

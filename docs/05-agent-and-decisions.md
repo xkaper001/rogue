@@ -77,7 +77,7 @@ A goal becomes a plan: a short list of steps, kept as structured data outside th
 - A server that cannot use the traffic proxy is outside the gateway. Say so in the interface. It may contact targets only in Assist, with approval for each call. In Autonomous, those steps are skipped and listed.
 - **Skills** are folders of instructions (`SKILL.md`) from the separate `rogue-skills` repo. They contain no scripts and grant no permissions.
 - The skills index is signed. Check its Ed25519 signature against a trusted key built into Rogue, check each file's SHA-256, refuse an index older than the last one seen, and keep a copy for offline use.
-- Skills for a tool install when Rogue finds that tool on the host. Skills marked intrusive start switched off.
+- Skills for a tool install when Rogue finds that tool on the host, and skills for an MCP server when the operator adds that server. Skills marked intrusive start switched off.
 - Keep trusted public keys in a list so they can be rotated. A build without any trusted key downloads nothing.
 - Every file is checked again each time the agent reads it. A plugin that becomes intrusive in a newer version switches off.
 - **The index** is `index.json`, with its signature beside it in `index.json.sig`. That file is `{"keyId": …, "sig": …}`. `sig` is the signature in base64, over the exact bytes of the index. Nobody signed `keyId`, so Rogue ignores it and tries each key it trusts.
@@ -86,7 +86,7 @@ A goal becomes a plan: a short list of steps, kept as structured data outside th
 |---|---|
 | `schema` | `1` |
 | `generated` | the date and time. An index with an earlier one than Rogue has seen is refused |
-| `plugins` | for each: `name`, `displayName`, `version`, `description`, `risk`, `tools` it belongs to (each with `id` and `bin`), `autoInstall`, `baseUrl` (https), `skills` and `files` |
+| `plugins` | for each: `name`, `displayName`, `version`, `description`, `risk`, `tools` it belongs to (each with `id` and `bin`), `autoInstall`, `mcp` (a list of server presets it belongs to, today `burp`), `baseUrl` (https), `skills` and `files` |
 | `skills` | `name`, `description` and `risk`, which may not be higher than the risk of its plugin. The text is in `skills/<name>/SKILL.md` |
 | `files` | `path`, `sha256` and `size`. Rogue gets each from `baseUrl` followed by the path. Only `.md` files, at most 256 KB each |
 
