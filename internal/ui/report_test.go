@@ -3,6 +3,7 @@ package ui
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -181,5 +182,63 @@ func TestTheAgentDraftsTheReport(t *testing.T) {
 		d.press("y")
 		d.sees("My title", "Prepared for Acme", "Its <b>words", "Draft")
 		d.hides("My own words")
+	})
+}
+
+func TestExportTheReport(t *testing.T) {
+	drive(t, func(t *testing.T, d *driver) {
+		d.found()
+		d.choose("Findings")
+		d.press("enter", "enter", "y", "esc")
+		d.choose("Report")
+		d.press("enter", "enter")
+		d.write("One problem. pass" + "word: hunter2")
+		d.press("esc")
+		d.sees("Export as", "(•) PDF", "( ) Web page", "( ) Markdown", "( ) Everything, as a zip", "Privacy", "[x] Hide passwords and keys", "[ ] Replace names with aliases", "^E  Export")
+		d.press("ctrl+e")
+		d.sees("Save this as a version and export it?")
+		d.press("esc")
+		d.hides("Exported")
+		d.press("ctrl+e", "y")
+		d.sees("✓ Exported", "acme-external-report.pdf", "SHA-256", "Passwords and keys are hidden where Rogue recognised them.", "Left out: F-001, because nobody has confirmed it yet.")
+		d.press("enter")
+
+		// Another format, with the choices on the right.
+		d.press("tab", "down", "down", "space")
+		d.sees("(•) Markdown")
+		d.press("down", "down", "down", "enter")
+		d.sees("[x] Replace names with aliases", "Aliases are not a guarantee")
+		d.picture("report-export")
+		d.press("ctrl+e")
+		d.sees("acme-external-report.md", "Names of machines and domains are replaced")
+		d.press("enter")
+
+		// Without hiding there is a warning, and a second question.
+		d.press("up", "enter")
+		d.sees("[ ] Hide passwords and keys", "Every password and key will be readable.", "^E asks once more.")
+		d.press("ctrl+e")
+		d.sees("Export with every password and key in it?", "The log keeps that you chose this.")
+		d.picture("report-export-secrets")
+		d.press("n")
+		d.hides("✓ Exported")
+		d.press("ctrl+e", "y")
+		d.sees("acme-external-report-2.md", "Passwords and keys are NOT hidden.")
+		d.press("enter")
+		d.sees("[x] Hide passwords and keys")
+
+		dir := filepath.Join(d.m.work.ws.Folder(), "exports")
+		for name, want := range map[string]bool{"acme-external-report.md": false, "acme-external-report-2.md": true} {
+			b, err := os.ReadFile(filepath.Join(dir, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(string(b), "hunter2"); got != want {
+				t.Errorf("%s holds the password: %v", name, got)
+			}
+		}
+		d.press("esc", "esc")
+		d.choose("Timeline")
+		d.press("enter")
+		d.sees("Exported the report as a PDF as acme-external-report.pdf", "WITH passwords and keys")
 	})
 }

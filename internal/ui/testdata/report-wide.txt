@@ -12,17 +12,17 @@
  Saved versions                 │  F-002    Weak SSH settings  medium    open                                      │  ! Findings changed since version 1
    Version 1              10:24 │                                                                                  │    F-002 new
                                 │  Left out, because nobody has confirmed it yet: F-001.                           │
-                                │                                                                                  │
-                                │  F-002 Weak SSH settings                                                         │
-                                │                                                                                  │
-                                │  Severity    medium                                                              │
-                                │  Status      open                                                                │
+                                │                                                                                  │  Export as
+                                │  F-002 Weak SSH settings                                                         │     (•) PDF
+                                │                                                                                  │     ( ) Web page
+                                │  Severity    medium                                                              │     ( ) Markdown
+                                │  Status      open                                                                │     ( ) Everything, as a zip
                                 │  Where       10.0.0.5:8080                                                       │
-                                │  Evidence    E-001                                                               │
+                                │  Evidence    E-001                                                               │  Privacy
+                                │                                                                                  │     [x] Hide passwords and keys
+                                │  Seen in the scan                                                                │     [ ] Replace names with aliases
                                 │                                                                                  │
-                                │  Seen in the scan                                                                │
-                                │                                                                                  │
-                                │  The findings table fills itself in. You write everything else, or ask the       │
+                                │  The findings table fills itself in. You write everything else, or ask the       │   ^E  Export
                                 │  agent for a first draft.                                                        │
                                 │                                                                                  │
                                 │                                                                                  │
@@ -42,4 +42,4 @@
                                 │                                                                                  │
                                 │                                                                                  │
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  tab next pane   enter edit   a ask for a draft   ^S save version   p preview   v versions   ^O open in editor   n name it   ^K search   ? explain   esc back
+  tab next pane   enter edit   a ask for a draft   ^S save version   ^E export   p preview   v versions   ^O open in editor   ^K search   ? explain   esc back

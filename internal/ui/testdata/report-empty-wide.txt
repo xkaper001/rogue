@@ -13,17 +13,17 @@
    None yet. ^S saves one.      │                                                                                  │    Summary, Scope and method and What
                                 │                                                                                  │    went well
                                 │                                                                                  │
+                                │                                                                                  │  Export as
+                                │                                                                                  │     (•) PDF
+                                │                                                                                  │     ( ) Web page
+                                │                                                                                  │     ( ) Markdown
+                                │                                                                                  │     ( ) Everything, as a zip
                                 │                                                                                  │
+                                │                                                                                  │  Privacy
+                                │                                                                                  │     [x] Hide passwords and keys
+                                │                                                                                  │     [ ] Replace names with aliases
                                 │                                                                                  │
-                                │                                                                                  │
-                                │                                                                                  │
-                                │                                                                                  │
-                                │                                                                                  │
-                                │                                                                                  │
-                                │                                                                                  │
-                                │                                                                                  │
-                                │                                                                                  │
-                                │                                                                                  │
+                                │                                                                                  │   ^E  Export
                                 │                                                                                  │
                                 │                                                                                  │
                                 │                                                                                  │
@@ -42,4 +42,4 @@
                                 │                                                                                  │
                                 │                                                                                  │
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  tab next pane   enter edit   a ask for a draft   ^S save version   p preview   v versions   ^O open in editor   n name it   ^K search   ? explain   esc back
+  tab next pane   enter edit   a ask for a draft   ^S save version   ^E export   p preview   v versions   ^O open in editor   ^K search   ? explain   esc back

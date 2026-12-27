@@ -45,6 +45,7 @@ type reportScreen struct {
 	area    *textarea.Model
 
 	drafting bool // the agent writes a draft
+	out      exporting
 }
 
 func (m *Model) showReport() tea.Cmd {
@@ -52,6 +53,7 @@ func (m *Model) showReport() tea.Cmd {
 		m.work.report = &reportScreen{}
 	}
 	r := m.work.report
+	r.out.secrets = false // nobody forgets that this was left on
 	if m.screen = r; !r.unkept() {
 		r.data = nil // a path may have been added, so nobody types before it is read
 	}
@@ -158,6 +160,8 @@ func (r *reportScreen) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		return r.write(m, k)
 	}
 	switch k.String() {
+	case "ctrl+e":
+		return r.export(m)
 	case "p":
 		return r.show(reportPreview)
 	case "v":
@@ -194,14 +198,19 @@ func (r *reportScreen) writeKey(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		m.screen = m.work
 		return r.keep(m)
 	case "tab", "shift+tab":
-		r.aside, r.scroll = !r.aside, 0
+		r.aside, r.scroll, r.out.at = !r.aside, 0, r.out.format
 		return nil
 	}
 	if r.data == nil {
 		return nil
 	}
 	if r.aside {
-		r.scroll = max(0, scrollBy(k, r.scroll))
+		if s := k.String(); s == "enter" || s == "space" {
+			return r.out.choose(m)
+		}
+		if at, ok := move(k, r.out.at, r.out.rows()); ok {
+			r.out.at = at
+		}
 		return nil
 	}
 	switch k.String() {

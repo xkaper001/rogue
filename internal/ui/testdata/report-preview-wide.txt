@@ -42,4 +42,4 @@
   Seen in the scan
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  ↑↓ scroll   p write   v versions   ^S save version                                                                          ^K search   ? explain   esc back
+  ↑↓ scroll   p write   v versions   ^S save version   ^E export                                                              ^K search   ? explain   esc back

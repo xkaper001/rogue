@@ -12,17 +12,17 @@
  Saved versions                 │  │                                                                            │  │  ! 2 sections are empty
    None yet. ^S saves one.      │  │                                                                            │  │    Scope and method and What went well
                                 │  │                                                                            │  │
+                                │  │                                                                            │  │  Export as
+                                │  │                                                                            │  │     (•) PDF
+                                │  │                                                                            │  │     ( ) Web page
+                                │  │                                                                            │  │     ( ) Markdown
+                                │  │                                                                            │  │     ( ) Everything, as a zip
                                 │  │                                                                            │  │
+                                │  │                                                                            │  │  Privacy
+                                │  │                                                                            │  │     [x] Hide passwords and keys
+                                │  │                                                                            │  │     [ ] Replace names with aliases
                                 │  │                                                                            │  │
-                                │  │                                                                            │  │
-                                │  │                                                                            │  │
-                                │  │                                                                            │  │
-                                │  │                                                                            │  │
-                                │  │                                                                            │  │
-                                │  │                                                                            │  │
-                                │  │                                                                            │  │
-                                │  │                                                                            │  │
-                                │  │                                                                            │  │
+                                │  │                                                                            │  │   ^E  Export
                                 │  │                                                                            │  │
                                 │  │                                                                            │  │
                                 │  │                                                                            │  │

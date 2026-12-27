@@ -16,7 +16,7 @@ func (r *reportScreen) draw(m *Model, w, h int) []string {
 	}
 	rows := append(m.work.header(m, w), l.tabs(w, "Report", reportTabs, r.tab, state)...)
 	body := h - len(rows) - 2
-	keys := []hint{{"tab", "next pane"}, {"enter", "edit"}, {"a", "ask for a draft"}, {"^S", "save version"}, {"p", "preview"}, {"v", "versions"}, {"^O", "open in editor"}, {"n", "name it"}}
+	keys := []hint{{"tab", "next pane"}, {"enter", "edit"}, {"a", "ask for a draft"}, {"^S", "save version"}, {"^E", "export"}, {"p", "preview"}, {"v", "versions"}, {"^O", "open in editor"}, {"n", "name it"}}
 	switch {
 	case r.err != "":
 		rows = append(rows, inset(block(append([]string{""}, wrap(r.err, w-4, l.danger)...), w-4, body), 2)...)
@@ -25,7 +25,7 @@ func (r *reportScreen) draw(m *Model, w, h int) []string {
 	case r.tab == reportPreview:
 		wide := min(w-4, 110)
 		rows = append(rows, inset(block(r.down(drawDoc(l, r.data.Doc(r.text, nil), wide), body), w-4, body), 2)...)
-		keys = []hint{{"↑↓", "scroll"}, {"p", "write"}, {"v", "versions"}, {"^S", "save version"}}
+		keys = []hint{{"↑↓", "scroll"}, {"p", "write"}, {"v", "versions"}, {"^S", "save version"}, {"^E", "export"}}
 	case r.tab == reportVersions:
 		rows = append(rows, l.split(w, body, w*3/5, r.details,
 			func(w, h int) []string { return r.drawVersions(m, w, h) },
@@ -36,6 +36,9 @@ func (r *reportScreen) draw(m *Model, w, h int) []string {
 		}
 	default:
 		rows = append(rows, r.drawWrite(m, w, body)...)
+	}
+	if r.aside && r.tab == reportWrite {
+		keys = []hint{{"tab", "next pane"}, {"↑↓", "move"}, {"enter", "choose"}, {"^E", "export"}}
 	}
 	right := []hint{{"^K", "search"}, {"?", "explain"}, {"esc", "back"}}
 	if r.area != nil {
@@ -75,11 +78,21 @@ func (r *reportScreen) drawWrite(m *Model, w, h int) []string {
 	list := func(w, h int) []string { return r.drawSections(m, w) }
 	text := func(w, h int) []string { return r.drawText(m, w, h) }
 	checks := func(w, h int) []string {
-		rows := r.drawChecks(m, w)
-		if r.aside {
-			rows = r.down(rows, h)
+		rows := append(r.drawChecks(m, w), "")
+		more, cursor := r.out.draw(m, w, r.aside)
+		if rows = append(rows, more...); !r.aside {
+			return rows
 		}
-		return rows
+		// What the cursor is on stays visible. The first row brings the checks
+		// back, and the last one shows the button.
+		cursor += len(rows) - len(more)
+		switch r.scroll = window(r.scroll, cursor, len(rows), h); r.out.at {
+		case 0:
+			r.scroll = max(0, cursor-h+1)
+		case r.out.rows() - 1:
+			r.scroll = cursor
+		}
+		return r.down(rows, h)
 	}
 	l := m.look
 	switch {
