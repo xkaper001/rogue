@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"slices"
 	"strings"
 	"sync"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/xkaper001/rogue/internal/action"
 	"github.com/xkaper001/rogue/internal/burp"
+	"github.com/xkaper001/rogue/internal/burp/burptest"
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/engine"
 	"github.com/xkaper001/rogue/internal/mcp"
@@ -26,6 +26,8 @@ type madeUp struct {
 	calls  []string
 	says   mcp.Result
 	err    error
+	burp   *burptest.Burp // answers instead
+	dir    string
 }
 
 func (m *madeUp) List() ([]servers.Server, error) {
@@ -43,15 +45,20 @@ func (m *madeUp) Learn(string, []mcp.Tool) (servers.Server, error) {
 	m.server.Learn(m.tools)
 	return *m.server, nil
 }
-func (m *madeUp) Hold(servers.Server, string) (*burp.Hold, error)              { return nil, errors.New("none") }
+func (m *madeUp) Hold(_ servers.Server, who string) (*burp.Hold, error) {
+	return burp.Take(m.dir, 9876, who)
+}
 func (m *madeUp) Dial(context.Context, servers.Server) (engine.Session, error) { return m, nil }
 func (m *madeUp) Tools(context.Context) ([]mcp.Tool, []mcp.Odd, error)         { return m.tools, nil, nil }
 func (m *madeUp) Gone() <-chan struct{}                                        { return nil }
 func (m *madeUp) Close()                                                       {}
-func (m *madeUp) Call(_ context.Context, tool string, input json.RawMessage) (mcp.Result, error) {
+func (m *madeUp) Call(ctx context.Context, tool string, input json.RawMessage) (mcp.Result, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.calls = append(m.calls, tool+string(input))
+	if m.burp != nil {
+		return m.burp.Call(ctx, tool, input)
+	}
 	return m.says, m.err
 }
 
@@ -190,5 +197,47 @@ func TestServerCallsThatMustNotHappen(t *testing.T) {
 		if a.State == casefile.StateDone {
 			t.Errorf("%+v", a)
 		}
+	}
+}
+
+// A request that Burp sent another way ends the work, also of an agent that
+// would go on.
+func TestAMissedRequestPausesTheAgent(t *testing.T) {
+	o := &office{lab: guardedLab(t), model: &script{}, mode: action.Assist, changed: make(chan struct{}, 1), ai: priced()}
+	o.hire(t)
+	o.lab.Leads("app.acme.test", "203.0.113.5")
+	m := &o.lab.servers
+	m.burp, m.dir = burptest.New(), t.TempDir()
+	for _, n := range burptest.Tools {
+		m.tools = append(m.tools, mcp.Tool{Name: n, Hash: n})
+	}
+	m.server = &servers.Server{ID: "s1", Name: "Burp Suite", Preset: servers.Burp, Address: "http://127.0.0.1:9876/"}
+	m.server.Learn(m.tools)
+	ok(t, o.UseServer(t.Context(), "s1", true))
+
+	const send = `{"server":"Burp Suite","tool":"send_http1_request","input":{"content":"GET / HTTP/1.1\\r\\nHost: app.acme.test\\r\\n\\r\\n","targetHostname":"app.acme.test","targetPort":80,"usesHttps":false},"why":"look"}`
+	o.model.does("use_server_tool", send).says("ok")
+	ok(t, o.Say(t.Context(), "", "send it"))
+	yes := func() {
+		t.Helper()
+		c := o.until(t, card).Card
+		ok(t, o.Engine.Approve(t.Context(), c.Proposal.ID, strings.Join(c.Proposal.Names, " "), true))
+	}
+	yes()
+	ok(t, o.Answer(o.until(t, sharing).Sharing, true, true))
+	if v := o.idle(t); v.Problem != "" {
+		t.Fatal(v.Problem)
+	}
+
+	m.burp.Set(func(b *burptest.Burp) { b.Leaks = true })
+	before := len(o.model.sent())
+	o.model.does("use_server_tool", send).does("shell", shell("nmap 10.0.0.5")).says("never read")
+	ok(t, o.Say(t.Context(), "", "again"))
+	yes()
+	if v := o.idle(t); v.Problem != engine.Missed {
+		t.Errorf("%+v", v)
+	}
+	if n := len(o.model.sent()) - before; n != 1 || len(o.ran()) != 0 {
+		t.Errorf("the AI was asked %d times, and ran %q", n, o.ran())
 	}
 }

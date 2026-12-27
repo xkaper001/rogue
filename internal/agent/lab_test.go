@@ -16,6 +16,7 @@ import (
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/engine"
 	"github.com/xkaper001/rogue/internal/evidence"
+	"github.com/xkaper001/rogue/internal/proxy/proxytest"
 	"github.com/xkaper001/rogue/internal/runner"
 	"github.com/xkaper001/rogue/internal/scope"
 )
@@ -38,6 +39,7 @@ type lab struct {
 	moves   bool
 	breaks  bool // the gateway stops during the first tool
 	servers madeUp
+	proxytest.Helper
 }
 
 func newLab(t *testing.T, scopeText ...string) *lab {

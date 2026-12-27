@@ -115,6 +115,21 @@ func TestANameThatLeadsElsewhereIsRefused(t *testing.T) {
 	}
 }
 
+// The exclusion of a name wins over the range its address is in, both ways round.
+func TestAnExcludedNameInsideTheScope(t *testing.T) {
+	w, p := carrying(t, "10.0.0.0/24", "203.0.113.0/24", "fd00::/64", "!app.acme.test", "!fd00::10")
+	for _, host := range []string{"app.acme.test", "APP.acme.test.", "203.0.113.5", "::ffff:203.0.113.5", "3405803781", "fd00::10", "fd00:0:0:0::0010", "FD00::0.0.0.16"} {
+		if _, code := goTo(t, p, host, 443); code == 0 {
+			t.Errorf("%s was reached", host)
+		}
+	}
+	if got := w.run.Went(); len(got) > 0 {
+		t.Errorf("left this computer: %v", got)
+	}
+	opens(t, p, "203.0.113.6", 443)
+	opens(t, p, "fd00::11", 443)
+}
+
 func TestTheProxyNeedsTheGateway(t *testing.T) {
 	w := newWorld(t) // tools may run without it here
 	if _, err := w.openProxy(ctx); err == nil || !strings.Contains(err.Error(), "gateway") {

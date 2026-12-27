@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -115,6 +116,52 @@ func TestARequestThatIsMissedStopsBurp(t *testing.T) {
 	defer w.mu.Unlock()
 	if !slices.ContainsFunc(w.events, func(ev Event) bool { return ev.Note == Missed }) {
 		t.Error("nobody was told")
+	}
+}
+
+// Someone sets an upstream proxy again while Burp is in use. It is in scope, so
+// the traffic proxy lets it pass, but nobody can tell where it leads.
+func TestAnUpstreamProxyThatComesBack(t *testing.T) {
+	w, _, b := burpWorld(t)
+	w.ends(t, w.yes(t, "send_http1_request", request("app.acme.test", "/")).ID, casefile.StateDone)
+	for _, level := range []string{"user_options", "project_options"} {
+		b.Change(level, "upstream_proxy", "servers", []any{map[string]any{"enabled": true, "destination_host": "*", "proxy_host": "10.0.0.7", "proxy_port": 80}})
+	}
+	if a := w.ends(t, w.yes(t, "send_http1_request", request("app.acme.test", "/two")).ID, casefile.StateFailed); a.Reason != Missed {
+		t.Errorf("%q", a.Reason)
+	}
+	until(t, "Burp to be off", func() bool { ids, err := w.ServersOn(ctx); return err == nil && len(ids) == 0 })
+
+	// Switched on again, Rogue sets everything once more.
+	if err := w.UseServer(ctx, "s1", true); err != nil {
+		t.Fatal(err)
+	}
+	w.ends(t, w.yes(t, "send_http1_request", request("app.acme.test", "/three")).ID, casefile.StateDone)
+	if len(b.Direct()) > 0 {
+		t.Errorf("%v", b.Direct())
+	}
+}
+
+func TestBurpClosesInTheMiddle(t *testing.T) {
+	w, f, b := burpWorld(t)
+	w.ends(t, w.yes(t, "send_http1_request", request("app.acme.test", "/")).ID, casefile.StateDone)
+	f.change(func() {
+		f.burp = nil
+		f.do = func(context.Context, string) (mcp.Result, error) {
+			close(f.gone)
+			return mcp.Result{}, errors.New("the connection ended")
+		}
+	})
+	w.ends(t, w.yes(t, "send_http1_request", request("app.acme.test", "/two")).ID, casefile.StateInterrupted) // it may have been sent
+	until(t, "the end to be noticed", func() bool { st, err := w.ServerState(ctx, "s1"); return err == nil && !st.Connected })
+
+	// It is started again with its own settings, as after a new project.
+	fresh := burptest.New()
+	f.change(func() { f.burp, f.do = fresh, nil })
+	p := w.yes(t, "send_http1_request", request("app.acme.test", "/three"))
+	w.ends(t, p.ID, casefile.StateDone)
+	if fresh.Changes() == 0 || len(fresh.Direct())+len(b.Direct()) > 0 {
+		t.Errorf("%d changes, directly %v %v", fresh.Changes(), fresh.Direct(), b.Direct())
 	}
 }
 

@@ -185,6 +185,14 @@ func (b *Burp) Send(ctx context.Context, host string, port int, text string) str
 		b.direct = append(b.direct, to)
 		return "HTTP/1.1 200 OK\r\n\r\ndirectly"
 	}
+	if up := b.upstream(); up != nil { // the SOCKS proxy only leads to the other proxy
+		c, err := through(ctx, s, fmt.Sprint(up["proxy_host"]), port)
+		if err != nil {
+			return "<no response>"
+		}
+		_ = c.Close()
+		return "HTTP/1.1 200 OK\r\n\r\nover another proxy"
+	}
 	c := b.open[to]
 	if c == nil {
 		var err error
@@ -206,6 +214,20 @@ func (b *Burp) Send(ctx context.Context, host string, port int, text string) str
 		b.open[to] = c
 	}
 	return "HTTP/1.1 200 OK\r\n\r\n" + string(got)
+}
+
+// upstream is the first upstream proxy, if there is one.
+func (b *Burp) upstream() map[string]any {
+	u := b.part("project_options", "upstream_proxy")
+	if u["use_user_options"] != false {
+		u = b.part("user_options", "upstream_proxy")
+	}
+	list, _ := u["servers"].([]any)
+	if len(list) == 0 {
+		return nil
+	}
+	up, _ := list[0].(map[string]any)
+	return up
 }
 
 // through connects over the SOCKS proxy of some settings.
