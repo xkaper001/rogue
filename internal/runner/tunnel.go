@@ -28,8 +28,9 @@ type Tunnel struct {
 	in      []byte
 	room    int // how much the runner may still send
 	owed    int
-	credit  int // how much Rogue may still send
-	over    bool
+	credit  int  // how much Rogue may still send
+	over    bool // nothing passes any more
+	asked   bool // the helper was told to stop, or it has ended
 	end     End
 	err     error
 }
@@ -110,7 +111,7 @@ func (t *Tunnel) finish(end End, err error) {
 	t.c.mu.Unlock()
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.over, t.end, t.err = true, end, err
+	t.over, t.asked, t.end, t.err = true, true, end, err
 	t.changed.Broadcast()
 	close(t.done)
 }
@@ -190,8 +191,8 @@ func (t *Tunnel) Write(p []byte) (done int, err error) {
 // Close stops the helper. What it leaves arrives a moment later, with Done.
 func (t *Tunnel) Close() error {
 	t.mu.Lock()
-	was := t.over
-	t.over = true
+	was := t.asked // not over, which also comes from a runner that sends too much
+	t.over, t.asked = true, true
 	t.changed.Broadcast()
 	t.mu.Unlock()
 	if was {

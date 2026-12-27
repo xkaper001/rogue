@@ -405,6 +405,8 @@ func TestTheProxyIsNoTool(t *testing.T) {
 // And a tools host that was taken over cannot fill Rogue's memory.
 func TestTheRunnerSendsTooMuch(t *testing.T) {
 	c := newClient("")
+	var sent bytes.Buffer
+	c.pipe = newPipe(strings.NewReader(""), &sent, func() error { return nil })
 	tunnel := &Tunnel{c: c, id: "p", done: make(chan struct{}), room: carried, credit: carried}
 	tunnel.changed = newCarrier("", nil).changed
 	c.tunnels["p"] = tunnel
@@ -413,6 +415,15 @@ func TestTheRunnerSendsTooMuch(t *testing.T) {
 	}
 	if len(tunnel.in) > carried || !tunnel.over {
 		t.Errorf("%d bytes kept, over: %v", len(tunnel.in), tunnel.over)
+	}
+	// The helper must end too, or no new one can take its place.
+	for range 2 {
+		if err := tunnel.Close(); err != nil {
+			t.Error(err)
+		}
+	}
+	if got := strings.Count(sent.String(), `"type":"cancel"`); got != 1 {
+		t.Errorf("asked the runner %d times to stop the helper: %s", got, sent.String())
 	}
 	c.hand(Message{Type: "proxy_data", Action: "unknown", Data: []byte("x")})
 }
