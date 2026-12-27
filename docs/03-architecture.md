@@ -52,7 +52,10 @@ internal/
   redact/             secrets
   alias/              pseudonyms, for the AI and for exports
   export/             writes reports, findings and zips, and knows nothing about the case
-  mcp/  skills/  vpn/  hosts/  providers/  method/
+  mcp/                the client for MCP servers
+  servers/            the list of servers, their tools and labels
+  burp/               reads requests for Burp Suite and its settings
+  skills/  vpn/  hosts/  providers/  method/
   app/                link between screens and engine: commands in, events out
   ui/                 Bubble Tea only
 testdata/

@@ -183,5 +183,12 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 177 | The screen offers the four formats of the design. The findings and the evidence alone are on the command line, and in the zip | The design wins on layout, and they are mostly for scripts |
 | 178 | Colours in pasted or edited text are taken out whole | What was left of a colour could split a password, so that an export did not recognise it |
 | 179 | The manifest gives the hash of the original also for the report and the findings, as they would be without hiding | The rule is the same for every file. It proves a file only together with the workspace |
+| 180 | The agent has two tools for all MCP servers, one that lists and one that calls | A server can then never add a tool of the agent, or take the name of one |
+| 181 | A new or changed tool of a server is off, and labels come only from Rogue or the operator | What a server says about itself may be a lie, and may change after it was allowed |
+| 182 | A call to a server is a kind of action, and never allowed for good | It takes the one path that everything takes, and no two inputs of a call are alike enough for a standing yes |
+| 183 | A request for Burp is written again from what was read, and refused if it could be read in two ways | Burp changes line ends itself, so a second `Host` could hide in what was approved |
+| 184 | A call that Rogue cannot read is still searched for anything excluded, also after undoing the encoding | It can only refuse more than needed, never less |
+| 185 | The words of a server are never the reason of an action | The log holds no content, and a server could write anything there |
+| 186 | A suggested or skipped call can be started only while Rogue stays open | What is saved has its secrets hidden, so it is not what was suggested |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

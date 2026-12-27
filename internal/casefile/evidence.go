@@ -30,7 +30,8 @@ type NewEvidence struct {
 	Kind       EvidenceKind
 	Action     int64 // the action that made it, or 0
 	Incomplete bool
-	Sensitive  bool // it holds a credential
+	Sensitive  bool   // it holds a credential
+	Type       string // what it is, if it is not text
 	// SearchText is what search may find. Credentials must already be hidden
 	// in it, because only the original may hold them.
 	SearchText string
@@ -49,6 +50,7 @@ type Evidence struct {
 	Size       int64
 	Incomplete bool
 	Sensitive  bool
+	Type       string // what it is, as its sender said, if it is not text
 	CreatedAt  time.Time
 
 	DeletedAt time.Time // zero unless the content was deleted
@@ -65,7 +67,7 @@ func evidenceID(n int64) string { return fmt.Sprintf("E-%03d", n) }
 // writes the file as well.
 func (c *Case) AddEvidence(ctx context.Context, actor string, n NewEvidence, file, sha256 string, size int64) (Evidence, error) {
 	e := Evidence{
-		Kind: n.Kind, Action: n.Action, File: file, SHA256: sha256, Size: size, Incomplete: n.Incomplete, Sensitive: n.Sensitive,
+		Kind: n.Kind, Action: n.Action, File: file, SHA256: sha256, Size: size, Incomplete: n.Incomplete, Sensitive: n.Sensitive, Type: n.Type,
 	}
 	err := c.Tx(ctx, func(tx *Tx) (err error) {
 		if e.Number, err = tx.Next("E"); err != nil {
@@ -76,8 +78,8 @@ func (c *Case) AddEvidence(ctx context.Context, actor string, n NewEvidence, fil
 		if n.Action != 0 {
 			action = n.Action
 		}
-		id, err := tx.insert(`INSERT INTO evidence (number, action, kind, file, sha256, size, incomplete, sensitive, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, e.Number, action, e.Kind, file, sha256, size, e.Incomplete, e.Sensitive, tx.now.UnixMilli())
+		id, err := tx.insert(`INSERT INTO evidence (number, action, kind, file, sha256, size, incomplete, sensitive, type, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, e.Number, action, e.Kind, file, sha256, size, e.Incomplete, e.Sensitive, e.Type, tx.now.UnixMilli())
 		if err != nil {
 			return err
 		}
@@ -96,13 +98,13 @@ func (c *Case) AddEvidence(ctx context.Context, actor string, n NewEvidence, fil
 	return e, err
 }
 
-const evidenceColumns = `number, kind, coalesce(action, 0), file, sha256, size, incomplete, sensitive, created_at,
+const evidenceColumns = `number, kind, coalesce(action, 0), file, sha256, size, incomplete, sensitive, type, created_at,
 	coalesce(deleted_at, 0), coalesce(deleted_by, ''), coalesce(reason, '')`
 
 func scanEvidence(scan func(...any) error) (Evidence, error) {
 	var e Evidence
 	var created, deleted int64
-	err := scan(&e.Number, &e.Kind, &e.Action, &e.File, &e.SHA256, &e.Size, &e.Incomplete, &e.Sensitive, &created, &deleted, &e.DeletedBy, &e.Reason)
+	err := scan(&e.Number, &e.Kind, &e.Action, &e.File, &e.SHA256, &e.Size, &e.Incomplete, &e.Sensitive, &e.Type, &created, &deleted, &e.DeletedBy, &e.Reason)
 	e.CreatedAt = time.UnixMilli(created).UTC()
 	if deleted != 0 {
 		e.DeletedAt = time.UnixMilli(deleted).UTC()

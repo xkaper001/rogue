@@ -11,8 +11,8 @@ type Kind string
 // The kinds. All but ReadCase, Command and Call are built-in actions, described in
 // docs/10-action-catalogue.md.
 const (
-	ReadCase         Kind = "read_case" // reads what is already saved
-	Command          Kind = "command"   // written by a person or the agent
+	ReadCase         Kind = "read_case"   // reads what is already saved
+	Command          Kind = "command"     // written by a person or the agent
 	Call             Kind = "server_call" // a tool of an MCP server
 	FindHosts        Kind = "find_hosts"
 	DNSLookup        Kind = "dns_lookup"

@@ -69,7 +69,10 @@ A goal becomes a plan: a short list of steps, kept as structured data outside th
 - Every tool has a risk label. Unlabelled tools count as active. Servers are off for new workspaces.
 - Stdio servers get a minimal environment. Plain HTTP is allowed only for local or private addresses.
 - MCP calls pass through the action engine. Servers that contact targets send their traffic through Rogue's [traffic proxy](#traffic-proxy), so the gateway covers it wherever the server runs.
-- Allow a server's tools by name. New or unknown tools start switched off.
+- Allow a server's tools by name. New or unknown tools start switched off. So does a tool whose description or fields changed, until the operator looks at it. A label comes from a preset or the operator, never from the server.
+- The agent has two tools for all servers together: one lists what is allowed, with the server's own words as untrusted text, and one makes a call. A server never adds a tool of the agent.
+- Rogue reads the target of a call only where a preset says how. Otherwise it is [unclear](02-safety.md#who-gets-asked). A call that names anything excluded, in any spelling, is refused.
+- Signing in to a server with OAuth is not supported. A token goes to the keychain.
 - A server that cannot use the traffic proxy is outside the gateway. Say so in the interface. It may contact targets only in Assist, with approval for each call. In Autonomous, those steps are skipped and listed.
 - **Skills** are folders of instructions (`SKILL.md`) from the separate `rogue-skills` repo. They contain no scripts and grant no permissions.
 - The skills index is signed. Check its Ed25519 signature against a trusted key built into Rogue, check each file's SHA-256, refuse an index older than the last one seen, and keep a copy for offline use.

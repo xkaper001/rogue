@@ -24,7 +24,16 @@ import (
 func (e *Engine) startNext() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.closed || e.cutOff() || e.vpnHolds() {
+	if e.closed {
+		return
+	}
+	for _, id := range slices.Clone(e.queue) {
+		if j := e.jobs[id]; j.reading {
+			e.queue = slices.DeleteFunc(e.queue, func(q int64) bool { return q == id })
+			e.begin(j)
+		}
+	}
+	if e.cutOff() || e.vpnHolds() {
 		return
 	}
 	busy, rate := 0, 0
@@ -37,7 +46,7 @@ func (e *Engine) startNext() {
 			}
 			return
 		}
-		if j.running {
+		if j.running && !j.reading {
 			busy, rate = busy+1, rate+j.rate
 		}
 	}
@@ -47,14 +56,19 @@ func (e *Engine) startNext() {
 			return // nothing overtakes it, or it might never start
 		}
 		e.queue = e.queue[1:]
-		ctx, cancel := context.WithCancelCause(e.ctx)
-		j.running, j.cancel = true, cancel
 		busy, rate = busy+1, rate+j.rate
-		e.wg.Go(func() {
-			defer cancel(nil)
-			e.run(ctx, j)
-		})
+		e.begin(j)
 	}
+}
+
+// begin starts a job. The caller holds e.mu.
+func (e *Engine) begin(j *job) {
+	ctx, cancel := context.WithCancelCause(e.ctx)
+	j.running, j.cancel = true, cancel
+	e.wg.Go(func() {
+		defer cancel(nil)
+		e.run(ctx, j)
+	})
 }
 
 // run takes one action from its last check to its saved result.
@@ -99,6 +113,10 @@ func (e *Engine) run(ctx context.Context, j *job) {
 	values, err := e.credentials(ctx)
 	if err != nil {
 		stopped(err)
+		return
+	}
+	if c.call != nil {
+		e.runCall(ctx, j, c, redact.NewHider(e.withTokens(ctx, values)))
 		return
 	}
 	st, err := e.startFor(c, values)

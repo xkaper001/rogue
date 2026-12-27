@@ -28,6 +28,7 @@ type Ask struct {
 	Kind      action.Kind
 	Fields    map[string]string // for a built-in action
 	Command   string            // for a Command
+	Call      *Call             // for a Call
 	TimeLimit time.Duration     // 0 for the usual limit
 	Folder    string            // where files named in a command are
 	Job, Step int64             // of the agent's plan, or 0
@@ -56,6 +57,7 @@ type Proposal struct {
 	// Instead is the same scan without the excluded part, if this was refused
 	// because of an exclusion. Nobody runs it unless the operator asks for it.
 	Instead *Ask
+	Call    *CallShown // for a Call
 }
 
 // checked is everything known about a request at one moment.
@@ -73,6 +75,7 @@ type checked struct {
 	endsAt   time.Time
 	enforced bool         // the gateway is expected to hold it to the scope
 	allow    runner.Allow // what the gateway lets pass
+	call     *readCall    // for a Call
 }
 
 // seen describes what an approval covers. When any of it changes, the operator
@@ -101,7 +104,14 @@ func (e *Engine) check(ctx context.Context, ask Ask) (checked, error) {
 	if err != nil {
 		return out, err
 	}
-	hosts, err := namesIn(ask, scope.Context{Entries: rev.Entries}, e.reader(ask.Folder))
+	var hosts []string
+	if ask.Kind == action.Call {
+		if out.call, err = e.readCall(ctx, ask.Call); err == nil {
+			hosts = out.call.names()
+		}
+	} else {
+		hosts, err = namesIn(ask, scope.Context{Entries: rev.Entries}, e.reader(ask.Folder))
+	}
 	if err != nil {
 		return out, err
 	}
@@ -126,7 +136,15 @@ func (e *Engine) check(ctx context.Context, ask Ask) (checked, error) {
 	r := action.Request{Gateway: out.enforced, ForClient: rev.Terms.Permission == scope.Client, Actor: ask.Actor, Mode: ask.Mode, Kind: ask.Kind, Resolved: map[string][]netip.Addr{}}
 	limit := ask.TimeLimit
 	var scanned cmdscan.Result
-	if ask.Kind == action.Command {
+	switch ask.Kind {
+	case action.Call:
+		if err := e.checkCall(ctx, sc, &out, &r); err != nil {
+			return out, err
+		}
+		if limit == 0 {
+			limit = callLimit
+		}
+	case action.Command:
 		s := cmdscan.Scan(ask.Command, cmdscan.Env{Scope: sc, ReadFile: e.reader(ask.Folder), Gateway: out.enforced})
 		scanned = s
 		r.Verdict, r.Effects, r.Programs, r.Text = s.Verdict, s.Effects, s.Programs, ask.Command
@@ -144,7 +162,7 @@ func (e *Engine) check(ctx context.Context, ask Ask) (checked, error) {
 		if limit == 0 {
 			limit = commandLimit
 		}
-	} else {
+	default:
 		plan, err := action.Build(ask.Kind, ask.Fields, e.setup(sc, ask.Folder))
 		if err != nil {
 			return out, err
@@ -225,6 +243,11 @@ func (e *Engine) check(ctx context.Context, ask Ask) (checked, error) {
 	if !out.enforced && !allowed && d.Answer != action.Refuse && d.Answer != action.Suggest && // a suggestion runs nothing
 		r.Risk() != action.Passive {
 		d = action.Decision{Answer: action.Refuse, Reason: "the network gateway is not running here (" + e.whyNoGateway() + "), and the operator has not allowed tools to run without it"}
+	}
+	if out.call != nil && r.Risk() != action.Passive && d.Answer != action.Refuse && d.Answer != action.Suggest && d.Answer != action.Skip {
+		if err := e.mayReach(out.call.server); err != nil {
+			d = action.Decision{Answer: action.Refuse, Reason: err.Error()}
+		}
 	}
 	out.request, out.TimeLimit = r, limit
 	out.Risk, out.Answer, out.Reason, out.Confirm = r.Risk(), d.Answer, d.Reason, d.Confirm
@@ -372,7 +395,7 @@ func (e *Engine) Propose(ctx context.Context, ask Ask) (Proposal, error) {
 	}
 	if question, err := e.HostQuestion(ctx); err != nil {
 		return Proposal{}, err
-	} else if question != "" && c.Answer != action.Refuse && c.Answer != action.Suggest {
+	} else if passive := c.call != nil && c.Risk == action.Passive; question != "" && !passive && c.Answer != action.Refuse && c.Answer != action.Suggest {
 		return Proposal{}, ErrHostNotAgreed
 	}
 	if ask.Agree != nil {
@@ -396,11 +419,14 @@ func (e *Engine) Propose(ctx context.Context, ask Ask) (Proposal, error) {
 		}
 	}
 	n := casefile.NewAction{
-		Actor: string(ask.Actor), Kind: string(ask.Kind), Command: c.saved, ToolsHost: e.toolsHost(),
+		Actor: string(ask.Actor), Kind: string(ask.Kind), Command: c.saved, ToolsHost: e.placeOf(c),
 		Risk: string(c.Risk), State: state, Reason: c.Reason, TimeLimit: c.TimeLimit, Job: ask.Job, Step: ask.Step,
 	}
-	if c.plan != nil {
+	switch {
+	case c.plan != nil:
 		n.Fields = c.plan.Fields
+	case c.call != nil:
+		n.Fields = c.call.fields()
 	}
 	for _, t := range c.Targets {
 		n.Targets = append(n.Targets, casefile.ActionTarget{Target: t.Target.String(), Verdict: t.Verdict.String()})
@@ -419,133 +445,19 @@ func (e *Engine) Propose(ctx context.Context, ask Ask) (Proposal, error) {
 		e.jobs[c.ID] = &job{
 			id: c.ID, ask: ask, command: c.Command, seen: c.seen(), rate: c.rate,
 			need: c.Answer, confirm: c.Confirm, names: c.Names, request: c.request, done: make(chan struct{}),
-			grant: c.grant, always: c.Always,
+			grant: c.grant, always: c.Always, call: c.call != nil, reading: c.call != nil && c.Risk == action.Passive,
 		}
 		if state == casefile.StateQueued {
 			e.queue = append(e.queue, c.ID)
+		}
+	case casefile.StateProposed, casefile.StateSkipped:
+		if c.call != nil {
+			ask.Agree = nil
+			e.asked[c.ID] = ask
 		}
 	}
 	e.mu.Unlock()
 	e.emit(Event{Action: c.ID, State: state, Reason: c.Reason})
 	e.startNext()
 	return c.Proposal, nil
-}
-
-// ErrWrongHost means the typed name is not the one that needs approving.
-var ErrWrongHost = errors.New("that is not the host this action would reach")
-
-// ErrNotConfirmed means Proposal.Confirm was not answered.
-var ErrNotConfirmed = errors.New("the warning needs its own yes first")
-
-// Approve lets a waiting action run once. For a host outside the scope, typed
-// must be its name. Confirmed says that the operator answered yes to
-// Proposal.Confirm, if there was one.
-func (e *Engine) Approve(ctx context.Context, id int64, typed string, confirmed bool) error {
-	e.mu.Lock()
-	j := e.jobs[id]
-	if j == nil || j.running || j.approved {
-		e.mu.Unlock()
-		return casefile.ErrWrongState
-	}
-	if j.need == action.TypeHost && !slices.Equal(j.names, strings.Fields(typed)) {
-		e.mu.Unlock()
-		return ErrWrongHost
-	}
-	if j.confirm != "" && !confirmed {
-		e.mu.Unlock()
-		return ErrNotConfirmed
-	}
-	if err := e.c.Answer(ctx, string(operator), id, true, nil); err != nil {
-		e.mu.Unlock()
-		return err
-	}
-	j.approved = true
-	e.queue = append(e.queue, id)
-	e.mu.Unlock()
-	e.emit(Event{Action: id, State: casefile.StateQueued})
-	e.startNext()
-	return nil
-}
-
-// ApproveAlways lets a waiting action run, and the same action again for a day
-// without asking.
-func (e *Engine) ApproveAlways(ctx context.Context, id int64) error {
-	e.mu.Lock()
-	j := e.jobs[id]
-	if j == nil || j.running || j.approved || !j.always {
-		e.mu.Unlock()
-		return casefile.ErrWrongState
-	}
-	if j.confirm != "" {
-		e.mu.Unlock()
-		return ErrNotConfirmed
-	}
-	g := j.grant
-	e.mu.Unlock()
-	if err := e.c.AlwaysAllow(ctx, string(operator), casefile.Allowance{Kind: string(g.Kind), Target: g.Target, Fields: g.Fields, Limits: g.Limits}); err != nil {
-		return err
-	}
-	return e.Approve(ctx, id, "", false)
-}
-
-// Replace runs the operator's own version of a step the agent asked for. The
-// agent's step ends without running, and Replaced leads to the new one.
-func (e *Engine) Replace(ctx context.Context, id int64, ask Ask) (Proposal, error) {
-	e.mu.Lock()
-	j := e.jobs[id]
-	waiting := j != nil && !j.running && !j.approved && j.ask.Actor == action.Agent
-	e.mu.Unlock()
-	if !waiting {
-		return Proposal{}, casefile.ErrWrongState
-	}
-	ask.Actor = operator
-	p, err := e.Propose(ctx, ask)
-	if err != nil || p.Answer == action.Refuse {
-		return p, err
-	}
-	e.mu.Lock()
-	e.replaced[id] = p.ID
-	e.mu.Unlock()
-	return p, e.drop(ctx, id, casefile.StateCancelled, "the operator ran their own version of it")
-}
-
-// Undecided reports whether an action still waits for the operator's answer.
-func (e *Engine) Undecided(id int64) bool {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	j := e.jobs[id]
-	return j != nil && !j.running && !j.approved && (j.need == action.Ask || j.need == action.TypeHost)
-}
-
-// Replaced is the action that the operator ran instead of this one, or 0.
-func (e *Engine) Replaced(id int64) int64 {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.replaced[id]
-}
-
-// Decline records a no. The agent may not try the same thing again.
-func (e *Engine) Decline(ctx context.Context, id int64) error {
-	e.mu.Lock()
-	j := e.jobs[id]
-	if j == nil || j.running || j.approved {
-		e.mu.Unlock()
-		return casefile.ErrWrongState
-	}
-	var declines []casefile.Decline
-	if j.ask.Actor == action.Agent {
-		for _, d := range action.DeclinesFrom(j.request) {
-			declines = append(declines, casefile.Decline{Kind: string(d.Kind), Target: d.Target, Via: d.Via})
-		}
-	}
-	err := e.c.Answer(ctx, string(operator), id, false, declines)
-	if err == nil {
-		delete(e.jobs, id)
-		close(j.done)
-	}
-	e.mu.Unlock()
-	if err == nil {
-		e.emit(Event{Action: id, State: casefile.StateDeclined})
-	}
-	return err
 }

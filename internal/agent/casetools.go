@@ -303,6 +303,9 @@ func (b *toolbox) getEvidence(ctx context.Context, in args) (string, error) {
 	if record.Kind == casefile.Screenshot {
 		return "", refuse("%s is a picture. Pictures are never sent.", record.ID())
 	}
+	if record.Type != "" {
+		return "", refuse("%s is not text. Such files are never sent.", record.ID())
+	}
 	content, err := b.e.Content(ctx, number)
 	if err != nil {
 		return "", err

@@ -484,7 +484,7 @@ func (e *Engine) Leaving() []int64 {
 	defer e.mu.Unlock()
 	var out []int64
 	for id, j := range e.jobs {
-		if j.running && !j.waiting {
+		if j.running && !j.waiting && !j.call {
 			out = append(out, id)
 		}
 	}
@@ -495,7 +495,7 @@ func (e *Engine) Leaving() []int64 {
 // connectedNow says why a tool on a remote host cannot be stopped just now. The
 // caller holds e.mu.
 func (e *Engine) connectedNow(j *job) error {
-	if e.remote == nil {
+	if e.remote == nil || j.call {
 		return nil
 	}
 	if r := e.remoteRunner(); !j.waiting && (r == nil || r.Up()) {

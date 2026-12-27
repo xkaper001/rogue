@@ -12,11 +12,13 @@ States: `proposed`, `waiting_approval`, `queued`, `held`, `running`, `done`, `fa
 
 - **Typed actions first.** Provide the built-in actions in the [action catalogue](10-action-catalogue.md), which build an argument list from validated fields. Their targets are known, not guessed. Pass arguments as an array locally, and quote each one safely for SSH.
 - **Raw shell second.** Free-form commands are allowed but go through `cmdscan`.
+- **Calls to an MCP server** are actions of the kind `server_call`. They run on the operator's computer, never on the tools host, and take no credentials. Rogue asks the server for its tools again before each call, so a tool that changed is refused. The input is limited to 64 KB, and saved with its secrets hidden. The default time limit is 5 minutes. A call that only reads does not wait for the VPN or for other actions.
 - Check scope again after any edit, and again immediately before running.
 - An approval covers one exact command on one host. If either changes, or a name now leads elsewhere, the action is refused with the reason and has to be started again. "Always allow" is [narrower than it sounds](02-safety.md#agent).
 - Several actions can run at once. Limit concurrency per tools host (default 3) and queue the rest.
 - Cancelling must stop the whole process tree, including on the SSH host. Killing only the local `ssh` client is not enough.
 - Commands get no stdin, and run in an empty folder as another user. A target file named in a command is copied there, so it must be in the current folder and named without a path. Default time limit for hand-written commands: 10 minutes, configurable. Built-in actions have [their own](10-action-catalogue.md#fields-time-limits-and-results).
+- What a server answers is saved before anything reads it: its text as one piece of evidence, and each picture or other file as another. Those files are never shown or sent to the AI.
 - If evidence cannot be saved, mark the action failed and say so clearly. Never drop it silently.
 
 Who is asked before an action runs is defined in [Safety](02-safety.md#who-gets-asked).

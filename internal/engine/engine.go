@@ -62,6 +62,8 @@ type Options struct {
 	// Host finds a remote tools host by the name in the workspace's settings.
 	Host func(name string) (*Remote, error)
 	Away func() Away
+	// Servers are the MCP servers the operator added. Nil means none.
+	Servers Servers
 }
 
 // Event tells the screens and the command line what happened.
@@ -108,10 +110,14 @@ type Engine struct {
 
 	versions versions
 
+	linking sync.Mutex
+	links   map[string]*serverLink // the MCP servers this workspace talks to, by ID
+
 	mu       sync.Mutex
 	closed   bool
 	jobs     map[int64]*job
 	replaced map[int64]int64 // the agent's steps that the operator ran in their own way
+	asked    map[int64]Ask   // calls that were suggested or skipped
 	queue    []int64
 	asking   bool // a look at the tools host is on its way
 }
@@ -138,6 +144,8 @@ type job struct {
 	revision int64             // the scope it started with, if that was before Rogue opened
 	cancel   context.CancelCauseFunc
 	done     chan struct{}
+	call     bool // it goes to an MCP server, from this computer
+	reading  bool // and only reads there, so it waits for nothing
 }
 
 var (
@@ -211,7 +219,7 @@ func newEngine(c *casefile.Case, opts Options) *Engine {
 		opts.ToolsHost = runner.OwnAddresses
 	}
 	ctx, stop := context.WithCancelCause(context.Background())
-	return &Engine{c: c, opts: opts, ctx: ctx, stop: stop, jobs: map[int64]*job{}, replaced: map[int64]int64{}, noGate: noGate, vpnChanged: make(chan struct{})}
+	return &Engine{c: c, opts: opts, ctx: ctx, stop: stop, jobs: map[int64]*job{}, replaced: map[int64]int64{}, asked: map[int64]Ask{}, links: map[string]*serverLink{}, noGate: noGate, vpnChanged: make(chan struct{})}
 }
 
 const outputPrefix = "output-"
@@ -270,6 +278,7 @@ func (e *Engine) Close() error {
 	for _, id := range left {
 		errs = append(errs, e.finish(id, casefile.StateInterrupted, "Rogue closed before this started"))
 	}
+	e.hangUp()
 	e.launch.Lock()
 	defer e.launch.Unlock()
 	if e.runner != nil {
@@ -424,17 +433,18 @@ func (e *Engine) SaveScope(ctx context.Context, r casefile.Revision) (number int
 	var wait []*job
 	e.mu.Lock()
 	for _, j := range e.jobs {
-		if !j.running {
-			continue // it is checked again before it starts
+		if !j.running || j.reading {
+			continue // it is checked again before it starts, or it reaches no target
 		}
-		there = true
-		worse := notNow != nil || gateErr != nil && !away || j.unclear
+		there = there || !j.call
+		// Nobody can say what an unclear call reaches, so it ends with any change.
+		worse := j.call && j.request.Verdict == scope.Unclear || notNow != nil || gateErr != nil && !away || j.unclear
 		for _, t := range j.request.Targets {
 			worse = worse || now.Check(t).Verdict > j.request.Verdict
 		}
 		if worse {
 			j.cancel(errScope)
-			if !away && !j.waiting {
+			if (!away || j.call) && !j.waiting {
 				wait = append(wait, j)
 			}
 		}
