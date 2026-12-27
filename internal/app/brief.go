@@ -82,19 +82,23 @@ func (d *BriefDraft) Allow(what string, yes bool) {
 	}
 }
 
-func newBrief() BriefDraft {
-	return BriefDraft{Time: 4 * time.Hour, Dollars: 5, Tokens: providers.DefaultJobTokens, Allowed: []string{AllowScan, AllowPages, AllowIssues, AllowCommands, AllowEvidence}}
+func newBrief(u BriefUsual) BriefDraft {
+	return BriefDraft{Time: u.Time, Dollars: u.Dollars, Tokens: providers.DefaultJobTokens, Allowed: []string{AllowScan, AllowPages, AllowIssues, AllowCommands, AllowEvidence}}
 }
 
 // BriefDraft returns the unfinished brief, or a new one.
 func (w *Workspace) BriefDraft(ctx context.Context) (BriefDraft, error) {
+	u, err := w.BriefUsual(ctx)
+	if err != nil {
+		return newBrief(u), err
+	}
 	text, err := w.e.Case().Setting(ctx, briefSetting)
 	if err != nil || text == "" {
-		return newBrief(), err
+		return newBrief(u), err
 	}
 	d := BriefDraft{}
 	if err := json.Unmarshal([]byte(text), &d); err != nil {
-		return newBrief(), nil //nolint:nilerr // a broken draft is worth less than a new one
+		return newBrief(u), nil //nolint:nilerr // a broken draft is worth less than a new one
 	}
 	return d, nil
 }

@@ -33,7 +33,7 @@ Who is asked before an action runs is defined in [Safety](02-safety.md#who-gets-
   evidence/  reports/  exports/
 ```
 
-- User-level files stay in `~/.rogue` (`ROGUE_HOME`). Workspaces default to `~/Rogue/Workspaces` (`ROGUE_WORKSPACES`). `~/.rogue` also holds `drafts/`, for workspaces that are not finished, and `recent.json`, which is what Home shows without opening each case. `lab.json` remembers where the practice lab runs and which workspace belongs to it.
+- User-level files stay in `~/.rogue` (`ROGUE_HOME`). Workspaces default to `~/Rogue/Workspaces`, or the folder chosen in Settings (`ROGUE_WORKSPACES`). `~/.rogue` also holds `drafts/`, for workspaces that are not finished, and `recent.json`, which is what Home shows without opening each case. `lab.json` remembers where the practice lab runs and which workspace belongs to it.
 - See the record list below. The exact tables are in [Database](11-database.md).
 - Use numbered migrations in transactions. Back up `case.sqlite` before migrating it. Use one database per workspace, SQLite full-text search for `Ctrl+K`, and keep large output as files.
 - Keep readable IDs: `T-001`, `E-001`, `F-001`, `R-001`. Create them safely when several actions finish together.

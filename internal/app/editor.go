@@ -36,16 +36,14 @@ const editing = "editing-"
 // the workspace may hold files of the operator, so nothing is swept there.
 func internalFolder(workspace string) string { return filepath.Join(workspace, ".rogue") }
 
-// Editor prepares an editor for some text. It runs what VISUAL or EDITOR says.
+// Editor prepares an editor for some text. It runs the one from
+// the settings, or else what VISUAL or EDITOR says.
 func (w *Workspace) Editor(text string) (*Editor, error) {
-	command := strings.Fields(os.Getenv("VISUAL"))
-	if len(command) == 0 {
-		command = strings.Fields(os.Getenv("EDITOR"))
+	command, _ := w.a.EditorCommand()
+	if command == "" {
+		return nil, errors.New("no editor is set. Choose one in Settings, General")
 	}
-	if len(command) == 0 {
-		return nil, errors.New("no editor is set. Run export EDITOR=nano, or name the one you like, and start Rogue again")
-	}
-	return &Editor{command: command, folder: internalFolder(w.folder), before: text}, nil
+	return &Editor{command: strings.Fields(command), folder: internalFolder(w.folder), before: text}, nil
 }
 
 // SetStdin is for Bubble Tea, which hands over the terminal.

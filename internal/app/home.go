@@ -64,14 +64,6 @@ func home() (string, error) {
 	return filepath.Join(dir, ".rogue"), err
 }
 
-func workspaces() (string, error) {
-	if dir := os.Getenv("ROGUE_WORKSPACES"); dir != "" {
-		return filepath.Abs(dir)
-	}
-	dir, err := os.UserHomeDir()
-	return filepath.Join(dir, "Rogue", "Workspaces"), err
-}
-
 var goodName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
 // Folder finds a workspace by its name, or by a path with a slash in it.
@@ -86,8 +78,7 @@ func Folder(name string) (string, error) {
 	if !goodName.MatchString(name) {
 		return "", errors.New("a workspace name has only letters, digits, dots, - and _")
 	}
-	dir, err := workspaces()
-	return filepath.Join(dir, name), err
+	return folderOf(name)
 }
 
 // readFile reads a JSON file from the home folder. A missing one changes
@@ -188,16 +179,18 @@ func (a *App) List() ([]Listed, error) {
 	for _, r := range known {
 		add(r)
 	}
-	dir, err := workspaces()
+	dirs, err := folders()
 	if err != nil {
 		return nil, err
 	}
-	found, err := os.ReadDir(dir)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, err
-	}
-	for _, f := range found {
-		add(recent{Folder: filepath.Join(dir, f.Name())})
+	for _, dir := range dirs {
+		found, err := os.ReadDir(dir)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		for _, f := range found {
+			add(recent{Folder: filepath.Join(dir, f.Name())})
+		}
 	}
 	drafts, err := listDrafts()
 	if err != nil {
@@ -250,6 +243,8 @@ type settings struct {
 
 	Mode  string `json:"mode,omitempty"`  // that new workspaces open in
 	Setup string `json:"setup,omitempty"` // how far the first launch is
+
+	Preferences
 }
 
 // Theme is the name of the chosen theme, or "".
