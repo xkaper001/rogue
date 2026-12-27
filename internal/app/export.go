@@ -57,6 +57,9 @@ const ExportWarning = "Every password, key and login that Rogue knows or finds w
 // AliasNote is said wherever names can be replaced.
 const AliasNote = "Aliases are not a guarantee: a name that is written in an unusual way, or a picture, can still give a machine away."
 
+// Notices are the licences that must come with what writes the PDFs.
+func Notices() string { return export.Notices() }
+
 // ExportOptions say what to export and what to hide. The zero value hides
 // passwords and keys, and keeps names.
 type ExportOptions struct {

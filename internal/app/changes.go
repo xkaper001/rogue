@@ -2,6 +2,7 @@ package app
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -73,6 +74,30 @@ func (t *Timeline) Compare(evidence, with int64) []Comparison {
 			c.Ports = append(c.Ports, changeView(p))
 		}
 		out = append(out, c)
+	}
+	return out
+}
+
+// Latest compares each host's newest scan that has an earlier one with that one.
+func (t *Timeline) Latest() []Comparison {
+	scans := slices.Clone(t.scans)
+	slices.SortStableFunc(scans, func(a, b casefile.Scan) int {
+		return cmp.Or(b.SeenAt.Compare(a.SeenAt), cmp.Compare(number(b.Evidence), number(a.Evidence)))
+	})
+	found := map[string]Comparison{}
+	for _, s := range scans {
+		if _, ok := found[s.Host]; ok {
+			continue
+		}
+		for _, c := range t.Compare(number(s.Evidence), 0) {
+			if c.Host == s.Host {
+				found[s.Host] = c
+			}
+		}
+	}
+	var out []Comparison
+	for _, host := range slices.Sorted(maps.Keys(found)) {
+		out = append(out, found[host])
 	}
 	return out
 }

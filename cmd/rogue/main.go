@@ -104,8 +104,16 @@ func (a *app) command() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error { return a.importFile(cmd.Context(), args[0], args[1]) }}
 	inventory := &cobra.Command{Use: "inventory", Short: "List the tools on this computer", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return a.inventory(cmd.Context()) }}
+	notices := false
 	version := &cobra.Command{Use: "version", Short: "Show the version", Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error { return a.version() }}
+		RunE: func(*cobra.Command, []string) error {
+			if notices {
+				_, err := fmt.Fprintln(a.out, link.Notices())
+				return err
+			}
+			return a.version()
+		}}
+	version.Flags().BoolVar(&notices, "licences", false, "print the notices of the font and of what writes the PDFs")
 	// Rogue starts these itself, as root.
 	run := &cobra.Command{Use: "runner", Hidden: true, Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error { return runner.Serve(os.Stdin, os.Stdout) }}
@@ -122,7 +130,7 @@ func (a *app) command() *cobra.Command {
 		a.stopCommand(),
 		&cobra.Command{Use: "names", Hidden: true, Args: cobra.ExactArgs(2),
 			RunE: func(_ *cobra.Command, args []string) error { return gateway.NamesProcess(args[0], args[1]) }})
-	root.AddCommand(a.newCommand(), open, a.runCommand(), imports, a.vpnCommand(), inventory, version, run)
+	root.AddCommand(a.newCommand(), open, a.runCommand(), imports, a.exportCommand(), a.graphCommand(), a.changesCommand(), a.vpnCommand(), inventory, version, run)
 	return root
 }
 
