@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/zalando/go-keyring"
@@ -43,6 +44,9 @@ func (e *Engine) Content(ctx context.Context, number int64) (Content, error) {
 		return Content{}, err
 	}
 	defer f.Close()
+	if record.Type != "" {
+		return Content{Text: fmt.Sprintf("This is not text. The server calls it %s, and it has %d bytes. The original is in the evidence folder, as %s.\n", strconv.QuoteToASCII(record.Type), record.Size, record.File)}, nil
+	}
 	b, err := io.ReadAll(io.LimitReader(f, maxShown+1))
 	if err != nil {
 		return Content{}, err
@@ -53,7 +57,7 @@ func (e *Engine) Content(ctx context.Context, number int64) (Content, error) {
 	if err != nil {
 		return Content{}, err
 	}
-	h := redact.NewHider(values)
+	h := redact.NewHider(e.withTokens(ctx, values))
 	out.Text, out.Hidden = h.Hide(string(b))
 	if out.Cut {
 		return out, nil // half a file cannot be read as a format
@@ -110,7 +114,7 @@ func (e *Engine) Hider(ctx context.Context, more map[string]string) (*redact.Hid
 		}
 	}
 	maps.Copy(values, more)
-	return redact.NewHider(values), nil
+	return redact.NewHider(e.withTokens(ctx, values)), nil
 }
 
 // Known is the scope with the last known addresses of names. It contacts nobody,

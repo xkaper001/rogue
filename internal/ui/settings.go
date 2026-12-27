@@ -2,6 +2,8 @@ package ui
 
 import (
 	"context"
+	"slices"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -16,23 +18,28 @@ type settings struct {
 	loaded  bool
 	at      int // 0 is this computer
 	top     int
-	away    int
+	away    awayList
+	general general
 	open    bool // a small window shows the details
 	ai      aiList
 	skills  skillList
+	servers serverList
 	learn   learning
 	choices app.AgentChoices
 }
 
-var settingPages = []string{"AI providers", "Tools hosts", "While I’m away", "Privacy", "Skills", "Learning"}
+var settingPages = []string{"General", "Appearance", "AI providers", "Tools hosts", "While I’m away", "Privacy", "Skills", "MCP servers", "Learning"}
 
 // The pages, in the order of settingPages.
 const (
-	aiPage = iota
+	generalPage = iota
+	lookPage
+	aiPage
 	hostsPage
 	awayPage
 	privacyPage
 	skillsPage
+	serversPage
 	learningPage
 )
 
@@ -46,7 +53,7 @@ func (m *Model) openSettings(page int) tea.Cmd {
 }
 
 func (s *settings) load(m *Model) tea.Cmd {
-	return tea.Batch(s.ai.load(m), s.loadHosts(m), s.skills.load(m), s.learn.load(m), task(m, func(context.Context) (app.AgentChoices, error) { return m.app.AgentChoices() }, func(m *Model, c app.AgentChoices, err error) tea.Cmd {
+	return tea.Batch(s.general.load(m), s.ai.load(m), s.loadHosts(m), s.away.load(m), s.skills.load(m), s.servers.load(m), s.learn.load(m), task(m, func(context.Context) (app.AgentChoices, error) { return m.app.AgentChoices() }, func(m *Model, c app.AgentChoices, err error) tea.Cmd {
 		if s.choices = c; err != nil {
 			return m.problem(err)
 		}
@@ -56,9 +63,8 @@ func (s *settings) load(m *Model) tea.Cmd {
 
 func (s *settings) loadHosts(m *Model) tea.Cmd {
 	return task(m, func(context.Context) ([]app.ToolsHost, error) { return m.app.Hosts() }, func(m *Model, list []app.ToolsHost, err error) tea.Cmd {
-		s.list, s.loaded, s.away = list, true, m.app.Away()
-		if s.at = max(0, min(s.at, len(list))); s.page == awayPage {
-			s.at = awayAt(s.away)
+		if s.list, s.loaded = list, true; s.page == hostsPage {
+			s.at = max(0, min(s.at, len(list)))
 		}
 		if err != nil {
 			return m.problem(err)
@@ -76,35 +82,24 @@ func (s *settings) chosen() (app.ToolsHost, bool) {
 	return s.list[s.at-1], true
 }
 
-// awayChoices are how long tools on another host go on without Rogue.
-var awayChoices = []struct {
-	minutes int
-	label   string
-}{{5, "after 5 minutes"}, {0, "after 30 minutes"}, {120, "after 2 hours"}, {480, "after 8 hours"}, {-1, "never, always let them finish"}}
-
-func awayAt(minutes int) int {
-	for i, c := range awayChoices {
-		if c.minutes == minutes {
-			return i
-		}
-	}
-	return 1
-}
-
 func (s *settings) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
+	if k.String() == "/" { // every page and setting has a line there
+		return m.openSearch()
+	}
 	if key := k.String(); s.page == aiPage && key != "esc" && key != "tab" && key != "shift+tab" {
 		return s.ai.key(m, s, k)
 	} else if s.page == skillsPage && key != "esc" && key != "tab" && key != "shift+tab" {
 		return s.skills.key(m, s, k)
+	} else if s.page == serversPage && key != "esc" && key != "tab" && key != "shift+tab" {
+		return s.servers.key(m, s, k)
 	} else if s.page == learningPage && key != "esc" && key != "tab" && key != "shift+tab" {
 		return s.learn.key(m, s, k)
 	}
 	count := len(s.list) + 1
-	switch s.page {
-	case awayPage:
-		count = len(awayChoices)
-	case privacyPage:
+	if s.page == privacyPage {
 		count = privacyLines
+	} else if list := s.lines(m); list != nil {
+		count = len(list)
 	}
 	if at, ok := move(k, s.at, count); ok {
 		s.at = at
@@ -124,9 +119,6 @@ func (s *settings) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 			by = len(settingPages) - 1
 		}
 		s.page, s.at, s.top, s.open = (s.page+by)%len(settingPages), 0, 0, false
-		if s.page == awayPage {
-			s.at = awayAt(s.away)
-		}
 		return nil
 	}
 	if s.page == privacyPage {
@@ -135,15 +127,13 @@ func (s *settings) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	}
-	if s.page == awayPage {
-		if k.String() != "enter" {
-			return nil
+	if list := s.lines(m); list != nil {
+		if k.String() == "enter" || k.String() == "space" {
+			return list[s.at].change(m)
+		} else if s.page == awayPage {
+			return s.away.key(m, s.at, k)
 		}
-		c := awayChoices[s.at]
-		return do(m, func(context.Context) error { return m.app.SetAway(c.minutes) }, func(m *Model) tea.Cmd {
-			s.away = c.minutes
-			return m.say("Saved. It counts for tools that start from now on.")
-		})
+		return nil
 	}
 	h, remote := s.chosen()
 	switch k.String() {
@@ -163,6 +153,12 @@ func (s *settings) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		})
 	case "enter":
 		s.open = m.w < twoPanes && !s.open
+	case "i":
+		if len(h.Tools) == 0 {
+			return nil
+		}
+		names := slices.Sorted(slices.Values(h.Tools))
+		return m.read(reader{title: "Tools on " + h.Name, help: "What Rogue found when it last looked. Press t to look again.", text: strings.Join(names, "\n")})
 	case "u":
 		return s.use(m, h.Name)
 	case "x":
@@ -173,6 +169,19 @@ func (s *settings) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 			yes: "Remove", no: "Keep", then: func(m *Model) tea.Cmd {
 				return do(m, func(context.Context) error { return m.app.RemoveHost(h.Name) }, s.load)
 			}})
+	}
+	return nil
+}
+
+// lines are those of the pages that are only a list of choices.
+func (s *settings) lines(m *Model) []choice {
+	switch s.page {
+	case generalPage:
+		return s.general.choices(m)
+	case lookPage:
+		return lookChoices(m)
+	case awayPage:
+		return s.away.choices(m)
 	}
 	return nil
 }
@@ -211,8 +220,11 @@ func (s *settings) draw(m *Model, w, h int) []string {
 	case hostsPage:
 		rows = append(rows, l.split(w, body, w/2, s.open, func(w, h int) []string { return s.drawHosts(m, w, h) }, func(w, h int) []string { return s.drawHost(m, w, h) })...)
 		keys = []hint{{"n", "add host"}, {"d", "make default"}}
-		if _, remote := s.chosen(); remote {
+		if h, remote := s.chosen(); remote {
 			keys = append(keys, hint{"t", "test"}, hint{"x", "remove"})
+			if len(h.Tools) > 0 {
+				keys = append(keys, hint{"i", "see tools"})
+			}
 		}
 		if w < twoPanes && !s.open {
 			keys = append([]hint{{"enter", "details"}}, keys...)
@@ -225,6 +237,9 @@ func (s *settings) draw(m *Model, w, h int) []string {
 	case skillsPage:
 		rows = append(rows, l.split(w, body, w/2, s.open, func(w, h int) []string { return s.skills.draw(m, w, h) }, func(w, h int) []string { return s.skills.drawOne(m, w, h) })...)
 		keys = s.skills.keys()
+	case serversPage:
+		rows = append(rows, l.split(w, body, w/2, s.open, func(w, h int) []string { return s.servers.draw(m, s.open, w, h) }, func(w, h int) []string { return s.servers.drawOne(m, s.open, w, h) })...)
+		keys = s.servers.keys(m, s.open)
 	case learningPage:
 		if w < twoPanes {
 			lines := append(s.learn.draw(m, s, w-4), s.learn.drawDone(m, s, w-4)...)
@@ -236,10 +251,17 @@ func (s *settings) draw(m *Model, w, h int) []string {
 			rows = append(rows, l.split(w, body, w/2, false, func(w, _ int) []string { return s.learn.draw(m, s, w) }, func(w, _ int) []string { return s.learn.drawDone(m, s, w) })...)
 		}
 		keys = append(keys, hint{"e", "export"}, hint{"x", "delete"})
+	case lookPage:
+		rows = append(rows, l.split(w, body, w/2, false, func(w, h int) []string { return l.drawChoices(s.lines(m), s.at, w, h) }, func(w, _ int) []string { return m.drawPreview(w) })...)
+	case generalPage:
+		rows = append(rows, inset(block(l.drawChoices(s.lines(m), s.at, min(80, w-4), body), w-4, body), 2)...)
 	default:
-		rows = append(rows, inset(block(s.drawAway(m, min(80, w-4)), w-4, body), 2)...)
+		rows = append(rows, inset(block(s.away.draw(m, s.at, min(80, w-4), body), w-4, body), 2)...)
+		if m.work != nil {
+			keys = []hint{{"enter", "change"}, {"w", "only in " + m.work.snap.Name}, {"↑↓", "choose"}}
+		}
 	}
-	return append(rows, l.footer(w, append(keys, hint{"tab", "next page"}), []hint{{"esc", "close"}})...)
+	return append(rows, l.footer(w, append(keys, hint{"tab", "next page"}, hint{"/", "find a setting"}), []hint{{"esc", "close"}})...)
 }
 
 func (s *settings) drawHosts(m *Model, w, h int) []string {
@@ -316,23 +338,12 @@ func diskLine(l look, w int, encrypted string) []string {
 	return []string{l.fact(w, "Disk", span{"cannot tell if it is encrypted", l.attention}), l.fact(w, "", span{"it holds results for a moment", l.dim})}
 }
 
-func (s *settings) drawAway(m *Model, w int) []string {
-	l := m.look
-	out := append([]string{"", l.bold.Render("Stop scans when disconnected")}, wrap("For tools on another machine, when Rogue closes or the connection drops. Tools on this computer always stop with Rogue.", w, l.dim)...)
-	out = append(out, "")
-	for i, c := range awayChoices {
-		right := ""
-		if c.minutes == s.away {
-			right = "now"
-		}
-		out = append(out, l.row(w, i == s.at, []span{{c.label, l.plain}}, []span{{right, l.good}}))
-	}
-	out = append(out, "", l.fact(w, "New scans", span{"none start until Rogue is connected", l.plain}))
-	return append(out, l.fact(w, "Always", span{"each scan’s own time limit and your agreed hours still hold", l.plain}))
-}
-
 func (s *settings) explain(*Model) explanation {
 	switch s.page {
+	case generalPage:
+		return explanation{title: "General", kind: "settings", text: "How Rogue starts and how you get around in it.", next: "Choose a line, then press enter to change it."}
+	case lookPage:
+		return explanation{title: "Appearance", kind: "settings", text: "How much moves, which symbols are drawn and how close the lines are. A change shows at once.", next: "Choose a line, then press enter to change it."}
 	case aiPage:
 		return explanation{title: "AI providers", kind: "settings", text: "The service whose model plans, explains and answers your questions. It only sees what Rogue sends it, without passwords and excluded systems.",
 			matters: "Client data that goes to a service leaves your hands", next: "Press n to add one. An AI on this computer keeps everything here."}
@@ -342,11 +353,14 @@ func (s *settings) explain(*Model) explanation {
 	case skillsPage:
 		return explanation{title: "Skills", kind: "settings", text: "A skill is a short guide that the agent reads when a task needs it. Rogue checks its signature first.",
 			next: "Press enter to read one yourself."}
+	case serversPage:
+		return explanation{title: "MCP servers", kind: "settings", text: "An MCP server is another program that offers tools, such as Burp Suite. The agent may only use the tools that you allow here, and each call takes the same path as a command.",
+			matters: "Only Burp sends its traffic through Rogue’s firewall. Any other server that reaches a target does so on its own", next: "Press n to add one. Then open a workspace, come back here, and press u."}
 	case learningPage:
 		return explanation{title: "Learning", kind: "settings", text: "How much help the coach gives, and what you have practised so far.", next: "Press l in a workspace to choose a lesson."}
 	case awayPage:
-		return explanation{title: "While I’m away", kind: "settings", text: "Tools on another machine can go on for a while without you. After that they are stopped, and what they found is kept there until Rogue collects it.",
-			next: "Choose how long, then press enter."}
+		return explanation{title: "While I’m away", kind: "settings", text: "The agent works only while Rogue is open and this computer is awake. Tools on another machine can go on for a while without you. After that they are stopped, and what they found is kept there until Rogue collects it.",
+			next: "Choose a line, then press enter to change it. The first two only fill in the brief, which you approve each time."}
 	}
 	return explanation{title: "Tools hosts", kind: "settings", text: "A tools host is the machine your tools run on. On Linux, Rogue puts a firewall around every tool, so that it cannot leave your scope.",
 		matters: "On a Mac nothing on the network enforces the scope", next: "Press n to add a Linux machine that you can reach over SSH."}

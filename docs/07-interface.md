@@ -6,7 +6,7 @@ Follow [the approved screens](design/README.md). Calm, open and quick: full-widt
 
 ## Identity
 
-- Header mark: `💀 ROGUE`, with `◉ ROGUE` when `ROGUE_NO_EMOJI` is set.
+- Header mark: `💀 ROGUE`, with `◉ ROGUE` when `ROGUE_NO_EMOJI` is set or symbols are off in Settings.
 - The braille emblem and block wordmark appear **only on Welcome and Home**. The exact characters are below.
 - Selected rows use a dark tint of the accent and `›`. Do not use titled boxes or a `▌` bar.
 - Status: `●` in scope, `◌` needs review, `×` excluded, always beside a word.
@@ -118,6 +118,8 @@ Points that are easy to miss:
 - **Checklist** has one list per target, with the tabs Network and Web app. The items are data in `internal/method`. Rogue works out what the case proves each time and never saves it, so its tick goes away with the evidence. Work that failed, was cut off or was blocked proves nothing. Only what a person ticks or skips is saved, always with a reason. The checklist never starts anything.
 - **Plan** shows the reason under each step, not whether it asks first. A step is only words until the agent works on it, so Rogue cannot know yet.
 - **VPN** appears under "Case" once the workspace has one. Before that, search adds it. There is no ping time, because Rogue does not measure one.
+- **MCP servers** are added in Settings: which one, what to turn on in it, then a check that shows its tools. Nothing in the program changes until the server is used in a workspace. "On in" counts the workspaces as they were when each was closed. Tools that change a server's own settings are only counted, because the agent never gets them. A server that is on appears under "Case".
+- **Old settings of Burp:** while Burp still points at Rogue's traffic proxy and no workspace uses it, Rogue asks what to do: leave it without a connection, give it its old settings back, or forget them. It asks at the start, when Burp is switched off and before Rogue closes, and `Esc` changes nothing.
 - **Report** includes only confirmed and fixed findings, and names whatever was left out. Under Write the operator chooses a section, writes in it, or opens it in their own editor. Rogue adds who gave permission, the dates, the scope, the table of findings, the evidence behind them and the latest hash of the log. If the log was changed, the report says so at the top. "Before you send it" lists what is missing. What is typed is kept as a draft within a second and survives a crash. `^S` saves a version, which never changes. Under Versions, `u` goes on from an older one or from what the agent wrote.
 - **Export** is on the right of the report: PDF, web page, Markdown or everything as a zip, then what to hide. `Tab` goes there, `Enter` chooses and `^E` exports. If the text is not saved yet, it asks to save a version first. Afterwards it says where the file is, its SHA-256 and what was left out. The other formats are on the [command line](04-actions-and-data.md#command-line). What an export holds and hides is in [Reports and exports](04-actions-and-data.md#reports-and-exports).
 - **Graph** has a Map and a Path view, uses straight lines and fixed columns, groups low-interest items, and offers the same content as a tree. Hosts nobody knows anything about and most ports without a finding are the low-interest items, and `Enter` opens a group. Below 92 columns the map is always the tree.
@@ -138,7 +140,12 @@ Points that are easy to miss:
 
 First launch, new workspace, the Autonomous brief, and adding a host, provider, MCP server, VPN or finding all follow this. First launch has four steps: mode, tools host, AI and first workspace. It shows only to somebody with no workspace, tools host or AI yet, goes on where it was left, and never comes back once it is finished or skipped. Autonomous cannot be chosen where the gateway cannot run, and Rogue says why. Any [sponsored provider](01-vision.md#sponsors) is labelled and never preselected. The AI step can be skipped: Learn then uses its built-in lessons, Direct works fully, and Assist and Autonomous ask for an AI before the agent can start. Step 4 runs the same questions as New workspace. If the operator has no permission yet, they can prepare the workspace, but nothing that reaches a target will run.
 
-Settings pages are lists, not forms: each change is saved by itself.
+Settings pages are lists, not forms: each change is saved by itself. `/` finds a page or a setting.
+
+- **General:** what opens at the start, the mode and the folder of new workspaces, the mouse, the key hints and the editor. A new folder moves nothing, and older workspaces stay in the list. `ROGUE_WORKSPACES` wins over it. The editor chosen here comes before `VISUAL` and `EDITOR`.
+- **Appearance:** without movement nothing turns while Rogue works. Without symbols the mark is `◉ ROGUE`, the emblem is left out and what turns is a plain character. Compact leaves out the lines under the header and over the keys, on every screen.
+- **Tools hosts:** `i` lists the tools Rogue found there.
+- **While I’m away:** the longest run and the AI budget only fill in new briefs. `w` changes them for the open workspace. An AI without a known price still counts tokens.
 
 ## Keys
 
@@ -162,7 +169,9 @@ Settings pages are lists, not forms: each change is saved by itself.
 | `p`, `t`, `b` | in Autonomous: pause or go on, take over, edit the brief. `x` stops everything there |
 | `Ctrl+C` | quit the screens; ask first if work is running, and say what will stop |
 
-In the timeline, `w` changes whose events are listed, `n` writes a note and `v` compares with another earlier scan. In the checklist, `Space` ticks, `s` skips, each a second time takes it back, and `t` changes the target. In the graph, `f` filters, `p` pins, `l` changes between map and tree, and on a path `f` and `t` choose where it starts and ends, `e` opens the evidence and `+` adds the path to the report. In the report, `^S` saves a version, `^E` exports, `^O` opens the section in the editor that `VISUAL` or `EDITOR` names, `p` shows the preview, `v` the versions, `a` asks the agent for a first draft, `n` asks for its title and who it is for, and `x` takes a path out.
+In Settings, MCP servers, `u` switches a server on or off in the open workspace, `Space` allows a tool, `l` changes its label, `t` tests the connection, `n` adds a server, `x` removes one and `r` answers the question about Burp's old settings.
+
+In the timeline, `w` changes whose events are listed, `n` writes a note and `v` compares with another earlier scan. In the checklist, `Space` ticks, `s` skips, each a second time takes it back, and `t` changes the target. In the graph, `f` filters, `p` pins, `l` changes between map and tree, and on a path `f` and `t` choose where it starts and ends, `e` opens the evidence and `+` adds the path to the report. In the report, `^S` saves a version, `^E` exports, `^O` opens the section in your editor, `p` shows the preview, `v` the versions, `a` asks the agent for a first draft, `n` asks for its title and who it is for, and `x` takes a path out.
 
 A screen may add its own keys, shown along the bottom, and its own meaning wins there. Do not use `h` or `l` for movement, because `l` is used by screens. Never bind `Ctrl+H`, `Ctrl+I` or `Ctrl+M`: terminals send them as Backspace, Tab and Enter. In the coach's text box, use `Ctrl+G` for a hint, `Ctrl+O` for show me and `Ctrl+N` for skip.
 
@@ -189,6 +198,7 @@ Use these where the terminal supports them, and lose nothing where it does not:
 - `r` lists actions that fit the selection, then shows the exact command, where it runs, what it reaches and its scope result.
 - **Approvals never steal focus or accept a key typed for something else.** Show a badge and the card in the agent panel. It must be focused before Enter works, and it ignores input for the first 300 ms.
 - An approval card shows the full command, host, targets, scope result, risk and reason. The reason is labelled "the agent says", because the model may have read hostile text. Any non-ASCII character in a command is shown as a code, so lookalike or reordered text cannot hide anything. Long commands scroll and are never cut without saying so.
+- For a call to a server, the card shows the server, the tool with its exact name, everything that is sent, and whether the traffic goes through Rogue's firewall. A call cannot be edited: say no, and tell the agent what you want instead.
 - Work continues in the background. New data appears without moving the selection.
 - Streaming never blocks input. Batch updates to about 30 frames a second, and draw only visible rows in long lists.
 - Strip or escape terminal control sequences from **all** tool, target and model output before display.

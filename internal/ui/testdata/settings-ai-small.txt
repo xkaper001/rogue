@@ -1,6 +1,6 @@
   💀 ROGUE  Settings                    applies everywhere
 ────────────────────────────────────────────────────────────
-     AI providers   Tools hosts   While I’m away   Privac…
+     General   Appearance   AI providers   Tools hosts   …
 ────────────────────────────────────────────────────────────
 
  Any service that works like OpenAI’s, including ones on

@@ -1,0 +1,20 @@
+  💀 ROGUE  Settings                    applies everywhere
+────────────────────────────────────────────────────────────
+  ‹  While I’m away   Privacy   Skills   MCP servers   Le…
+─╭────────────────────────────────────────────────────────╮─
+ │  Use Burp Suite in acme-external?                      │
+ │  Rogue changes its network settings, so that           │
+ │  everything it sends goes through Rogue’s firewall,    │
+ │  your own browsing in it too. It keeps the old         │
+ │  settings, and asks before it gives them back.         │
+ │                                                        │
+ │   No     Use it                                        │
+ │                                                        │
+ │  y yes   n no   ←→ choose                   esc close  │
+ ╰────────────────────────────────────────────────────────╯
+
+
+
+  ✓ Burp Suite is in your list. It is off in every
+    workspace until you switch it on there.
+  u use here   enter its tools   n add server    esc close

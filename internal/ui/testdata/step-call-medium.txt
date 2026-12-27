@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external   ? waits for you                 ● this computer   firewall on   Assist
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                      │
+  Targets             │  10.0.0.5 in scope                                      Last scan just now
+ › ● 10.0.0.5       2 │
+   ● 10.0.0.0/24      │     Port       Service     Product           State             Evidence
+   ● app.acme.test    │     22/tcp     ssh         OpenSSH           open              E-001
+   × 10.0.0… excluded │     8080/tcp   http        Apache Tomcat     open              E-001
+                      │
+  Case                │  ─────────────────────────────────────────────────────────────────────────
+   Findings         0 │  22 OpenSSH
+   Evidence         1 │  First seen    10:24 (E-001)
+   Timeline           │
+   Graph              │
+   Checklist          │
+   Report             │
+   Scope              │
+   MCP servers   1 on │
+   Jobs     1 working │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+  ✓ This workspace is in Assist mode now.
+  r run   a ask   f new finding   tab next pane   enter open   g goal        ^K search   ? explain

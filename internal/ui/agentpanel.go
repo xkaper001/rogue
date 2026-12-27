@@ -78,7 +78,7 @@ func (w *work) rightKey(m *Model, k tea.KeyPressMsg) (tea.Cmd, bool) {
 			return nil, true
 		}
 		if key == "enter" {
-			return m.runCommand(list[min(w.planAt, len(list)-1)].Command), true
+			return m.tryJob(list[min(w.planAt, len(list)-1)]), true
 		}
 	case w.goal() != nil && !w.agent.Busy:
 		if key == "enter" && w.goal().State != "draft" {
@@ -91,7 +91,7 @@ func (w *work) rightKey(m *Model, k tea.KeyPressMsg) (tea.Cmd, bool) {
 			return nil, true
 		}
 		if key == "enter" && len(list) > 0 {
-			return m.runCommand(list[min(w.planAt, len(list)-1)].Command), true
+			return m.tryJob(list[min(w.planAt, len(list)-1)]), true
 		}
 	}
 	_, moves := move(k, 0, 1)

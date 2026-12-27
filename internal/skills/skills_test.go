@@ -106,6 +106,40 @@ func TestSkillsInstallForTheToolsThatAreThere(t *testing.T) {
 	}
 }
 
+func TestSkillsForAServerInstallWhenItIsAdded(t *testing.T) {
+	s, st := newSite(t)
+	for _, x := range [][2]string{{"burp-web", Active}, {"burp-notes", Passive}, {"burp-loud", Intrusive}} {
+		s.add(x[0], "1.0.0", x[1])
+		s.x.Plugins[len(s.x.Plugins)-1].Servers = []string{"burp"}
+	}
+	s.sign()
+	if err := st.Update(t.Context(), []string{"burp"}, "ghidra"); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.List(); strings.Contains(got, "burp") {
+		t.Errorf("a tool called burp or another server brought it: %s", got)
+	}
+	if err := st.Fit(t.Context(), nil, "burp"); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.List(); !strings.Contains(got, "burp-web") || !strings.Contains(got, "burp-notes") || strings.Contains(got, "burp-loud") {
+		t.Errorf("%s", got)
+	}
+	if _, err := st.Look("burp-loud-guide"); err != nil {
+		t.Errorf("the intrusive one is not there to switch on: %v", err)
+	}
+
+	// Another file than the signed one is refused, as always.
+	s, st = newSite(t)
+	s.add("burp-web", "1.0.0", Active)
+	s.x.Plugins[len(s.x.Plugins)-1].Servers = []string{"burp"}
+	s.sign()
+	s.files["/burp-web/1.0.0/skills/burp-web-guide/SKILL.md"] = strings.Repeat("x", 40)
+	if err := st.Update(t.Context(), nil, "burp"); err == nil || strings.Contains(st.List(), "burp") {
+		t.Errorf("%v: %s", err, st.List())
+	}
+}
+
 func TestSkillUpdates(t *testing.T) {
 	s, st := newSite(t)
 	if err := errors.Join(st.Update(t.Context(), []string{"nmap"}), st.Switch("core", false)); err != nil {

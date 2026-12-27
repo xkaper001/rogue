@@ -1,6 +1,6 @@
   💀 ROGUE  Settings                                                            applies everywhere
 ────────────────────────────────────────────────────────────────────────────────────────────────────
-     AI providers   Tools hosts   While I’m away   Privacy   Skills   Learning
+     General   Appearance   AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP …
 ────────────────────────────────────────────────────────────────────────────────────────────────────
                                                  │
  Where your tools run. Any Linux machine you can │  kali-cloud
@@ -27,4 +27,4 @@
                                                  │
                                                  │
 ────────────────────────────────────────────────────────────────────────────────────────────────────
-  n add host   d make default   t test   x remove   tab next page                        esc close
+  n add host   d make default   t test   x remove   i see tools   tab next page          esc close

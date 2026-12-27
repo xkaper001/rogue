@@ -45,6 +45,9 @@ func (c *stepCard) key(m *Model, s app.AgentStep, k tea.KeyPressMsg) (tea.Cmd, b
 		}
 		return m.approveStep(s), true
 	case "e":
+		if s.Check.Call != nil {
+			return m.say("A call to a server cannot be edited. Press d to say no, then tell the agent what you want instead."), true
+		}
 		return m.beforeRun(func(m *Model) tea.Cmd {
 			r := &runMenu{title: "Your version of this step", actions: []app.Action{{Kind: app.OwnCommand, Title: "Write my own command"}}, own: newField(m.look, s.Check.Command, ""), since: m.opts.Now(), instead: s.ID}
 			m.push(r)
@@ -78,7 +81,11 @@ func (m *Model) runs(f func(context.Context) error) tea.Cmd {
 func (m *Model) approveStep(s app.AgentStep) tea.Cmd {
 	w := m.work
 	return m.askThrough(s.Check, false, func(m *Model, typed string, agreed bool) tea.Cmd {
-		return m.runs(func(ctx context.Context) error { return w.ws.ApproveStep(ctx, s.ID, typed, agreed) })
+		run := func(ctx context.Context) error { return w.ws.ApproveStep(ctx, s.ID, typed, agreed) }
+		if s.Check.Call == nil {
+			return m.runs(run)
+		}
+		return m.readyFor(s.Check, "Nothing was sent. ", func(m *Model) tea.Cmd { return m.change(run, nil) })
 	})
 }
 
@@ -88,6 +95,9 @@ func (c *stepCard) keys(s app.AgentStep) []hint {
 		enter.does = "read on"
 	}
 	out := []hint{enter, {"e", "edit"}, {"d", "deny"}}
+	if s.Check.Call != nil {
+		out = []hint{enter, {"d", "deny"}}
+	}
 	if s.Always {
 		out = append(out, hint{"A", "always allow"})
 	}
@@ -99,7 +109,11 @@ func (c *stepCard) draw(m *Model, s app.AgentStep, w, room int) []string {
 	l, k := m.look, s.Check
 	var out []string
 	add := func(rows ...string) { out = append(out, rows...) }
-	add(wrapCommand(k.Command, w, l.bold)...)
+	if k.Call != nil {
+		add(callRows(l, *k.Call, w, 12)...)
+	} else {
+		add(wrapCommand(k.Command, w, l.bold)...)
+	}
 	if k.Answer == app.TypeHost {
 		add(wrap("! "+sentence(k.Reason), w, l.attention)...)
 	}
@@ -119,7 +133,8 @@ func (c *stepCard) draw(m *Model, s app.AgentStep, w, room int) []string {
 	if len(k.Reaches) == 0 {
 		add(l.factWrap(w, "Reaches", "nothing that Rogue can see", l.attention)...)
 	}
-	add(paint(w, nil, span{"Runs on     ", l.dim}, span{m.work.ws.Host().Name + ", ", l.plain}, m.firewall()))
+	where, by := m.place(k)
+	add(paint(w, nil, append([]span{{where + spaces(12-cellWidth(where)), l.dim}}, by...)...))
 	limit := "at most " + clock(k.Limit)
 	if k.Estimate > 0 {
 		limit = "about " + clock(k.Estimate) + ", " + limit

@@ -16,12 +16,30 @@ func (m *Model) begin() tea.Cmd {
 		case err != nil:
 			return tea.Batch(m.goHome(), m.problem(err))
 		case step == "":
-			return m.goHome()
+			return m.toLast()
 		case step == app.SetupNew:
 			m.screen = &splash{}
 			return nil
 		}
 		return m.setup(step)
+	})
+}
+
+// toLast opens the last workspace if the operator wants that, and Home otherwise.
+func (m *Model) toLast() tea.Cmd {
+	return task(m, func(context.Context) (string, error) {
+		if p, err := m.app.Preferences(); err != nil || !p.OpenLast {
+			return "", err
+		}
+		return m.app.LastWorkspace()
+	}, func(m *Model, folder string, err error) tea.Cmd {
+		if err != nil {
+			return tea.Batch(m.goHome(), m.problem(err))
+		}
+		if folder == "" {
+			return m.goHome()
+		}
+		return m.open(folder)
 	})
 }
 
@@ -42,7 +60,7 @@ func (*splash) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 
 func (*splash) draw(m *Model, w, h int) []string {
 	l, bw := m.look, min(64, w-4)
-	rows := append(l.brand(w >= 80 && h >= 30), "", "")
+	rows := append(l.brand(w >= 80 && h >= 30 && !m.bare()), "", "")
 	rows = append(rows, l.bold.Render("A workspace for authorised security testing."), "")
 	rows = append(rows, wrap("Learn by doing, work by hand, or hand the job to an agent. Your scope, evidence and findings stay together in one place.", bw, l.plain)...)
 	rows = append(rows, "", l.dim.Render("Setup takes about a minute."), "", l.button.Render(" Enter ")+l.bold.Render(" Begin setup"))
@@ -129,7 +147,7 @@ func (m *Model) setupPages(names []string, mode, picked *string) []page {
 		{id: "mode", step: "Mode", title: "How do you want to start?", help: "You can switch at any time. Your work stays where it is.", tip: "Only test systems you own or have written permission to test.",
 			choices: firstModes, chosen: func() string { return *mode }, able: func(s string) error {
 				if on, _ := m.app.Options.Gateway(); s == app.Autonomous && !on {
-					return errors.New("nothing works alone without Rogue’s firewall, and that needs Linux. Choose another one now, and switch once your tools run there")
+					return errNotAlone
 				}
 				return nil
 			}, pick: func(s string) string { *mode = s; return "" }},

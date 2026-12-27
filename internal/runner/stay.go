@@ -175,10 +175,12 @@ func (s *server) join(l *link) {
 	}
 	s.link, s.turn, s.left = l, turn, false
 	s.linking.Unlock()
+	s.endProxy() // it belonged to the connection before
 	_ = s.answer(l)
 	s.linking.Lock()
 	if s.link == l {
 		s.link, s.lostAt = nil, time.Now()
+		defer s.endProxy()
 	}
 	s.linking.Unlock()
 }
@@ -197,7 +199,7 @@ func (s *server) stopEverything() {
 func (s *server) follow(id string) error {
 	s.mu.Lock()
 	a := s.actions[id]
-	if a == nil {
+	if a == nil || a.carrier != nil {
 		s.mu.Unlock()
 		return s.fail(id, "unknown_action", "the runner has not seen this action")
 	}
@@ -234,7 +236,7 @@ type record struct {
 }
 
 func (s *server) record(id string, a *running) error {
-	if s.workspace == "" {
+	if s.workspace == "" || a.carrier != nil {
 		return nil // nothing outlives this connection
 	}
 	s.mu.Lock()

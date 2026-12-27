@@ -22,7 +22,7 @@ func (m *Model) goHome() tea.Cmd {
 	return m.leave("Closing…", func(m *Model) tea.Cmd {
 		h := &home{}
 		m.screen = h
-		return h.load(m)
+		return tea.Batch(h.load(m), m.leftBehind(nothing))
 	})
 }
 
@@ -113,7 +113,7 @@ func (h *home) draw(m *Model, w, height int) []string {
 	l := m.look
 	listW := min(86, w-4)
 	var rows []string
-	art := l.brand(w >= 80 && height >= 30)
+	art := l.brand(w >= 80 && height >= 30 && !m.bare())
 	if height >= 24 || w < 80 {
 		rows = append(center(art, w), "", "")
 	}

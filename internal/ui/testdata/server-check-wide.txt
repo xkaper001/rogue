@@ -1,0 +1,45 @@
+  💀 ROGUE                                                                                                                       ✓ Server  ✓ Prepare  3 Check
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+
+                                          Burp Suite is connected
+                                          It stays off until you turn it on for a workspace.
+
+                                          Address       127.0.0.1:9900
+                                          Traffic       through Rogue’s firewall
+
+                                           › [x] Read history                                                 passive
+                                                 looks at what’s already saved
+                                             [x] Send a request                                                active
+                                                 reaches a target
+                                             [x] Send a request, HTTP/2                                        active
+                                                 reaches a target
+                                             [x] Open a Repeater tab                                           active
+                                                 reaches a target
+                                             [ ] Repeat with changes                                        intrusive
+                                                 off until you allow it here
+                                             [x] Encode as Base64                                             passive
+                                                 reaches no target
+                                          4 more tools change or show its own settings. The agent never gets them.
+
+                                          Everything Burp sends goes through Rogue’s firewall, including your own
+                                          browsing in it. One workspace at a time.
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  enter save   space tool on or off   l change a label   t test again                                                                     ? explain   esc back

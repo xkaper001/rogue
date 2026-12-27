@@ -12,11 +12,13 @@ States: `proposed`, `waiting_approval`, `queued`, `held`, `running`, `done`, `fa
 
 - **Typed actions first.** Provide the built-in actions in the [action catalogue](10-action-catalogue.md), which build an argument list from validated fields. Their targets are known, not guessed. Pass arguments as an array locally, and quote each one safely for SSH.
 - **Raw shell second.** Free-form commands are allowed but go through `cmdscan`.
+- **Calls to an MCP server** are actions of the kind `server_call`. They run on the operator's computer, never on the tools host, and take no credentials. Rogue asks the server for its tools again before each call, so a tool that changed is refused. The input is limited to 64 KB, and saved with its secrets hidden. The default time limit is 5 minutes. A call that only reads does not wait for the VPN or for other actions.
 - Check scope again after any edit, and again immediately before running.
 - An approval covers one exact command on one host. If either changes, or a name now leads elsewhere, the action is refused with the reason and has to be started again. "Always allow" is [narrower than it sounds](02-safety.md#agent).
 - Several actions can run at once. Limit concurrency per tools host (default 3) and queue the rest.
 - Cancelling must stop the whole process tree, including on the SSH host. Killing only the local `ssh` client is not enough.
 - Commands get no stdin, and run in an empty folder as another user. A target file named in a command is copied there, so it must be in the current folder and named without a path. Default time limit for hand-written commands: 10 minutes, configurable. Built-in actions have [their own](10-action-catalogue.md#fields-time-limits-and-results).
+- What a server answers is saved before anything reads it: its text as one piece of evidence, and each picture or other file as another. Those files are never shown or sent to the AI.
 - If evidence cannot be saved, mark the action failed and say so clearly. Never drop it silently.
 
 Who is asked before an action runs is defined in [Safety](02-safety.md#who-gets-asked).
@@ -31,7 +33,7 @@ Who is asked before an action runs is defined in [Safety](02-safety.md#who-gets-
   evidence/  reports/  exports/
 ```
 
-- User-level files stay in `~/.rogue` (`ROGUE_HOME`). Workspaces default to `~/Rogue/Workspaces` (`ROGUE_WORKSPACES`). `~/.rogue` also holds `drafts/`, for workspaces that are not finished, and `recent.json`, which is what Home shows without opening each case. `lab.json` remembers where the practice lab runs and which workspace belongs to it.
+- User-level files stay in `~/.rogue` (`ROGUE_HOME`). Workspaces default to `~/Rogue/Workspaces`, or the folder chosen in Settings (`ROGUE_WORKSPACES`). `~/.rogue` also holds `drafts/`, for workspaces that are not finished, and `recent.json`, which is what Home shows without opening each case. `lab.json` remembers where the practice lab runs and which workspace belongs to it.
 - See the record list below. The exact tables are in [Database](11-database.md).
 - Use numbered migrations in transactions. Back up `case.sqlite` before migrating it. Use one database per workspace, SQLite full-text search for `Ctrl+K`, and keep large output as files.
 - Keep readable IDs: `T-001`, `E-001`, `F-001`, `R-001`. Create them safely when several actions finish together.
@@ -96,6 +98,7 @@ rogue run <workspace> <action> <target>     # same engine and approvals
 rogue run <workspace> command "<command>"   # your own command
 rogue graph | changes | export <workspace>
 rogue vpn <workspace> add | connect | status | disconnect
+rogue mcp list                              # the MCP servers you added
 rogue inventory | runner | version
 ```
 
@@ -106,5 +109,6 @@ Add `--json` where output is useful to scripts. If approval is needed and there 
 - `rogue run` connects the workspace's VPN first. `rogue vpn <workspace> connect` shows what the VPN reaches, and stays connected until you press Ctrl-C.
 - `rogue graph` prints each connection and the evidence for it. `rogue changes` compares the last scan of each host with the one before.
 - `rogue export` writes everything as a zip, or what `--as` names, and prints where the file is. `--aliases` replaces names. `--with-passwords` hides nothing, and needs a yes in a terminal.
+- `rogue mcp list` contacts no server. Servers are added, and their tools allowed, only in the screens.
 - Built-in actions print what was found. Your own commands print their output, without control characters.
 - Every command that opens a workspace says **not enforced** while there is no gateway.

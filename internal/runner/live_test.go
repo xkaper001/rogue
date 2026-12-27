@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/xkaper001/rogue/internal/proxy"
 	"github.com/xkaper001/rogue/internal/runner/gateway"
 )
 
@@ -41,6 +42,8 @@ func TestMain(m *testing.M) {
 			err = gateway.NamesProcess(os.Args[3], os.Args[4])
 		case "sandbox":
 			err = Sandbox()
+		case "proxy":
+			err = proxy.Help(os.Stdin, os.Stdout, proxy.FromHere)
 		case "serve":
 			err = Serve(os.Stdin, os.Stdout)
 		case "start":

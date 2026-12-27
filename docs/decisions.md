@@ -183,5 +183,25 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 177 | The screen offers the four formats of the design. The findings and the evidence alone are on the command line, and in the zip | The design wins on layout, and they are mostly for scripts |
 | 178 | Colours in pasted or edited text are taken out whole | What was left of a colour could split a password, so that an export did not recognise it |
 | 179 | The manifest gives the hash of the original also for the report and the findings, as they would be without hiding | The rule is the same for every file. It proves a file only together with the workspace |
+| 180 | The agent has two tools for all MCP servers, one that lists and one that calls | A server can then never add a tool of the agent, or take the name of one |
+| 181 | A new or changed tool of a server is off, and labels come only from Rogue or the operator | What a server says about itself may be a lie, and may change after it was allowed |
+| 182 | A call to a server is a kind of action, and never allowed for good | It takes the one path that everything takes, and no two inputs of a call are alike enough for a standing yes |
+| 183 | A request for Burp is written again from what was read, and refused if it could be read in two ways | Burp changes line ends itself, so a second `Host` could hide in what was approved |
+| 184 | A call that Rogue cannot read is still searched for anything excluded, also after undoing the encoding | It can only refuse more than needed, never less |
+| 185 | The words of a server are never the reason of an action | The log holds no content, and a server could write anything there |
+| 186 | A suggested or skipped call can be started only while Rogue stays open | What is saved has its secrets hidden, so it is not what was suggested |
+| 187 | The helper of the traffic proxy is started like a tool, in a network of its own | The router's own network is not filtered as forwarded traffic is, and this way every rule for tools holds without new code |
+| 188 | The operator's computer reads SOCKS and the helper reads the streams. The part that runs as root reads neither | Less to attack where it matters most |
+| 189 | The traffic proxy refuses a whole website if one of its pages is excluded | It cannot see which page is asked for |
+| 190 | The traffic proxy never starts without the gateway, also where tools may | The gateway is what makes it safe to let another program send anything |
+| 191 | Rogue sets Burp's proxy in the user's and in the project's settings, and knows every field or refuses | A project can override the user, and a field Rogue does not know could send traffic another way |
+| 192 | A missed request switches Burp off in the workspace, not only for the moment | Someone changed Burp by hand, so a person has to look |
+| 193 | Burp's old settings are never restored without a yes, also not after a crash | Its open tabs would reach targets directly, outside the gateway |
+| 194 | Rogue connects to a server when it is switched on, tested or first used, not when a workspace opens | Opening a workspace then never changes Burp's settings or asks for a password |
+| 195 | A call to a server can only be allowed or refused, never edited | What is sent has a form that Rogue checks. The operator tells the agent what to change |
+| 196 | `rogue mcp` only lists. Adding a server and allowing its tools happen in the screens | A script then cannot give a server more than a person saw |
+| 197 | A name finds a workspace also in the folders used before, and no two may have the same name there | Changing the folder moves nothing, so older workspaces must stay easy to open |
+| 198 | The limits for work alone in Settings only fill in the brief. They start at 4 hours and $5 | The operator still approves each brief, and nothing changes for somebody who never opens Settings |
+| 199 | Compact spacing and hidden key hints are taken out of the finished screen, in one place | They then work on every screen, also on later ones |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

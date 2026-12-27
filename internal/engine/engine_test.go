@@ -21,6 +21,7 @@ import (
 	"github.com/xkaper001/rogue/internal/action"
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/evidence"
+	"github.com/xkaper001/rogue/internal/proxy/proxytest"
 	"github.com/xkaper001/rogue/internal/runner"
 	"github.com/xkaper001/rogue/internal/scope"
 )
@@ -34,6 +35,7 @@ func TestMain(m *testing.M) {
 
 // fakeRunner starts nothing. Each run does what the test tells it to.
 type fakeRunner struct {
+	proxytest.Helper
 	noGate   string // why the gateway did not start
 	allowed  []runner.Allow
 	allowErr error

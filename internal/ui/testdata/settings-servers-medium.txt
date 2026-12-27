@@ -1,0 +1,30 @@
+  💀 ROGUE  Settings                                                            applies everywhere
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  ‹  AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP servers   Learning
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                 │
+ Other security tools the agent can use. New     │  Burp Suite
+ workspaces start with every server off.         │  127.0.0.1:9876
+                                                 │  Traffic       through Rogue’s firewall
+  › Burp Suite                      ● connected  │
+    on in 1 workspace                            │  What each tool may do
+                                                 │     [x] Read history                   passive
+                                                 │         looks at what’s already saved
+                                                 │     [x] Send a request                  active
+                                                 │         reaches a target
+                                                 │     [x] Send a request, HTTP/2          active
+                                                 │         reaches a target
+                                                 │     [x] Open a Repeater tab             active
+                                                 │         reaches a target
+                                                 │     1 of 6
+                                                 │  4 more tools change or show its own settings.
+                                                 │  The agent never gets them.
+                                                 │
+                                                 │  Always applies
+                                                 │  The proxy is set and checked once, when it
+                                                 │  connects.
+                                                 │  Assist asks before anything active.
+                                                 │  Everything it sends goes through Rogue’s
+                                                 │  firewall and VPN.
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  u stop using here   enter its tools   n add server   t test   x remove                 esc close

@@ -84,7 +84,7 @@ type EvidenceLine struct {
 
 // EvidenceList lists all evidence, newest first.
 func (c *Case) EvidenceList(ctx context.Context) ([]EvidenceLine, error) {
-	return query(ctx, c, `SELECT e.number, e.kind, coalesce(e.action, 0), e.file, e.sha256, e.size, e.incomplete, e.sensitive, e.created_at,
+	return query(ctx, c, `SELECT e.number, e.kind, coalesce(e.action, 0), e.file, e.sha256, e.size, e.incomplete, e.sensitive, e.type, e.created_at,
 			coalesce(e.deleted_at, 0), coalesce(e.deleted_by, ''), coalesce(e.reason, ''),
 			coalesce(a.command, ''), coalesce(a.kind, ''), coalesce(a.actor, ''), coalesce(a.tools_host, ''),
 			(SELECT coalesce(json_group_array(printf('F-%03d', f.number)), '[]') FROM finding_evidence x JOIN findings f ON f.id = x.finding WHERE x.evidence = e.id)

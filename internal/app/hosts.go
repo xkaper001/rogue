@@ -348,7 +348,7 @@ func (s *HostSetup) Close() error { return s.link.Close() }
 // WithHosts lets the engine use the tools hosts in the list. free says whether
 // ssh and sudo may ask for a password at the terminal just now.
 func (a *App) WithHosts(opts engine.Options, free func() bool) engine.Options {
-	opts.Away = a.away
+	opts.Away, opts.Servers = a.away, serverList{a}
 	opts.Host = func(name string) (*engine.Remote, error) {
 		list, err := a.Hosts()
 		if err != nil {

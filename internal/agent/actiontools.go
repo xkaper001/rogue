@@ -132,6 +132,9 @@ func (b *toolbox) act(ctx context.Context, ask engine.Ask, in args) (string, err
 		}
 		note += "The operator ran their own version instead: " + a.Command + "\n"
 	}
+	if a.State == casefile.StateFailed && a.Reason == engine.Missed {
+		return "", pause("%s", a.Reason) // a person must look first
+	}
 	out, err := b.outcome(ctx, a)
 	return note + out, err
 }

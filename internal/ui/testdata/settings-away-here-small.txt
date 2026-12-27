@@ -1,0 +1,20 @@
+  💀 ROGUE  Settings                    applies everywhere
+────────────────────────────────────────────────────────────
+  ‹  AI providers   Tools hosts   While I’m away   Privac…
+────────────────────────────────────────────────────────────
+  The agent on its own
+   › Longest run                                  8 hours
+     Fills in each new brief. You still approve every one
+     AI budget per job                              $7.50
+  If Rogue closes or this computer disconnects
+     Stop scans                          after 30 minutes
+
+  Only in acme-external
+  Longest run   1 hour
+  AI budget     $7.50
+
+  Always
+  The agent     stops when Rogue closes, and waits for yo…
+  New scans     none start until Rogue is connected
+────────────────────────────────────────────────────────────
+  enter change   w only in acme-external         esc close

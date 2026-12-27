@@ -46,6 +46,13 @@ func (w *work) lines(l look) []line {
 			}
 		case navVPN:
 			x.right = w.ws.VPNNow().State
+		case navServers:
+			x.right = itoa(len(w.snap.Servers)) + " on"
+			for _, u := range w.snap.Servers {
+				if p := w.snap.Proxy; u.Problem != "" || u.Covered && p.On && !p.Up {
+					x.mark, x.right = span{"! ", l.attention}, "problem"
+				}
+			}
 		case navJobs:
 			if n := len(w.jobs(isBusy)); n > 0 {
 				x.right = itoa(n) + " working"

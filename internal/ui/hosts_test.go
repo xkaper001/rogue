@@ -61,6 +61,9 @@ func TestAddingAToolsHost(t *testing.T) {
 		time.Sleep(noticeTime)
 		d.settle()
 		d.picture("settings-hosts")
+		d.press("i")
+		d.sees("Tools on kali-cloud", "nmap")
+		d.press("esc")
 		d.size(60, 20)
 		d.press("enter")
 		d.sees("Host key, confirmed by you")
@@ -68,7 +71,7 @@ func TestAddingAToolsHost(t *testing.T) {
 		d.size(160, 45)
 		d.press("tab")
 		d.sees("after 30 minutes")
-		d.press("down", "enter")
+		d.press("down", "down", "enter", "down", "enter")
 		if got := d.world.App.Away(); got != 120 {
 			t.Errorf("away for %d minutes", got)
 		}

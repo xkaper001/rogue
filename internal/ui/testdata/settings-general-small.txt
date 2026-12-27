@@ -1,0 +1,20 @@
+  💀 ROGUE  Settings                    applies everywhere
+────────────────────────────────────────────────────────────
+     General   Appearance   AI providers   Tools hosts   …
+────────────────────────────────────────────────────────────
+  Starting up
+   › Open to                                         Home
+     Home lists your workspaces. Or go straight to the la…
+     New workspaces start in                       Direct
+     Workspaces folder         /home/you/Rogue/Workspaces
+  Getting around
+     Mouse                                             on
+     Key hints along the bottom                        on
+     Editor for long text                            none
+
+
+
+
+
+────────────────────────────────────────────────────────────
+  enter change   ↑↓ choose   tab next page       esc close

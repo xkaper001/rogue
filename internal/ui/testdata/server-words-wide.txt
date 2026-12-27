@@ -1,0 +1,45 @@
+  💀 ROGUE  Settings                                                                                                                        applies everywhere
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+     General   Appearance   AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP servers   Learning
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                                               │
+ Other security tools the agent can use. New workspaces start with every       │  Helper
+ server off.                                                                   │  http://127.0.0.1:7000/mcp
+                                                                               │  Traffic       outside Rogue’s firewall
+  › Helper                                                        ● connected  │
+    on in 1 workspace                                                          │  What each tool may do
+                                                                               │   › [ ] read                                                          active
+                                                                               │         off until you allow it here
+                         ╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮                active
+                         │  read                                                                                                      │
+                         │  These are the words of Helper. Nobody checked them, and they change nothing here.                         │
+                         │  ────────────────────────────────────────────────────────────────────────────────────────────────────────  │
+                         │  Made-up tool read                                                                                         │
+                         │                                                                                                            │
+                         │  What it takes:                                                                                            │
+                         │  {                                                                                                         │
+                         │    "type": "object"                                                                                        │
+                         │  }                                                                                                         │
+                         │  ────────────────────────────────────────────────────────────────────────────────────────────────────────  │
+                         │                                                                                                 esc close  │
+                         ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+                                                                               │
+  ✓ Helper is connected.
+  space on or off   l change label   enter what it says   ↑↓ choose   t test   tab next page   / find a setting                                      esc close

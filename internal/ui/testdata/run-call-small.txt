@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Direct
+─╭────────────────────────────────────────────────────────╮─
+ │  Use a server                                          │
+ │                                                        │
+ │  Server        Helper                                  │
+ │  Tool          send                                    │
+ │  Sends exactly this                                    │
+ │  "to": "10.0.0.5"                                      │
+ │                                                        │
+ │  ! Rogue cannot tell what this tool of Helper would    │
+ │  reach                                                 │
+ │  Reaches       nothing that Rogue can see              │
+ │  Traffic       outside Rogue’s firewall                │
+ │  Time          stopped after 5m 00s                    │
+ │  lines 1–10 of 12, pgup and pgdn scroll                │
+ │  ────────────────────────────────────────────────────  │
+ │  enter read on                              esc close  │
+ ╰────────────────────────────────────────────────────────╯
+  ✓ Helper is connected.
+  enter look at it   a ask           ^K search   ? explain

@@ -1,0 +1,30 @@
+  💀 ROGUE  Settings                                                            applies everywhere
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  ‹  AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP servers   Learning
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                 │
+ Other security tools the agent can use. New     │
+ workspaces start with every server off.         │
+                                                 │
+ No servers yet                                  │
+ Rogue works without them. Press n to connect    │
+ Burp Suite, Ghidra or another MCP server.       │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+                                                 │
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  n add server   tab next page   / find a setting                                        esc close

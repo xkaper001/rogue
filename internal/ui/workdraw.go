@@ -416,6 +416,8 @@ func (w *work) summary(m *Model, width int) []string {
 		return append([]string{l.bold.Render("Checklist"), ""}, append(wrap("What to check on each target, and what your case already proves.", width, l.plain), "", l.dim.Render("Enter opens it."))...)
 	case navReport:
 		return append([]string{l.bold.Render("Report"), ""}, append(wrap("What the client gets: your words, and the findings that you confirmed.", width, l.plain), "", l.dim.Render("Enter opens it."))...)
+	case navServers:
+		return w.drawServers(m, width)
 	case navScope:
 		return []string{l.bold.Render("Scope"), "", line("Version", itoa(int(s.Scope.Version))), line("Permission", s.Scope.Permission), line("When", s.Scope.When),
 			line("Goal", s.Goal), line("To review", plural(len(s.Scope.Pending), "address", "addresses")), "", l.dim.Render("Enter opens the editor.")}

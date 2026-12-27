@@ -38,15 +38,15 @@ func shell(command string) string {
 }
 
 func TestNoToolChangesTheRules(t *testing.T) {
-	allowed := []string{"run_action", "shell", "propose_plan", "propose_finding", "start_step", "finish_step", "change_plan", "finish_goal", "load_skill", "write_report_draft"}
+	allowed := []string{"run_action", "shell", "propose_plan", "propose_finding", "start_step", "finish_step", "change_plan", "finish_goal", "load_skill", "write_report_draft", "list_server_tools", "use_server_tool"}
 	for _, x := range readTools(true) {
 		allowed = append(allowed, x.Name)
 	}
-	r := &run{a: &Agent{o: Options{Skills: noSkills{}}}}
+	r := &run{a: &Agent{o: Options{Skills: noSkills{}}}, servers: true}
 	for i := range 8 {
 		r.phase, r.mode = []phase{talks, makesPlan, works, drafts}[i%4], []action.Mode{action.Assist, action.Autonomous}[i/4]
 		for _, x := range r.tools() {
-			if r.phase == talks && r.mode == action.Autonomous && slices.Contains([]string{"run_action", "shell"}, x.Name) {
+			if r.phase == talks && r.mode == action.Autonomous && slices.Contains([]string{"run_action", "shell", "use_server_tool"}, x.Name) {
 				t.Errorf("%q works in Autonomous without a brief", x.Name)
 			}
 			if (r.phase == drafts) != (x.Name == "write_report_draft") {
@@ -58,7 +58,7 @@ func TestNoToolChangesTheRules(t *testing.T) {
 			if !slices.Contains(allowed, x.Name) {
 				t.Errorf("a new tool %q. Can it change the scope, a mode, an approval, a setting or a password?", x.Name)
 			}
-			if r.phase == makesPlan && slices.Contains([]string{"run_action", "shell"}, x.Name) {
+			if r.phase == makesPlan && slices.Contains([]string{"run_action", "shell", "use_server_tool"}, x.Name) {
 				t.Errorf("%q works before a plan is approved", x.Name)
 			}
 		}

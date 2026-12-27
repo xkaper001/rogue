@@ -1,0 +1,45 @@
+  💀 ROGUE                                                                                                                       ✓ Server  ✓ Prepare  3 Check
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+
+
+
+
+
+                                          Helper is connected
+                                          It stays off until you turn it on for a workspace.
+
+                                          Address       http://127.0.0.1:7000/mcp
+                                          Traffic       outside Rogue’s firewall
+
+                                           › [ ] read                                                          active
+                                                 off until you allow it here
+                                             [ ] send                                                          active
+                                                 off until you allow it here
+
+                                          Nothing on the network holds this server to your scope. If a tool may reach
+                                          a target, Assist asks each time and Autonomous leaves it out.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  enter save   space tool on or off   l change a label   t test again                                                                     ? explain   esc back

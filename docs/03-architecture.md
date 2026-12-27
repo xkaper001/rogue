@@ -52,7 +52,10 @@ internal/
   redact/             secrets
   alias/              pseudonyms, for the AI and for exports
   export/             writes reports, findings and zips, and knows nothing about the case
-  mcp/  skills/  vpn/  hosts/  providers/  method/
+  mcp/                the client for MCP servers
+  servers/            the list of servers, their tools and labels
+  burp/               reads requests for Burp Suite and its settings
+  skills/  vpn/  hosts/  providers/  method/
   app/                link between screens and engine: commands in, events out
   ui/                 Bubble Tea only
 testdata/
@@ -142,5 +145,6 @@ Rules:
 - Use the system `ssh` binary, so the user's `~/.ssh/config`, agent and jump hosts keep working.
 - Use what Bubble Tea and Bubbles already provide before writing a component. The graph, notices, confirmations, choices and small charts need custom work.
 - Fantasy is pre-1.0. Only `internal/agent` may import it.
+- Only `internal/mcp` may import the MCP SDK. It is a client, and uses no other part of it.
 - **Crush** (`github.com/charmbracelet/crush`) is a good example of a large Bubble Tea app. Study its ideas, but **do not fork it or copy its code**. Its licence (FSL-1.1-MIT) limits competing commercial use.
 - Ask before adding a large dependency that is not listed here.

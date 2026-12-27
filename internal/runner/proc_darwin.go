@@ -20,6 +20,7 @@ type order struct {
 	UID         uint32
 	Raw         bool
 	Names       []byte
+	Self        bool
 }
 
 // sandboxed changes nothing on a Mac. The tool still has a user of its own.

@@ -1,0 +1,20 @@
+  ◉ ROGUE  Settings                     applies everywhere
+     General   Appearance   AI providers   Tools hosts   …
+────────────────────────────────────────────────────────────
+
+ Comfort
+    Movement                                           off
+    ROGUE_NO_ANIM switches it off for this start
+    Skull and other symbols                            off
+    Turn off if they look broken in your terminal
+  › Spacing                                        compact
+    Compact leaves out lines, so that more fits
+
+
+
+
+
+
+
+
+  enter change   ↑↓ choose   tab next page       esc close

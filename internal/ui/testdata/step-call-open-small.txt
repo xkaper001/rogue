@@ -1,0 +1,20 @@
+  💀 ROGUE  ? waits for you           firewall on   Assist
+────────────────────────────────────────────────────────────
+
+ Agent                                                   2s
+ Look at the admin page
+
+ ○ Use server tool
+ ──────────────────────────────────────────────────────────
+ Approve this step?                                  active
+ Server      Burp Suite
+ Tool        Send a request
+             send_http1_request
+ Sends exactly this
+ "content": "GET /admin HTTP/1.1\r\n
+ Host: 10.0.0.5\r\n
+ \r\n",
+ lines 1–7 of 15
+ enter read on   d deny
+  ✓ This workspace is in Assist mode now.
+  enter read on   d deny             ^K search   ? explain

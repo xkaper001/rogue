@@ -1,0 +1,20 @@
+  💀 ROGUE                                    3 of 3 Check
+────────────────────────────────────────────────────────────
+
+
+  Helper is connected
+  It stays off until you turn it on for a workspace.
+
+  Address       http://127.0.0.1:7000/mcp
+  Traffic       outside Rogue’s firewall
+
+   › [ ] read                                      active
+         off until you allow it here
+     [ ] send                                      active
+         off until you allow it here
+
+
+
+
+────────────────────────────────────────────────────────────
+  enter save   space tool on or off   ? explain   esc back

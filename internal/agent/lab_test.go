@@ -16,6 +16,7 @@ import (
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/engine"
 	"github.com/xkaper001/rogue/internal/evidence"
+	"github.com/xkaper001/rogue/internal/proxy/proxytest"
 	"github.com/xkaper001/rogue/internal/runner"
 	"github.com/xkaper001/rogue/internal/scope"
 )
@@ -37,6 +38,8 @@ type lab struct {
 	gate    bool
 	moves   bool
 	breaks  bool // the gateway stops during the first tool
+	servers madeUp
+	proxytest.Helper
 }
 
 func newLab(t *testing.T, scopeText ...string) *lab {
@@ -75,7 +78,7 @@ func makeLab(t *testing.T, l *lab, scopeText ...string) *lab {
 func (l *lab) open(dir string) {
 	l.t.Helper()
 	e, err := engine.Open(l.t.Context(), dir, engine.Options{OS: "linux", NoGateway: !l.gate, Now: l.clock, Resolver: l, ToolsHost: func() []netip.Addr { return nil },
-		Launch: func(context.Context) (engine.Runner, error) { return l, nil }})
+		Servers: &l.servers, Launch: func(context.Context) (engine.Runner, error) { return l, nil }})
 	if err != nil {
 		l.t.Fatal(err)
 	}

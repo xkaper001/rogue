@@ -65,15 +65,19 @@ A goal becomes a plan: a short list of steps, kept as structured data outside th
 
 ## MCP and skills
 
-- MCP over stdio and Streamable HTTP, plus legacy SSE if the SDK supports it. Include Burp Suite and Ghidra presets.
+- MCP over stdio and Streamable HTTP, plus the older SSE. There are presets for Burp Suite and Ghidra.
+- The Ghidra preset fits LaurieWired's GhidraMCP 2.0.0 and only reads and annotates programs that are open in Ghidra. Rogue does not install it. The operator gives the command that starts it, or its address.
 - Every tool has a risk label. Unlabelled tools count as active. Servers are off for new workspaces.
 - Stdio servers get a minimal environment. Plain HTTP is allowed only for local or private addresses.
 - MCP calls pass through the action engine. Servers that contact targets send their traffic through Rogue's [traffic proxy](#traffic-proxy), so the gateway covers it wherever the server runs.
-- Allow a server's tools by name. New or unknown tools start switched off.
+- Allow a server's tools by name. New or unknown tools start switched off. So does a tool whose description or fields changed, until the operator looks at it. A label comes from a preset or the operator, never from the server.
+- The agent has two tools for all servers together: one lists what is allowed, with the server's own words as untrusted text, and one makes a call. A server never adds a tool of the agent.
+- Rogue reads the target of a call only where a preset says how. Otherwise it is [unclear](02-safety.md#who-gets-asked). A call that names anything excluded, in any spelling, is refused.
+- Signing in to a server with OAuth is not supported. A token goes to the keychain.
 - A server that cannot use the traffic proxy is outside the gateway. Say so in the interface. It may contact targets only in Assist, with approval for each call. In Autonomous, those steps are skipped and listed.
 - **Skills** are folders of instructions (`SKILL.md`) from the separate `rogue-skills` repo. They contain no scripts and grant no permissions.
 - The skills index is signed. Check its Ed25519 signature against a trusted key built into Rogue, check each file's SHA-256, refuse an index older than the last one seen, and keep a copy for offline use.
-- Skills for a tool install when Rogue finds that tool on the host. Skills marked intrusive start switched off.
+- Skills for a tool install when Rogue finds that tool on the host, and skills for an MCP server when the operator adds that server. Skills marked intrusive start switched off.
 - Keep trusted public keys in a list so they can be rotated. A build without any trusted key downloads nothing.
 - Every file is checked again each time the agent reads it. A plugin that becomes intrusive in a newer version switches off.
 - **The index** is `index.json`, with its signature beside it in `index.json.sig`. That file is `{"keyId": …, "sig": …}`. `sig` is the signature in base64, over the exact bytes of the index. Nobody signed `keyId`, so Rogue ignores it and tries each key it trusts.
@@ -82,7 +86,7 @@ A goal becomes a plan: a short list of steps, kept as structured data outside th
 |---|---|
 | `schema` | `1` |
 | `generated` | the date and time. An index with an earlier one than Rogue has seen is refused |
-| `plugins` | for each: `name`, `displayName`, `version`, `description`, `risk`, `tools` it belongs to (each with `id` and `bin`), `autoInstall`, `baseUrl` (https), `skills` and `files` |
+| `plugins` | for each: `name`, `displayName`, `version`, `description`, `risk`, `tools` it belongs to (each with `id` and `bin`), `autoInstall`, `mcp` (a list of server presets it belongs to, today `burp`), `baseUrl` (https), `skills` and `files` |
 | `skills` | `name`, `description` and `risk`, which may not be higher than the risk of its plugin. The text is in `skills/<name>/SKILL.md` |
 | `files` | `path`, `sha256` and `size`. Rogue gets each from `baseUrl` followed by the path. Only `.md` files, at most 256 KB each |
 
@@ -94,18 +98,22 @@ A goal becomes a plan: a short list of steps, kept as structured data outside th
 Burp Suite and similar servers may run on the operator's computer, which is a different network from the tools host. There, the same address can be a different machine. So their traffic goes through Rogue:
 
 ```
-Burp ──▶ Rogue on this computer ──▶ SSH ──▶ router namespace on the tools host ──▶ target
-         (password-protected)              (firewall, name lookups, VPN)
+Burp ──▶ Rogue on this computer ──▶ SSH ──▶ helper behind the gateway on the tools host ──▶ target
+         (login, scope check)              (firewall, name lookups, VPN)
 ```
 
-- The proxy speaks SOCKS5. On this computer it listens only on the local address, with a random username and password for each workspace.
-- Traffic leaves from the workspace's [router namespace](02-safety.md#the-gateway), so scope, exclusions, VPN, testing hours, speed limits and the blocked-connection log all apply, as for any other tool. Names are looked up there too.
-- If the proxy, SSH or the gateway stops, the server has no connection. Nothing falls back to a direct one.
-- **Set once:** when the server connects, Rogue's own code points it at the proxy, turns on name lookups through it, empties its list of hosts that skip the proxy, and reads the settings back. The settings tools are never offered to the agent.
-- **Watch, do not re-check:** if a request the agent sent does not appear at the proxy, someone has changed the settings. Pause the work and tell the operator.
-- **Site names:** the proxy cannot see inside HTTPS. Before sending a request for the agent, compare its `Host` header and address with scope, and refuse it if they do not match.
-- **One workspace at a time** for each server, because the setting covers everything the server sends, including the operator's own browsing through Burp.
-- **Afterwards:** ask before restoring the server's old settings, because open tabs could then reach targets directly.
-- It needs a tools host with the gateway on.
+- The proxy speaks SOCKS5, and only its part for connections. On this computer it listens only on the local address, at a random port, with a random username and password for each workspace and each start. It is there only while a server that needs it is on.
+- **Two checks.** Rogue first checks the name or address and the port against the scope. Only what is clearly in scope passes: excluded, unclear and not yet confirmed destinations are refused. It checks again once it is known which address a name led to. Then the traffic leaves through the [gateway](02-safety.md#the-gateway) like that of any other tool, so scope, exclusions, VPN, testing hours, speed limits and the list of blocked connections apply there on their own. Names are looked up there too. How it gets there is in the [runner protocol](12-runner-protocol.md#the-traffic-proxy).
+- **Whole websites only.** The proxy sees no pages. Where one page is excluded, or only some pages are allowed, it refuses the website.
+- **Name lookups for the check** are used again for up to a minute. If an excluded name has moved, the gateway gets the new address then.
+- A new scope closes the connections it no longer allows, at once. If the proxy, SSH, the VPN or the gateway stops, or the testing hours end, the server has no connection. Nothing falls back to a direct one. What was open is never resumed. The proxy itself comes back with the connection or the VPN, with the same login, but not after an emergency stop: then a person or the next request starts it.
+- **Room:** it may open 50 connections a second, and tools share the rest of what the workspace may send. While one large scan uses everything, the proxy waits.
+- **Log:** each destination is noted once while the proxy is on, whether it was reached or refused, and never what was sent. After 500 destinations the log only says that there are more.
+- **Set once:** when the server connects, Rogue's own code points it at the proxy, turns on name lookups through it, empties every list that sends traffic another way, and reads the settings back. If a part of them is missing, has an unknown shape or did not change, the server is not connected and the operator is told why. The settings tools are never offered to the agent.
+- **Watch, do not re-check:** when a server says that it sent a request of the agent, that request must have shown up at the proxy, as a new connection to that name and port or as something sent on an open one. If it did not, someone has changed the settings: switch the server off in this workspace, pause the agent and tell the operator. A request that the server refused, or did not answer in time, proves nothing and raises no alarm. The operator's own browsing to the same website at the same moment can hide a miss. The next request then shows it.
+- **Site names:** the proxy cannot see inside HTTPS. Before sending a request for the agent, compare its `Host` header and address with scope, and refuse it if they do not match. A website with an excluded page is refused as a whole.
+- **One workspace at a time** for each server, also between two Rogue programs, because the setting covers everything the server sends, including the operator's own browsing through Burp.
+- **Afterwards:** ask before restoring the server's old settings, because open tabs could then reach targets directly. Without a yes it stays pointed at a proxy that is gone, and has no connection. After a crash, Rogue asks when it opens again. Old settings that hold a password are kept in the keychain only. Settings that someone changed since are left alone.
+- It needs a tools host with the gateway on. Without one, the server can only be read.
 
-**Burp Suite:** the operator must turn on "Enable tools that can edit your config" in Burp's MCP tab, and allow the target hosts there so that Burp's own popup does not stall unattended work. While that setting is on, any program on this computer may be able to change Burp's settings. Collaborator may not work, because it needs an outside server, and its tools start switched off. Until the [real Burp test](08-roadmap.md#tests-the-build-must-pass) passes, Burp uses the proxy but contacts targets only in Assist, with approval for each call.
+**Burp Suite:** the operator must turn on "Enable tools that can edit your config" in Burp's MCP tab, and allow the target hosts there so that Burp's own popup does not stall unattended work. While that setting is on, any program on this computer may be able to change Burp's settings. Rogue sets both the user's and the project's settings, because a project can override the user's. An extension in Burp that opens connections by itself, without Burp's own functions, does not take the proxy, so use only extensions you know. Collaborator may not work, because it needs an outside server, and its tools start switched off. Until the [real Burp test](17-burp-test.md) passes, Burp uses the proxy but contacts targets only in Assist, with approval for each call.

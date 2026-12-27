@@ -8,6 +8,7 @@ import (
 
 	"github.com/xkaper001/rogue/internal/app"
 	"github.com/xkaper001/rogue/internal/app/apptest"
+	"github.com/xkaper001/rogue/internal/casefile"
 )
 
 func timeline(t *testing.T, ws *app.Workspace) *app.Timeline {
@@ -85,6 +86,18 @@ func TestTimeline(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := story(timeline(t, ws)); strings.Contains(got, "testing may go on") || !strings.Contains(got, "Deleted the content of E-003: private") {
+		t.Error(got)
+	}
+}
+
+func TestTheTimelineTellsWhereTheProxyWent(t *testing.T) {
+	_, ws := lab(t)
+	if err := ws.Case().AddTraffic(ctx, []string{"a.test:80", "b.test:80", "c.test:80", "d.test:80", "e.test:80"},
+		[]casefile.Blocked{{Address: "10.0.0.10", Protocol: "tcp", First: 22, Last: 22}}); err != nil {
+		t.Fatal(err)
+	}
+	want := "The traffic proxy reached a.test:80, b.test:80, c.test:80 and 2 more. The traffic proxy was not let through to 10.0.0.10 port 22/tcp"
+	if got := story(timeline(t, ws)); !strings.Contains(got, want) {
 		t.Error(got)
 	}
 }

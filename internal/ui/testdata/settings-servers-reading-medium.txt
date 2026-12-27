@@ -1,0 +1,30 @@
+  💀 ROGUE  Settings                                                            applies everywhere
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  ‹  AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP servers   Learning
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                 │
+ Other security tools the agent can use. New     │  Burp Suite
+ workspaces start with every server off.         │  127.0.0.1:9876
+                                                 │  Traffic       through Rogue’s firewall
+  › Burp Suite                   ● only reading  │  ! Burp Suite can only be read here. To send
+    on in 1 workspace                            │  anything it needs the network gateway, which
+                                                 │  is not on: it needs Linux. Add a Linux tools
+                                                 │  host in Settings, Tools hosts
+                                                 │
+                                                 │  What each tool may do
+                                                 │     [x] Read history                   passive
+                                                 │         looks at what’s already saved
+                                                 │     [x] Send a request                  active
+                                                 │         reaches a target
+                                                 │     [x] Send a request, HTTP/2          active
+                                                 │         reaches a target
+                                                 │     [x] Open a Repeater tab             active
+                                                 │         reaches a target
+                                                 │     [ ] Repeat with changes          intrusive
+                                                 │         off until you allow it here
+                                                 │     [x] Encode as Base64               passive
+                                                 │         reaches no target
+                                                 │  4 more tools change or show its own settings.
+                                                 │  The agent never gets them.
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  u stop using here   enter its tools   n add server   t test   x remove                 esc close

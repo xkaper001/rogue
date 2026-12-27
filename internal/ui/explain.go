@@ -94,6 +94,9 @@ func (w *work) explain(m *Model) explanation {
 	if w.left == navVPN {
 		return (*vpnScreen)(nil).explain(m)
 	}
+	if w.left == navServers {
+		return (&settings{page: serversPage}).explain(m)
+	}
 	return map[string]explanation{
 		navFindings: explainFindings, navEvidence: explainEvidence, navTimeline: explainTimeline, navGraph: explainGraph, navChecklist: explainChecklist, navReport: explainReport, navScope: explainScope, navJobs: explainJobs,
 	}[w.left]

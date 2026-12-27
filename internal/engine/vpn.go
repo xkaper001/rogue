@@ -283,6 +283,7 @@ func (e *Engine) saveVPN(ctx context.Context, s *vpnSaved) error {
 	e.gate.Lock()
 	e.vpn = s
 	e.gate.Unlock()
+	e.dropTraffic()
 	return e.newRules()
 }
 
@@ -350,6 +351,7 @@ func (e *Engine) LiftVPN(ctx context.Context, lift bool) error {
 	e.gate.Lock()
 	e.vpn.Lifted = lift
 	e.gate.Unlock()
+	e.dropTraffic() // what was open went another way
 	defer e.startNext()
 	return e.newRules()
 }
@@ -626,6 +628,7 @@ func (e *Engine) heardVPN(from VPNRunner, st runner.VPNState) {
 		e.emit(Event{Note: note})
 		if st.State == runner.VPNUp {
 			e.startNext()
+			e.mendLater()
 		}
 	})
 }
