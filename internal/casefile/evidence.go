@@ -119,6 +119,12 @@ func (c *Case) Evidence(ctx context.Context, number int64) (Evidence, error) {
 	return e, err
 }
 
+// JobOf is the job that made a piece of evidence, or 0.
+func (c *Case) JobOf(ctx context.Context, number int64) (job int64, err error) {
+	err = c.db.QueryRowContext(ctx, "SELECT coalesce((SELECT a.job FROM evidence e JOIN actions a ON a.id = e.action WHERE e.number = ?), 0)", number).Scan(&job)
+	return job, err
+}
+
 // DeletedEvidence lists the records whose content was deleted.
 func (c *Case) DeletedEvidence(ctx context.Context) ([]Evidence, error) {
 	rows, err := c.db.QueryContext(ctx, "SELECT "+evidenceColumns+" FROM evidence WHERE deleted_at IS NOT NULL")

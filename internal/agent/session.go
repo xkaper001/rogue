@@ -78,23 +78,25 @@ type View struct {
 	Job     int64
 	Plans   bool // it writes a plan
 	Since   time.Time
-	Text    string // what it is writing
-	Doing   string // the tool it uses
-	Card    *Card  // the step it asked for
-	Sharing *Share // what it wants to read
-	Note    string // such as a limit that is near
-	Problem string // why the last work stopped
+	Text    string    // what it is writing
+	Doing   string    // the tool it uses
+	Card    *Card     // the step it asked for
+	Sharing *Share    // what it wants to read
+	Until   time.Time // it waits for the testing hours until then
+	Note    string    // such as a limit that is near
+	Problem string    // why the last work stopped
 }
 
 // Errors a screen has an answer to.
 var (
-	ErrWorking   = errors.New("the agent is still working. Stop it first, or wait")
-	ErrOtherAI   = errors.New("another AI has read this chat until now. Say what the new one may see")
-	ErrMode      = errors.New("the agent works on goals only in Assist mode")
-	ErrOtherGoal = errors.New("there is already a goal. Finish it or end it first")
-	ErrClosed    = errors.New("closing Rogue stopped the agent")
-	errStopped   = errors.New("you stopped it")
-	errPaused    = errors.New("you paused it")
+	ErrWorking    = errors.New("the agent is still working. Stop it first, or wait")
+	ErrOtherAI    = errors.New("another AI has read this chat until now. Say what the new one may see")
+	ErrMode       = errors.New("the agent works on goals only in Assist and Autonomous mode")
+	ErrNeedsBrief = errors.New("this goal was set in Assist mode, so it has no brief. Go on in Assist, or end it and write a brief")
+	ErrOtherGoal  = errors.New("there is already a goal. Finish it or end it first")
+	ErrClosed     = errors.New("closing Rogue stopped the agent")
+	errStopped    = errors.New("you stopped it")
+	errPaused     = errors.New("you paused it")
 )
 
 // Asked is why a job stands still when the agent wants an answer. The answer
@@ -158,7 +160,7 @@ func (a *Agent) Say(ctx context.Context, target, words string) error {
 		return err
 	}
 	r := &run{a: a, chat: chat, phase: talks}
-	if goal != nil && goal.Chat == chat.ID && a.o.Mode() == action.Assist {
+	if goal != nil && goal.Chat == chat.ID && a.mayWorkOn(*goal) == nil {
 		switch {
 		case goal.State == casefile.JobDraft:
 			r.phase, r.job = makesPlan, goal.ID
@@ -194,6 +196,49 @@ func (a *Agent) SetGoal(ctx context.Context, target, goal string) error {
 	if a.o.Mode() != action.Assist {
 		return ErrMode
 	}
+	return a.newGoal(ctx, target, casefile.GoalJob{Goal: goal, Mode: string(action.Assist)})
+}
+
+// SetBrief does the same for work that nobody watches. The brief is what the
+// operator just approved.
+func (a *Agent) SetBrief(ctx context.Context, target, goal string, b casefile.Brief, l casefile.Limits) error {
+	if a.o.Mode() != action.Autonomous {
+		return ErrMode
+	}
+	if err := a.o.Engine.CanWorkAlone(); err != nil {
+		return err
+	}
+	return a.newGoal(ctx, target, casefile.GoalJob{Goal: goal, Mode: casefile.Autonomous, Brief: &b, Limits: l})
+}
+
+// ChangeBrief gives the goal another brief, or approves the same one for a scope
+// that changed. The agent stands still until it is told to go on.
+func (a *Agent) ChangeBrief(ctx context.Context, b casefile.Brief, l casefile.Limits) error {
+	if err := a.Stop(ctx); err != nil {
+		return err
+	}
+	g, err := a.Goal(ctx)
+	if err != nil {
+		return err
+	}
+	if g == nil {
+		return errNoGoal
+	}
+	return a.c().ChangeBrief(ctx, casefile.ByOperator, g.ID, b, l)
+}
+
+// ScopeChanged stops work that was approved for another scope.
+func (a *Agent) ScopeChanged(ctx context.Context) error {
+	a.mu.Lock()
+	alone := a.now != nil && a.now.alone()
+	a.mu.Unlock()
+	if !alone {
+		return nil
+	}
+	return a.halt(ctx, casefile.ErrScopeMoved)
+}
+
+func (a *Agent) newGoal(ctx context.Context, target string, j casefile.GoalJob) error {
 	if a.busy() {
 		return ErrWorking
 	}
@@ -213,12 +258,17 @@ func (a *Agent) SetGoal(ctx context.Context, target, goal string) error {
 	if err := a.reader(ctx, &chat, ai); err != nil {
 		return err
 	}
-	goal = strings.TrimSpace(goal)
-	id, err := a.c().AddJob(ctx, casefile.ByOperator, casefile.GoalJob{Chat: chat.ID, Goal: goal, Mode: string(action.Assist), Limits: usual(ai)})
+	j.Chat, j.Goal = chat.ID, strings.TrimSpace(j.Goal)
+	if j.Brief == nil {
+		j.Limits = usual(ai)
+	} else if ai.Priced && j.Limits.Dollars <= 0 || !ai.Priced && j.Limits.Tokens <= 0 {
+		return errors.New("the brief needs a limit for this AI. Choose how much it may use")
+	}
+	id, err := a.c().AddJob(ctx, casefile.ByOperator, j)
 	if err != nil {
 		return err
 	}
-	return a.start(ctx, &run{a: a, chat: chat, phase: makesPlan, job: id}, goal)
+	return a.start(ctx, &run{a: a, chat: chat, phase: makesPlan, job: id}, j.Goal)
 }
 
 const (
@@ -286,17 +336,34 @@ func (a *Agent) resume(ctx context.Context, g casefile.GoalJob, words string) er
 	return a.start(ctx, &run{a: a, chat: chats[i], phase: works, job: g.ID}, words)
 }
 
+var errNoGoal = errors.New("there is no goal")
+
+// mayWorkOn reports whether the mode suits a goal. One that has a brief may also
+// go on in Assist, where the operator sees each step.
+func (a *Agent) mayWorkOn(g casefile.GoalJob) error {
+	switch a.o.Mode() {
+	case action.Assist:
+		return nil
+	case action.Autonomous:
+		if g.Mode != casefile.Autonomous {
+			return ErrNeedsBrief
+		}
+		return nil
+	}
+	return ErrMode
+}
+
 // waiting is the goal, if the agent is not working.
 func (a *Agent) waiting(ctx context.Context) (casefile.GoalJob, error) {
-	if a.o.Mode() != action.Assist {
-		return casefile.GoalJob{}, ErrMode
-	}
 	if a.busy() {
 		return casefile.GoalJob{}, ErrWorking
 	}
 	g, err := a.Goal(ctx)
 	if err == nil && g == nil {
-		err = errors.New("there is no goal")
+		err = errNoGoal
+	}
+	if err == nil {
+		err = a.mayWorkOn(*g)
 	}
 	if err != nil {
 		return casefile.GoalJob{}, err
@@ -372,6 +439,12 @@ func (a *Agent) start(ctx context.Context, r *run, words string) error {
 	if err := a.reader(ctx, &r.chat, ai); err != nil {
 		return err
 	}
+	r.mode = a.o.Mode()
+	if r.alone() {
+		if err := a.o.Engine.CanWorkAlone(); err != nil {
+			return err
+		}
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.closed {
@@ -390,7 +463,7 @@ func (a *Agent) start(ctx context.Context, r *run, words string) error {
 	}
 	var work context.Context
 	work, r.stop = context.WithCancelCause(context.WithoutCancel(ctx))
-	r.begin(ai, a.o.Mode())
+	r.begin(ai, r.mode)
 	a.now, a.last = r, View{}
 	a.wg.Go(func() {
 		problem := r.work(work)

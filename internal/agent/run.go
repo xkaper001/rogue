@@ -116,6 +116,10 @@ func (r *run) total() casefile.Limits {
 
 func (r *run) tools() []tool {
 	switch r.phase {
+	case talks:
+		if r.mode == action.Autonomous { // it acts only on a goal with a brief
+			return append(readTools(r.a.o.Skills != nil), findingTool())
+		}
 	case makesPlan:
 		return append(readTools(r.a.o.Skills != nil), planTools()...)
 	case works:
@@ -151,6 +155,9 @@ func (r *run) loop(ctx context.Context) error {
 		}
 		if r.a.o.Mode() != r.mode {
 			return pause("the mode was changed")
+		}
+		if err := r.guard(ctx); err != nil {
+			return err
 		}
 		if r.box.f, err = r.filter(ctx, ai); err != nil {
 			return err
@@ -226,6 +233,9 @@ func (r *run) idle(ctx context.Context, nudged string) (string, error) {
 	}
 	if nudged != "" {
 		return "", ended{casefile.JobPaused, Asked}
+	}
+	if r.alone() {
+		return "The operator is away and cannot answer now. The plan has steps that are not over. Go on with what the brief allows, and finish the rest as skipped with the reason. Use a tool now.", nil
 	}
 	return "The plan has steps that are not over. If you can go on, use a tool now. If you need the operator, write your question once more.", nil
 }
@@ -406,7 +416,7 @@ var changing = regexp.MustCompile(`\bE-[0-9]+\b|\b[0-9]+ (?:min|h|days) ago\b`)
 // calls runs what the model asked for, one after the other.
 func (r *run) calls(ctx context.Context, tools []tool, list []casefile.ToolCall) error {
 	var stop error
-	for i := range list {
+	for i := 0; i < len(list); i++ {
 		x := &list[i]
 		if err := ctx.Err(); err != nil {
 			return err // the rest stays open, which says that it was cut off
@@ -416,6 +426,14 @@ func (r *run) calls(ctx context.Context, tools []tool, list []casefile.ToolCall)
 			if err := r.c().EndCall(r.save(), *x); err != nil {
 				return err
 			}
+			continue
+		}
+		if err := r.guard(ctx); err != nil { // the step before it may have ended because of this
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			stop = err
+			i-- // this one was not run either
 			continue
 		}
 		r.show(func(v *View) { v.Doing = x.Tool })
@@ -468,13 +486,18 @@ func (r *run) circles(x casefile.ToolCall) error {
 	return nil
 }
 
-// share asks the operator, unless they said yes to all of it before.
+// share asks the operator, unless they said yes to all of it before. While
+// nobody watches, the brief is the answer.
 func (r *run) share(ctx context.Context, s Share) (bool, error) {
 	if r.a.o.Settings().ShareAt {
 		return true, nil
 	}
 	if yes, err := r.c().Shared(ctx, r.chat.ID, s.What); yes || err != nil {
 		return yes, err
+	}
+	if r.alone() {
+		yes, err := r.briefShares(ctx, s.What)
+		return yes, errors.Join(err, r.c().AnswerShare(r.save(), "brief", r.chat.ID, s.What, len(s.Text), yes, false))
 	}
 	since := r.a.o.Now()
 	r.show(func(v *View) { v.Sharing = &s })
