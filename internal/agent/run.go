@@ -20,10 +20,11 @@ type shareAnswer struct{ yes, always bool }
 // run is one stretch of work: an answer, a plan, or the work on a goal until it
 // ends or stands still.
 type run struct {
-	a     *Agent
-	chat  casefile.Chat
-	phase phase
-	job   int64
+	a       *Agent
+	chat    casefile.Chat
+	phase   phase
+	servers bool // some MCP server is on
+	job     int64
 
 	mode   action.Mode
 	tag    string
@@ -115,22 +116,27 @@ func (r *run) total() casefile.Limits {
 }
 
 func (r *run) tools() []tool {
+	var list, use []tool
+	if r.servers {
+		use = serverTools()
+		list = use[:1]
+	}
 	switch r.phase {
 	case talks:
 		if r.mode == action.Autonomous { // it acts only on a goal with a brief
 			return append(readTools(r.a.o.Skills != nil), findingTool())
 		}
 	case makesPlan:
-		return append(readTools(r.a.o.Skills != nil), planTools()...)
+		return slices.Concat(readTools(r.a.o.Skills != nil), list, planTools())
 	case drafts:
 		if r.mode == action.Autonomous { // it writes nothing that its brief does not name
 			return nil
 		}
 		return []tool{reportTool()}
 	case works:
-		return slices.Concat(readTools(r.a.o.Skills != nil), []tool{findingTool()}, actTools(), workTools())
+		return slices.Concat(readTools(r.a.o.Skills != nil), []tool{findingTool()}, actTools(), use, workTools())
 	}
-	return slices.Concat(readTools(r.a.o.Skills != nil), []tool{findingTool()}, actTools())
+	return slices.Concat(readTools(r.a.o.Skills != nil), []tool{findingTool()}, actTools(), use)
 }
 
 func (r *run) loop(ctx context.Context) error {
@@ -141,6 +147,11 @@ func (r *run) loop(ctx context.Context) error {
 		}
 		r.before, r.limits = j.Used, j.Limits
 	}
+	on, err := r.a.o.Engine.ServersInUse(ctx)
+	if err != nil {
+		return err
+	}
+	r.servers = len(on) > 0
 	tools := r.tools()
 	var offered []Tool
 	for _, t := range tools {
