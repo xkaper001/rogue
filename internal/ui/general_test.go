@@ -51,6 +51,18 @@ func TestGeneralSettings(t *testing.T) {
 	})
 }
 
+// A long folder never pushes away the words that say what it is.
+func TestLongChoices(t *testing.T) {
+	l := newLook(Themes[0])
+	folder := "/home/you/" + strings.Repeat("clients/", 20) + "acme"
+	for _, w := range []int{40, 60, 80, 160} {
+		row := unstyled(l.drawChoices([]choice{{label: "Workspaces folder", value: folder}}, 0, w, 9)[0])
+		if !strings.Contains(row, "Workspaces folder  ") || !strings.Contains(row, "…") || !strings.Contains(row, "/acme") || cellWidth(row) > w {
+			t.Errorf("%d: %q", w, row)
+		}
+	}
+}
+
 func TestStartingWhereYouLeft(t *testing.T) {
 	drive(t, func(t *testing.T, d *driver) {
 		d.create()

@@ -20,6 +20,19 @@ func cut(s string, n int, tail string) string {
 	return lipgloss.NewStyle().MaxWidth(n).Render(s) + tail
 }
 
+// cutFront shortens plain text to n cells and keeps its end, which is what tells
+// two long paths apart.
+func cutFront(s string, n int) string {
+	if cellWidth(s) <= n {
+		return s
+	}
+	r := []rune(s)
+	for len(r) > 0 && cellWidth(string(r))+1 > n {
+		r = r[1:]
+	}
+	return "…" + string(r)
+}
+
 var styling = regexp.MustCompile("\x1b\\[[0-9;:]*m")
 
 // unstyled removes the colours Rogue itself added. It is not for text from a

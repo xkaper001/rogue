@@ -33,7 +33,8 @@ func (l look) drawChoices(list []choice, at, w, room int) []string {
 			}
 			out = append(out, l.bold.Render(c.part))
 		}
-		out = append(out, l.row(w, i == at, []span{{c.label, l.plain}}, []span{{c.value, l.good}}))
+		value := cutFront(c.value, w-cellWidth(c.label)-6) // the mark, both edges and a gap
+		out = append(out, l.row(w, i == at, []span{{c.label, l.plain}}, []span{{value, l.good}}))
 		if all || i == at {
 			out = append(out, l.under(w, i == at, c.help))
 		}
