@@ -19,3 +19,10 @@ func WebAddress(text string) (scope.Target, Effect, error) {
 	}
 	return t, s.Effects, nil
 }
+
+// Method says what a request with this method does.
+func Method(m string) Effect {
+	s := &scanner{}
+	s.method(m)
+	return s.Effects
+}
