@@ -42,6 +42,16 @@ func TestSave(t *testing.T) {
 	if list, err := os.ReadDir(dir); err != nil || len(list) != 3 {
 		t.Errorf("%v %v", list, err)
 	}
+	half := filepath.Join(dir, unfinished+"123")
+	if err := os.WriteFile(half, []byte("half"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(Sweep(dir), Sweep(filepath.Join(dir, "nowhere"))); err != nil {
+		t.Error(err)
+	}
+	if list, err := os.ReadDir(dir); err != nil || len(list) != 3 {
+		t.Errorf("%v %v", list, err)
+	}
 	link := filepath.Join(t.TempDir(), "exports")
 	if err := os.Symlink(t.TempDir(), link); err != nil {
 		t.Fatal(err)

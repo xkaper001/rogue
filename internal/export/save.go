@@ -9,6 +9,23 @@ import (
 	"strings"
 )
 
+const unfinished = ".unfinished-"
+
+// Sweep removes what was left half written when Rogue was killed. Run it only
+// when a workspace opens.
+func Sweep(folder string) error {
+	list, err := os.ReadDir(folder)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	for _, x := range list {
+		if strings.HasPrefix(x.Name(), unfinished) {
+			err = errors.Join(err, os.Remove(filepath.Join(folder, x.Name())))
+		}
+	}
+	return err
+}
+
 // Save writes a file into a folder that only the operator can read. The name
 // gets a number if there is such a file already, because nothing is ever
 // replaced. If anything goes wrong there is no file at all. Done runs once the
@@ -26,7 +43,7 @@ func Save(folder, name string, write func(io.Writer) error, done func(name strin
 	} else if !info.IsDir() {
 		return "", fmt.Errorf("%s is not a folder", folder)
 	}
-	f, err := os.CreateTemp(folder, ".unfinished-*") // mode 0600
+	f, err := os.CreateTemp(folder, unfinished+"*") // mode 0600
 	if err != nil {
 		return "", err
 	}

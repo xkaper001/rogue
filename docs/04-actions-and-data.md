@@ -78,7 +78,7 @@ Who is asked before an action runs is defined in [Safety](02-safety.md#who-gets-
 
 - Reports from findings, with saved revisions, `$EDITOR` support and flags when a finding has changed since.
 - What can be exported: the report as PDF, HTML or Markdown, the findings as CSV, JSON or Markdown, the evidence as a zip, and everything as a zip. A report is always the last version that a person saved. A finding that nobody confirmed is only named by its number.
-- A file goes to `exports/` in the workspace with mode 600. It is written completely or not at all, and never over another file. Each export is written to the log with the name and the SHA-256 of the file.
+- A file goes to `exports/` in the workspace with mode 600. It is written completely or not at all, and never over another file. What is left when Rogue is killed halfway is removed when the workspace opens again. Each export is written to the log with the name and the SHA-256 of the file.
 - **Hide passwords and keys** is on for every export. It replaces the workspace's own credentials and [whatever looks like a secret](05-agent-and-decisions.md#the-agent), in text, commands, file names and the manifest. Turning it off needs a second yes after a warning, counts for one export, and is written to the log. It can miss unusual formats, so read a file before you send it.
 - **Replace names with aliases** is off unless asked for. It uses the same aliases as the text for the AI, also in evidence. It is not a guarantee.
 - A zip holds `manifest.json`, with the SHA-256 of each file and of the original it was made from, and whether they differ. It also lists deleted evidence, and what was left out and why.
