@@ -310,6 +310,8 @@ func (b *teller) plain(e casefile.Entry) (Event, bool) {
 		item, _ := method.Find(e.Text("item"))
 		does := map[string]string{"checklist_done": "Ticked", "checklist_skipped": "Skipped", "checklist_open": "Took back"}[e.Event]
 		return say("checklist", because(does+" “"+cmp.Or(item.Title, e.Text("item"))+"” for "+e.Text("target")))
+	case "report_saved":
+		return say("report", "Wrote version "+strconv.FormatInt(e.Number("version"), 10)+" of the report")
 	case "ai_sharing":
 		if yes, _ := e.Details["shared"].(bool); !yes {
 			return Event{}, false

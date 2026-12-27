@@ -113,8 +113,15 @@ func (w *Workspace) checkFacts(ctx context.Context, target string) (f method.Fac
 	scans, err6 := c.Scans(ctx)
 	work, err7 := c.Finished(ctx)
 	evidence, err8 := c.EvidenceList(ctx)
-	if err := errors.Join(err1, err2, err3, err4, err5, err6, err7, err8); err != nil {
+	reports, err9 := c.Reports(ctx)
+	if err := errors.Join(err1, err2, err3, err4, err5, err6, err7, err8, err9); err != nil {
 		return f, err
+	}
+	for _, r := range reports { // newest first. What the agent wrote does not count
+		if r.Who == string(action.Operator) {
+			f.Report = "version " + strconv.FormatInt(r.Number, 10) + " of the report"
+			break
+		}
 	}
 	// A name and its addresses are looked at together. What is excluded never
 	// counts, because nobody may look at it.

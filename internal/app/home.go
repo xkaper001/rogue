@@ -342,6 +342,9 @@ func (a *App) Open(ctx context.Context, name string) (*Workspace, error) {
 		return nil, err
 	}
 	w.folder = dir
+	if err := sweep(dir); err != nil {
+		return w, err
+	}
 	if err := w.hire(ctx); err != nil {
 		return w, err // the caller closes it
 	}
