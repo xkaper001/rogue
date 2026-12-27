@@ -66,7 +66,7 @@ func secretive(t *testing.T) *app.Workspace {
 	t.Helper()
 	ws := connected(t)
 	all := strings.Join(slices.Sorted(maps.Keys(planted)), "\n")
-	for s := range planted {
+	for _, s := range slices.Sorted(maps.Keys(planted)) { // the same evidence number each time
 		save(t, ws, casefile.Import, s)
 	}
 	save(t, ws, casefile.Import, all)
@@ -156,9 +156,15 @@ func TestNoSecretIsInAnyExport(t *testing.T) {
 	if !strings.Contains(strings.Join(x.Notes, "\n"), "NOT hidden") || strings.Contains(filepath.Base(x.Path), "zebra") {
 		t.Errorf("%+v", x)
 	}
-	for _, name := range []string{"report.pdf", "report.html", "report.md", "findings.csv", "findings.json", "findings.md", "evidence/E-003.txt"} {
+	for _, name := range []string{"report.pdf", "report.html", "report.md", "findings.csv", "findings.json", "findings.md"} {
 		if !strings.Contains(files[name], "hunter") && !strings.Contains(files[name], "0a1") && !strings.Contains(files[name], "crossing") {
 			t.Errorf("the test cannot see a secret in %s", name)
+		}
+	}
+	// Each secret also has a piece of evidence of its own, after the first two.
+	for i, from := range slices.Sorted(maps.Keys(planted)) {
+		if name := "evidence/" + app.EvidenceID(int64(i+3)) + ".txt"; !strings.Contains(files[name], planted[from]) {
+			t.Errorf("the test cannot see %q in %s, from %q", planted[from], name, from)
 		}
 	}
 	var told []string
