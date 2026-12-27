@@ -6,6 +6,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -44,11 +45,17 @@ func TestRootTheTrafficProxy(t *testing.T) {
 	if len(arrived(t, "ok")) == 0 {
 		t.Error("the allowed machine has no record of its visitor, so the records prove nothing")
 	}
+	// The gateway drops these without a word, so each takes as long as a connection
+	// may take. All at once, they fit in the time of the helper.
+	var all sync.WaitGroup
 	for _, host := range []string{labBad, labBad6, "::ffff:" + labBad, labHost, "127.0.0.1", "::1", "169.254.169.254", "nobody.acme.test"} {
-		if got, code := page(host); code == 0 {
-			t.Errorf("%s answered: %q", host, got)
-		}
+		all.Go(func() {
+			if got, code := page(host); code == 0 {
+				t.Errorf("%s answered: %q", host, got)
+			}
+		})
 	}
+	all.Wait()
 	if got := arrived(t, "bad"); len(got) > 0 {
 		t.Errorf("got through: %q", got)
 	}
