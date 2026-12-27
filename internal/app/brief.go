@@ -44,7 +44,7 @@ var Allowances = []Choice{
 	{AllowPages, "Discover pages and folders", ""},
 	{AllowIssues, "Check for known issues", ""},
 	{AllowCommands, "Write its own commands", "Rogue can’t always tell what they do"},
-	{AllowPasswords, "Password guessing: allowed if the agent finds it useful", "can lock accounts"},
+	{AllowPasswords, "Password guessing: allowed if the agent finds it useful", ""},
 	{AllowExploits, "Exploit weaknesses to prove them", ""},
 	{AllowEvidence, "Read this job’s evidence", "secrets stay hidden"},
 }
@@ -294,4 +294,19 @@ func (w *Workspace) Seen(ctx context.Context, s *Snapshot) error {
 		return nil
 	}
 	return w.e.Case().SetSetting(ctx, operator, seenSetting, resultOf(s.Work))
+}
+
+// BriefFacts is what the questions of a brief need to know.
+type BriefFacts struct {
+	Priced            bool
+	Month, MonthLimit float64
+	NoIssues          string // why known issues cannot be checked here, or ""
+}
+
+// BriefFacts reads them.
+func (w *Workspace) BriefFacts(ctx context.Context) (BriefFacts, error) {
+	p, err1 := w.chosenAI()
+	month, _, err2 := w.a.Spent()
+	missing, err3 := w.e.Missing(ctx)
+	return BriefFacts{p.Priced, month, p.MonthLimit, missing[action.KnownIssues]}, errors.Join(err1, err2, err3)
 }
