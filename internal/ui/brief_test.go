@@ -98,6 +98,17 @@ func TestABriefFromQuestionsToResults(t *testing.T) {
 		if d.reached("hydra") {
 			t.Fatal("a skipped step ran")
 		}
+
+		// An answer that took long is not a job.
+		d.press("esc", "esc")
+		d.world.AI.Says("Port 80 is open.")
+		d.press("a")
+		d.write("What is open?")
+		d.send(named["enter"])
+		time.Sleep(2 * quiet)
+		d.soon()
+		d.sees("Port 80 is open.")
+		d.hides("While you were away")
 	})
 }
 

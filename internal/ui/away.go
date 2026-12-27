@@ -32,26 +32,32 @@ type awayLine struct {
 
 // back shows the results if nobody has seen them.
 func (w *work) back(m *Model) tea.Cmd {
-	s := w.snap
-	return task(m, func(ctx context.Context) (bool, error) { return w.ws.Unseen(ctx, s) }, func(m *Model, unseen bool, err error) tea.Cmd {
-		if err != nil {
-			return m.problem(err)
-		}
-		if unseen {
-			m.push(&away{goal: *s.Work, what: *s.Away, opened: m.opts.Now(), touched: true})
-		}
-		return nil
-	})
+	return w.unseen(m, away{opened: m.opts.Now(), touched: true})
 }
 
 // stopped decides, once the agent stands still, whether anybody saw it.
 func (w *work) stopped(m *Model) tea.Cmd {
 	s, now := w.snap, m.opts.Now()
-	if s.Away == nil || now.Sub(m.touched) < quiet {
+	if now.Sub(m.touched) < quiet {
 		return do(m, func(ctx context.Context) error { return w.ws.Seen(ctx, s) }, nil)
 	}
-	m.push(&away{goal: *s.Work, what: *s.Away, since: m.touched, ended: now, opened: now})
-	return nil
+	return w.unseen(m, away{since: m.touched, ended: now, opened: now})
+}
+
+// unseen shows a, unless there is nothing new. It may also have been only an
+// answer that ended.
+func (w *work) unseen(m *Model, a away) tea.Cmd {
+	s := w.snap
+	return task(m, func(ctx context.Context) (bool, error) { return w.ws.Unseen(ctx, s) }, func(m *Model, yes bool, err error) tea.Cmd {
+		if err != nil {
+			return m.problem(err)
+		}
+		if yes {
+			a.goal, a.what = *s.Work, *s.Away
+			m.push(&a)
+		}
+		return nil
+	})
 }
 
 func (a *away) typing() bool { return false }

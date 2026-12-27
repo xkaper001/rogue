@@ -185,3 +185,44 @@ func TestWhatOneMachineSaysStaysThere(t *testing.T) {
 	w.propose(t, alone(command("curl 'http://10.0.0.8/?s=E-001'"), job), action.Skip)
 	w.propose(t, alone(command("curl 'http://10.0.0.8/?s=ffffffffffffffff0000'"), job), action.Run)
 }
+
+// The tools host may still do its work, but nothing new starts there.
+func TestNothingRunsAloneWhileSomethingIsDown(t *testing.T) {
+	w := newVPNWorld(t)
+	job := w.works(t, brief())
+	scan := alone(builtin(action.ServiceScan, "target", "10.0.0.5"), job)
+	held := func(why string) {
+		t.Helper()
+		p := w.propose(t, scan, action.Hold)
+		if !strings.Contains(p.Reason, why) || w.CanWorkAlone() == nil {
+			t.Errorf("%q does not say %q", p.Reason, why)
+		}
+		w.ends(t, p.ID, casefile.StateRefused)
+	}
+	held("VPN")
+	w.h.vpn.answer = runner.VPNUp
+	if err := w.ConnectVPN(ctx); err != nil {
+		t.Fatal(err)
+	}
+	p := w.propose(t, scan, action.Run)
+	if a, err := w.Wait(ctx, p.ID); err != nil || a.State != casefile.StateDone {
+		t.Fatalf("%+v, %v", a, err)
+	}
+	n := w.h.started()
+	w.h.vpn.is(runner.VPNState{State: runner.VPNRetrying})
+	held("VPN")
+	w.h.vpn.is(runner.VPNState{State: runner.VPNUp})
+	if err := w.CanWorkAlone(); err != nil {
+		t.Fatal(err)
+	}
+	w.h.mu.Lock()
+	links := w.h.links
+	w.h.mu.Unlock()
+	for _, l := range links {
+		l.lose()
+	}
+	held("cloud-1")
+	if got := w.h.started(); got != n {
+		t.Errorf("%d tools started meanwhile", got-n)
+	}
+}
