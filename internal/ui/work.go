@@ -48,6 +48,7 @@ const (
 	navFindings  = "Findings"
 	navEvidence  = "Evidence"
 	navTimeline  = "Timeline"
+	navGraph     = "Graph"
 	navChecklist = "Checklist"
 	navScope     = "Scope"
 	navVPN       = "VPN"
@@ -61,7 +62,7 @@ func (w *work) navigation() []string {
 	if w.alone() && w.snap.Away != nil {
 		out = append(out, navWork)
 	}
-	out = append(out, navFindings, navEvidence, navTimeline, navChecklist, navScope)
+	out = append(out, navFindings, navEvidence, navTimeline, navGraph, navChecklist, navScope)
 	if w.snap.VPN != nil {
 		out = append(out, navVPN)
 	}
@@ -366,6 +367,8 @@ func (w *work) enter(m *Model, rows []row) tea.Cmd {
 		return m.showEvidence(0)
 	case navTimeline:
 		return m.showTimeline()
+	case navGraph:
+		return m.showGraph()
 	case navChecklist:
 		return m.showChecklist()
 	case navScope:

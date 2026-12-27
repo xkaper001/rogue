@@ -10,10 +10,10 @@
    F│  ╭─────────│  This may lock accounts. Does the client allow it?             │─────────╮  │
    E│  │ hydra -l│  Too many wrong passwords can lock people out of their         │         │  │
    T│  ╰─────────│  accounts.                                                     │─────────╯  │
-   C│  ──────────│                                                                │──────────  │
-   S│  hydra -l a│   No     Yes, the client allows it                             │            │
-   J│            │                                                                │            │
-    │  Reaches   │  y yes   n no   ←→ choose                           esc close  │            │
+   G│  ──────────│                                                                │──────────  │
+   C│  hydra -l a│   No     Yes, the client allows it                             │            │
+   S│            │                                                                │            │
+   J│  Reaches   │  y yes   n no   ←→ choose                           esc close  │            │
     │  Runs on   ╰────────────────────────────────────────────────────────────────╯            │
     │  Time          stopped after 10m 00s                                                     │
     │  ──────────────────────────────────────────────────────────────────────────────────────  │

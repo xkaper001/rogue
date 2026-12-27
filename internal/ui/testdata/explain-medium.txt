@@ -11,10 +11,10 @@
    Findings   │  a test site or an admin page. Here, Apache Tomcat is answering.     │
    Evidence   │                                                                      │
    Timeline   │  Why it matters                                                      │────────────
-   Checklist  │  Admin pages sometimes sit here by mistake                           │nes 1–3 of 3
-   Scope      │                                                                      │
-   Jobs       │  Next step                                                           │
-              │  Run a web fingerprint, then look for pages that aren’t linked.      │
+   Graph      │  Admin pages sometimes sit here by mistake                           │nes 1–3 of 3
+   Checklist  │                                                                      │
+   Scope      │  Next step                                                           │
+   Jobs       │  Run a web fingerprint, then look for pages that aren’t linked.      │
               │                                                                      │
               │  ──────────────────────────────────────────────────────────────────  │
               │  ? all keys                                               esc close  │

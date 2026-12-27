@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external                                  ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Graph   Map   Path
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  From                                             To
+  ╭────────────────────────────────────────────╮   ╭────────────────────────────────────────────╮
+  │ app.acme.test                              │   │ F-001 medium Tomcat out of date            │
+  ╰────────────────────────────────────────────╯   ╰────────────────────────────────────────────╯
+
+     app.acme.test  ● in scope
+      ↓ leads to  E-001
+     10.0.0.5  ● in scope
+      ↓ offers  E-002
+     8080/tcp http  Tomcat
+      ↓ has the finding  E-002
+   › F-001 medium  Tomcat out of date
+
+  What this shows
+  The name app.acme.test leads to 10.0.0.5, which offers Tomcat on port 8080/tcp, where F-001 was
+  found. F-001 says: Tomcat out of date.
+
+     Step Link                                               How we know             Evidence
+     1    app.acme.test leads to 10.0.0.5                    DNS lookup              E-001
+     2    10.0.0.5 offers Tomcat on port 8080/tcp            Imported scan           E-002
+   › 3    Tomcat on port 8080/tcp has the finding F-001      Imported scan           E-002
+
+  Every step has saved evidence. F-001 still needs your review before it goes in the report.
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  ←→ step   enter open   e evidence   f from   t to   tab map     ^K search   ? explain   esc back

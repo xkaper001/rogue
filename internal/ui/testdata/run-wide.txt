@@ -10,10 +10,10 @@
    Findings                 0 │
    Evidence                 0 │
    Timeline                   │   ╭──────────────────────────────────────────────────────────────────────────────────────────╮
-   Checklist                  │   │  Run on 10.0.0.0/24                                                                      │
-   Scope                      │   │                                                                                          │
-   Jobs                       │   │   › Find live hosts                                                             active   │
-                              │   │     Finds which addresses answer                                                         │
+   Graph                      │   │  Run on 10.0.0.0/24                                                                      │
+   Checklist                  │   │                                                                                          │
+   Scope                      │   │   › Find live hosts                                                             active   │
+   Jobs                       │   │     Finds which addresses answer                                                         │
                               │   │     Service scan                                                                active   │
                               │   │     Write my own command                                                                 │
                               │   │  ──────────────────────────────────────────────────────────────────────────────────────  │

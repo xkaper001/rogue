@@ -8,10 +8,10 @@
    Findings                 0 │                                                                                        │ start every step yourself.
    Evidence                 0 │                                                                                        │
    Timeline                   │                                                                                        │ l choose a lesson
-   Checklist                  │                                                                                        │ a ask about anything
+   Graph                      │                                                                                        │ a ask about anything
+   Checklist                  │                                                                                        │
    Scope                      │                                                                                        │
    Jobs                       │                                                                                        │
-                              │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │

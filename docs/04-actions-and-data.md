@@ -44,7 +44,7 @@ Who is asked before an action runs is defined in [Safety](02-safety.md#who-gets-
 
 **Port history:** a newer *closed* replaces *open* but keeps history. A port missing from a scan is "last seen open", never closed. A port the gateway blocked is "not tested", which says nothing about the port.
 
-**Graph:** typed nodes (host, service, domain, user, group, credential, finding, evidence) and labelled links between them, each with a confidence and an evidence ID. It answers neighbours, shortest paths and reachability, with an 8-hop default limit and protection against loops. Update it in the same transaction as the case.
+**Graph:** typed nodes (host, service, domain and finding so far) and labelled links between them, each with an evidence ID where there is one. It answers neighbours, shortest paths and reachability, with an 8-hop default limit and protection against loops. It is made from the case in memory each time somebody needs it, so it can never disagree with the case. The agent and the screens use the same code, and the agent's copy never holds anything excluded.
 
 ### Records
 

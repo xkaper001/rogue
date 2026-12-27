@@ -8,10 +8,10 @@
    Findings         0 │                          │ a scan gives clues, not proof. Next, you'll find
    Evidence         2 │  ────────────────────────│ out what one of those services really is.
    Timeline           │  8080 Apache Tomcat      │
-   Checklist          │  First seen    10:24 (E-0│ You practised: finding open ports, reading
-   Scope              │                          │ services.
-   Jobs               │  ────────────────────────│ Saved in this case: E-001, E-002.
-                      │  E-001 Service scan      │
+   Graph              │  First seen    10:24 (E-0│ You practised: finding open ports, reading
+   Checklist          │                          │ services.
+   Scope              │  ────────────────────────│ Saved in this case: E-001, E-002.
+   Jobs               │  E-001 Service scan      │
                       │  10.0.0.5                │ enter choose a lesson
                       │  Port       State        │
                       │  8080/tcp   open         │

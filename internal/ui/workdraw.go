@@ -410,6 +410,8 @@ func (w *work) summary(m *Model, width int) []string {
 		return append(out, "", l.dim.Render("Enter opens it."))
 	case navTimeline:
 		return append([]string{l.bold.Render("Timeline"), ""}, append(wrap("What happened in this workspace, day by day, and what each scan saw differently.", width, l.plain), "", l.dim.Render("Enter opens it."))...)
+	case navGraph:
+		return append([]string{l.bold.Render("Graph"), ""}, append(wrap("How the names, machines, services and findings here are connected.", width, l.plain), "", l.dim.Render("Enter opens it."))...)
 	case navChecklist:
 		return append([]string{l.bold.Render("Checklist"), ""}, append(wrap("What to check on each target, and what your case already proves.", width, l.plain), "", l.dim.Render("Enter opens it."))...)
 	case navScope:

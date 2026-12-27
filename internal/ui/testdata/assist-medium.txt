@@ -11,10 +11,10 @@
    Findings         0 │  22 OpenSSH              │
    Evidence         1 │  First seen    10:24 (E-0│
    Timeline           │                          │
+   Graph              │                          │
    Checklist          │                          │
    Scope              │                          │
-   Jobs     1 working │                          │
-                      │                          │ ────────────────────────────────────────────────
+   Jobs     1 working │                          │ ────────────────────────────────────────────────
                       │                          │ Approve this step?                        active
                       │                          │ nmap -n --privileged -Pn --max-rate 50 -sS -sV
                       │                          │ --top-ports 1000 -oX - 10.0.0.5

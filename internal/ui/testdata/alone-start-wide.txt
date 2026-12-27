@@ -11,10 +11,10 @@
    Findings                 0 │  22 OpenSSH                                                                            │  › 1 Scan the host
    Evidence                 1 │  First seen    10:24 (E-001)                                                           │      see what runs
    Timeline                   │                                                                                        │    2 Try the logins
-   Checklist                  │                                                                                        │
-   Scope                      │                ╭────────────────────────────────────────────────────────────────╮      │ Does this look right? Nothing has been
-   Jobs                       │                │  Let the agent work alone now?                                 │      │ sent yet.
-                              │                │  It works only while Rogue is open, and this computer is       │      │ ^S approve plan
+   Graph                      │                                                                                        │
+   Checklist                  │                ╭────────────────────────────────────────────────────────────────╮      │ Does this look right? Nothing has been
+   Scope                      │                │  Let the agent work alone now?                                 │      │ sent yet.
+   Jobs                       │                │  It works only while Rogue is open, and this computer is       │      │ ^S approve plan
                               │                │  awake and connected. To stop every tool at once, even         │      │ After that it works alone, and asks
                               │                │  without this window, run: rogue runner stop --all             │      │ nothing.
                               │                │                                                                │      │

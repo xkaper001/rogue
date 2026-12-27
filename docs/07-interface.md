@@ -119,7 +119,8 @@ Points that are easy to miss:
 - **Plan** shows the reason under each step, not whether it asks first. A step is only words until the agent works on it, so Rogue cannot know yet.
 - **VPN** appears under "Case" once the workspace has one. Before that, search adds it. There is no ping time, because Rogue does not measure one.
 - **Report** includes only confirmed and fixed findings, and names whatever was left out.
-- **Graph** has a Map and a Path view, uses straight lines and fixed columns, groups low-interest items, and offers the same content as a tree.
+- **Graph** has a Map and a Path view, uses straight lines and fixed columns, groups low-interest items, and offers the same content as a tree. Hosts nobody knows anything about and most ports without a finding are the low-interest items, and `Enter` opens a group. Below 92 columns the map is always the tree.
+- **Path** is the shortest way with at most eight steps. Each step says how Rogue knows and which evidence shows it, or that none is saved. Nothing excluded is ever on a path or at its end.
 
 ## Asking for input
 
@@ -160,7 +161,7 @@ Settings pages are lists, not forms: each change is saved by itself.
 | `p`, `t`, `b` | in Autonomous: pause or go on, take over, edit the brief. `x` stops everything there |
 | `Ctrl+C` | quit the screens; ask first if work is running, and say what will stop |
 
-In the timeline, `w` changes whose events are listed, `n` writes a note and `v` compares with another earlier scan. In the checklist, `Space` ticks, `s` skips, each a second time takes it back, and `t` changes the target.
+In the timeline, `w` changes whose events are listed, `n` writes a note and `v` compares with another earlier scan. In the checklist, `Space` ticks, `s` skips, each a second time takes it back, and `t` changes the target. In the graph, `f` filters, `p` pins, `l` changes between map and tree, and on a path `f` and `t` choose where it starts and ends and `e` opens the evidence.
 
 A screen may add its own keys, shown along the bottom, and its own meaning wins there. Do not use `h` or `l` for movement, because `l` is used by screens. Never bind `Ctrl+H`, `Ctrl+I` or `Ctrl+M`: terminals send them as Backspace, Tab and Enter. In the coach's text box, use `Ctrl+G` for a hint, `Ctrl+O` for show me and `Ctrl+N` for skip.
 

@@ -161,5 +161,8 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 155 | "Encryption settings reviewed" and "Security headers reviewed" can only be ticked by a person | Rogue has no action that reviews them, and a finding about something else on the same port would be a false proof |
 | 156 | A name and the addresses it leads to share what was looked at, unless one is excluded | A web app is scanned by its address and opened by its name |
 | 157 | The agent cannot read the checklist yet | It gets the same facts from its other tools, and a tool more costs tokens in every request |
+| 158 | The graph screen also makes the graph in memory, as in row 117. Only pins are saved, in a table of their own, and not in the log | Two copies of the same facts would drift apart. A pin only changes how the graph is drawn |
+| 159 | Details of the chosen item are below the map, not beside it as in the design | Four columns need the whole width, and it works the same in a small window |
+| 160 | In a low window the map draws one line for each item instead of a box | At 100×30 boxes would show four rows |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

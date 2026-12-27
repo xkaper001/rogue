@@ -8,10 +8,10 @@
    F│   › Service│  Before you use this for the first time: service scan          │   active   │nge
    E│     Finds c│  What it sends: It knocks on the most common ports, then asks  │            │
    T│     Full po│  the open ones what they are.                                  │   active   │
-   C│     UDP sca│                                                                │   active   │
-   S│     Page ch│  What could go wrong: Old or fragile machines can slow down    │   active   │V
-   J│     Write m│  or stop. The owner can see it.                                │            │
-    │  ──────────│                                                                │──────────  │
+   G│     UDP sca│                                                                │   active   │
+   C│     Page ch│  What could go wrong: Old or fragile machines can slow down    │   active   │V
+   S│     Write m│  or stop. The owner can see it.                                │            │
+   J│  ──────────│                                                                │──────────  │
     │  nmap -n --│  How to undo it: It changes nothing on the target. Press x to  │.5          │
     │            │  stop it while it runs.                                        │            │
     │  Reaches   │                                                                │            │

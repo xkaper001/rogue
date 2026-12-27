@@ -12,9 +12,9 @@
  │                                                        │
  │  enter choose   ↑↓ move                     esc close  │
  ╰────────────────────────────────────────────────────────╯
+   Scope
    VPN                                        not connected
    Jobs
-
 
   ✓ The VPN is added. Press c to connect it.
   enter open   r run   a ask         ^K search   ? explain

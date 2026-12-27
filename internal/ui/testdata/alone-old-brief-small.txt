@@ -2,7 +2,6 @@
 ────────────────────────────────────────────────────────────
 
   Targets
-   ● 10.0.0.5                                             2
    ● 10.0.0.0/24
    ● app.acme.test
    × 10.0.0.10                                     excluded
@@ -13,6 +12,7 @@
    Findings                                               0
    Evidence                                               2
    Timeline
+   Graph
    Checklist
  › Scope
   ✓ 10.0.0.20 is excluded. If that machine has other

@@ -13,7 +13,7 @@
  │                                                        │
  │  y yes   n no   ←→ choose                   esc close  │
  ╰────────────────────────────────────────────────────────╯
-
+   Jobs                                           1 working
 
 
   ! Connected to kali-cloud again
