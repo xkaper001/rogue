@@ -231,7 +231,11 @@ func (c *serverCheck) draw(m *Model, w, h int) []string {
 		add(wrap("Connecting to "+s.Name, bw, l.bold)...)
 		add(wrap("Rogue only asks which tools it has.", bw, l.dim)...)
 	}
-	add("", l.fact(bw, "Address", span{app.ServerPlace(s), l.plain}), l.fact(bw, "Traffic", traffic(l, s.UsesProxy())))
+	place := "Address"
+	if len(s.Command) > 0 {
+		place = "Command"
+	}
+	add("", l.fact(bw, place, span{app.ServerPlace(s), l.plain}), l.fact(bw, "Traffic", traffic(l, s.UsesProxy())))
 	if c.ok {
 		var after []string
 		note := "Everything Burp sends goes through Rogue’s firewall, including your own browsing in it. One workspace at a time."
