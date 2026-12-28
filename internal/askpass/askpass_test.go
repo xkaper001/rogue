@@ -221,3 +221,23 @@ func TestTheLastWordsOfAProgram(t *testing.T) {
 		t.Errorf("%d bytes", len(got))
 	}
 }
+
+// ssh can end while its helper still waits. That is no reason of the operator, so
+// the desk leaves it to ssh to say what happened.
+func TestClosingWhileAQuestionIsOpen(t *testing.T) {
+	open := make(chan struct{})
+	d := desk(t, func(ctx context.Context, _ Question) (Secret, error) {
+		close(open)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})
+	done := make(chan error, 1)
+	go func() { _, err := call(d, "password: "); done <- err }()
+	<-open
+	if err := d.Close(); err != nil {
+		t.Errorf("%v", err)
+	}
+	if err := <-done; err == nil {
+		t.Error("the helper got an answer")
+	}
+}

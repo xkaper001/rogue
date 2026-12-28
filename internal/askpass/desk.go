@@ -167,8 +167,8 @@ func (d *Desk) answer(ctx context.Context, kind byte, said string) (Secret, erro
 	}
 	if err != nil {
 		s.Wipe()
-		if q.Notice || ctx.Err() != nil && d.ctx.Err() == nil {
-			return nil, err // it was no longer needed
+		if q.Notice || errors.Is(err, ctx.Err()) {
+			return nil, err // whoever asked has ended, and says itself why
 		}
 		d.failed = err
 		d.stop()

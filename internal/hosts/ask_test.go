@@ -262,3 +262,24 @@ func TestAPasswordThatSSHAlsoSays(t *testing.T) {
 func running(pid string) bool {
 	return !slices.Contains([]string{"", "Z"}, state(pid))
 }
+
+// ssh is killed, or crashes, while its helper still waits for the operator.
+func TestSSHThatEndsWhileItAsks(t *testing.T) {
+	fakeSSH(t, asksFor(`"$SSH_ASKPASS" "password: " >/dev/null & 
+while [ ! -e "$(dirname "$0")/open" ]; do sleep 0.05; done
+kill -KILL $$`))
+	c := known(t)
+	open := filepath.Join(filepath.Dir(c.ssh), "open")
+	gone := false
+	err := c.SignIn(ctx, &Terminal{Ask: func(ctx context.Context, _ askpass.Question) (askpass.Secret, error) {
+		if err := os.WriteFile(open, nil, 0o600); err != nil {
+			t.Error(err)
+		}
+		<-ctx.Done()
+		gone = true
+		return nil, ctx.Err()
+	}})
+	if err == nil || errors.Is(err, context.Canceled) || !errors.Is(err, errSilent) || !gone {
+		t.Errorf("%v, the question ended: %v", err, gone)
+	}
+}
