@@ -4,17 +4,17 @@
   Type a few letters to find one your key can use.
 
   ╭──────────────────────────────────────────────────────╮
-  │ part of its name                                     │
+  │ search for a model                                   │
   ╰──────────────────────────────────────────────────────╯
    431 to choose from
 
-   › acme/jolly-large    $3.00 in, $15.00 out  reads 200k
-     acme/jolly-large-long     up to $2.50 in, $15.00 out
-     acme/jolly-small     $0.10 in, $0.40 out  reads 131k
+   › acme/jolly-large                     ↓$3     ↑$15
+     acme/jolly-large-long                ↓$2.50  ↑$15
+     acme/jolly-small                     ↓$0.10  ↑$0.40
      Type a name                    if yours isn’t listed
 
   $3.00 in, $15.00 out for a million tokens
   reads 200,000 tokens at once, writes at most 64,000
-  Acme: Jolly Large
+
 ────────────────────────────────────────────────────────────
   enter save and continue   ↑↓ choose             esc back

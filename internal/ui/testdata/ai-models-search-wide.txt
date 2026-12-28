@@ -1,45 +1,45 @@
   💀 ROGUE                                                                                                                 ✓ Service  ✓ Key  3 Model  4 Check
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-                     Which model?
-                     Type a few letters to find one your key can use.
-
-                     ╭──────────────────────────────────────────────────────────────────────────╮
-                     │ LARGE jolly                                                              │
-                     ╰──────────────────────────────────────────────────────────────────────────╯
-                      2 of 431
-
-                        acme/jolly-large                        $3.00 in, $15.00 out  reads 200k     acme/jolly-large-long
-                      › acme/jolly-large-long             up to $2.50 in, $15.00 out    reads 1M     up to $2.50 in, $15.00 out for a
-                        Type a name                                        if yours isn’t listed     million tokens
-                                                                                                     reads 1,048,576 tokens at once, writes
-                                                                                                     at most 65,536
-                                                                                                     Acme: Jolly Large, long
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-                     ✓ Saved. You can leave and finish later.
+               Which model?                                                                  ╭──────────────────────────────────────────────────╮
+               Type a few letters to find one your key can use.                              │ Acme: Jolly Large, long                          │
+                                                                                             │ acme/jolly-large-long                            │
+               ╭──────────────────────────────────────────────────────────────────────────╮  │                                                  │
+               │ LARGE jolly                                                              │  │ ↓ in          $2.50                              │
+               ╰──────────────────────────────────────────────────────────────────────────╯  │ ↑ out         $15.00                             │
+                2 of 431                                                                     │ for a million tokens. These are the highest,     │
+                                                                                             │ such as for long requests                        │
+                  acme/jolly-large                                         ↓$3     ↑$15      │                                                  │
+                › acme/jolly-large-long                                    ↓$2.50  ↑$15      │ Reads         1,048,576 tokens                   │
+                  Type a name                                        if yours isn’t listed   │ Writes        65,536 tokens                      │
+                                                                                             │                                                  │
+                                                                                             │                                                  │
+                                                                                             │                                                  │
+                                                                                             │                                                  │
+                                                                                             │                                                  │
+                                                                                             │                                                  │
+                                                                                             │                                                  │
+                                                                                             │                                                  │
+                                                                                             │                                                  │
+                                                                                             │                                                  │
+                                                                                             │                                                  │
+                                                                                             │                                                  │
+                                                                                             │                                                  │
+                                                                                             │                                                  │
+                                                                                             │                                                  │
+                                                                                             │                                                  │
+                                                                                             │                                                  │
+                                                                                             │                                                  │
+                                                                                             │                                                  │
+                                                                                             │                                                  │
+                                                                                             │                                                  │
+                                                                                             │                                                  │
+                                                                                             │                                                  │
+                                                                                             │                                                  │
+                                                                                             │                                                  │
+                                                                                             │                                                  │
+                                                                                             │                                                  │
+                                                                                             │                                                  │
+               ✓ Saved. You can leave and finish later.                                      ╰──────────────────────────────────────────────────╯
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   enter save and continue   ↑↓ choose                                                                                                                esc clear

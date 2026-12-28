@@ -1,30 +1,30 @@
   💀 ROGUE                                                     ✓ Service  ✓ Key  3 Model  4 Check
 ────────────────────────────────────────────────────────────────────────────────────────────────────
-            Which model?
-            Type a few letters to find one your key can use.
+  Which model?                                            ╭──────────────────────────────────────╮
+  Type a few letters to find one your key can use.        │ Acme: Jolly Large                    │
+                                                          │ acme/jolly-large                     │
+  ╭────────────────────────────────────────────────────╮  │                                      │
+  │ search for a model                                 │  │ ↓ in          $3.00                  │
+  ╰────────────────────────────────────────────────────╯  │ ↑ out         $15.00                 │
+   431 to choose from                                     │ for a million tokens                 │
+                                                          │                                      │
+   › acme/jolly-large                   ↓$3     ↑$15      │ Reads         200,000 tokens         │
+     acme/jolly-large-long              ↓$2.50  ↑$15      │ Writes        64,000 tokens          │
+     acme/jolly-small                   ↓$0.10  ↑$0.40    │ Tools         yes                    │
+     acme/jolly-tiny:free               free              │ Thinking      yes                    │
+     acme/plain-talk  uncensored        ↓$0.225 ↑$0.90    │ Pictures      it can read them       │
+     acme/voice                                           │ Your data     not kept               │
+     acme/router                                          │ Training      not with your data     │
+     maker-00/model-000-instruct        ↓$0.05  ↑$0.25    │                                      │
+     maker-01/model-001-instruct        ↓$0.05  ↑$0.25    │                                      │
+     maker-02/model-002-instruct        ↓$0.05  ↑$0.25    │                                      │
+     maker-03/model-003-instruct        ↓$0.05  ↑$0.25    │                                      │
+     maker-04/model-004-instruct        ↓$0.05  ↑$0.25    │                                      │
+     maker-05/model-005-instruct        ↓$0.05  ↑$0.25    │                                      │
+     Type a name                  if yours isn’t listed   │                                      │
+                                                          │                                      │
+                                                          │                                      │
+  ✓ Saved. You can leave and finish later.                ╰──────────────────────────────────────╯
 
-            ╭──────────────────────────────────────────────────────────────────────────╮
-            │ part of its name                                                         │
-            ╰──────────────────────────────────────────────────────────────────────────╯
-             431 to choose from
-
-             › acme/jolly-large                        $3.00 in, $15.00 out  reads 200k
-               acme/jolly-large-long             up to $2.50 in, $15.00 out    reads 1M
-               acme/jolly-small                         $0.10 in, $0.40 out  reads 131k
-               acme/jolly-tiny:free                                    free    reads 4k
-               acme/router                                                     reads 2M
-               maker-00/model-000-instruct              $0.05 in, $0.25 out   reads 32k
-               maker-01/model-001-instruct              $0.05 in, $0.25 out   reads 32k
-               maker-02/model-002-instruct              $0.05 in, $0.25 out   reads 32k
-               maker-03/model-003-instruct              $0.05 in, $0.25 out   reads 32k
-               maker-04/model-004-instruct              $0.05 in, $0.25 out   reads 32k
-               maker-05/model-005-instruct              $0.05 in, $0.25 out   reads 32k
-               maker-06/model-006-instruct              $0.05 in, $0.25 out   reads 32k
-               maker-07/model-007-instruct              $0.05 in, $0.25 out   reads 32k
-               Type a name                                        if yours isn’t listed
-
-            $3.00 in, $15.00 out for a million tokens
-            reads 200,000 tokens at once, writes at most 64,000
-            Acme: Jolly Large
 ────────────────────────────────────────────────────────────────────────────────────────────────────
   enter save and continue   ↑↓ choose                                                     esc back

@@ -36,9 +36,10 @@ type page struct {
 	able    func(string) error // refuses an answer
 
 	// one of many answers. With other, the last line, the list has a search. pick
-	// gets nothing for that line. facts is what is known about a line
-	other *option
-	facts func(value string, w int) []string
+	// gets nothing for that line. facts is what is known about a line, for the box
+	// beside the list, and brief the most important of it, for below the list
+	other        *option
+	facts, brief func(value string, w int) []string
 
 	// a list, one item at a time. add may name the page to go to
 	items  func() []option
@@ -66,6 +67,7 @@ type option struct {
 	open                      func(*Model) tea.Cmd // what a line of a review does, instead of showing its page
 	also                      string               // searched too, but not shown
 	less                      string               // stands on the right if there is no room for all of it
+	warn                      string               // stands behind the label, in red
 }
 
 // form asks one question at a time. Every answer is saved, so closing loses

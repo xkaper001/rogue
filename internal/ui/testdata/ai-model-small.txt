@@ -4,11 +4,11 @@
   Type a few letters to find one your key can use.
 
   ╭──────────────────────────────────────────────────────╮
-  │ part of its name                                     │
+  │ search for a model                                   │
   ╰──────────────────────────────────────────────────────╯
    2 to choose from
 
-   › example-large                             reads 200k
+   › example-large
      example-small
      Type a name                    if yours isn’t listed
 

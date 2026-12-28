@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
 // finder is a list with a field above it, for a question with many answers.
@@ -150,7 +151,7 @@ func (s *finder) draw(l look, w, room int) []string {
 	var out []string
 	for i := s.top; i < min(len(s.hits), s.top+high); i++ {
 		o := s.items[s.hits[i]]
-		out = append(out, l.row(w, i == s.at, []span{{o.label, l.plain}}, []span{{o.brief(w), l.dim}}))
+		out = append(out, l.row(w, i == s.at, o.left(l), []span{{o.brief(w), l.dim}}))
 	}
 	if len(s.hits) == 0 {
 		out = append(out, l.bold.Render(" Nothing matches"), l.dim.Render(cut(" Try fewer letters, or take what you typed as it is:", w, "…")))
@@ -159,24 +160,42 @@ func (s *finder) draw(l look, w, room int) []string {
 	return block(out, w, high+1)
 }
 
+// left is the label, with a warning behind it.
+func (o option) left(l look) []span {
+	out := []span{{o.label, l.plain}}
+	if o.warn != "" {
+		out = append(out, span{"  " + o.warn, l.danger})
+	}
+	return out
+}
+
 // brief is what stands on the right, as far as the name leaves room for it.
 func (o option) brief(w int) string {
 	for _, s := range []string{o.right, o.less} {
-		if span := []span{{o.label, look{}.plain}, {s, look{}.plain}}; s != "" && width(span)+6 <= w {
+		if s != "" && width(o.left(look{}))+cellWidth(s)+6 <= w {
 			return s
 		}
 	}
 	return ""
 }
 
+// Where a box fits beside the list.
+const (
+	besideFrom = 96 // cells of the window
+	leastBox   = 40
+	mostBox    = 52
+	leastHigh  = 19 // so that it stays as it is from one line to the next
+)
+
 // drawFinder draws the page around it, with what is known about the chosen line
-// below the list, or beside it in a wide window.
+// in a box beside the list, or below the list in a narrow window.
 func (f *form) drawFinder(m *Model, p page, w, h int) []string {
 	l, s := m.look, f.find
+	const gap, least = 2, 3 // least is for the lines below the list
 	lw, side := min(76, w-4), 0
-	if w >= threePanes {
-		side = 38
-		lw = min(76, w-4-side-4)
+	if w >= besideFrom {
+		side = min(mostBox, max(leastBox, (w-4)*2/5))
+		lw = min(76, w-4-side-gap)
 	}
 	head := append(asked(l, p, lw), "")
 	head = append(head, s.field.box(l, lw, true)...)
@@ -188,27 +207,24 @@ func (f *form) drawFinder(m *Model, p page, w, h int) []string {
 	} else if f.note != "" {
 		after = wrap(f.note, lw, l.attention)
 	}
-	const least = 3 // lines below the list
 	if side == 0 && len(after) == 0 {
-		after = p.facts(chosen.value, lw)
+		after = p.brief(chosen.value, lw)
 		if name := chosen.label; chosen.value != "" && cellWidth(name)+4 > lw {
 			after = append(wrap(name, lw, l.bold), after...)
 		}
 	}
 	list := s.draw(l, lw, h-4-len(head)-1-max(least, len(after)))
-	if side > 0 {
-		title := chosen.label
-		beside := append(wrap(title, side, l.bold), p.facts(chosen.value, side)...)
-		list = columns(list, beside, lw, 4, side)
-	}
 	body := append(append(head, list...), "")
+	high := len(body) + least
 	body = append(body, after...)
 	if f.saved && f.err == "" && len(body)+2 < h-4 {
 		body = append(body, "", savedLine(l))
 	}
-	at := middle(w, h-4, lw, len(head)+len(list)+1+least)
+	at := middle(w, h-4, lw, high)
 	if side > 0 {
-		at.X = max(0, (w-lw-4-side)/2)
+		box := l.panel(p.facts(chosen.value, side-4), side, min(h-4, max(leastHigh, len(body))))
+		body = columns(body, box, lw, gap, side)
+		at = middle(w, h-4, lw+gap+side, max(high, len(body)))
 	}
 	rows := append(m.head(w, nil, f.stepLine(l, p, w)), block(nil, w, at.Y)...)
 	rows = append(rows, inset(body, at.X)...)
@@ -217,6 +233,17 @@ func (f *form) drawFinder(m *Model, p page, w, h int) []string {
 		back.does = "clear"
 	}
 	return append(block(rows, w, h-2), l.footer(w, []hint{{"enter", "save and continue"}, {"↑↓", "choose"}}, []hint{back})...)
+}
+
+// panel draws lines in a box of exactly this size. If they do not all fit, the
+// last line says so.
+func (l look) panel(rows []string, w, h int) []string {
+	inner := max(1, h-2)
+	if len(rows) > inner {
+		rows = append(slices.Clone(rows[:inner-1]), l.dim.Render("…"))
+	}
+	return strings.Split(lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("#71717a")).
+		Render(strings.Join(inset(block(rows, w-4, inner), 1), "\n")), "\n")
 }
 
 // columns puts one block beside another.

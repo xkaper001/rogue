@@ -8,34 +8,23 @@ import (
 	"github.com/xkaper001/rogue/internal/app"
 )
 
-// modelLines are the models as lines of a list.
+const uncensored = "uncensored"
+
+// modelLines are the models as lines of a list: only the name and the price.
 func modelLines(list []app.AIModel) []option {
 	out := make([]option, 0, len(list))
 	for _, x := range list {
 		o := option{value: x.Name, label: x.Name, also: x.Title}
-		if x.Price.Known {
-			o.right = priceWords(x.Price.In, x.Price.Out, x.Price.UpTo)
-			o.less = o.right
+		if x.Uncensored {
+			o.warn = uncensored
+			o.also += " " + uncensored
 		}
-		if x.Window > 0 {
-			o.right += spaces(6-len(roughly(x.Window))) + "reads " + roughly(x.Window)
+		if x.Price.Known {
+			o.right, o.less = priceShort(x.Price.In, x.Price.Out)
 		}
 		out = append(out, o)
 	}
 	return out
-}
-
-// roughly writes a number of tokens in a few letters, never as more than it is.
-func roughly(n int) string {
-	switch {
-	case n >= 10_000_000:
-		return itoa(n/1_000_000) + "M"
-	case n >= 1_000_000:
-		return strings.TrimSuffix(itoa(n/1_000_000)+"."+itoa(n/100_000%10), ".0") + "M"
-	case n >= 1000:
-		return itoa(n/1000) + "k"
-	}
-	return itoa(n)
 }
 
 func findModel(list []app.AIModel, name string) (app.AIModel, bool) {
@@ -51,44 +40,6 @@ func fits(p app.AI, list []app.AIModel, name string) error {
 	p.TakeNamed(name, list, time.Time{})
 	p.Fill()
 	return p.Check()
-}
-
-// modelFacts is everything the service says about the chosen model.
-func modelFacts(l look, p app.AI, list []app.AIModel, name string, w int) []string {
-	x, ok := findModel(list, name)
-	if !ok {
-		return wrap("Rogue then knows neither its price nor how much it reads. You can add both on the last page.", w, l.dim)
-	}
-	var out []string
-	if x.Price.Known {
-		out = append(out, wrap(priceWords(x.Price.In, x.Price.Out, x.Price.UpTo)+perMillion(x.Price), w, l.plain)...)
-	} else if x.Price.Why != "" {
-		out = append(out, wrap("Price not known: "+x.Price.Why, w, l.attention)...)
-	} else {
-		out = append(out, wrap("Price not known. You can add it on the last page.", w, l.dim)...)
-	}
-	size := "The service does not say how much it reads at once"
-	if x.Window > 0 {
-		size = "reads " + app.Commas(int64(x.Window)) + " tokens at once"
-	}
-	if x.Most > 0 {
-		size += ", writes at most " + app.Commas(int64(x.Most))
-	}
-	out = append(out, wrap(size, w, l.plain)...)
-	if x.Title != "" {
-		out = append(out, l.dim.Render(cut(app.Escape(x.Title), w, "…")))
-	}
-	if kept := keeps(p, x); kept != "" {
-		out = append(out, wrap(kept, w, l.attention)...)
-	}
-	return out
-}
-
-func perMillion(x app.AIPrice) string {
-	if x.In == 0 && x.Out == 0 {
-		return ", the service says"
-	}
-	return " for a million tokens"
 }
 
 // keeps says what the operator typed for this model that the service sees

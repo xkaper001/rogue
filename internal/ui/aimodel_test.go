@@ -14,13 +14,15 @@ func dollars(in, out float64) app.AIPrice { return app.AIPrice{Known: true, In: 
 // manyModels is a list as long as those of the services that pass on others.
 func manyModels() []app.AIModel {
 	list := []app.AIModel{
-		{Name: "acme/jolly-large", Title: "Acme: Jolly Large", Window: 200_000, Most: 64_000, Price: dollars(3, 15)},
+		{Name: "acme/jolly-large", Title: "Acme: Jolly Large", Window: 200_000, Most: 64_000, Price: dollars(3, 15), Abilities: app.AIAbilities{Chats: app.Yes, Tools: app.Yes, Thinks: app.Yes, Pictures: app.Yes, Forgets: app.Yes, NoTraining: app.Yes}},
 		{Name: "acme/jolly-large-long", Title: "Acme: Jolly Large, long", Window: 1_048_576, Most: 65_536, Price: app.AIPrice{Known: true, In: 2.5, Out: 15, UpTo: true}},
 		{Name: "acme/jolly-small", Window: 131_072, Price: dollars(0.1, 0.4)},
 		{Name: "acme/jolly-tiny:free", Window: 4096, Price: dollars(0, 0)},
+		{Name: "acme/plain-talk", Title: "Acme: Plain Talk", Window: 163_840, Most: 32_768, Price: dollars(0.225, 0.9), Abilities: app.AIAbilities{Uncensored: true, Chats: app.Yes, Tools: app.No, Thinks: app.Yes, Pictures: app.No, Forgets: app.No, OnRequest: true, NoTraining: app.No}},
+		{Name: "acme/voice", Window: 8192, Price: app.AIPrice{Why: "the service charges for something else than tokens"}, Abilities: app.AIAbilities{Chats: app.No}},
 		{Name: "acme/router", Title: "Picks one for you", Window: 2_000_000, Price: app.AIPrice{Why: "it depends on the model that the service picks for each request"}},
 	}
-	for i := range 426 {
+	for i := range 424 {
 		list = append(list, app.AIModel{Name: fmt.Sprintf("maker-%02d/model-%03d-instruct", i%30, i), Window: 32_768, Price: dollars(0.05, 0.25)})
 	}
 	return list
@@ -40,7 +42,8 @@ func TestSearchingForAModel(t *testing.T) {
 	drive(t, func(t *testing.T, d *driver) {
 		d.world.AI.Models = manyModels()
 		d.toModels()
-		d.sees("431 to choose from", "acme/jolly-large", "Type a name", "reads 200,000 tokens at once, writes", "$3.00 in, $15.00 out for a million")
+		d.sees("431 to choose from", "acme/jolly-large", "Type a name", "search for a model", "↓$3     ↑$15", "↓ in          $3.00", "Reads         200,000 tokens", "not with your data")
+		d.hides("reads 200k", "part of its name")
 		d.picture("ai-models")
 		d.write("j") // letters that move or explain elsewhere go into the field
 		d.sees("4 of 431")
@@ -51,7 +54,7 @@ func TestSearchingForAModel(t *testing.T) {
 		d.write("LARGE jolly")
 		d.sees("2 of 431", "esc clear")
 		d.press("down")
-		d.sees("up to $2.50 in, $15.00 out")
+		d.sees("These are the highest")
 		d.picture("ai-models-search")
 		d.press("up", "up", "up", "pgdown", "pgdown", "pgup")
 		d.sees("2 of 431")
@@ -63,6 +66,30 @@ func TestSearchingForAModel(t *testing.T) {
 		if d.world.AI.Tests != 0 || d.world.AI.Lists != 1 {
 			t.Errorf("%d tests, %d lists", d.world.AI.Tests, d.world.AI.Lists)
 		}
+	})
+}
+
+// What the service says about a model, in the box and where there is no room for
+// it. Uncensored is red in both.
+func TestWhatAModelCanDo(t *testing.T) {
+	drive(t, func(t *testing.T, d *driver) {
+		d.world.AI.Models = manyModels()
+		d.toModels()
+		d.write("uncensored")
+		d.sees("1 of 431", "acme/plain-talk  uncensored", "no, and the agent needs them", "may be kept, unless you ask", "may use your data")
+		d.hides("Chat ")
+		l := d.m.look
+		inList := l.danger.Background(l.selected).Render("  uncensored")
+		if got := d.m.draw(); !strings.Contains(got, inList) || !strings.Contains(got, l.danger.Bold(true).Render("uncensored")) {
+			t.Error("it is not red")
+		}
+		d.picture("ai-models-uncensored")
+		d.clearField()
+		d.write("voice")
+		d.sees("no, so it cannot be the agent", "Price not known: the service charges")
+		d.hides("Tools ", "Thinking") // the service says nothing about them
+		d.size(60, 20)
+		d.sees("The service says that it does not chat")
 	})
 }
 
@@ -216,7 +243,7 @@ func TestHostileModels(t *testing.T) {
 		}
 		d.size(160, 45)
 		d.press("down")
-		d.sees("less than $0.000001 in, $9999.123456 out")
+		d.sees("less than $0.000001", "$9999.123456")
 	})
 }
 
@@ -232,9 +259,9 @@ func TestPriceWords(t *testing.T) {
 			t.Errorf("%v: %s, which is %v", v, got, back)
 		}
 	}
-	for n, want := range map[int]string{500: "500", 8192: "8k", 131_072: "131k", 999_999: "999k", 1_000_000: "1M", 1_048_576: "1M", 1_500_000: "1.5M", 10_485_760: "10M"} {
-		if got := roughly(n); got != want {
-			t.Errorf("%d: %s", n, got)
+	for v, want := range map[float64]string{0.1: "$0.10", 3: "$3", 10: "$10", 100: "$100", 2.5: "$2.50", 0.844: "$0.844", 0.205725: "$0.206", 0.9999: "$1", 0.004: "$0.004", 0.0000001: "<$0.000001"} {
+		if got := rounded(v); got != want {
+			t.Errorf("%v: %s", v, got)
 		}
 	}
 }

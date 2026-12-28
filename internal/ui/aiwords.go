@@ -66,6 +66,29 @@ func priceWords(in, out float64, upTo bool) string {
 	return most + price(in) + " in, " + price(out) + " out"
 }
 
+// priceShort is a price for a line of a list: ↓ is what is sent, ↑ is what the
+// model writes. aligned has room at the end of each, so that the arrows stand
+// below each other.
+func priceShort(in, out float64) (aligned, plain string) {
+	const room = 7
+	if in == 0 && out == 0 {
+		return "free" + spaces(2*room-3), "free"
+	}
+	i, o := "↓"+rounded(in), "↑"+rounded(out)
+	pad := func(s string) string { return s + spaces(max(0, room-cellWidth(s))) }
+	return pad(i) + " " + pad(o), i + " " + o
+}
+
+// rounded writes a price in few letters. Only the box beside the list has every
+// decimal.
+func rounded(v float64) string {
+	if v < 0.01 {
+		return strings.Replace(price(v), "less than ", "<", 1)
+	}
+	s := strconv.FormatFloat(v, 'f', 3, 64)
+	return "$" + strings.TrimSuffix(strings.TrimSuffix(s, "0"), ".00")
+}
+
 // priceSource says where the price comes from. One from before Rogue kept that
 // was typed.
 func priceSource(p app.AI) string {

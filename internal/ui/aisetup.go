@@ -164,10 +164,11 @@ func (m *Model) aiPages(d *app.AIDraft, models []app.AIModel, lines []option, f 
 				}
 				return m.app.SetKey(&d.AI, s)
 			}},
-		{id: "model", step: "Model", hidden: true, title: "Which model?", help: "Type a few letters to find one your key can use.", placeholder: "part of its name", choices: lines,
+		{id: "model", step: "Model", hidden: true, title: "Which model?", help: "Type a few letters to find one your key can use.", placeholder: "search for a model", choices: lines,
 			other:  &option{label: "Type a name", right: "if yours isn’t listed"},
 			chosen: func() string { return d.Model }, facts: func(name string, w int) []string { return modelFacts(m.look, d.AI, models, name, w) },
-			able: func(name string) error { return fits(d.AI, models, name) },
+			brief: func(name string, w int) []string { return modelBrief(m.look, d.AI, models, name, w) },
+			able:  func(name string) error { return fits(d.AI, models, name) },
 			pick: func(name string) string {
 				if name == "" {
 					if typed := f.field.value(); typed != "" {

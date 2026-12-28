@@ -225,5 +225,8 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 219 | Rate limits are read only from the answer to the test message, and shown without a time | The headers do not say for how long they count, and services differ. A guess would mislead |
 | 220 | In a list with a search every letter goes into the field, so `?` explains nothing there | Model names are typed, and a letter that sometimes moves instead is worse than one missing explanation |
 | 221 | A context window of exactly 128,000 tokens from before Rogue kept where it came from counts as Rogue's own start value, not as typed | It is what every model got whose service did not say. If the service says something else now, Rogue takes it and says so |
+| 222 | The list of models shows only the name and a rounded price with `↓` and `↑`. How much a model reads, the exact price and the rest stand in a box beside it | The owner asked for it. A line with four facts is hard to compare, and the box has room for all of them |
+| 223 | Prices for a million tokens are read where the name of the field says that unit, as Experiential Labs writes them | The unit is certain then, also without a page that documents it |
+| 224 | Rogue shows what a service says a model can do, but blocks nothing because of it. "Uncensored" is red | A service can be wrong, and the test with a tool decides. The operator should see at once that a model has no restraint of its own |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

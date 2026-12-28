@@ -23,6 +23,18 @@ type AIModel = providers.Model
 // AIPrice is what a service says that a model costs.
 type AIPrice = providers.Price
 
+// Says is what a service says to a question about a model.
+type Says = providers.Says
+
+// The answers. Without one, the service says nothing about it.
+const (
+	Yes = providers.Yes
+	No  = providers.No
+)
+
+// AIAbilities is what a service says that a model can do.
+type AIAbilities = providers.Abilities
+
 // AILimits is how much a key may use, as the service wrote it.
 type AILimits = providers.Limits
 
