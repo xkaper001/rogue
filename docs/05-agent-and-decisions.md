@@ -43,6 +43,23 @@ Evidence in a format Rogue reads, such as an nmap scan, is given only as those r
 
 **What counts as a secret:** private keys, authorisation and cookie headers, bearer tokens, passwords and API keys in `name=value` form, common cloud and code-host key formats, JWTs, password hashes and email addresses. Pseudonyms are off until the operator turns them on. They stay the same within a workspace, longer names are replaced before shorter ones, and replies are turned back into real names only on the operator's screen.
 
+### Addresses Rogue knows
+
+The address field suggests these, so that nobody has to look one up. A key is sent there, so each one comes from the service's own documentation, read on 28 December 2026. Any other address can be typed.
+
+| Service | Address | Documentation |
+|---|---|---|
+| OpenRouter | `https://openrouter.ai/api/v1` | [Quickstart](https://openrouter.ai/docs/quickstart) |
+| OpenAI | `https://api.openai.com/v1` | [API reference](https://developers.openai.com/api/reference/python/) |
+| Groq | `https://api.groq.com/openai/v1` | [OpenAI compatibility](https://console.groq.com/docs/openai) |
+| Experiential Labs | `https://api.experientiallabs.ai/v1` | [Developer resources](https://www.experientiallabs.ai/agents) |
+| Vercel AI Gateway | `https://ai-gateway.vercel.sh/v1` | [AI Gateway](https://vercel.com/docs/ai-gateway) |
+| Mistral | `https://api.mistral.ai/v1` | [Migration guides](https://docs.mistral.ai/resources/migration-guides) |
+| Together | `https://api.together.ai/v1` | [OpenAI compatibility](https://docs.together.ai/docs/inference/openai-compatibility) |
+| DeepInfra | `https://api.deepinfra.com/v1/openai` | [Chat completions](https://docs.deepinfra.com/chat/overview) |
+| Ollama, on this computer | `http://localhost:11434/v1` | [OpenAI compatibility](https://docs.ollama.com/api/openai-compatibility) |
+| LM Studio, on this computer | `http://localhost:1234/v1` | [OpenAI compatibility](https://lmstudio.ai/docs/developer/openai-compat) |
+
 ### What a service says about a model
 
 Rogue asks a service for its list of models when the operator chooses one, and reads from the same answer what a model costs, how much it reads and how much it writes at most. It asks nobody else: there is no price list in Rogue, and no third service learns which model is used.

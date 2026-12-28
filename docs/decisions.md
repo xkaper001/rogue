@@ -228,5 +228,6 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 222 | The list of models shows only the name and a rounded price with `↓` and `↑`. How much a model reads, the exact price and the rest stand in a box beside it | The owner asked for it. A line with four facts is hard to compare, and the box has room for all of them |
 | 223 | Prices for a million tokens are read where the name of the field says that unit, as Experiential Labs writes them | The unit is certain then, also without a page that documents it |
 | 224 | Rogue shows what a service says a model can do, but blocks nothing because of it. "Uncensored" is red | A service can be wrong, and the test with a tool decides. The operator should see at once that a model has no restraint of its own |
+| 225 | The address field suggests the services Rogue knows, and starts with Ollama for an AI on this computer. Every address comes from the documentation of that service | The owner asked for it. Looking up an address was the hardest step, and a wrong one would get the key |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

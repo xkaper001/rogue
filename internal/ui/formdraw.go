@@ -41,10 +41,14 @@ func (f *form) draw(m *Model, w, h int) []string {
 		if both == nil {
 			body = append(body, f.field.box(l, bw, true)...)
 			body = append(body, f.field.names(l, bw, room-3)...)
+			body = append(body, f.field.drawKnown(l, bw, room-3)...)
 		}
 		left = []hint{{"enter", "save and continue"}}
 		if p.path != app.NoPath {
 			left = append(left, hint{"tab", "complete"})
+		}
+		if p.known != nil {
+			left = append(left, hint{"↑↓", "choose"}, hint{"tab", "complete"})
 		}
 		if p.optional && f.field.value() == "" {
 			left[0].does = "skip"

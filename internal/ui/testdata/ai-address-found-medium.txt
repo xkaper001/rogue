@@ -1,0 +1,30 @@
+  💀 ROGUE                                                     1 Service  2 Key  3 Model  4 Check
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+            What’s the service’s address?
+            Any service that works like OpenAI’s. You’ll find this in its help pages.
+
+            ╭──────────────────────────────────────────────────────────────────────────╮
+            │ https://api.groq.com/openai/v1                                           │
+            ╰──────────────────────────────────────────────────────────────────────────╯
+             › Groq                                      https://api.groq.com/openai/v1
+
+
+
+
+
+
+
+
+            Choose one, or type any other. Setup only asks it for a list of models and
+            sends one short test message.
+
+            ✓ Saved. You can leave and finish later.
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  enter save and continue   ↑↓ choose   tab complete                                      esc back

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/zalando/go-keyring"
 )
 
@@ -82,6 +83,56 @@ func TestAddingAnAI(t *testing.T) {
 	})
 }
 
+func TestReadyAddresses(t *testing.T) {
+	drive(t, func(t *testing.T, d *driver) {
+		typed := func() string { return d.m.screen.(*form).field.value() }
+		is := func(want string) {
+			t.Helper()
+			if got := typed(); got != want {
+				t.Errorf("the field has %q, not %q", got, want)
+			}
+		}
+		d.press("s", "shift+tab", "n", "enter")
+		d.sees("OpenRouter", "https://api.experientiallabs.ai/v1")
+		is("") // which service it is, is for the operator to say
+		d.picture("ai-address")
+		d.press("down", "down", "up")
+		is("https://openrouter.ai/api/v1")
+		d.press("up", "up")
+		is("https://openrouter.ai/api/v1")
+
+		// A name is not an address. Enter only fills it in, to be seen first.
+		d.clearField()
+		d.write("groq")
+		d.hides("OpenRouter")
+		d.press("enter")
+		d.sees("What’s the service’s address?")
+		is("https://api.groq.com/openai/v1")
+		d.picture("ai-address-found")
+		d.press("enter")
+		d.sees("What’s your key?", "only ever sent to api.groq.com")
+		d.press("esc")
+		is("https://api.groq.com/openai/v1")
+		d.sees("OpenRouter") // all are there again
+
+		// What is pasted replaces a ready one, and any other address still works.
+		d.send(tea.PasteMsg{Content: "https://api.example.com/v1"})
+		is("https://api.example.com/v1")
+		d.press("down")
+		is("https://api.example.com/v1")
+		d.press("enter")
+		d.sees("only ever sent to api.example.com")
+		d.press("esc")
+		d.clearField()
+		d.write("exper")
+		d.press("tab", "enter")
+		d.sees("only ever sent to api.experientiallabs.ai")
+		if d.world.AI.Tests != 0 || d.world.AI.Lists != 0 {
+			t.Error("a service was contacted before the key was there")
+		}
+	})
+}
+
 func (d *driver) keyInNoFile() {
 	d.t.Helper()
 	for _, dir := range []string{os.Getenv("ROGUE_HOME"), os.Getenv("ROGUE_WORKSPACES")} {
@@ -105,7 +156,9 @@ func TestLeavingAndFinishingAnAI(t *testing.T) {
 	drive(t, func(t *testing.T, d *driver) {
 		d.press("s", "shift+tab", "n", "down", "enter")
 		d.sees("Rogue starts nothing")
-		d.answer("http://localhost:11434/v1")
+		d.sees("http://localhost:11434/v1", "Ollama", "LM Studio")
+		d.picture("ai-address-local")
+		d.press("enter")
 		d.sees("Then leave this empty")
 		d.press("esc", "esc", "esc")
 		d.sees("No AI yet")

@@ -157,6 +157,9 @@ func CleanAddress(s string) (string, error) {
 	if !strings.Contains(s, "://") {
 		s = "https://" + s
 	}
+	if strings.Count(s, "://") > 1 {
+		return "", errors.New("there are two addresses here. Leave only one")
+	}
 	u, err := url.Parse(s)
 	if err != nil || u.Hostname() == "" {
 		return "", errors.New("this is not a web address")

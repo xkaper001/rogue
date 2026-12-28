@@ -1,0 +1,20 @@
+  💀 ROGUE                                  1 of 4 Service
+────────────────────────────────────────────────────────────
+  What’s the service’s address?
+  Any service that works like OpenAI’s. You’ll find this
+  in its help pages.
+
+  ╭──────────────────────────────────────────────────────╮
+  │ http://localhost:11434/v1                            │
+  ╰──────────────────────────────────────────────────────╯
+   › Ollama                     http://localhost:11434/v1
+     LM Studio                   http://localhost:1234/v1
+
+  Rogue starts nothing. The program that runs the model
+  has to be running already.
+
+  ✓ Saved. You can leave and finish later.
+
+
+────────────────────────────────────────────────────────────
+  enter save and continue   ↑↓ choose             esc back
