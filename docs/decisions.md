@@ -206,5 +206,6 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 200 | Rogue asks where the practice lab runs: this computer, a tools host, or a lab the operator already runs. The tools of its workspace run beside a lab that Rogue starts. Changes decision 36 | People have Docker in different places. A lab that Rogue starts still never opens to a network |
 | 201 | A page may ask two questions when both are very small and belong together. Changes decision 15 | A page for each half of one answer is slower and no clearer. Everything else in decision 15 stays |
 | 202 | Fang draws the help and errors of the command line, but not those of `rogue runner` | The help is easier to read. Rogue reads what the runner writes, so nothing may come between |
+| 203 | `Enter` alone moves on in every question, also in lists and to skip. `Tab` never does | In workspace setup the key changed halfway, which nobody expects. `Tab` is then free to complete what is typed |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

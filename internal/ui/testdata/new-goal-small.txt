@@ -17,4 +17,4 @@
 
 
 ────────────────────────────────────────────────────────────
-  enter save and continue   tab skip              esc back
+  enter skip                                      esc back

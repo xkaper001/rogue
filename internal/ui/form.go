@@ -279,12 +279,8 @@ func (f *form) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 
 func (f *form) textKey(m *Model, p page, k tea.KeyPressMsg) tea.Cmd {
 	switch k.String() {
-	case "tab":
-		if !p.optional {
-			return nil
-		}
-		f.field.set("")
-		fallthrough
+	case "tab": // only enter moves on
+		return nil
 	case "enter":
 		if err := p.set(f.field.value()); err != nil {
 			f.err = sentence(err.Error())
@@ -311,8 +307,6 @@ func (f *form) listKey(m *Model, p page, k tea.KeyPressMsg) tea.Cmd {
 			}
 			f.sel = max(0, min(f.sel, len(items)-2))
 			return f.store(m, f.at, func(*Model) tea.Cmd { return nil })
-		case "tab":
-			return f.goOn(m, "")
 		case "down", "j":
 			if f.sel == len(items)-1 {
 				f.inList = false
@@ -327,25 +321,23 @@ func (f *form) listKey(m *Model, p page, k tea.KeyPressMsg) tea.Cmd {
 		if len(items) > 0 {
 			f.inList, f.sel = true, len(items)-1
 		}
-	case "tab", "enter":
-		if v := f.field.value(); v != "" {
-			to, err := p.add(v)
-			if err != nil {
-				f.err = sentence(err.Error())
-				return nil
-			}
-			f.err = ""
-			f.field.set("")
-			if to != "" {
-				return f.goOn(m, to)
-			}
-			if k.String() == "enter" {
-				return f.store(m, f.at, func(*Model) tea.Cmd { return nil })
-			}
-		} else if k.String() == "enter" {
+	case "tab": // only enter moves on
+	case "enter":
+		v := f.field.value()
+		if v == "" {
+			return f.goOn(m, "") // nothing more to add
+		}
+		to, err := p.add(v)
+		if err != nil {
+			f.err = sentence(err.Error())
 			return nil
 		}
-		return f.goOn(m, "")
+		f.err = ""
+		f.field.set("")
+		if to != "" {
+			return f.goOn(m, to)
+		}
+		return f.store(m, f.at, func(*Model) tea.Cmd { return nil })
 	default:
 		f.err = ""
 		f.field.key(k)
@@ -375,8 +367,10 @@ func (f *form) draw(m *Model, w, h int) []string {
 	case p.set != nil:
 		body = append(body, f.field.box(l, bw, true)...)
 		left = []hint{{"enter", "save and continue"}}
-		if p.optional {
-			left = append(left, hint{"tab", "skip"})
+		if p.optional && f.field.value() == "" {
+			left[0].does = "skip"
+		} else if p.optional {
+			left = append(left, hint{"^U", "clear"})
 		}
 	case p.add != nil:
 		items := p.items()
@@ -385,12 +379,16 @@ func (f *form) draw(m *Model, w, h int) []string {
 			body = append(body, "")
 		}
 		body = append(body, f.field.box(l, bw, !f.inList)...)
-		left = []hint{{"enter", "add"}, {"tab", "done"}}
+		left = []hint{{"enter", "add"}}
+		if f.field.value() == "" {
+			left[0].does = "continue"
+		}
 		if len(items) > 0 {
 			left = append(left, hint{"↑", "edit or remove"})
 		}
 		if f.inList {
-			left = []hint{{"enter", "edit"}, {"d", "remove"}, {"↑↓", "choose"}, {"tab", "done"}}
+			left = []hint{{"enter", "edit"}, {"d", "remove"}, {"↑↓", "choose"}, {"esc", "add another"}}
+			right = nil
 		}
 	case p.toggle != nil:
 		body = append(body, f.rows(l, p.items(), bw, room, true, p.marked)...)

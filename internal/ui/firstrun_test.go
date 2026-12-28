@@ -51,7 +51,7 @@ func TestFirstLaunch(t *testing.T) {
 		d.answer("home-lab")
 		d.press("enter", "enter", "enter")
 		d.answer("10.0.0.5")
-		d.press("tab", "tab", "ctrl+s")
+		d.press("enter", "enter", "ctrl+s")
 		d.sees("Learn · Guided", "choose a lesson")
 		d.exit()
 		d.launch("")

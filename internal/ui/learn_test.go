@@ -22,7 +22,7 @@ func (d *driver) lab(permission int) {
 	}
 	d.press("enter") // no limits
 	d.answer("10.0.0.5")
-	d.press("tab", "tab", "ctrl+s")
+	d.press("enter", "enter", "ctrl+s")
 	d.sees("home-lab", "10.0.0.5")
 }
 

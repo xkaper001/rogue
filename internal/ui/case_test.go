@@ -324,7 +324,7 @@ func TestChangedEvidenceNeedsReviewAgain(t *testing.T) {
 		d.importFile(apptest.NmapXML("10.0.0.5", "22 ssh OpenSSH"))
 		d.press("y", "end", "f")
 		d.answer("Old SSH")
-		d.press("tab", "enter", "enter", "ctrl+s")
+		d.press("enter", "enter", "enter", "ctrl+s")
 		d.press("enter", "y")
 		d.sees("F-001 is confirmed.")
 		d.press("]") // fixed needs a newer check

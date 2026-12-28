@@ -130,7 +130,7 @@ Points that are easy to miss:
 **Never build one long form.** Ask one question per page, or two when both are very small and belong together, such as a user name and its password.
 
 - Each question is plain, with one line of help and one input or set of choices.
-- `Enter` checks the answer, **saves it** and moves on. Explain a problem beside the input, and never clear what was typed.
+- `Enter` checks the answer, **saves it** and moves on, on every kind of page. In a list it adds what was typed, and on an empty line it goes on. On an empty optional question it skips. `Tab` never moves on. Explain a problem beside the input, and never clear what was typed.
 - Answers are saved as a draft at every step. After closing or crashing, Home shows "Finish setting up" and returns to the same question.
 - `Esc` goes back without losing anything. Optional questions can be skipped, and questions that do not apply are not shown. For example, only client work asks for a reference.
 - Show the steps along the top, with a tick on finished ones.
