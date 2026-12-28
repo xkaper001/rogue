@@ -48,6 +48,7 @@ These become part of the Rogue program, so they must work with AGPL version 3. A
 - The MCP Go SDK, as it is built into Rogue, brings in: Google's jsonschema-go and segmentio's encoding and asm under MIT; x/oauth2 and x/time under BSD 3-clause; uritemplate as above. Read on 27 December 2026. Rogue uses only its client.
 - Fang brings in: mango, mango-cobra, mango-pflag and roff under MIT, and tone under Apache 2.0. Read on 28 December 2026.
 - Huh brings in: catppuccin's Go colours, hashstructure, and Charm's ordered and strings, all under MIT. Its tests name four more, also MIT, which are not part of Rogue. Read on 28 December 2026.
+- Glamour brings in: goldmark, goldmark-emoji, chroma, regexp2 and douceur under MIT; bluemonday, gorilla's css, oksvg, rasterx and x/image under BSD 3-clause. Its tests name three more, under MIT and BSD, which are not part of Rogue. Read on 28 December 2026.
 
 ## Run as separate programs
 

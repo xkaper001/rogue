@@ -46,6 +46,7 @@ type reportScreen struct {
 
 	drafting bool // the agent writes a draft
 	out      exporting
+	sections sections
 }
 
 func (m *Model) showReport() tea.Cmd {

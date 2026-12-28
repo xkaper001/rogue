@@ -200,7 +200,7 @@ func (m *Model) animate() tea.Cmd {
 // Update implements tea.Model. It never reads a file or waits for anything.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.update(msg)
-	return m, tea.Batch(cmd, m.animate())
+	return m, tea.Batch(cmd, m.animate(), m.readMarkdown())
 }
 
 func (m *Model) update(msg tea.Msg) tea.Cmd {

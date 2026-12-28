@@ -23,8 +23,8 @@ func (r *reportScreen) draw(m *Model, w, h int) []string {
 	case r.data == nil:
 		rows = append(rows, inset(block([]string{"", l.dim.Render("Reading…")}, w-4, body), 2)...)
 	case r.tab == reportPreview:
-		wide := min(w-4, 110)
-		rows = append(rows, inset(block(r.down(drawDoc(l, r.data.Doc(r.text, nil), wide), body), w-4, body), 2)...)
+		wide := previewWidth(w)
+		rows = append(rows, inset(block(r.down(drawDoc(l, r.data.Preview(r.text), wide, r.written(l, wide)), body), w-4, body), 2)...)
 		keys = []hint{{"↑↓", "scroll"}, {"p", "write"}, {"v", "versions"}, {"^S", "save version"}, {"^E", "export"}}
 	case r.tab == reportVersions:
 		rows = append(rows, l.split(w, body, w*3/5, r.details,
@@ -169,7 +169,7 @@ func (r *reportScreen) drawText(m *Model, w, h int) []string {
 	case 2:
 		hint = "The findings table fills itself in. You write everything else, or ask the agent for a first draft."
 	}
-	if own := drawDoc(l, r.data.Added(r.text, r.section), w); len(own) > 0 {
+	if own := drawDoc(l, r.data.Added(r.text, r.section), w, nil); len(own) > 0 {
 		out = append(append(out, ""), own...)
 	}
 	if hint != "" {
@@ -245,11 +245,12 @@ func (r *reportScreen) drawVersion(m *Model, w, h int) []string {
 		out = append(out, wrap("Findings since then: "+s+".", w, l.attention)...)
 	}
 	out = append(out, l.rule(w))
-	return append(out, r.down(drawDoc(l, r.data.Doc(v.Text, nil), w), max(1, h-len(out)))...)
+	return append(out, r.down(drawDoc(l, r.data.Doc(v.Text, nil), w, nil), max(1, h-len(out)))...)
 }
 
-// drawDoc draws a report for the terminal.
-func drawDoc(l look, doc []app.Block, w int) (out []string) {
+// drawDoc draws a report for the terminal. written draws the sections that are
+// in one piece, if there are any.
+func drawDoc(l look, doc []app.Block, w int, written func(string) []string) (out []string) {
 	gap := func() {
 		if len(out) > 0 {
 			out = append(out, "")
@@ -266,6 +267,8 @@ func drawDoc(l look, doc []app.Block, w int) (out []string) {
 			out = append(out, wrap(b.Text, w, l.bold)...)
 		case app.WarningBlock:
 			out = append(out, wrap(b.Text, w, l.danger)...)
+		case app.WrittenBlock:
+			out = append(out, written(b.Text)...)
 		case app.TextBlock:
 			out = append(out, wrap(b.Text, w, l.plain)...)
 		case app.ListBlock:
