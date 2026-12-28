@@ -49,8 +49,8 @@ Rogue asks a service for its list of models when the operator chooses one, and r
 
 The spending limit counts with the price, so **a wrong price is worse than none**:
 
-- The unit comes from the service's documentation of that shape, never from how large a number is. In any other shape the price is not known.
-- Both prices must be there, as text with a plain decimal number. Below zero, not a number, or over $10,000 for a million tokens means not known. So does 0, unless the service marks the model as free in a way it documents.
+- The unit comes from the service's documentation of that shape, or from the name of the field if that says it, never from how large a number is. In any other shape the price is not known.
+- Both prices must be there, as a plain decimal number. Where the unit is one token, only as text. Below zero, not a number, or over $10,000 for a million tokens means not known. So does 0, unless the service marks the model as free in a way it documents.
 - If the price depends on the length of a request or on the time of day, the highest one counts and the screens say "up to". The limit is then reached too early rather than too late. A discount is not counted either.
 - If the service also charges for something that Rogue does not count, such as a fee for each request, the price is not known, and Rogue says why. Prices for what Rogue never asks for do not matter: pictures, sound, web searches and keeping a text for later.
 - Two different entries for one model mean that neither is certain.
@@ -62,11 +62,14 @@ The spending limit counts with the price, so **a wrong price is worse than none*
 |---|---|---|
 | OpenRouter | `pricing.prompt`, `completion` and `internal_reasoning` in dollars for one token, `overrides` for long requests and hours of the day, `request`, `-1` for a price that varies, `:free` for free models, `context_length`, `top_provider`, `name` | its API description in [OpenRouterTeam/typescript-sdk](https://github.com/OpenRouterTeam/typescript-sdk/blob/main/.speakeasy/in.openapi.yaml), and [Models](https://openrouter.ai/docs/guides/overview/models) |
 | Vercel AI Gateway | `pricing.input` and `output` in dollars for one token, `input_tiers` and `output_tiers`, `context_window`, `max_tokens`, `name` | [REST API](https://vercel.com/docs/ai-gateway/sdks-and-apis/rest-api) |
-| Groq | `context_window`. It gives no price | [API reference](https://console.groq.com/docs/api-reference) |
+| Groq | `context_window`, `max_completion_tokens`, `name`, `supported_features`, and `pricing` in the shape of OpenRouter | [API reference](https://console.groq.com/docs/api-reference) for the first. The rest is from its real list on that day, where the prices are those of [its price page](https://groq.com/pricing) |
+| Experiential Labs | `input_cost_per_million_tokens_usd` and `output_cost_per_million_tokens_usd`, the same in billionths of a dollar in `pricing` with `long_context`, `context_window_tokens`, `maximum_output_tokens`, `uncensored`, `supports_…`, `data_policy` | its real list on that day. The name of each field says its unit |
 | Together | the bare list, `context_length`, `display_name`. Its prices are numbers without a documented unit, so they are not read | [togethercomputer/together-py](https://github.com/togethercomputer/together-py) |
 | Mistral | `max_context_length`, `name`. It gives no price | [Models](https://docs.mistral.ai/api/endpoint/models) |
 | DeepInfra | `metadata.context_length`. Its prices are not read, because the documentation does not describe them | [Models](https://docs.deepinfra.com/api-reference/models/openai-models) |
 | vLLM | `max_model_len` | [vllm-project/vllm](https://github.com/vllm-project/vllm) |
+
+**What a model can do** also comes from that list, where a service says it: whether it chats, uses tools, thinks and reads pictures, whether the service marks it as uncensored, whether what is sent is kept, and whether it may train a model. This only informs. It never blocks a choice, because a service can be wrong, and the test with a tool decides. Silence is not a no, so Rogue then shows nothing.
 
 **Rate limits** are not in that list. Some services write them beside an answer, in `x-ratelimit-limit-requests` and `x-ratelimit-limit-tokens`. Rogue reads these two from the answer to its own test message and sends nothing more for them. Only whole positive numbers count. The headers do not say for how long a limit counts, and it differs: [Groq](https://console.groq.com/docs/rate-limits) counts requests for a day and tokens for a minute, others count both for a minute. So Rogue never names a time. The limits only inform and change nothing the agent does.
 

@@ -50,6 +50,25 @@ func TestDocumentedShapes(t *testing.T) {
 			Model{Name: "a", Price: Price{Known: true, In: 1, Out: 9, UpTo: true}}},
 		"Groq": {`{"object":"list","data":[{"id":"llama","object":"model","created":1693721698,"owned_by":"Meta","active":true,"context_window":8192,"public_apps":null}]}`,
 			Model{Name: "llama", Window: 8192}},
+		"Groq, with a price": {`{"object":"list","data":[{"id":"org/llama","object":"model","owned_by":"Org","active":true,"context_window":131072,"max_completion_tokens":65536,"name":"Llama","context_length":131072,"max_output_length":65536,
+			"input_modalities":["text","image"],"output_modalities":["text"],"supported_features":["tools","json_mode"],"pricing":{"prompt":"0.00000015","completion":"0.0000006","image":"0","request":"0","input_cache_read":"0.000000075"}}]}`,
+			Model{Name: "org/llama", Title: "Llama", Window: 131072, Most: 65536, Price: Price{Known: true, In: 0.15, Out: 0.6}, Abilities: Abilities{Chats: Yes, Tools: Yes, Thinks: No, Pictures: Yes}}},
+		"Groq, speech": {`{"data":[{"id":"voice","output_modalities":["speech"],"pricing":{"prompt":"0.00002","image":"0","request":"0"}}]}`,
+			Model{Name: "voice", Price: Price{Why: unclear}, Abilities: Abilities{Chats: No}}},
+		"OpenRouter, abilities": {`{"data":[{"id":"a","architecture":{"input_modalities":["text"],"output_modalities":["text","image"]},"supported_parameters":["tools","reasoning","top_p"]}]}`,
+			Model{Name: "a", Abilities: Abilities{Chats: Yes, Tools: Yes, Thinks: Yes, Pictures: No}}},
+		"Experiential Labs": {`{"object":"list","data":[{"id":"plain","object":"model","owned_by":"x","uncensored":true,"supports_completions":true,"supports_tools":false,"supports_reasoning":null,"supports_image_input":false,
+			"context_window_tokens":200000,"maximum_output_tokens":32000,"input_cost_per_million_tokens_usd":0.225,"output_cost_per_million_tokens_usd":0.9,
+			"data_policy":{"zdr":false,"zdr_on_request":true,"no_training":true,"providers":[]},
+			"pricing":{"input_nano_usd_per_million_tokens":225000000,"output_nano_usd_per_million_tokens":900000000,"reasoning_nano_usd_per_million_tokens":null,"cached_input_nano_usd_per_million_tokens":1,"long_context":null,"priority":{"x":1}}}]}`,
+			Model{Name: "plain", Window: 200000, Most: 32000, Price: Price{Known: true, In: 0.225, Out: 0.9}, Abilities: Abilities{Uncensored: true, Chats: Yes, Tools: No, Pictures: No, Forgets: No, OnRequest: true, NoTraining: Yes}}},
+		"Experiential Labs, long requests": {`{"data":[{"id":"a","input_cost_per_million_tokens_usd":2,"output_cost_per_million_tokens_usd":10,"pricing":{"input_nano_usd_per_million_tokens":2000000000,
+			"output_nano_usd_per_million_tokens":10000000000,"long_context":{"input_threshold_tokens":272001,"input_nano_usd_per_million_tokens":4000000000,"output_nano_usd_per_million_tokens":15000000000,"reasoning_nano_usd_per_million_tokens":16000000000}}}]}`,
+			Model{Name: "a", Price: Price{Known: true, In: 4, Out: 16, UpTo: true}}},
+		"Experiential Labs, for each second": {`{"data":[{"id":"a","input_cost_per_million_tokens_usd":null,"output_cost_per_million_tokens_usd":null,"pricing":{"input_nano_usd_per_million_tokens":null,"units":{"kind":"audio_second","rates":{}}}}]}`,
+			Model{Name: "a", Price: Price{Why: byPiece}}},
+		"Experiential Labs, free": {`{"data":[{"id":"a:free","input_cost_per_million_tokens_usd":0,"output_cost_per_million_tokens_usd":0.0,"pricing":{"input_nano_usd_per_million_tokens":0,"output_nano_usd_per_million_tokens":0}}]}`,
+			Model{Name: "a:free", Price: Price{Known: true}}},
 		// A bare list. Its documentation of this field does not name the unit.
 		"Together": {`[{"id":"org/chat","object":"model","created":0,"type":"chat","display_name":"Chat","context_length":131072,"pricing":{"base":0,"finetune":0,"hourly":0,"input":0.3,"output":0.3}}]`,
 			Model{Name: "org/chat", Title: "Chat", Window: 131072, Price: Price{Why: unclear}}},
@@ -115,6 +134,37 @@ func TestUnclearPricesAreNotKnown(t *testing.T) {
 		if got := readPrice("m", json.RawMessage(pricing)); got.Why != why {
 			t.Errorf("%s: %q", pricing, got.Why)
 		}
+	}
+}
+
+func TestUnclearPricesByTheMillion(t *testing.T) {
+	try := func(in, out, pricing, why string) {
+		t.Helper()
+		body := fmt.Sprintf(`{"data":[{"id":"m","input_cost_per_million_tokens_usd":%s,"output_cost_per_million_tokens_usd":%s,"pricing":%s}]}`, in, out, pricing)
+		if got := read(t, body)[0].Price; got != (Price{Why: why}) {
+			t.Errorf("%s became %+v", body, got)
+		}
+	}
+	for _, bad := range []string{`-1`, `"3"`, `true`, `[]`, `{}`, `10001`, `1e999999999`, `null`} {
+		try(bad, "2", "null", unclear)
+		try("2", bad, "null", unclear)
+	}
+	try("0", "0", "null", zeroPrice)
+	try("1", "0", "null", zeroPrice)
+	try("null", "null", "null", "")
+	try("1", "2", `"cheap"`, unclear)
+	try("1", "2", `{"input_nano_usd_per_million_tokens":"1000000000"}`, unclear)
+	try("1", "2", `{"long_context":7}`, unclear)
+	try("1", "2", `{"long_context":{"output_nano_usd_per_million_tokens":-5}}`, unclear)
+	try("1", "2", `{"request_nano_usd":5}`, moreFees)
+	try("1", "2", `{"long_context":{"request_nano_usd":5}}`, moreFees)
+}
+
+// A strange answer about what a model can do is no answer.
+func TestStrangeAbilities(t *testing.T) {
+	m := read(t, `{"data":[{"id":"a","uncensored":"yes","supports_tools":1,"supports_reasoning":"no","supports_completions":[],"data_policy":[true],"supported_features":"tools","input_modalities":[1],"output_modalities":null,"architecture":"x"}]}`)[0]
+	if m != (Model{Name: "a"}) {
+		t.Errorf("%+v", m)
 	}
 }
 

@@ -21,6 +21,7 @@ type Model struct {
 	Window int    // tokens it reads at once. 0 if the service does not say
 	Most   int    // tokens it writes at most. 0 if the service does not say
 	Price  Price
+	Abilities
 }
 
 const (
@@ -128,10 +129,13 @@ func readModel(raw json.RawMessage) (m Model, ok bool) {
 	if m.Title == m.Name {
 		m.Title = ""
 	}
-	// OpenRouter and Together, Vercel and Groq, vLLM, Mistral, DeepInfra.
-	m.Window = max(f.count("context_length"), f.count("context_window"), f.count("max_model_len"), f.count("max_context_length"), f.inside("metadata").count("context_length"))
+	// OpenRouter and Together, Vercel and Groq, vLLM, Mistral, Experiential Labs, DeepInfra.
+	m.Window = max(f.count("context_length"), f.count("context_window"), f.count("max_model_len"), f.count("max_context_length"), f.count("context_window_tokens"), f.inside("metadata").count("context_length"))
 	if f.count("context_window") > 0 {
-		m.Most = f.count("max_tokens") // Vercel
+		m.Most = max(f.count("max_tokens"), f.count("max_completion_tokens")) // Vercel, Groq
+	}
+	if n := f.count("maximum_output_tokens"); n > 0 { // Experiential Labs
+		m.Most = n
 	}
 	if top := f.inside("top_provider"); top != nil { // OpenRouter
 		if n := top.count("context_length"); n > 0 && n < m.Window {
@@ -139,7 +143,12 @@ func readModel(raw json.RawMessage) (m Model, ok bool) {
 		}
 		m.Most = top.count("max_completion_tokens")
 	}
-	m.Price = readPrice(m.Name, f["pricing"])
+	if f.has(inputCost, outputCost) {
+		m.Price = experiential(m.Name, f)
+	} else {
+		m.Price = readPrice(m.Name, f["pricing"])
+	}
+	m.Abilities = readAbilities(f)
 	return m, true
 }
 
