@@ -117,6 +117,7 @@ Points that are easy to miss:
 - **What changed** compares a scan with the one before it of the same host. A service missing from the newer scan is "Not seen this time", never "closed". One that the firewall blocked is "Not tested this time". The Changes tab lists only scans that saw something else than the one before.
 - **Checklist** has one list per target, with the tabs Network and Web app. The items are data in `internal/method`. Rogue works out what the case proves each time and never saves it, so its tick goes away with the evidence. Work that failed, was cut off or was blocked proves nothing. Only what a person ticks or skips is saved, always with a reason. The checklist never starts anything.
 - **Plan** shows the reason under each step, not whether it asks first. A step is only words until the agent works on it, so Rogue cannot know yet.
+- **AiModel** shows in the list briefly what a model costs and reads, and the rest about the chosen one below the list, or beside it in a wide window. On a small screen the name matters most. A model that reads too little for the agent is refused there, with the reason.
 - **VPN** appears under "Case" once the workspace has one. Before that, search adds it. There is no ping time, because Rogue does not measure one.
 - **MCP servers** are added in Settings: which one, what to turn on in it, then a check that shows its tools. Nothing in the program changes until the server is used in a workspace. "On in" counts the workspaces as they were when each was closed. Tools that change a server's own settings are only counted, because the agent never gets them. A server that is on appears under "Case".
 - **Old settings of Burp:** while Burp still points at Rogue's traffic proxy and no workspace uses it, Rogue asks what to do: leave it without a connection, give it its old settings back, or forget them. It asks at the start, when Burp is switched off and before Rogue closes, and `Esc` changes nothing.
@@ -135,6 +136,7 @@ Points that are easy to miss:
 - `Esc` goes back without losing anything. Optional questions can be skipped, and questions that do not apply are not shown. For example, only client work asks for a reference.
 - Where a path on this computer is typed, show the names that fit and let `Tab` complete as much as is certain. Rogue reads only names, never a file, and gives up on very large folders. Hidden files show after a `.` is typed. A path on a tools host gets no suggestions.
 - Show the steps along the top, with a tick on finished ones.
+- **A list with a search**, for a question with many answers, such as the AI model. The field stands above the list and has the focus, so every letter goes into it, also `j`, `k` and `?`. Only `↑` `↓` `PgUp` `PgDn` move in the list. Several words match in any order. An exact name comes first, then where each word begins a part of the name, then the rest. Say how many match. The last line, for an answer that is not in the list, is always there and takes over what was typed. `Esc` first clears the search, then goes back.
 - For lists, such as targets, add and save one item at a time, and also accept a pasted list.
 - End with a review page. Choosing a line goes to that question and then straight back to the review.
 - **Saving a draft never starts anything.** No target is contacted, and no agent runs, until the operator confirms on the review page. Drafts never contain passwords or keys.
@@ -145,6 +147,7 @@ Settings pages are lists, not forms: each change is saved by itself. `/` finds a
 
 - **General:** what opens at the start, the mode and the folder of new workspaces, the mouse, the key hints and the editor. A new folder moves nothing, and older workspaces stay in the list. `ROGUE_WORKSPACES` wins over it. The editor chosen here comes before `VISUAL` and `EDITOR`.
 - **Appearance:** without movement nothing turns while Rogue works. Without symbols the mark is `◉ ROGUE`, the emblem is left out and what turns is a plain character. Compact leaves out the lines under the header and over the keys, on every screen.
+- **AI providers:** each price stands with where it came from, the service or the operator, and when. Limits on requests and tokens stand with when they were read, and without a time they count for, because the service does not say it there.
 - **Tools hosts:** `i` lists the tools Rogue found there.
 - **While I’m away:** the longest run and the AI budget only fill in new briefs. `w` changes them for the open workspace. An AI without a known price still counts tokens.
 
