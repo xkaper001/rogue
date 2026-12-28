@@ -58,6 +58,7 @@ type Model struct {
 	ticking bool
 	busy    string                                          // something the screen waits for
 	trying  *attempt                                        // which may ask for a password
+	last    *attempt                                        // the newest one, also after it was left
 	exec    func(tea.ExecCommand, tea.ExecCallback) tea.Cmd // hands over the terminal
 	Err     error                                           // why the program ended, if something went wrong
 }

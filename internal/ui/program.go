@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -25,6 +26,12 @@ func Run(ctx context.Context, a *app.App, opts Options) error {
 // shutdown closes what quit did not, after a crash or a signal.
 func (m *Model) shutdown() error {
 	m.cancel()
+	if m.last != nil { // it takes away its socket and what it started
+		select {
+		case <-m.last.over:
+		case <-time.After(3 * time.Second):
+		}
+	}
 	if m.work == nil {
 		return m.Err
 	}

@@ -148,6 +148,23 @@ func TestPasswordsOnEveryPath(t *testing.T) {
 	}
 }
 
+// The terminal closes while the box is open. Rogue ends only after ssh or sudo
+// did, so that nothing of the question stays.
+func TestTheTerminalClosesWithABoxOpen(t *testing.T) {
+	drive(t, func(t *testing.T, d *driver) {
+		ways[1].begin(d)
+		d.fill("half")
+		if err := d.m.shutdown(); err != nil {
+			t.Error(err)
+		}
+		select {
+		case <-d.m.last.over:
+		default:
+			t.Error("ssh still waits for an answer")
+		}
+	})
+}
+
 func TestSudoOnAToolsHost(t *testing.T) {
 	drive(t, func(t *testing.T, d *driver) {
 		h := d.world.Host()

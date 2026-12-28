@@ -17,9 +17,10 @@ type attempt struct {
 	doing  string // for the last line
 	asking *app.Asking
 	end    context.CancelFunc
-	box    *passwordBox // open just now
-	ended  bool         // the operator stopped it
-	lost   string       // the program that ended while its question was open
+	over   chan struct{} // closed when nothing of it runs any more
+	box    *passwordBox  // open just now
+	ended  bool          // the operator stopped it
+	lost   string        // the program that ended while its question was open
 }
 
 // errStopped is why something did not go on after esc.
@@ -33,12 +34,13 @@ func (m *Model) try(from context.Context, doing string, f func(context.Context) 
 		return m.tell("Rogue is still starting something else. Try again in a moment.", true)
 	}
 	ctx, end := context.WithCancel(from)
-	t := &attempt{doing: doing, asking: app.NewAsking(), end: end}
-	m.trying, m.busy = t, doing
+	t := &attempt{doing: doing, asking: app.NewAsking(), end: end, over: make(chan struct{})}
+	m.trying, m.last, m.busy = t, t, doing
 	return tea.Batch(t.listen(), func() tea.Msg {
 		err := f(t.asking.In(ctx))
 		t.asking.Close()
 		end()
+		close(t.over)
 		return then(func(m *Model) tea.Cmd {
 			if m.trying != t {
 				return nil // somebody left meanwhile
