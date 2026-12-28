@@ -127,6 +127,7 @@ Labs and many client tests need a VPN. Each workspace can keep one profile, Open
 | Need | Use |
 |---|---|
 | UI | `charm.land/bubbletea/v2`, `charm.land/lipgloss/v2`, `charm.land/bubbles/v2` |
+| Questions | `charm.land/huh/v2`: its input and its list, inside Rogue's own pages |
 | Markdown | `charm.land/glamour/v2` |
 | Agent and models | `charm.land/fantasy`, with its `openaicompat` provider for custom endpoints |
 | MCP | `github.com/modelcontextprotocol/go-sdk` |

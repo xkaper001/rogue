@@ -5,61 +5,59 @@ import (
 	"strings"
 
 	"charm.land/bubbles/v2/textarea"
-	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 )
 
-// field is one line of input in a box.
+// field is one line of input in a box. The input of huh takes the keys. It gets
+// no key map, so that enter, tab and esc mean what the screen around it says.
 type field struct {
-	in    textinput.Model
-	paths *pathHelp // set if it takes a path
+	in     *huh.Input
+	hidden bool      // it is drawn as dots
+	paths  *pathHelp // set if it takes a path
 }
 
 func newField(l look, value, placeholder string) *field {
-	in := textinput.New()
-	in.Prompt = ""
-	in.Placeholder = placeholder
-	in.CharLimit = 4000
-	st := in.Styles()
-	st.Focused.Text, st.Focused.Placeholder = l.plain, l.dim
-	st.Cursor.Blink = false
-	in.SetStyles(st)
-	in.SetValue(value)
-	in.CursorEnd()
-	in.Focus()
-	return &field{in: in}
+	in := huh.NewInput().Prompt("").Placeholder(placeholder).CharLimit(4000)
+	in.WithTheme(huh.ThemeFunc(func(bool) *huh.Styles {
+		text := huh.TextInputStyles{Text: l.plain, Placeholder: l.dim, Cursor: lipgloss.NewStyle().Foreground(lipgloss.Color("7"))}
+		field := huh.FieldStyles{Base: lipgloss.NewStyle().Inline(true), TextInput: text} // a long placeholder is cut, not wrapped
+		return &huh.Styles{Focused: field, Blurred: field}
+	}))
+	f := &field{in: in}
+	f.set(value)
+	in.Focus() // the cursor does not blink, so its command is left out
+	return f
 }
 
 // secret shows dots in place of what is typed.
 func (f *field) secret() *field {
-	f.in.EchoMode = textinput.EchoPassword
-	f.in.EchoCharacter = '•'
+	f.in.EchoMode(huh.EchoModePassword)
+	f.hidden = true
 	return f
 }
 
 func (f *field) value() string {
-	if f.in.EchoMode == textinput.EchoPassword {
-		return f.in.Value() // a password may begin or end with a space
+	if f.hidden {
+		return f.raw() // a password may begin or end with a space
 	}
-	return strings.TrimSpace(f.in.Value())
+	return strings.TrimSpace(f.raw())
 }
 
 // raw is the text with the spaces around it.
-func (f *field) raw() string { return f.in.Value() }
+func (f *field) raw() string { s, _ := f.in.GetValue().(string); return s }
 
+// set replaces the text, with the cursor at its end.
 func (f *field) set(s string) {
-	f.in.SetValue(s)
-	f.in.CursorEnd()
+	empty := ""
+	f.in.Value(&empty)
+	f.in.Value(&s)
 }
 
-func (f *field) key(k tea.KeyPressMsg) {
-	f.in, _ = f.in.Update(k)
-}
+func (f *field) key(k tea.KeyPressMsg) { f.in.Update(k) }
 
-func (f *field) paste(s string) {
-	f.in, _ = f.in.Update(tea.PasteMsg{Content: s})
-}
+func (f *field) paste(s string) { f.in.Update(tea.PasteMsg{Content: s}) }
 
 // box draws the input with a border, 3 lines high.
 func (f *field) box(l look, w int, focused bool) []string {
@@ -80,8 +78,12 @@ func framed(line string, c color.Color) []string {
 
 // line draws only the text.
 func (f *field) line(w int) string {
-	f.in.SetWidth(w - 1) // the cursor needs a cell after the last letter
-	return block([]string{f.in.View()}, w, 1)[0]
+	f.in.WithWidth(w) // with a cell for the cursor after the last letter
+	view := f.in.View()
+	if f.hidden && f.raw() != "" { // huh has only stars
+		view = strings.ReplaceAll(view, "*", "•")
+	}
+	return block([]string{view}, w, 1)[0]
 }
 
 // framedArea draws a field of many lines in a box, h lines high.

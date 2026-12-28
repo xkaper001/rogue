@@ -209,5 +209,6 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 203 | `Enter` alone moves on in every question, also in lists and to skip. `Tab` never does | In workspace setup the key changed halfway, which nobody expects. `Tab` is then free to complete what is typed |
 | 204 | The screens take a word list file from this computer, as `rogue run` did already | Rogue reads and checks the words here before they go to the tools host, and the screens asked for a list they then refused |
 | 205 | New workspace asks whether the work needs a VPN, and `No` is one `Enter`. Making the workspace does not connect it | Without the question, the first tool may run on the wrong network, where the same addresses belong to somebody else |
+| 206 | Huh holds the text fields and the questions with fixed answers. Lists, questions with several answers, reviews and yes-or-no questions stay Rogue's own | Huh's forms know nothing of drafts, escaping or the pause before a yes. Its list of several answers cannot refuse one of them, and turns two lines with the same text on together |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

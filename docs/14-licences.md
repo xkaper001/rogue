@@ -30,6 +30,7 @@ These become part of the Rogue program, so they must work with AGPL version 3. A
 | mvdan sh | 3.15.0 | BSD 3-clause |
 | Cobra | 1.10.2 | Apache 2.0 |
 | Fang | 2.1.0 | MIT |
+| Huh | 2.0.3 | MIT |
 | go-keyring | 0.2.9 | MIT |
 | go-yaml, from goccy | 1.19.2 | MIT |
 | Go's own x/sys | 0.51.0 | BSD 3-clause |
@@ -46,6 +47,7 @@ These become part of the Rogue program, so they must work with AGPL version 3. A
 - Fantasy, as it is built into Rogue, brings in: openai-go (Charm's copy) under Apache 2.0; mapstructure, jsonpointer, jsonschema, go-brrr, gjson, match, pretty, sjson and Charm's slice under MIT; websocket under ISC; uuid, uritemplate, x/net and x/text under BSD 3-clause. The four from HashiCorp are not among them.
 - The MCP Go SDK, as it is built into Rogue, brings in: Google's jsonschema-go and segmentio's encoding and asm under MIT; x/oauth2 and x/time under BSD 3-clause; uritemplate as above. Read on 27 December 2026. Rogue uses only its client.
 - Fang brings in: mango, mango-cobra, mango-pflag and roff under MIT, and tone under Apache 2.0. Read on 28 December 2026.
+- Huh brings in: catppuccin's Go colours, hashstructure, and Charm's ordered and strings, all under MIT. Its tests name four more, also MIT, which are not part of Rogue. Read on 28 December 2026.
 
 ## Run as separate programs
 

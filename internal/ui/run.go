@@ -186,8 +186,8 @@ func (r *runMenu) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		case "ctrl+o":
 			return r.scopeKey(m)
 		}
-		before := r.own.in.Value()
-		if r.own.key(k); r.own.in.Value() != before {
+		before := r.own.raw()
+		if r.own.key(k); r.own.raw() != before {
 			r.asked++ // what was checked is no longer what is written
 			r.check, r.err = nil, ""
 		}
