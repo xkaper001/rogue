@@ -131,9 +131,9 @@ func (m *Model) tell(text string, bad bool) tea.Cmd {
 	})
 }
 
-// sentence starts a message with a capital letter.
+// sentence starts a message with a capital letter, but not the name of a program.
 func sentence(s string) string {
-	if s == "" || strings.HasPrefix(s, "nmap") {
+	if program, _, _ := strings.Cut(s, " "); s == "" || slices.Contains([]string{"nmap", "ssh", "sudo"}, strings.TrimSuffix(program, ":")) {
 		return s
 	}
 	return strings.ToUpper(s[:1]) + s[1:]

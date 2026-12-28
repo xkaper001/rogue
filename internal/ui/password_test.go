@@ -278,7 +278,7 @@ func TestWhenOnlyTheTerminalWillDo(t *testing.T) {
 				l.Terminal = "sudo can ask for a password only in a terminal"
 				d.press("esc")
 				d.press(way.again...)
-				d.sees("Go on in the terminal?", "Sudo can ask for a password only in a terminal")
+				d.sees("Go on in the terminal?", "sudo can ask for a password only in a terminal")
 				if way.asks[:4] == "sudo" {
 					d.picture("password-terminal")
 				}
