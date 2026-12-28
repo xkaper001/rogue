@@ -220,7 +220,7 @@ func (c *Conn) ReadKey(ctx context.Context, t *Terminal) (Key, error) {
 	// What a jump host says must not look as if the host itself said it. ssh keeps
 	// that quiet for a connection it would share.
 	second = append(second, "ControlMaster=no", "ControlPath="+filepath.Join(c.dir, "none"), "ControlPersist=1")
-	said, err := c.run(ctx, may, "Rogue compares the key of "+c.Host.Name+" with the one you know", append(c.with(second), "--", c.Host.Name, "true"))
+	said, err := c.run(ctx, may, "Rogue checks the key of "+c.Host.Name+" a second time", append(c.with(second), "--", c.Host.Name, "true"))
 	if stopped(err) {
 		return Key{}, err
 	}
