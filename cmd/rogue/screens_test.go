@@ -123,8 +123,8 @@ func TestScreensInATerminal(t *testing.T) {
 	s.ends()
 }
 
-// TestLiveScreens runs a tool from the screens, so sudo gets the terminal and
-// gives it back. It starts real programs as other users, so it runs only on the
+// TestLiveScreens runs a tool from the screens, where sudo needs no password, so
+// the screens stay and no box opens. It starts real programs as other users, so it runs only on the
 // machines that check every push.
 func TestLiveScreens(t *testing.T) {
 	if os.Getenv("ROGUE_LIVE_TESTS") == "" || os.Getenv("CI") != "true" {
@@ -168,6 +168,9 @@ func TestLiveScreens(t *testing.T) {
 		t.Fatalf("the tool never started:\n%s", s.text())
 	}
 	s.sees("is done.")
+	if strings.Contains(s.text(), "needs your password") {
+		t.Errorf("a box for a password opened:\n%s", s.text())
+	}
 	s.press("\x03")
 	s.ends()
 	if out, err := exec.Command(bin, "open", "practice").CombinedOutput(); err != nil || !strings.Contains(string(out), "done: curl") {

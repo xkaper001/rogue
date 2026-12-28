@@ -2,6 +2,7 @@ package hosts
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -17,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/xkaper001/rogue/internal/askpass"
 	"github.com/xkaper001/rogue/internal/runner"
 	"github.com/xkaper001/rogue/internal/scope"
 )
@@ -127,8 +129,13 @@ func (s *server) down() {
 	s.cmd = nil
 }
 
+// terminal lets sudo and ssh ask, as Rogue's screens do. Here neither needs a
+// password, so nobody may be asked.
 func (s *server) terminal() *Terminal {
-	return &Terminal{Out: os.Stderr, Err: os.Stderr}
+	return &Terminal{Ask: func(_ context.Context, q askpass.Question) (askpass.Secret, error) {
+		s.t.Errorf("a password was asked for: %+v", q)
+		return nil, askpass.ErrCancelled
+	}}
 }
 
 func TestLiveSignIn(t *testing.T) {
