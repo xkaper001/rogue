@@ -191,7 +191,7 @@ func (m *Model) aiPages(d *app.AIDraft, models []app.AIModel, f *form) []page {
 			chosen:  func() string { return d.Thinking }, pick: func(s string) string { d.Thinking = s; return "review" }},
 		{id: "in", step: "Model", hidden: true, next: "out", title: "What does a million tokens cost that you send?", help: "In dollars. The service’s price list calls this input. Type 0 if it costs nothing.", placeholder: "3.00",
 			get: func() string { return priceText(d.Priced, d.In) }, set: dollars(&d.In)},
-		{id: "out", step: "Model", hidden: true, next: "review", title: "And a million tokens that it writes?", help: "In dollars. The price list calls this output.", placeholder: "15.00",
+		{id: "out", step: "Model", hidden: true, prev: "in", joined: true, next: "review", title: "And a million tokens that it writes?", help: "In dollars. The price list calls this output.", placeholder: "15.00",
 			get: func() string { return priceText(d.Priced, d.Out) }, set: func(s string) error {
 				err := dollars(&d.Out)(s)
 				d.Priced = d.Priced || err == nil

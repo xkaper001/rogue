@@ -25,6 +25,7 @@ type page struct {
 	set      func(string) error
 	optional bool
 	secret   bool // shown as dots
+	joined   bool // it is so small that it is drawn below the line of text before it
 	path     app.PathKind
 	read     func(context.Context, string) (func(), error) // instead of set, for what takes time. The answer keeps it
 
@@ -108,19 +109,25 @@ func (f *form) show(m *Model, id string) {
 	p := f.page()
 	switch {
 	case p.line():
-		value := p.get()
-		if t, ok := f.typed[id]; ok {
-			value = t
-		}
-		f.field = newField(m.look, value, p.placeholder).forPath(p.path)
-		if p.secret {
-			f.field.secret()
-		}
+		f.field = f.fieldOf(m.look, p)
 	case p.add != nil:
 		f.field = newField(m.look, f.typed[id], p.placeholder)
 	case p.chosen != nil:
 		f.sel = max(0, slices.IndexFunc(p.choices, func(o option) bool { return o.value == p.chosen() }))
 	}
+}
+
+// fieldOf is the field of a line of text, with what was typed there before.
+func (f *form) fieldOf(l look, p page) *field {
+	value := p.get()
+	if t, ok := f.typed[p.id]; ok {
+		value = t
+	}
+	in := newField(l, value, p.placeholder).forPath(p.path)
+	if p.secret {
+		in.secret()
+	}
+	return in
 }
 
 // keep remembers half-typed text.

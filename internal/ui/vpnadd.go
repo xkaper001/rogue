@@ -147,7 +147,7 @@ func vpnQuestions(d *app.VPNDraft, password *string, file *app.VPNFile, other st
 				d.User = s
 				return nil
 			}},
-			page{id: "password", step: "Sign-in", title: "And the password?", help: "It goes to your keychain when you finish, and to the tools host when you connect.", secret: true, get: func() string { return *password }, set: func(s string) error {
+			page{id: "password", step: "Sign-in", title: "And the password?", help: "It goes to your keychain when you finish, and to the tools host when you connect.", secret: true, joined: true, get: func() string { return *password }, set: func(s string) error {
 				if s == "" {
 					return errors.New("type the password")
 				}

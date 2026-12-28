@@ -11,8 +11,11 @@ func (f *form) draw(m *Model, w, h int) []string {
 	l, p := m.look, f.page()
 	rows := m.head(w, nil, f.stepLine(l, p, w))
 	bw := min(76, w-4)
-	body := append(wrap(p.title, bw, l.bold), wrap(p.help, bw, l.dim)...)
-	body = append(body, "")
+	both := f.together(p)
+	var body []string
+	if both == nil {
+		body = append(asked(l, p, bw), "")
+	}
 	left := []hint{{"enter", "save and continue"}, {"↑↓", "choose"}}
 	right := []hint{{"?", "explain"}, {"esc", "back"}}
 	if f.typing() {
@@ -24,11 +27,16 @@ func (f *form) draw(m *Model, w, h int) []string {
 	} else if p.tip != "" {
 		after = wrap(p.tip, bw, l.dim)
 	}
+	if both != nil {
+		body, after = f.drawBoth(l, both, after, bw), nil
+	}
 	room := h - 4 - len(body) - len(after) - 2
 	switch {
 	case p.line():
-		body = append(body, f.field.box(l, bw, true)...)
-		body = append(body, f.field.names(l, bw, room-3)...)
+		if both == nil {
+			body = append(body, f.field.box(l, bw, true)...)
+			body = append(body, f.field.names(l, bw, room-3)...)
+		}
 		left = []hint{{"enter", "save and continue"}}
 		if p.path != app.NoPath {
 			left = append(left, hint{"tab", "complete"})
@@ -82,6 +90,39 @@ func (f *form) draw(m *Model, w, h int) []string {
 	rows = append(rows, block(nil, w, at.Y)...)
 	rows = append(rows, inset(body, at.X)...)
 	return append(block(rows, w, h-2), l.footer(w, left, right)...)
+}
+
+func asked(l look, p page, w int) []string {
+	return append(wrap(p.title, w, l.bold), wrap(p.help, w, l.dim)...)
+}
+
+// together returns the two small questions that share the screen, or nothing.
+func (f *form) together(p page) []page {
+	all, i := f.pages(), f.index(p.id)
+	switch {
+	case p.joined && i > 0:
+		return all[i-1 : i+1]
+	case i+1 < len(all) && all[i+1].joined:
+		return all[i : i+2]
+	}
+	return nil
+}
+
+// drawBoth draws two questions. Each is still answered and saved by itself, so
+// what is said about an answer stands below its own field.
+func (f *form) drawBoth(l look, both []page, after []string, w int) (out []string) {
+	for i, p := range both {
+		if i > 0 {
+			out = append(out, "")
+		}
+		out = append(out, asked(l, p, w)...)
+		if p.id != f.at {
+			out = append(out, f.fieldOf(l, p).box(l, w, false)...)
+			continue
+		}
+		out = append(append(out, f.field.box(l, w, true)...), after...)
+	}
+	return out
 }
 
 // taskRows numbers what the operator has to do in another program.
