@@ -76,10 +76,27 @@ Treat every host the same way, whether it is a VM, a cloud server or a spare com
 - The runner for a Linux host is a file that comes beside Rogue, one for each kind of processor. Until there are [signed releases](#releases-and-updates), `scripts/runners.sh` builds them. Rogue compares the file's SHA-256 before and after copying it.
 - Honour jump hosts, agents, `HostKeyAlias` and custom known-hosts files.
 - Show the SHA-256 host key fingerprint on first connection, and say whether the user's own SSH files already know it. Rogue keeps the confirmed key in its own folder, and from then on accepts only that one. A changed key fails with Cancel as the default.
-- Let `ssh` ask for passwords itself. Rogue never sees them.
+- Try without a password first. Only if `ssh` or `sudo` really needs one, Rogue asks for it in [a box of its own](07-interface.md#passwords-for-ssh-and-sudo) and passes it on. See [Passwords of ssh and sudo](#passwords-of-ssh-and-sudo).
 - Reuse connections with ControlMaster. Keep socket paths short enough for macOS.
 - Take a read-only inventory of installed tools and versions. If a tool is missing, explain how to get it. Rogue never includes or installs nmap.
 - Probe host health live and back off when it is unreachable.
+
+### Passwords of ssh and sudo
+
+In the screens, Rogue asks for the password itself and hands it to the program that asked. It holds the password only for that. It does not save it, remember it for a second question, put it in the keychain, log it, or send it to an AI or another tools host.
+
+- **ssh** starts a helper when it needs an answer (`SSH_ASKPASS` with `SSH_ASKPASS_REQUIRE=force`). The helper is the Rogue program itself, under the name `rogue-askpass`. It reaches the running Rogue through a socket in a private folder under `/tmp`, with a random token that is good for one run of `ssh`, and it can only pass on one question and one answer. OpenSSH before 8.4 does not know that setting, so there Rogue offers the terminal.
+- **sudo on this computer** gets it from the same helper (`sudo -A`), because its input is the input of the runner.
+- **sudo on a tools host** gets it through its input (`sudo -S`), over the connection that is already open. Rogue sends it only after a prompt with a random marker that it set itself for this one run, and once for each prompt. Where `sudo` needs no password, no prompt comes and nothing is sent.
+- **Every start asks.** Rogue tells `sudo` not to use a password it remembers from before (`-k`), as [decided](decisions.md).
+- **Never** in an argument, an environment variable, a file or a shell line. The environment of `ssh` and `sudo` holds only where the helper finds Rogue, and the token.
+- **What they print** is collected, limited in size, and shown escaped when something fails. A line that repeats the password is left out.
+- **Who may ask:** only what the operator just started. The right to ask travels with that one piece of work and ends with it. A reconnect in the background, Autonomous and every step of the agent have no such right, so they say that signing in is needed.
+- **Host keys:** the box never answers a question about the key of a machine.
+- **Where the box cannot work,** as with a `sudo` that insists on a terminal (`requiretty`), Rogue says so and offers to go on in the terminal, after a yes.
+- **Wiping:** Rogue overwrites the buffers it controls as soon as the answer is passed on. Go may have made copies, and a text field cannot be wiped with certainty, so parts can stay in Rogue's memory until it closes, and the system may write memory to its swap space.
+
+The command line without screens (`rogue run` and the others) lets `ssh` and `sudo` ask in the terminal themselves.
 
 ## Engagement VPN
 
@@ -91,7 +108,7 @@ Labs and many client tests need a VPN. Each workspace can keep one profile, Open
 - **Adding one:** give a path, or drop the file on the terminal. Certificates beside the profile are pulled into the stored copy, which only the user can read (mode 600). Private keys in it move to the keychain. The questions of a new workspace can take one too. Until the workspace is made, only the path, the chosen name servers and the user name are kept. A VPN added there first connects when the operator asks, never by itself.
 - **Cleaning:** keep only directives on a short accepted list, and say which were removed. The lines are shown in full once. After that Rogue remembers only the first word of each, because the rest may hold a password. Refuse the profile if it cannot work without them. Ignore routes and name servers pushed by the VPN server until the operator has seen them.
 - **Login and key:** ask for a login only when the profile needs one. Store both in the keychain only, and hand them to the VPN program through pipes, so they are in no file and no argument. Some Linux versions also let `openvpn` and `wg` read only their usual folders. If the server rejects the login, forget it and ask again. One-time codes, keys locked with a password, proxies and bridged (tap) profiles are refused with the reason.
-- **Root:** starting a tunnel needs root. Rogue uses a small, narrow helper that the operator can read before allowing. `sudo` asks for the password itself, and Rogue never sees it.
+- **Root:** starting a tunnel needs root. Rogue uses a small, narrow helper that the operator can read before allowing. If `sudo` needs a password for that, Rogue asks for it and [passes it on](#passwords-of-ssh-and-sudo).
 - **Isolation:** run the tunnel inside the workspace's router namespace, after the firewall rules, so a profile that redirects all traffic can never cut SSH or the engine's own connection.
 - **Program:** Rogue uses the `openvpn` or `wg` that is installed on the tools host. OpenVPN runs in the tool sandbox as a user of its own, with no rights.
 - **Drops:** stop what runs, retry with growing gaps for 10 minutes, then stop and ask. The kill-switch in [Safety](02-safety.md) applies the whole time.

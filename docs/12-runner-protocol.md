@@ -5,7 +5,7 @@ How Rogue on the operator's computer talks to the runner on the tools host. When
 ## Connection
 
 - Rogue connects over SSH and exchanges messages through that connection. The runner opens no network port. Connections of the [traffic proxy](#the-traffic-proxy) travel over SSH too, and leave from a network of their own behind the workspace's router.
-- The runner needs root to build the gateway. `sudo` asks for the password in the terminal each time the runner starts, and Rogue never sees it. Never install a permanent permission. If the host already lets this user run `sudo` without a password, say so and leave it unchanged.
+- The runner needs root to build the gateway. `sudo` asks for the password each time the runner starts. In the screens Rogue takes it in [a box of its own](03-architecture.md#passwords-of-ssh-and-sudo) and passes it to `sudo` alone: it is no message of this protocol, and the runner never receives it. Never install a permanent permission. If the host already lets this user run `sudo` without a password, say so and leave it unchanged.
 - The part that runs as root only makes namespaces, firewall rules and the tunnel, and starts tools as their own users. It treats every message as hostile, including paths, sizes and file names.
 - Each workspace has its own runner, with its own socket, folder and network namespace. One runner never touches another's rules, VPN or output.
 - The runner starts when a workspace first needs the host and stays while Rogue is connected or a scan is running. A reconnect joins the same runner through a private socket. The runner checks which user is calling, and accepts only the signed-in user. Tools run as [other users](02-safety.md#the-gateway) and cannot reach it.

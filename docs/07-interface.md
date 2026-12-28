@@ -148,6 +148,19 @@ Settings pages are lists, not forms: each change is saved by itself. `/` finds a
 - **Tools hosts:** `i` lists the tools Rogue found there.
 - **While I’m away:** the longest run and the AI budget only fill in new briefs. `w` changes them for the open workspace. An AI without a known price still counts tokens.
 
+### Passwords for ssh and sudo
+
+Connecting to a tools host, starting the part that runs tools and looking at a practice lab elsewhere never leave the screens. If no password is needed, only the last line says what goes on, and `Esc` stops it. If one is needed, a box opens:
+
+- It says in Rogue's own words which program asks, on which machine, for which tools host, and why.
+- What the program or the other machine said stands below, with codes for everything that is not plain text, at most three lines, a bar in front of each, and a line above that these are not Rogue's words.
+- Input is shown as dots. `Enter` sends it and `Esc` stops: the waiting `ssh` or `sudo` ends, and nothing was started. An empty answer is held back, because it would count as a wrong password. A pasted text may end with a line break but not hold one.
+- After a wrong password it opens again, empty, and says so, as often as `ssh` or `sudo` allow. `sudo` does not say whether it wants the password again or one more thing, such as a code, so the box names both.
+- One question at a time. If the connection ends while it is open, it closes and Rogue says why.
+- It opens only for something the operator just did, and ignores keys until nothing was pressed for 300 ms.
+- A security key that wants to be touched gets a box without a field, if `ssh` announces it. While `sudo` waits for a finger or a key, only the last line shows, because `sudo` says nothing that Rogue could show.
+- Where the box cannot work, Rogue says why and asks **Go on in the terminal?** No is the default. After a problem while adding a tools host, `p` asks the same.
+
 ## Keys
 
 | Key | Does |
@@ -185,7 +198,7 @@ Use these where the terminal supports them, and lose nothing where it does not:
 - **Desktop notifications** when the operator is needed or a job ends, only while another window has focus. Never include target names or findings by default.
 - **Program status and progress** in the terminal tab: working, waiting, done, failed.
 - **Clipboard** for copying commands and findings. Copy only on request.
-- **Handing over the terminal** to `$EDITOR`, ssh or sudo, and restoring it afterwards.
+- **Handing over the terminal** to `$EDITOR`, and restoring it afterwards. To ssh or sudo only after a yes, where the [password box](#passwords-for-ssh-and-sudo) cannot work.
 - **Images** for saved screenshots, with a text fallback.
 - **Resume** after a terminal restart.
 
@@ -205,7 +218,7 @@ Use these where the terminal supports them, and lose nothing where it does not:
 - Strip or escape terminal control sequences from **all** tool, target and model output before display. Text that a library draws, such as Markdown, is escaped before and filtered after: only colours and styles pass, no links, and no picture is ever loaded.
 - Use plain words first and the technical term second. Pressing `?` on a port, service, tool, flag, severity or scope label explains it in one or two sentences, in every mode. These explanations are built in and work without a model.
 - Every screen has useful empty, loading and error states. Errors say what happened and what to do next.
-- Restore the terminal after quitting, crashing, or handing it to ssh, sudo or `$EDITOR`.
+- Restore the terminal after quitting, crashing, or handing it to `$EDITOR`, ssh or sudo.
 
 ## Code rules
 
