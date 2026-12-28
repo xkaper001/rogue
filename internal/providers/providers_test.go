@@ -84,7 +84,7 @@ func TestModels(t *testing.T) {
 	defer s.Close()
 	p := Provider{Address: s.URL + "/v1", KeyFrom: KeyInEnvironment, Variable: "ROGUE_TEST_KEY"}
 	list, err := p.Models(context.Background())
-	if err != nil || len(list) != 2 || list[0] != (Model{"large", 200000}) || list[1] != (Model{"small", 0}) {
+	if err != nil || len(list) != 2 || list[0] != (Model{Name: "large", Window: 200000}) || list[1] != (Model{Name: "small"}) {
 		t.Errorf("%v %v", list, err)
 	}
 	if got.URL.Path != "/v1/models" || got.Header.Get("Authorization") != "Bearer made-up-key" {
