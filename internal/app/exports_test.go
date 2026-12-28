@@ -3,12 +3,14 @@ package app_test
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -18,6 +20,7 @@ import (
 	"testing"
 
 	"github.com/xkaper001/rogue/internal/app"
+	"github.com/xkaper001/rogue/internal/app/apptest"
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/evidence"
 	"github.com/xkaper001/rogue/internal/export"
@@ -176,6 +179,62 @@ func TestNoSecretIsInAnyExport(t *testing.T) {
 	if len(told) != 2*len(app.ExportFormats)+1 || !strings.Contains(told[0], "WITH passwords and keys") || strings.Contains(told[1], "WITH") {
 		t.Errorf("%q", told)
 	}
+}
+
+// What the operator types for sudo or ssh passes through Rogue and stays nowhere.
+func TestAPasswordForSudoIsInNoFile(t *testing.T) {
+	w, ws := reopened(t)
+	h := w.Host()
+	h.Login.Password, h.Login.Prompt = typed(), "password: "
+	set, err := w.App.SetUpHost("kali", "")
+	must(t, err)
+	must(t, set.ReadKey(ctx))
+	for _, f := range []func(context.Context) error{set.SignIn, ws.Prepare} {
+		if _, err := asked(t, f, "not "+typed(), typed()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(t, errors.Join(set.Save(), set.Close(), ws.AllowWithoutGateway(ctx)))
+	w.Answer("nmap", apptest.NmapXML("10.0.0.5", "22 ssh OpenSSH"))
+	start(t, ws, "service_scan", "target", "10.0.0.5")
+	_, err = ws.SaveReport(ctx, app.ReportText{Summary: "Hello"})
+	must(t, err)
+	_, err = ws.SaveFinding(ctx, app.FindingDraft{Title: "Old", Summary: "Old", Severity: "low", Host: "10.0.0.5", Evidence: []int64{1}})
+	must(t, err)
+	must(t, ws.MoveFinding(ctx, 1, 1, 0))
+	for _, f := range app.ExportFormats {
+		_, files := exported(t, ws, app.ExportOptions{What: f.ID, Secrets: true})
+		for name, text := range files {
+			if strings.Contains(text, typed()) {
+				t.Errorf("%s, %s holds the password", f.ID, name)
+			}
+		}
+	}
+	if n := holding(t, typed(), "Hello"); n < 2 {
+		t.Errorf("only %d files hold what was saved, so this looks in the wrong places", n)
+	}
+}
+
+// holding fails if a file of the workspaces or of Rogue's home folder holds the
+// secret. It returns how many hold the other text.
+func holding(t *testing.T, secret, other string) (n int) {
+	t.Helper()
+	for _, dir := range []string{os.Getenv("ROGUE_HOME"), os.Getenv("ROGUE_WORKSPACES")} {
+		must(t, filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || !d.Type().IsRegular() {
+				return err
+			}
+			b, err := os.ReadFile(p)
+			if bytes.Contains(b, []byte(secret)) || strings.Contains(p, secret) {
+				t.Errorf("%s holds the password", p)
+			}
+			if bytes.Contains(b, []byte(other)) {
+				n++
+			}
+			return err
+		}))
+	}
+	return n
 }
 
 func timelineOf(t *testing.T, ws *app.Workspace) *app.Timeline {
