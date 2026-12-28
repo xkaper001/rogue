@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/xkaper001/rogue/internal/askpass"
 	"github.com/xkaper001/rogue/internal/runner/gateway"
 )
 
@@ -94,8 +95,11 @@ const (
 )
 
 // Launch starts the runner on this computer. sudo asks for the password in the
-// terminal, and Rogue never sees it.
+// terminal, or in Rogue's own box if the context leads there.
 func Launch(ctx context.Context) (*Client, error) {
+	if ask := askpass.From(ctx); ask != nil {
+		return launchAsking(ctx, ask)
+	}
 	self, err := os.Executable()
 	if err != nil {
 		return nil, err

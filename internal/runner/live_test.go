@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/xkaper001/rogue/internal/askpass"
 	"github.com/xkaper001/rogue/internal/proxy"
 	"github.com/xkaper001/rogue/internal/runner/gateway"
 )
@@ -32,6 +33,15 @@ func live(t *testing.T, root bool) {
 }
 
 func TestMain(m *testing.M) {
+	if askpass.Called() { // sudo starts this program as its helper
+		if askpass.Help(os.Stdout) != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	if dir := os.Getenv(madeUp); dir != "" && len(os.Args) == 2 && os.Args[1] == "runner" {
+		os.Exit(madeUpRunner(dir))
+	}
 	// The runner starts its watcher from its own program, which here is this one.
 	if len(os.Args) >= 3 && os.Args[1] == "runner" {
 		var err error
@@ -61,6 +71,7 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
+	_ = os.Setenv("GORACE", "atexit_sleep_ms=0") // or each helper takes a second to end
 	os.Exit(m.Run())
 }
 
