@@ -243,7 +243,7 @@ func (a *App) Spent() (dollars float64, tokens int64, err error) {
 func Dollars(s string) (float64, error) {
 	s = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(s), "$"))
 	n, err := strconv.ParseFloat(strings.Replace(s, ",", ".", 1), 64)
-	if err != nil || n < 0 || n > 1e6 {
+	if err != nil || !(n >= 0 && n <= 1e6) { // "nan" is neither
 		return 0, errors.New("type an amount in dollars, such as 2.50")
 	}
 	return n, nil
