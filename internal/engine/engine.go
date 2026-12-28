@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/xkaper001/rogue/internal/action"
@@ -95,6 +96,8 @@ type Engine struct {
 
 	launch sync.Mutex // held while the runner starts
 	runner Runner
+	// current is the same one, for whoever must not wait for a runner that starts.
+	current atomic.Pointer[Runner]
 
 	gate      sync.Mutex
 	far       RemoteRunner // the runner on a remote host
@@ -289,7 +292,7 @@ func (e *Engine) Close() error {
 	defer e.launch.Unlock()
 	if e.runner != nil {
 		errs = append(errs, e.runner.Close())
-		e.runner = nil
+		e.use(nil)
 	}
 	return errors.Join(append(errs, e.c.Close())...)
 }
@@ -316,6 +319,15 @@ func (e *Engine) Wait(ctx context.Context, id int64) (casefile.Action, error) {
 	return e.c.Action(ctx, id)
 }
 
+// use makes r the runner from now on. The caller holds e.launch.
+func (e *Engine) use(r Runner) {
+	if e.runner = r; r == nil {
+		e.current.Store(nil)
+		return
+	}
+	e.current.Store(&r)
+}
+
 // getRunner starts the runner the first time a tool is needed.
 func (e *Engine) getRunner(ctx context.Context) (Runner, error) {
 	e.launch.Lock()
@@ -324,7 +336,7 @@ func (e *Engine) getRunner(ctx context.Context) (Runner, error) {
 		select {
 		case <-e.runner.Gone():
 			_ = e.runner.Close()
-			e.runner = nil
+			e.use(nil)
 		default:
 			return e.runner, nil
 		}
@@ -352,7 +364,7 @@ func (e *Engine) dropRunner(r Runner) {
 	defer e.launch.Unlock()
 	if e.runner == r {
 		_ = r.Close()
-		e.runner = nil
+		e.use(nil)
 		e.gate.Lock()
 		e.far = nil
 		e.gate.Unlock()

@@ -24,8 +24,8 @@ type Remote struct {
 	Name      string
 	Stop      string       // the command that stops everything there, from anywhere
 	Addresses []netip.Addr // its own, as far as known before the first connection
-	// Launch makes sure the workspace's runner is up. It may ask for passwords in
-	// the terminal.
+	// Launch makes sure the workspace's runner is up. It may ask for passwords, if
+	// the context says how.
 	Launch func(ctx context.Context, workspace string, changed func(up bool)) (RemoteRunner, error)
 	// Join reaches a runner that is already up, and asks for nothing.
 	Join func(ctx context.Context, workspace string, changed func(up bool)) (RemoteRunner, error)
@@ -262,7 +262,7 @@ func (e *Engine) take(r Runner) error {
 		}
 	}
 	e.gate.Unlock()
-	e.runner = r
+	e.use(r)
 	e.watchVPN(r)
 	if on, why := r.Gateway(); !on {
 		e.setGateway(why)

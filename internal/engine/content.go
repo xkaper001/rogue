@@ -128,28 +128,31 @@ func (e *Engine) Known(ctx context.Context) (scope.Context, error) {
 	return scope.Context{Entries: rev.Entries, Lookups: last, ToolsHost: e.hostAddresses()}, err
 }
 
-// Ready reports whether tools can start without asking sudo for a password.
+// Ready reports whether tools can start without asking for a password. It never
+// waits, not even while a runner starts and somebody types one.
 func (e *Engine) Ready() bool {
-	e.launch.Lock()
-	defer e.launch.Unlock()
-	if e.runner == nil {
+	now := e.current.Load()
+	if now == nil {
 		return false
 	}
-	if r, ok := e.runner.(RemoteRunner); ok && !r.Up() {
+	if r, ok := (*now).(RemoteRunner); ok && !r.Up() {
 		return false
 	}
 	select {
-	case <-e.runner.Gone():
+	case <-(*now).Gone():
 		return false
 	default:
 		return true
 	}
 }
 
-// Prepare starts the part that runs tools, which may ask for a password in the
-// terminal. The first action does this by itself if nobody did before.
+// Prepare starts the part that runs tools, which may ask for a password if the
+// context says how. The first action does this by itself if nobody did before.
 func (e *Engine) Prepare(ctx context.Context) error {
-	if e.cutOff() { // signing in again may need a password, which only this may ask for
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	defer context.AfterFunc(e.ctx, stop)() // Rogue closes, and that waits for this
+	if e.cutOff() {                        // signing in again may need a password, which only this may ask for
 		if r, ok := e.remoteRunner().(interface{ Again(context.Context) error }); ok {
 			if err := r.Again(ctx); err != nil {
 				return err
