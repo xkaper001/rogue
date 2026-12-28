@@ -109,7 +109,7 @@ func TestSigningInThroughTheBox(t *testing.T) {
 				t.Fatalf("%+v", o.asked)
 			}
 			for i, q := range o.asked {
-				if q != (askpass.Question{Program: "ssh", Host: "kali", Why: "to sign in to kali", Said: "me@kali's password: ", Again: i > 0}) {
+				if q != (askpass.Question{Program: "ssh", Host: "kali", Why: "Rogue signs in to kali", Said: "me@kali's password: ", Again: i > 0}) {
 					t.Errorf("%+v", q)
 				}
 			}

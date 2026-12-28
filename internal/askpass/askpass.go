@@ -17,7 +17,7 @@ import (
 type Question struct {
 	Program string // ssh or sudo
 	Host    string // the tools host this is about, or empty for this computer
-	Why     string // why it runs
+	Why     string // what Rogue is doing
 	Said    string // its own words, or empty. A hostile machine may have written them
 	Again   bool   // it asks a second time
 	Notice  bool   // it only says something, and wants no answer

@@ -177,7 +177,7 @@ func (c *Conn) ReadKey(ctx context.Context, t *Terminal) (Key, error) {
 	const nobody = "PreferredAuthentications=none"
 	first := append(slices.Clone(always), nobody, "ControlMaster=no", "ControlPath=none", "StrictHostKeyChecking=accept-new", "GlobalKnownHostsFile=/dev/null", "UserKnownHostsFile="+quoteOption(seen), "HashKnownHosts=no")
 	look := func(t *Terminal) (text []byte, err error) {
-		said, err := c.run(ctx, t, "to read the key of "+c.Host.Name, append(c.with(first), "--", c.Host.Name, "true"))
+		said, err := c.run(ctx, t, "Rogue reads the key of "+c.Host.Name, append(c.with(first), "--", c.Host.Name, "true"))
 		if stopped(err) {
 			return nil, err
 		}
@@ -220,7 +220,7 @@ func (c *Conn) ReadKey(ctx context.Context, t *Terminal) (Key, error) {
 	// What a jump host says must not look as if the host itself said it. ssh keeps
 	// that quiet for a connection it would share.
 	second = append(second, "ControlMaster=no", "ControlPath="+filepath.Join(c.dir, "none"), "ControlPersist=1")
-	said, err := c.run(ctx, may, "to compare the key of "+c.Host.Name+" with the one you know", append(c.with(second), "--", c.Host.Name, "true"))
+	said, err := c.run(ctx, may, "Rogue compares the key of "+c.Host.Name+" with the one you know", append(c.with(second), "--", c.Host.Name, "true"))
 	if stopped(err) {
 		return Key{}, err
 	}
@@ -273,7 +273,7 @@ func (c *Conn) SignIn(ctx context.Context, t *Terminal) error {
 		}
 	}
 	_ = os.Remove(c.socket())
-	said, err := c.run(ctx, t, "to sign in to "+c.Host.Name, append(c.options(t != nil), "-o", "ControlMaster=yes", "-o", "ControlPersist=60", "--", c.Host.Name, "true"))
+	said, err := c.run(ctx, t, "Rogue signs in to "+c.Host.Name, append(c.options(t != nil), "-o", "ControlMaster=yes", "-o", "ControlPersist=60", "--", c.Host.Name, "true"))
 	if err != nil && !stopped(err) {
 		return said.explain(err)
 	}

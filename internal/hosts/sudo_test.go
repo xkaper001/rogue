@@ -77,7 +77,7 @@ func TestSudoOnAHost(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := fakeSudo(t, asksThrice())
 			o := &operator{answers: test.answers}
-			err := conn(t, Host{Name: "kali"}).asRoot(ctx, o.terminal(), "to start your tools", reading(dir)...)
+			err := conn(t, Host{Name: "kali"}).asRoot(ctx, o.terminal(), "Rogue starts your tools", reading(dir)...)
 			if test.err == "" && err != nil || test.err != "" && (err == nil || !strings.Contains(err.Error(), test.err)) {
 				t.Errorf("%v", err)
 			}
@@ -88,7 +88,7 @@ func TestSudoOnAHost(t *testing.T) {
 				t.Fatalf("%+v", o.asked)
 			}
 			for i, q := range o.asked {
-				if q != (askpass.Question{Program: "sudo", Host: "kali", Why: "to start your tools", Again: i > 0}) {
+				if q != (askpass.Question{Program: "sudo", Host: "kali", Why: "Rogue starts your tools", Again: i > 0}) {
 					t.Errorf("%+v", q)
 				}
 			}

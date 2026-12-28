@@ -21,7 +21,7 @@ func launchAsking(ctx context.Context, ask askpass.Ask) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	desk, err := askpass.Open(ctx, askpass.Question{Program: "sudo", Why: "to start each tool as its own user"}, ask)
+	desk, err := askpass.Open(ctx, askpass.Question{Program: "sudo", Why: "Rogue starts each tool as its own user"}, ask)
 	if err != nil {
 		return nil, err
 	}
