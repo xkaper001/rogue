@@ -67,6 +67,7 @@ type form struct {
 	pages   func() []page
 	at      string
 	field   *field
+	answers *answers
 	typed   map[string]string // text that was not entered yet
 	sel     int
 	top     int
@@ -114,6 +115,7 @@ func (f *form) show(m *Model, id string) {
 		f.field = newField(m.look, f.typed[id], p.placeholder)
 	case p.chosen != nil:
 		f.sel = max(0, slices.IndexFunc(p.choices, func(o option) bool { return o.value == p.chosen() }))
+		f.answers = newAnswers(p.choices, &f.sel)
 	}
 }
 
@@ -279,15 +281,15 @@ func (f *form) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 			return f.finish(m)
 		}
 	default:
-		if at, ok := move(k, f.sel, len(p.choices)); ok {
-			f.sel = at
-		} else if key == "enter" {
-			if p.able != nil {
-				if err := p.able(p.choices[f.sel].value); err != nil {
-					f.err = sentence(err.Error())
-					return nil
-				}
+		done, err := f.answers.key(k, func(i int) error {
+			if p.able == nil {
+				return nil
 			}
+			return p.able(p.choices[i].value)
+		})
+		if err != nil {
+			f.err = sentence(err.Error())
+		} else if done {
 			return f.goOn(m, p.pick(p.choices[f.sel].value))
 		}
 	}

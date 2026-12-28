@@ -78,7 +78,7 @@ func (f *form) draw(m *Model, w, h int) []string {
 		body = append(body, "", paint(bw, nil, span{" ^S ", l.button}, span{" " + p.finish, l.bold}, span{"   " + p.note, l.dim}))
 		left = []hint{{"^S", strings.ToLower(p.finish)}, {"enter", "change"}, {"↑↓", "choose"}}
 	default:
-		body = append(body, f.rows(l, p.choices, bw, room, true, nil)...)
+		body = append(body, f.answers.draw(l, p.choices, bw, room)...)
 	}
 	if len(after) > 0 {
 		body = append(append(body, ""), after...)
@@ -132,50 +132,6 @@ func taskRows(l look, tasks []option, w, room int) (out []string) {
 		if room >= 3*len(tasks) && i+1 < len(tasks) {
 			out = append(out, "")
 		}
-	}
-	return out
-}
-
-// rows draws a list, with help under each line if there is room for it.
-func (f *form) rows(l look, items []option, w, room int, active bool, marked func(int) bool) []string {
-	lines, gap := 1, 0
-	if slices.ContainsFunc(items, func(o option) bool { return o.help != "" }) {
-		lines = 2
-	}
-	if len(items)*(lines+1) <= room && lines == 2 {
-		gap = 1
-	}
-	if len(items)*lines > room && lines == 2 && len(items) > 4 {
-		lines = 1
-	}
-	show := max(1, room/(lines+gap))
-	f.top = window(f.top, f.sel, len(items), show)
-	var out []string
-	for i := f.top; i < min(len(items), f.top+show); i++ {
-		o, on := items[i], active && i == f.sel
-		left := []span{{o.label, l.plain}}
-		if marked != nil {
-			box := span{"[ ] ", l.dim}
-			if marked(i) {
-				box = span{"[x] ", l.good}
-			}
-			left = append([]span{box}, left...)
-		}
-		out = append(out, l.row(w, on, left, []span{{o.right, l.dim}}))
-		if lines == 2 && o.help != "" {
-			indent := ""
-			if marked != nil {
-				indent = "    "
-			}
-			// The second line has the tint, not the mark.
-			out = append(out, l.under(w, on, indent+o.help))
-		}
-		if gap == 1 && i+1 < len(items) {
-			out = append(out, "")
-		}
-	}
-	if len(items) > show {
-		out = append(out, l.dim.Render(" "+itoa(f.sel+1)+" of "+itoa(len(items))))
 	}
 	return out
 }
