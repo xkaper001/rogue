@@ -246,8 +246,8 @@ rm -f "$from"
 
 var sentTo = regexp.MustCompile(`(?m)^rogue:sent=(/[A-Za-z0-9_./-]+)$`)
 
-// Install copies the runner to the host, after the operator agreed. sudo asks for
-// the password at the terminal.
+// Install copies the runner to the host, after the operator agreed. sudo may ask
+// for a password.
 func (c *Conn) Install(ctx context.Context, t *Terminal, p Program) error {
 	f, err := os.Open(p.Path)
 	if err != nil {
@@ -274,8 +274,8 @@ func (c *Conn) Install(ctx context.Context, t *Terminal, p Program) error {
 	return c.asRoot(ctx, t, "Rogue puts its runner in "+runnerDir, "sh", "-c", installScript, "rogue", at[1], p.SHA256)
 }
 
-// Start makes sure that the runner of a workspace is up. sudo asks for the
-// password at the terminal, each time a runner starts.
+// Start makes sure that the runner of a workspace is up. Where sudo needs a
+// password, it asks each time a runner starts.
 func (c *Conn) Start(ctx context.Context, t *Terminal, workspace string) error {
 	return c.asRoot(ctx, t, "Rogue starts each tool as its own user", runnerPath, "runner", "start", workspace)
 }
@@ -283,6 +283,9 @@ func (c *Conn) Start(ctx context.Context, t *Terminal, workspace string) error {
 // asRoot runs a command with sudo, or as it is when signed in as root.
 func (c *Conn) asRoot(ctx context.Context, t *Terminal, why string, args ...string) error {
 	line := quote(args...)
+	if ask := t.box(); ask != nil {
+		return c.sudoAsking(ctx, ask, why, line)
+	}
 	as := `if [ "$(id -u)" = 0 ]; then exec ` + line + `; else exec sudo -p ` + quote(why+" on "+c.Host.Name+", which needs your password there: ") + ` -- ` + line + `; fi`
 	cmd := c.command(ctx, t != nil, quote("sh", "-c", as))
 	if t == nil {
@@ -292,7 +295,7 @@ func (c *Conn) asRoot(ctx context.Context, t *Terminal, why string, args ...stri
 	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && exit.ExitCode() != 255 {
-			return errors.New("the tools host could not do that. What it said is above")
+			return errors.New("the tools host could not do that. What it said is in the terminal")
 		}
 		return fmt.Errorf("%w: the connection broke", ErrUnreachable)
 	}

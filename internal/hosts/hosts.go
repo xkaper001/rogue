@@ -5,7 +5,6 @@ package hosts
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -20,6 +19,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/xkaper001/rogue/internal/askpass"
 )
 
 // Host is a tools host as the operator named it.
@@ -44,10 +45,21 @@ func (h Host) Check() error {
 	return nil
 }
 
-// Terminal is where ssh and sudo may ask for a password. Rogue never sees it.
+// Terminal is where ssh and sudo may ask for a password: the terminal itself, or
+// Rogue's own box if Ask is set. The box opens only if a question is needed, and
+// then nothing they say reaches the terminal. Without a Terminal, nobody asks.
 type Terminal struct {
 	In       *os.File
 	Out, Err io.Writer
+	Ask      askpass.Ask
+}
+
+// box is how to ask in Rogue's screens, or nil.
+func (t *Terminal) box() askpass.Ask {
+	if t == nil {
+		return nil
+	}
+	return t.Ask
 }
 
 // Conn reaches one tools host, through one shared connection of Rogue's own.
@@ -64,6 +76,9 @@ var (
 	ErrChangedKey  = errors.New("the key of this host has changed. Someone may be pretending to be it, or it was set up again")
 	ErrSignIn      = errors.New("signing in did not work")
 	ErrUnreachable = errors.New("the host cannot be reached")
+
+	// This is how ssh ends if a jump host does not let it in.
+	errSilent = errors.New("ssh ended without saying why. If there is a jump host on the way, signing in there may have failed")
 )
 
 // New prepares a connection. folder holds the keys the operator confirmed.
@@ -159,13 +174,29 @@ type Key struct {
 func (c *Conn) ReadKey(ctx context.Context, t *Terminal) (Key, error) {
 	seen := filepath.Join(c.dir, "seen")
 	_ = os.Remove(seen)
-	ask := []string{"PreferredAuthentications=none", "ControlMaster=no", "ControlPath=none"}
-	first := append(slices.Clone(always), ask...)
-	first = append(first, "StrictHostKeyChecking=accept-new", "GlobalKnownHostsFile=/dev/null", "UserKnownHostsFile="+quoteOption(seen), "HashKnownHosts=no")
-	said, _ := c.run(ctx, t, append(c.with(first), "--", c.Host.Name, "true")) // it always fails to sign in
-	text, err := os.ReadFile(seen)
+	const nobody = "PreferredAuthentications=none"
+	first := append(slices.Clone(always), nobody, "ControlMaster=no", "ControlPath=none", "StrictHostKeyChecking=accept-new", "GlobalKnownHostsFile=/dev/null", "UserKnownHostsFile="+quoteOption(seen), "HashKnownHosts=no")
+	look := func(t *Terminal) (text []byte, err error) {
+		said, err := c.run(ctx, t, "to read the key of "+c.Host.Name, append(c.with(first), "--", c.Host.Name, "true"))
+		if stopped(err) {
+			return nil, err
+		}
+		if text, err = os.ReadFile(seen); err != nil { // it always fails to sign in
+			err = said.explain(err)
+		}
+		return text, err
+	}
+	may := t
+	if t.box() != nil {
+		may = nil // first without a question
+	}
+	text, err := look(may)
+	if t.box() != nil && needsAnswer(err) {
+		may = t
+		text, err = look(may)
+	}
 	if err != nil {
-		return Key{}, explain(said, err)
+		return Key{}, err
 	}
 	k := Key{text: text}
 	out, err := exec.CommandContext(ctx, "ssh-keygen", "-l", "-E", "sha256", "-f", seen).Output()
@@ -182,13 +213,18 @@ func (c *Conn) ReadKey(ctx context.Context, t *Terminal) (Key, error) {
 
 	// Then ssh compares it with what is confirmed: by Rogue, or by the operator's
 	// own files if Rogue has nothing yet.
-	second := append(slices.Clone(always), ask...)
-	second = append(second, "StrictHostKeyChecking=yes")
+	second := append(slices.Clone(always), nobody, "StrictHostKeyChecking=yes")
 	if c.Confirmed() {
 		second = append(second, "GlobalKnownHostsFile=/dev/null", "UserKnownHostsFile="+quoteOption(c.pin()))
 	}
-	said, _ = c.run(ctx, t, append(c.with(second), "--", c.Host.Name, "true"))
-	switch err := explain(said, nil); {
+	// What a jump host says must not look as if the host itself said it. ssh keeps
+	// that quiet for a connection it would share.
+	second = append(second, "ControlMaster=no", "ControlPath="+filepath.Join(c.dir, "none"), "ControlPersist=1")
+	said, err := c.run(ctx, may, "to compare the key of "+c.Host.Name+" with the one you know", append(c.with(second), "--", c.Host.Name, "true"))
+	if stopped(err) {
+		return Key{}, err
+	}
+	switch err := said.explain(err); {
 	case errors.Is(err, ErrChangedKey):
 		k.Changed = true
 	case errors.Is(err, ErrSignIn), err == nil:
@@ -222,7 +258,8 @@ func (c *Conn) Forget() error {
 }
 
 // SignIn opens the shared connection, on which everything else travels. With a
-// terminal, ssh may ask for a password or a passphrase.
+// terminal, ssh may ask for a password or a passphrase. With Rogue's own box it
+// first tries without.
 func (c *Conn) SignIn(ctx context.Context, t *Terminal) error {
 	if !c.Confirmed() {
 		return ErrUnconfirmed
@@ -230,12 +267,17 @@ func (c *Conn) SignIn(ctx context.Context, t *Terminal) error {
 	if c.Alive(ctx) {
 		return nil
 	}
-	_ = os.Remove(c.socket())
-	said, err := c.run(ctx, t, append(c.options(t != nil), "-o", "ControlMaster=yes", "-o", "ControlPersist=60", "--", c.Host.Name, "true"))
-	if err != nil {
-		return explain(said, err)
+	if t.box() != nil {
+		if err := c.SignIn(ctx, nil); !needsAnswer(err) {
+			return err
+		}
 	}
-	return nil
+	_ = os.Remove(c.socket())
+	said, err := c.run(ctx, t, "to sign in to "+c.Host.Name, append(c.options(t != nil), "-o", "ControlMaster=yes", "-o", "ControlPersist=60", "--", c.Host.Name, "true"))
+	if err != nil && !stopped(err) {
+		return said.explain(err)
+	}
+	return err
 }
 
 // Alive reports whether the shared connection is open.
@@ -247,36 +289,48 @@ func (c *Conn) Alive(ctx context.Context) bool {
 // host. A question would land in the middle of the screens.
 var silent = &syscall.SysProcAttr{Setsid: true}
 
-// run starts ssh and returns what it said. It passes that on to the terminal
-// too, because it may be a question.
-func (c *Conn) run(ctx context.Context, t *Terminal, args []string) (said string, err error) {
+// neverAsk keeps ssh from opening a window of its own for a question, where there
+// is one.
+func neverAsk() []string { return append(os.Environ(), "SSH_ASKPASS_REQUIRE=never") }
+
+// run starts ssh and returns what it said. At a terminal ssh asks there by itself.
+// why is for Rogue's own box.
+func (c *Conn) run(ctx context.Context, t *Terminal, why string, args []string) (said words, err error) {
+	if ask := t.box(); ask != nil {
+		return c.runAsking(ctx, ask, why, args)
+	}
 	var errs bytes.Buffer
 	cmd := exec.CommandContext(ctx, c.ssh, args...)
 	// A shared connection that stays holds on to the output.
 	cmd.WaitDelay = time.Second
-	cmd.Stderr = &errs
+	cmd.Stderr = &limited{&errs, 64 << 10}
 	if t != nil {
 		cmd.Stdin, cmd.Stdout = t.In, t.Out // ssh asks at the terminal itself, not here
 	} else {
-		cmd.SysProcAttr = silent
+		cmd.SysProcAttr, cmd.Env = silent, neverAsk()
 	}
 	err = cmd.Run()
 	if errors.Is(err, exec.ErrWaitDelay) {
 		err = nil
 	}
-	return errs.String(), err
+	return words{errs.String(), errs.String()}, err
 }
 
+// words are what ssh said, and the same without what the operator typed.
+type words struct{ all, clean string }
+
 // explain turns what ssh says into one of the known problems.
-func explain(said string, err error) error {
+func explain(said string, err error) error { return words{said, said}.explain(err) }
+
+func (w words) explain(err error) error {
 	last := ""
-	for line := range strings.Lines(said) {
+	for line := range strings.Lines(w.clean) {
 		if line = strings.TrimSpace(line); line != "" {
 			last = line
 		}
 	}
 	has := func(parts ...string) bool {
-		return slices.ContainsFunc(parts, func(p string) bool { return strings.Contains(said, p) })
+		return slices.ContainsFunc(parts, func(p string) bool { return strings.Contains(w.all, p) })
 	}
 	switch {
 	case has("HOST IDENTIFICATION HAS CHANGED"):
@@ -289,8 +343,10 @@ func explain(said string, err error) error {
 		return fmt.Errorf("%w: %s", ErrUnreachable, last)
 	case err == nil && last == "":
 		return nil
+	case last == "":
+		return fmt.Errorf("%w (%w)", errSilent, err)
 	}
-	return fmt.Errorf("ssh: %s", cmp.Or(last, fmt.Sprint(err)))
+	return fmt.Errorf("ssh: %s", last)
 }
 
 // quote protects one argument from the shell of the tools host. ssh joins them
@@ -313,6 +369,9 @@ func (c *Conn) command(ctx context.Context, tty bool, remote string) *exec.Cmd {
 	args := append(c.options(false), "-o", "ControlMaster=no", how, "--", c.Host.Name, remote)
 	cmd := exec.CommandContext(ctx, c.ssh, args...)
 	cmd.WaitDelay, cmd.SysProcAttr = time.Second, attr
+	if !tty {
+		cmd.Env = neverAsk()
+	}
 	return cmd
 }
 

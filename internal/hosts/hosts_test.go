@@ -83,22 +83,17 @@ func TestForwardingIsAlwaysOff(t *testing.T) {
 		t.Error(err)
 	}
 	_ = c.asRoot(ctx, &Terminal{Out: os.Stderr, Err: os.Stderr}, "test", "true")
+	_ = c.asRoot(ctx, (&operator{}).terminal(), "test", "true")
 	w, err := c.Dial("0123456789abcdef")(ctx)
 	if err == nil {
 		_ = w.Close()
 	}
 	calls := log()
-	if len(calls) < 5 {
+	if len(calls) < 6 {
 		t.Fatalf("only %d calls", len(calls))
 	}
 	for _, call := range calls {
-		args := strings.Split(strings.TrimSuffix(call, "\n"), "\n")
-		// The first value counts, so these must come before any other.
-		for i, want := range always {
-			if len(args) < 2*i+2 || args[2*i] != "-o" || args[2*i+1] != want {
-				t.Fatalf("%s is not in its place in %q", want, args)
-			}
-		}
+		args := holdsAlways(t, call)
 		for _, must := range []string{"ForwardAgent=no", "ForwardX11=no", "ClearAllForwardings=yes", "PermitLocalCommand=no", "UpdateHostKeys=no"} {
 			if !slices.Contains(args, must) {
 				t.Errorf("%s is missing in %q", must, args)
@@ -108,6 +103,19 @@ func TestForwardingIsAlwaysOff(t *testing.T) {
 			t.Errorf("the name is not protected in %q", args)
 		}
 	}
+}
+
+// holdsAlways checks that one call of ssh begins with what always holds.
+func holdsAlways(t *testing.T, call string) (args []string) {
+	t.Helper()
+	args = strings.Split(strings.TrimSuffix(call, "\n"), "\n")
+	// The first value counts, so these must come before any other.
+	for i, want := range always {
+		if len(args) < 2*i+2 || args[2*i] != "-o" || args[2*i+1] != want {
+			t.Fatalf("%s is not in its place in %q", want, args)
+		}
+	}
+	return args
 }
 
 func TestArgumentsArriveAsTheyAre(t *testing.T) {
