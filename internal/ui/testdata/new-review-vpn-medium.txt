@@ -1,0 +1,30 @@
+  💀 ROGUE                ✓ Name  ✓ Goal  ✓ Permission  ✓ Targets  ✓ Never touch  ✓ VPN  7 Review
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+            Ready to create
+            Choose any line to change it.
+
+             › Name                                                       acme-internal
+               Goal                                                                none
+               Permission                                               It's my own lab
+               When                                               no end date, any time
+               Targets                                                          1 added
+               Never touch                                                      0 added
+               VPN                                                    training-lab.ovpn
+               VPN sign-in                                          ana, password typed
+
+             ^S  Create workspace   Nothing is contacted yet.
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  ^S create workspace   enter change   ↑↓ choose                              ? explain   esc back

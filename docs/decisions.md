@@ -208,5 +208,6 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 202 | Fang draws the help and errors of the command line, but not those of `rogue runner` | The help is easier to read. Rogue reads what the runner writes, so nothing may come between |
 | 203 | `Enter` alone moves on in every question, also in lists and to skip. `Tab` never does | In workspace setup the key changed halfway, which nobody expects. `Tab` is then free to complete what is typed |
 | 204 | The screens take a word list file from this computer, as `rogue run` did already | Rogue reads and checks the words here before they go to the tools host, and the screens asked for a list they then refused |
+| 205 | New workspace asks whether the work needs a VPN, and `No` is one `Enter`. Making the workspace does not connect it | Without the question, the first tool may run on the wrong network, where the same addresses belong to somebody else |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

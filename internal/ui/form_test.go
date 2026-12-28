@@ -35,6 +35,8 @@ func TestOnlyEnterMovesOn(t *testing.T) {
 		d.press("esc", "enter")
 		stays("Is anything off limits?")
 		d.press("enter")
+		stays("Does this work need a VPN?")
+		d.press("enter")
 		d.sees("Ready to create", "none")
 	})
 }

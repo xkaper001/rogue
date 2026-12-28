@@ -1,0 +1,20 @@
+  💀 ROGUE                                      6 of 7 VPN
+────────────────────────────────────────────────────────────
+
+  Does this work need a VPN?
+  You can reach some clients and labs only through one.
+  No? Just press enter.
+
+   › No
+     Tools use the normal network
+
+     Yes
+     You need its file. OpenVPN and WireGuard work
+
+  You can add one later, too.
+
+  ✓ Saved. You can leave and finish later.
+
+
+────────────────────────────────────────────────────────────
+  enter save and continue             ? explain   esc back

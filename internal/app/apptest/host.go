@@ -61,6 +61,13 @@ func (w *World) Host() *Host {
 // Ready says that the runner is installed already.
 func (h *Host) Ready() { h.Report.Installed, h.Report.Messages = theirs, runner.Version }
 
+// SignIns counts the connections to it so far.
+func (h *Host) SignIns() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.links)
+}
+
 // Lose breaks the connection, and Return brings it back.
 func (h *Host) Lose() { h.change(false) }
 

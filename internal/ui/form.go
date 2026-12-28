@@ -18,6 +18,7 @@ type page struct {
 	placeholder string
 	hidden      bool   // reached only from another page
 	next        string // where a hidden page goes on
+	prev        string // where a hidden page goes back to, if not to the last one that is not hidden
 
 	// a line of text
 	get      func() string
@@ -25,6 +26,7 @@ type page struct {
 	optional bool
 	secret   bool // shown as dots
 	path     app.PathKind
+	read     func(context.Context, string) (func(), error) // instead of set, for what takes time. The answer keeps it
 
 	// one of several answers. pick may name the page to go to
 	choices []option
@@ -93,7 +95,10 @@ func (f *form) index(id string) int {
 	return slices.IndexFunc(f.pages(), func(p page) bool { return p.id == id })
 }
 
-func (p page) text() bool { return p.set != nil || p.add != nil }
+func (p page) text() bool { return p.line() || p.add != nil }
+
+// line reports whether the answer is one line of text.
+func (p page) line() bool { return p.set != nil || p.read != nil }
 
 func (f *form) typing() bool { return f.page().text() && !f.inList }
 
@@ -102,7 +107,7 @@ func (f *form) show(m *Model, id string) {
 	f.at, f.sel, f.top, f.inList, f.err = id, 0, 0, false, ""
 	p := f.page()
 	switch {
-	case p.set != nil:
+	case p.line():
 		value := p.get()
 		if t, ok := f.typed[id]; ok {
 			value = t
@@ -180,14 +185,16 @@ func (f *form) back(m *Model) tea.Cmd {
 	if f.changes && p.review != nil {
 		return f.leave(m)
 	}
-	all := f.pages()
-	for i := f.index(p.id) - 1; i >= 0; i-- {
+	all, to := f.pages(), p.prev
+	for i := f.index(p.id) - 1; i >= 0 && to == ""; i-- {
 		if !all[i].hidden {
-			to := all[i].id
-			return f.store(m, to, func(m *Model) tea.Cmd { f.show(m, to); return nil })
+			to = all[i].id
 		}
 	}
-	return f.leave(m)
+	if to == "" {
+		return f.leave(m)
+	}
+	return f.store(m, to, func(m *Model) tea.Cmd { f.show(m, to); return nil })
 }
 
 func (f *form) paste(m *Model, s string) tea.Cmd {
@@ -228,7 +235,7 @@ func (f *form) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		return f.back(m)
 	}
 	switch {
-	case p.set != nil:
+	case p.line():
 		return f.textKey(m, p, k)
 	case p.add != nil:
 		return f.listKey(m, p, k)
@@ -283,6 +290,9 @@ func (f *form) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 func (f *form) textKey(m *Model, p page, k tea.KeyPressMsg) tea.Cmd {
 	switch k.String() {
 	case "enter":
+		if p.read != nil {
+			return f.readAnswer(m, p, f.field.value())
+		}
 		if err := p.set(f.field.value()); err != nil {
 			f.err = sentence(err.Error())
 			return nil
@@ -291,6 +301,22 @@ func (f *form) textKey(m *Model, p page, k tea.KeyPressMsg) tea.Cmd {
 	}
 	f.err = ""
 	return m.typed(f.field, k)
+}
+
+// readAnswer checks an answer away from the screen. If something else was typed
+// by then, nobody wants the result.
+func (f *form) readAnswer(m *Model, p page, typed string) tea.Cmd {
+	return task(m, func(ctx context.Context) (func(), error) { return p.read(ctx, typed) }, func(m *Model, keep func(), err error) tea.Cmd {
+		if m.screen != f || f.at != p.id || f.field.value() != typed {
+			return nil
+		}
+		if err != nil {
+			f.err = sentence(err.Error())
+			return nil
+		}
+		keep()
+		return f.goOn(m, "")
+	})
 }
 
 func (f *form) listKey(m *Model, p page, k tea.KeyPressMsg) tea.Cmd {
@@ -343,155 +369,4 @@ func (f *form) listKey(m *Model, p page, k tea.KeyPressMsg) tea.Cmd {
 		f.field.key(k)
 	}
 	return nil
-}
-
-func (f *form) draw(m *Model, w, h int) []string {
-	l, p := m.look, f.page()
-	rows := m.head(w, nil, f.stepLine(l, p, w))
-	bw := min(76, w-4)
-	body := append(wrap(p.title, bw, l.bold), wrap(p.help, bw, l.dim)...)
-	body = append(body, "")
-	left := []hint{{"enter", "save and continue"}, {"↑↓", "choose"}}
-	right := []hint{{"?", "explain"}, {"esc", "back"}}
-	if f.typing() {
-		right = right[1:]
-	}
-	var after []string
-	if f.err != "" {
-		after = wrap(f.err, bw, l.danger)
-	} else if p.tip != "" {
-		after = wrap(p.tip, bw, l.dim)
-	}
-	room := h - 4 - len(body) - len(after) - 2
-	switch {
-	case p.set != nil:
-		body = append(body, f.field.box(l, bw, true)...)
-		body = append(body, f.field.names(l, bw, room-3)...)
-		left = []hint{{"enter", "save and continue"}}
-		if p.path != app.NoPath {
-			left = append(left, hint{"tab", "complete"})
-		}
-		if p.optional && f.field.value() == "" {
-			left[0].does = "skip"
-		} else if p.optional {
-			left = append(left, hint{"^U", "clear"})
-		}
-	case p.add != nil:
-		items := p.items()
-		if len(items) > 0 {
-			body = append(body, f.rows(l, items, bw, room-4, f.inList, nil)...)
-			body = append(body, "")
-		}
-		body = append(body, f.field.box(l, bw, !f.inList)...)
-		left = []hint{{"enter", "add"}}
-		if f.field.value() == "" {
-			left[0].does = "continue"
-		}
-		if len(items) > 0 {
-			left = append(left, hint{"↑", "edit or remove"})
-		}
-		if f.inList {
-			left = []hint{{"enter", "edit"}, {"d", "remove"}, {"↑↓", "choose"}, {"esc", "add another"}}
-			right = nil
-		}
-	case p.toggle != nil:
-		body = append(body, f.rows(l, p.items(), bw, room, true, p.marked)...)
-		left = []hint{{"space", "on or off"}, {"enter", "save and continue"}, {"↑↓", "choose"}}
-	case p.tasks != nil:
-		body = append(body, taskRows(l, p.tasks, bw, room)...)
-		left = []hint{{"enter", "done, check it"}}
-		if p.change != "" {
-			left = append(left, hint{"e", "change the address"})
-		}
-	case p.review != nil:
-		body = append(body, f.rows(l, p.review(), bw, room-2, true, nil)...)
-		body = append(body, "", paint(bw, nil, span{" ^S ", l.button}, span{" " + p.finish, l.bold}, span{"   " + p.note, l.dim}))
-		left = []hint{{"^S", strings.ToLower(p.finish)}, {"enter", "change"}, {"↑↓", "choose"}}
-	default:
-		body = append(body, f.rows(l, p.choices, bw, room, true, nil)...)
-	}
-	if len(after) > 0 {
-		body = append(append(body, ""), after...)
-	}
-	if f.saved && f.err == "" && p.review == nil && !p.secret && len(body)+2 < h-4 {
-		body = append(body, "", l.good.Render("✓ ")+l.dim.Render("Saved. You can leave and finish later."))
-	}
-	at := middle(w, h-4, bw, len(body))
-	rows = append(rows, block(nil, w, at.Y)...)
-	rows = append(rows, inset(body, at.X)...)
-	return append(block(rows, w, h-2), l.footer(w, left, right)...)
-}
-
-// taskRows numbers what the operator has to do in another program.
-func taskRows(l look, tasks []option, w, room int) (out []string) {
-	for i, t := range tasks {
-		out = append(out, paint(w, nil, span{itoa(i+1) + "  ", l.key}, span{t.label, l.plain}), paint(w, nil, span{"   " + t.help, l.dim}))
-		if room >= 3*len(tasks) && i+1 < len(tasks) {
-			out = append(out, "")
-		}
-	}
-	return out
-}
-
-// rows draws a list, with help under each line if there is room for it.
-func (f *form) rows(l look, items []option, w, room int, active bool, marked func(int) bool) []string {
-	lines, gap := 1, 0
-	if slices.ContainsFunc(items, func(o option) bool { return o.help != "" }) {
-		lines = 2
-	}
-	if len(items)*(lines+1) <= room && lines == 2 {
-		gap = 1
-	}
-	if len(items)*lines > room && lines == 2 && len(items) > 4 {
-		lines = 1
-	}
-	show := max(1, room/(lines+gap))
-	f.top = window(f.top, f.sel, len(items), show)
-	var out []string
-	for i := f.top; i < min(len(items), f.top+show); i++ {
-		o, on := items[i], active && i == f.sel
-		left := []span{{o.label, l.plain}}
-		if marked != nil {
-			box := span{"[ ] ", l.dim}
-			if marked(i) {
-				box = span{"[x] ", l.good}
-			}
-			left = append([]span{box}, left...)
-		}
-		out = append(out, l.row(w, on, left, []span{{o.right, l.dim}}))
-		if lines == 2 && o.help != "" {
-			indent := ""
-			if marked != nil {
-				indent = "    "
-			}
-			// The second line has the tint, not the mark.
-			out = append(out, l.under(w, on, indent+o.help))
-		}
-		if gap == 1 && i+1 < len(items) {
-			out = append(out, "")
-		}
-	}
-	if len(items) > show {
-		out = append(out, l.dim.Render(" "+itoa(f.sel+1)+" of "+itoa(len(items))))
-	}
-	return out
-}
-
-func (f *form) stepLine(l look, p page, w int) []span {
-	now := slices.Index(f.steps, p.step)
-	if w < 100 {
-		return []span{{itoa(now+1) + " of " + itoa(len(f.steps)) + " ", l.dim}, {p.step, l.active}}
-	}
-	var out []span
-	for i, s := range f.steps {
-		switch {
-		case i == now:
-			out = append(out, span{" " + itoa(i+1) + " " + s + " ", l.active})
-		case i < now || f.editing:
-			out = append(out, span{" ✓", l.good}, span{" " + s + " ", l.dim})
-		default:
-			out = append(out, span{" " + itoa(i+1) + " " + s + " ", l.dim})
-		}
-	}
-	return out
 }

@@ -74,6 +74,9 @@ func New(t *testing.T) *World {
 	return w
 }
 
+// LockKeychain makes the keychain refuse everything from now on.
+func LockKeychain() { keyring.MockInitWithError(errors.New("the keychain is locked")) }
+
 // Answer makes every command holding part print text.
 func (w *World) Answer(part, text string) {
 	w.mu.Lock()

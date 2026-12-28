@@ -91,7 +91,7 @@ Three panes at 110+ columns, two from 80 to 109 with the right pane as an overla
 | Home | Home |
 | Modes | Main (Direct), Learn, Plan, Assist, Autonomous |
 | Popups | RunAction, Search, Explain, Blocked, Welcome |
-| New workspace | WsName, WsGoal, WsPermission, WsReference, WsWhen, WsTargets, WsCovers (names only), WsExclude, WsExcludeMore (addresses only), WsReview |
+| New workspace | WsName, WsGoal, WsPermission, WsReference, WsWhen, WsTargets, WsCovers (names only), WsExclude, WsExcludeMore (addresses only), WsVpn, WsReview |
 | Autonomous brief | BriefGoal, BriefTime, BriefSpend, BriefAllowed, Brief (review) |
 | Case | Graph, GraphPath, Findings, Evidence, Timeline, Report, Checklist |
 | Setup | Scope, VPN |
@@ -139,7 +139,7 @@ Points that are easy to miss:
 - End with a review page. Choosing a line goes to that question and then straight back to the review.
 - **Saving a draft never starts anything.** No target is contacted, and no agent runs, until the operator confirms on the review page. Drafts never contain passwords or keys.
 
-First launch, new workspace, the Autonomous brief, and adding a host, provider, MCP server, VPN or finding all follow this. First launch has four steps: mode, tools host, AI and first workspace. It shows only to somebody with no workspace, tools host or AI yet, goes on where it was left, and never comes back once it is finished or skipped. Autonomous cannot be chosen where the gateway cannot run, and Rogue says why. Any [sponsored provider](01-vision.md#sponsors) is labelled and never preselected. The AI step can be skipped: Learn then uses its built-in lessons, Direct works fully, and Assist and Autonomous ask for an AI before the agent can start. Step 4 runs the same questions as New workspace. If the operator has no permission yet, they can prepare the workspace, but nothing that reaches a target will run.
+First launch, new workspace, the Autonomous brief, and adding a host, provider, MCP server, VPN or finding all follow this. First launch has four steps: mode, tools host, AI and first workspace. It shows only to somebody with no workspace, tools host or AI yet, goes on where it was left, and never comes back once it is finished or skipped. Autonomous cannot be chosen where the gateway cannot run, and Rogue says why. Any [sponsored provider](01-vision.md#sponsors) is labelled and never preselected. The AI step can be skipped: Learn then uses its built-in lessons, Direct works fully, and Assist and Autonomous ask for an AI before the agent can start. Step 4 runs the same questions as New workspace. The last of them is whether the work needs a VPN, and only a yes leads to the questions about it. If the operator has no permission yet, they can prepare the workspace, but nothing that reaches a target will run.
 
 Settings pages are lists, not forms: each change is saved by itself. `/` finds a page or a setting.
 

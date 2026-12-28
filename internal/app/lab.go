@@ -240,7 +240,7 @@ func (l *Lab) Start(ctx context.Context) error {
 		// Another address needs another workspace: Rogue never widens a scope.
 		d := NewDraft()
 		d.Name, d.Permission, d.Targets = freeName("practice-lab"), "own_lab", []Rule{{Value: s.Address}}
-		if r.Folder, err = l.a.create(ctx, *d, Learn, r.Host); err != nil {
+		if r.Folder, err = l.a.create(ctx, *d, Learn, r.Host, nil); err != nil {
 			return err
 		}
 		r.Address = s.Address
@@ -262,7 +262,7 @@ func (a *App) PracticeAt(ctx context.Context, address string) (string, error) {
 	}
 	d := NewDraft()
 	d.Name, d.Permission, d.Targets = freeName("practice-lab"), string(scope.OwnLab), []Rule{rule}
-	return a.create(ctx, *d, Learn, host)
+	return a.create(ctx, *d, Learn, host, nil)
 }
 
 // CheckPractice says why an address cannot be that of a lab.

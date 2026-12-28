@@ -372,7 +372,14 @@ func (m *Model) leave(why string, next func(*Model) tea.Cmd) tea.Cmd {
 }
 
 // open leaves whatever is open and opens a workspace.
-func (m *Model) open(name string) tea.Cmd {
+func (m *Model) open(name string) tea.Cmd { return m.opening(name, true, nothing) }
+
+// openNew opens a workspace that was only just made. Its VPN waits for a yes.
+func (m *Model) openNew(name string, next func(*Model) tea.Cmd) tea.Cmd {
+	return m.opening(name, false, next)
+}
+
+func (m *Model) opening(name string, connect bool, next func(*Model) tea.Cmd) tea.Cmd {
 	return m.leave("Closing…", func(m *Model) tea.Cmd {
 		m.busy = "Opening " + lastPart(name) + "…"
 		type opened struct {
@@ -392,7 +399,7 @@ func (m *Model) open(name string) tea.Cmd {
 			if err != nil {
 				return opened{}, errors.Join(err, ws.Close())
 			}
-			return opened{ws, snap, ws.ConnectsVPN(ctx)}, nil
+			return opened{ws, snap, connect && ws.ConnectsVPN(ctx)}, nil
 		}, func(m *Model, o opened, err error) tea.Cmd {
 			m.busy = ""
 			if err != nil {
@@ -404,7 +411,7 @@ func (m *Model) open(name string) tea.Cmd {
 			if o.vpn {
 				cmds = append(cmds, m.connectVPN(nil))
 			}
-			return tea.Batch(append(cmds, m.leftBehind(nothing))...)
+			return tea.Batch(append(cmds, m.leftBehind(nothing), next(m))...)
 		})
 	})
 }

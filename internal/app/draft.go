@@ -46,6 +46,7 @@ type Draft struct {
 	Hours      string    `json:"hours"`
 	Targets    []Rule    `json:"targets"`
 	Excludes   []Rule    `json:"excludes"`
+	VPN        *VPNDraft `json:"vpn,omitempty"` // its Step is not used here
 }
 
 // Rule is one line of a draft's scope.
@@ -242,15 +243,20 @@ func (d *Draft) Revision() (casefile.Revision, error) {
 // Create makes the workspace and returns its folder. The draft goes only once
 // everything is saved.
 func (a *App) Create(ctx context.Context, d Draft) (dir string, err error) {
+	return a.createWith(ctx, d, nil)
+}
+
+func (a *App) createWith(ctx context.Context, d Draft, more func(dir string) error) (dir string, err error) {
 	mode, host := a.StartMode(), a.defaultHost()
 	if guarded, _ := a.Options.Gateway(); mode == Autonomous && host == "" && !guarded {
 		mode = Assist // nothing works alone here
 	}
-	return a.create(ctx, d, mode, host)
+	return a.create(ctx, d, mode, host, more)
 }
 
-// create is Create in a mode of its own, with its tools on this host.
-func (a *App) create(ctx context.Context, d Draft, mode, host string) (dir string, err error) {
+// create is Create in a mode of its own, with its tools on this host. more, if
+// there is any, adds to the finished workspace before the draft goes.
+func (a *App) create(ctx context.Context, d Draft, mode, host string, more func(dir string) error) (dir string, err error) {
 	rev, err := d.Revision()
 	if err != nil {
 		return "", err
@@ -278,9 +284,11 @@ func (a *App) create(ctx context.Context, d Draft, mode, host string) (dir strin
 	if err = errors.Join(err, c.Close()); err != nil {
 		return dir, fmt.Errorf("the workspace at %s is not complete: %w", dir, err)
 	}
-	err = a.DropDraft(d.ID)
-	if errors.Is(err, os.ErrNotExist) {
-		err = nil
+	if more != nil {
+		err = more(dir)
+	}
+	if gone := a.DropDraft(d.ID); !errors.Is(gone, os.ErrNotExist) {
+		err = errors.Join(err, gone)
 	}
 	return dir, errors.Join(err, a.remember(dir, func(r *recent) { r.Used = time.Now() }))
 }
