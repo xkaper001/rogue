@@ -21,6 +21,7 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
+	_ = os.Setenv("GORACE", "atexit_sleep_ms=0") // or each helper takes a second to end
 	os.Exit(m.Run())
 }
 
@@ -63,7 +64,7 @@ func TestTheHelperPassesOnAQuestionAndAnAnswer(t *testing.T) {
 			t.Errorf("%q, %v", out, err)
 		}
 	}
-	if d.Clean("it said "+made()+"!") != "it said [hidden]!" {
+	if d.Clean("one\nit said "+made()+"!\ntwo") != "one\n"+hiddenLine+"two" {
 		t.Error("what was typed is not taken out")
 	}
 	if err := d.Close(); err != nil {

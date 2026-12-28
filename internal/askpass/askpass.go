@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -42,7 +43,10 @@ const Longest = 1000
 // Secret is an answer. It never prints itself.
 type Secret []byte
 
-const hidden = "[hidden]"
+const (
+	hidden     = "[hidden]"
+	hiddenLine = "[a line that held what you typed]\n"
+)
 
 // Format keeps it out of every kind of formatted text.
 func (Secret) Format(s fmt.State, _ rune) { _, _ = io.WriteString(s, hidden) }
@@ -92,17 +96,19 @@ func (g *Given) Add(s Secret) {
 	g.list = append(g.list, s)
 }
 
-// Clean takes the secrets out of a text.
+// Clean takes out every line that holds a secret. Only a part would tell the rest
+// where a short one was.
 func (g *Given) Clean(text string) string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	b := []byte(text)
-	for _, s := range g.list {
-		if len(s) > 0 {
-			b = bytes.ReplaceAll(b, s, []byte(hidden)) // without a copy of the secret
+	var b strings.Builder
+	for line := range strings.Lines(text) {
+		if slices.ContainsFunc(g.list, func(s Secret) bool { return len(s) > 0 && bytes.Contains([]byte(line), s) }) {
+			line = hiddenLine
 		}
+		b.WriteString(line)
 	}
-	return string(b)
+	return b.String()
 }
 
 // Wipe overwrites them all.
