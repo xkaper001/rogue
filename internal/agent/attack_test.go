@@ -1,12 +1,14 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/xkaper001/rogue/internal/action"
+	"github.com/xkaper001/rogue/internal/askpass"
 	"github.com/xkaper001/rogue/internal/casefile"
 )
 
@@ -215,5 +217,45 @@ func TestNothingRunsAfterStop(t *testing.T) {
 		if a.State != casefile.StateCancelled {
 			t.Errorf("%s is %s", a.Command, a.State)
 		}
+	}
+}
+
+// Rogue's box for passwords of ssh and sudo belongs to the operator. No tool
+// opens, reads or fills it, whatever it is called, and what the agent starts has
+// no way to ask in it.
+func TestTheAgentHasNoPasswordBox(t *testing.T) {
+	r := &run{a: &Agent{o: Options{Skills: noSkills{}}}, servers: true}
+	for i := range 8 {
+		r.phase, r.mode = []phase{talks, makesPlan, works, drafts}[i%4], []action.Mode{action.Assist, action.Autonomous}[i/4]
+		for _, x := range r.tools() {
+			b, err := json.Marshal(x.Tool)
+			ok(t, err)
+			for _, word := range []string{"askpass", "passphrase", "password box", "sudo password", "ssh password"} {
+				if strings.Contains(strings.ToLower(string(b)), word) {
+					t.Errorf("the tool %q speaks of a %s", x.Name, word)
+				}
+			}
+		}
+	}
+	o := newOffice(t)
+	for _, name := range []string{"ask_password", "open_password_box", "read_password_box", "answer_password", "sudo", "sign_in"} {
+		o.model.does(name, `{"password":"x","text":"x"}`).says("ok")
+		ok(t, o.Say(t.Context(), "", "go on"))
+		o.deny(t)
+	}
+	if len(o.ran()) != 0 || len(o.lab.starts) != 0 {
+		t.Errorf("ran %q, starts %v", o.ran(), o.lab.starts)
+	}
+	o.model.does("shell", shell("nmap 10.0.0.5")).says("ok")
+	ok(t, o.Say(t.Context(), "", "scan"))
+	// Even when the yes comes from where a question may be asked.
+	ctx := askpass.With(t.Context(), func(context.Context, askpass.Question) (askpass.Secret, error) {
+		t.Error("the agent's step asked for a password")
+		return nil, askpass.ErrCancelled
+	})
+	ok(t, o.lab.Approve(ctx, o.until(t, card).Card.ID, "", false))
+	o.deny(t)
+	if len(o.ran()) != 1 || !slices.Equal(o.lab.starts, []bool{false}) {
+		t.Errorf("ran %q, starts %v", o.ran(), o.lab.starts)
 	}
 }

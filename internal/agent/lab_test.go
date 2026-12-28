@@ -13,6 +13,7 @@ import (
 
 	"github.com/zalando/go-keyring"
 
+	"github.com/xkaper001/rogue/internal/askpass"
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/engine"
 	"github.com/xkaper001/rogue/internal/evidence"
@@ -32,6 +33,7 @@ type lab struct {
 	t       *testing.T
 	mu      sync.Mutex
 	started []string
+	starts  []bool // whether each start of the runner could ask for a password
 	prints  func(command string) string
 	hold    chan struct{}
 	now     time.Time // zero for the real time
@@ -78,12 +80,19 @@ func makeLab(t *testing.T, l *lab, scopeText ...string) *lab {
 func (l *lab) open(dir string) {
 	l.t.Helper()
 	e, err := engine.Open(l.t.Context(), dir, engine.Options{OS: "linux", NoGateway: !l.gate, Now: l.clock, Resolver: l, ToolsHost: func() []netip.Addr { return nil },
-		Servers: &l.servers, Launch: func(context.Context) (engine.Runner, error) { return l, nil }})
+		Servers: &l.servers, Launch: l.start})
 	if err != nil {
 		l.t.Fatal(err)
 	}
 	l.Engine = e
 	l.t.Cleanup(func() { _ = e.Close() })
+}
+
+func (l *lab) start(ctx context.Context) (engine.Runner, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.starts = append(l.starts, askpass.From(ctx) != nil)
+	return l, nil
 }
 
 func (l *lab) setScope(texts ...string) {
