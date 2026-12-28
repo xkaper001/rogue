@@ -132,7 +132,7 @@ Labs and many client tests need a VPN. Each workspace can keep one profile, Open
 | MCP | `github.com/modelcontextprotocol/go-sdk` |
 | Database | `modernc.org/sqlite` (no cgo), WAL mode, foreign keys on |
 | Shell parsing | `mvdan.cc/sh/v3/syntax` |
-| CLI | `github.com/spf13/cobra` |
+| CLI | `github.com/spf13/cobra`, with `charm.land/fang/v2` for its help and errors |
 | Keychain | `github.com/zalando/go-keyring` |
 | PDFs | `codeberg.org/go-pdf/fpdf`, with a font that is part of Rogue |
 | Lesson files | `github.com/goccy/go-yaml` |

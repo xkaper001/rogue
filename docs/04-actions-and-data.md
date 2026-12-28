@@ -100,10 +100,13 @@ rogue graph | changes | export <workspace>
 rogue vpn <workspace> add | connect | status | disconnect
 rogue mcp list                              # the MCP servers you added
 rogue inventory | runner | version
+rogue completion bash | zsh | fish | nushell | powershell   # for your shell
+rogue man                                   # a manual page, for man
 ```
 
 Add `--json` where output is useful to scripts. If approval is needed and there is no terminal, refuse and do not run.
 
+- Help and errors have colours only in a terminal, and none if `NO_COLOR` has any value. What `rogue runner` prints is for Rogue itself and stays plain.
 - `rogue new` asks one question at a time. With `--permission` it asks nothing and takes every answer from flags, for scripts.
 - `rogue`, `rogue <workspace>` and `rogue open` show the screens. Without a terminal, or with `--json`, the last two print the scope, ports and last actions instead.
 - `rogue run` connects the workspace's VPN first. `rogue vpn <workspace> connect` shows what the VPN reaches, and stays connected until you press Ctrl-C.
