@@ -127,9 +127,9 @@ Points that are easy to miss:
 
 ## Asking for input
 
-**Never build one long form.** Ask one question per page.
+**Never build one long form.** Ask one question per page, or two when both are very small and belong together, such as a user name and its password.
 
-- Each page has a plain question, one line of help and one input or set of choices.
+- Each question is plain, with one line of help and one input or set of choices.
 - `Enter` checks the answer, **saves it** and moves on. Explain a problem beside the input, and never clear what was typed.
 - Answers are saved as a draft at every step. After closing or crashing, Home shows "Finish setting up" and returns to the same question.
 - `Esc` goes back without losing anything. Optional questions can be skipped, and questions that do not apply are not shown. For example, only client work asks for a reference.

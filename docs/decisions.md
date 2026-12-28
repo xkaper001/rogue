@@ -204,5 +204,6 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 198 | The limits for work alone in Settings only fill in the brief. They start at 4 hours and $5 | The operator still approves each brief, and nothing changes for somebody who never opens Settings |
 | 199 | Compact spacing and hidden key hints are taken out of the finished screen, in one place | They then work on every screen, also on later ones |
 | 200 | Rogue asks where the practice lab runs: this computer, a tools host, or a lab the operator already runs. The tools of its workspace run beside a lab that Rogue starts. Changes decision 36 | People have Docker in different places. A lab that Rogue starts still never opens to a network |
+| 201 | A page may ask two questions when both are very small and belong together. Changes decision 15 | A page for each half of one answer is slower and no clearer. Everything else in decision 15 stays |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

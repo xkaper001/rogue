@@ -60,7 +60,7 @@ The screens in `internal/ui` talk only to `internal/app`. Their tests type into 
 - Do not weaken a rule in `docs/02-safety.md` without asking.
 - If a screen and a doc disagree about behaviour or safety, the doc wins. For layout and wording, the screen wins.
 - The brand, name, logo and wordmark are settled. Do not redesign them.
-- Never design one long form. One question per page, saved on Enter.
+- Never design one long form. Follow [Asking for input](docs/07-interface.md#asking-for-input).
 - Keep each fact in one doc and link to it from the others.
 
 ## First setup
