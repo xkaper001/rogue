@@ -1,0 +1,30 @@
+  💀 ROGUE                                                                1 Where  2 Practice lab
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+            What is the address of your lab?
+            As this computer reaches it, because your tools run there. Without a port.
+
+            ╭──────────────────────────────────────────────────────────────────────────╮
+            │ 10.0.0.5                                                                 │
+            ╰──────────────────────────────────────────────────────────────────────────╯
+
+            Everything on that machine may then be tested, so only give one that is
+            yours. Rogue never starts, stops or checks it. Keep it off the internet: it
+            is easy to break into.
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  enter save and continue                                                                 esc back

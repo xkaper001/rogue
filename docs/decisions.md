@@ -203,5 +203,6 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 197 | A name finds a workspace also in the folders used before, and no two may have the same name there | Changing the folder moves nothing, so older workspaces must stay easy to open |
 | 198 | The limits for work alone in Settings only fill in the brief. They start at 4 hours and $5 | The operator still approves each brief, and nothing changes for somebody who never opens Settings |
 | 199 | Compact spacing and hidden key hints are taken out of the finished screen, in one place | They then work on every screen, also on later ones |
+| 200 | Rogue asks where the practice lab runs: this computer, a tools host, or a lab the operator already runs. The tools of its workspace run beside a lab that Rogue starts. Changes decision 36 | People have Docker in different places. A lab that Rogue starts still never opens to a network |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

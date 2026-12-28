@@ -1,0 +1,20 @@
+  💀 ROGUE                                    1 of 2 Where
+────────────────────────────────────────────────────────────
+
+  Where should the practice lab run?
+  It needs Docker there. Nobody else can reach a lab that
+  Rogue starts.
+
+   › This computer
+     Rogue starts it here, and its tools run here too
+
+     I already have one running
+     Your own lab, on any machine. You type its address
+
+  To use another machine, add it in Settings under Tools
+  hosts first.
+
+
+
+────────────────────────────────────────────────────────────
+  enter save and continue             ? explain   esc back
