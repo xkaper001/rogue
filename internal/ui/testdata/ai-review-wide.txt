@@ -19,7 +19,7 @@
                                              Model                                                      example-large
                                              Reads at once                                             200,000 tokens
                                              Thinking                                          as the service decides
-                                             Price                                               $3.00 in, $15.00 out
+                                             Price                                        $3.00 in, $15.00 out, typed
                                              Job limit                                                          $5.00
                                              Month limit                                                       $40.00
 

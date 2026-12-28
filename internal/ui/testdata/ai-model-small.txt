@@ -1,20 +1,20 @@
   💀 ROGUE                                    3 of 4 Model
 ────────────────────────────────────────────────────────────
-
-
   Which model?
-  These are the ones your key can use.
+  Type a few letters to find one your key can use.
 
-   › example-large                   reads 200,000 tokens
+  ╭──────────────────────────────────────────────────────╮
+  │ part of its name                                     │
+  ╰──────────────────────────────────────────────────────╯
+   2 to choose from
 
+   › example-large                             reads 200k
      example-small
+     Type a name                    if yours isn’t listed
 
-     Type a name
-     If yours isn’t listed
-
-  ✓ Saved. You can leave and finish later.
-
+  Price not known. You can add it on the last page.
+  reads 200,000 tokens at once
 
 
 ────────────────────────────────────────────────────────────
-  enter save and continue             ? explain   esc back
+  enter save and continue   ↑↓ choose             esc back

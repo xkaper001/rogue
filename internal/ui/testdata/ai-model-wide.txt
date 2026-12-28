@@ -10,21 +10,21 @@
 
 
 
+                     Which model?
+                     Type a few letters to find one your key can use.
+
+                     ╭──────────────────────────────────────────────────────────────────────────╮
+                     │ part of its name                                                         │
+                     ╰──────────────────────────────────────────────────────────────────────────╯
+                      2 to choose from
+
+                      › example-large                                                 reads 200k     example-large
+                        example-small                                                                Price not known. You can add it on the
+                        Type a name                                        if yours isn’t listed     last page.
+                                                                                                     reads 200,000 tokens at once
 
 
-                                          Which model?
-                                          These are the ones your key can use.
-
-                                           › example-large                                       reads 200,000 tokens
-
-                                             example-small
-
-                                             Type a name
-                                             If yours isn’t listed
-
-                                          ✓ Saved. You can leave and finish later.
-
-
+                     ✓ Saved. You can leave and finish later.
 
 
 
@@ -42,4 +42,4 @@
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  enter save and continue   ↑↓ choose                                                                                                     ? explain   esc back
+  enter save and continue   ↑↓ choose                                                                                                                 esc back

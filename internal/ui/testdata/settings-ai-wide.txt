@@ -8,18 +8,18 @@
   › example-large                                                      in use  │  Address       https://api.example.com/v1
     api.example.com                                                            │  Key           saved in your system keychain
                                                                                │  Tested        just now
-                                                                               │  Reads at once 200,000 tokens
                                                                                │  Thinking      as the service decides
+                                                                               │  Reads at once 200,000 tokens
+                                                                               │  Rate limits   not known
                                                                                │
                                                                                │  Price         $3.00 in, $15.00 out
+                                                                               │                typed just now
                                                                                │  Job limit     $5.00
                                                                                │  Month limit   $40.00
                                                                                │  $0.0001 used this month, in all workspaces
                                                                                │
                                                                                │  Your key stays on this computer. A separate key with its own limit is
                                                                                │  safest.
-                                                                               │
-                                                                               │
                                                                                │
                                                                                │
                                                                                │

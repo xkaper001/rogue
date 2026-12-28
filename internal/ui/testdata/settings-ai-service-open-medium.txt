@@ -1,0 +1,30 @@
+  💀 ROGUE  Settings                                                            applies everywhere
+────────────────────────────────────────────────────────────────────────────────────────────────────
+     General   Appearance   AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP …
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                 │
+ Any service that works like OpenAI’s, including │  acme/jolly-large
+ ones on your own computer.                      │
+                                                 │  Address       https://api.example.com/v1
+  › acme/jolly-large                     in use  │  Key           saved in your system keychain
+    api.example.com                              │  Tested        2 hours ago
+                                                 │  Thinking      as the service decides
+                                                 │  Reads at once 200,000 tokens
+                                                 │  Writes        at most 64,000 tokens
+                                                 │  Rate limits   14,400 requests, 18,000 tokens
+                                                 │                at a time, read 2 hours ago
+                                                 │
+                                                 │  Price         $3.00 in, $15.00 out, from the
+                                                 │                service
+                                                 │                read 2 hours ago
+                                                 │  Job limit     $5.00
+                                                 │  Month limit   $40.00
+                                                 │  $0.0002 used this month, in all workspaces
+                                                 │
+                                                 │  Your key stays on this computer. A separate
+                                                 │  key with its own limit is safest.
+                                                 │
+                                                 │
+                                                 │
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  n add AI   enter change   t test   d make default   x remove   tab next page           esc close

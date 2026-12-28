@@ -1,0 +1,45 @@
+  💀 ROGUE                                                                                                                 ✓ Service  ✓ Key  3 Model  4 Check
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                     Which model?
+                     Type a few letters to find one your key can use.
+
+                     ╭──────────────────────────────────────────────────────────────────────────╮
+                     │ part of its name                                                         │
+                     ╰──────────────────────────────────────────────────────────────────────────╯
+                      431 to choose from
+
+                      › acme/jolly-large                        $3.00 in, $15.00 out  reads 200k     acme/jolly-large
+                        acme/jolly-large-long             up to $2.50 in, $15.00 out    reads 1M     $3.00 in, $15.00 out for a million
+                        acme/jolly-small                         $0.10 in, $0.40 out  reads 131k     tokens
+                        acme/jolly-tiny:free                                    free    reads 4k     reads 200,000 tokens at once, writes
+                        acme/router                                                     reads 2M     at most 64,000
+                        maker-00/model-000-instruct              $0.05 in, $0.25 out   reads 32k     Acme: Jolly Large
+                        maker-01/model-001-instruct              $0.05 in, $0.25 out   reads 32k
+                        maker-02/model-002-instruct              $0.05 in, $0.25 out   reads 32k
+                        maker-03/model-003-instruct              $0.05 in, $0.25 out   reads 32k
+                        maker-04/model-004-instruct              $0.05 in, $0.25 out   reads 32k
+                        maker-05/model-005-instruct              $0.05 in, $0.25 out   reads 32k
+                        maker-06/model-006-instruct              $0.05 in, $0.25 out   reads 32k
+                        maker-07/model-007-instruct              $0.05 in, $0.25 out   reads 32k
+                        maker-08/model-008-instruct              $0.05 in, $0.25 out   reads 32k
+                        maker-09/model-009-instruct              $0.05 in, $0.25 out   reads 32k
+                        maker-10/model-010-instruct              $0.05 in, $0.25 out   reads 32k
+                        maker-11/model-011-instruct              $0.05 in, $0.25 out   reads 32k
+                        maker-12/model-012-instruct              $0.05 in, $0.25 out   reads 32k
+                        maker-13/model-013-instruct              $0.05 in, $0.25 out   reads 32k
+                        maker-14/model-014-instruct              $0.05 in, $0.25 out   reads 32k
+                        maker-15/model-015-instruct              $0.05 in, $0.25 out   reads 32k
+                        maker-16/model-016-instruct              $0.05 in, $0.25 out   reads 32k
+                        maker-17/model-017-instruct              $0.05 in, $0.25 out   reads 32k
+                        maker-18/model-018-instruct              $0.05 in, $0.25 out   reads 32k
+                        maker-19/model-019-instruct              $0.05 in, $0.25 out   reads 32k
+                        maker-20/model-020-instruct              $0.05 in, $0.25 out   reads 32k
+                        maker-21/model-021-instruct              $0.05 in, $0.25 out   reads 32k
+                        maker-22/model-022-instruct              $0.05 in, $0.25 out   reads 32k
+                        Type a name                                        if yours isn’t listed
+
+
+                     ✓ Saved. You can leave and finish later.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  enter save and continue   ↑↓ choose                                                                                                                 esc back
