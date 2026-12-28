@@ -22,6 +22,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	link "github.com/xkaper001/rogue/internal/app"
+	"github.com/xkaper001/rogue/internal/askpass"
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/engine"
 	"github.com/xkaper001/rogue/internal/proxy"
@@ -39,6 +40,14 @@ func enforcement(on bool, why string) string {
 }
 
 func main() {
+	// ssh and sudo start Rogue again as their helper when they need a password.
+	// Its output goes to them alone, and it does nothing else.
+	if askpass.Called() {
+		if askpass.Help(os.Stdout) != nil {
+			os.Exit(1) // Rogue knows why, and ssh would only repeat it
+		}
+		return
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	a := &app{
