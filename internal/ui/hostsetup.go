@@ -35,7 +35,13 @@ func (m *Model) addHost() tea.Cmd {
 			c.Step = step
 			return func(context.Context) error { return m.app.SaveHostDraft(c) }
 		}
-		f.leave = func(m *Model) tea.Cmd { m.screen = back; return nil }
+		f.leave = func(m *Model) tea.Cmd {
+			if m.first != nil && back == screen(m.first) {
+				return m.backToSetup("host")
+			}
+			m.screen = back
+			return nil
+		}
 		f.pages = func() []page {
 			return hostPages(k.names, &d, func(name string) string { return m.app.HostUser(m.ctx, name) })
 		}
@@ -129,10 +135,10 @@ func (s *hostSetup) leave(m *Model, next func(*Model) tea.Cmd) tea.Cmd {
 	set := s.set
 	return do(m, func(context.Context) error { return set.Close() }, func(m *Model) tea.Cmd {
 		if m.first != nil {
-			m.screen = m.first
 			if !s.saved {
-				return nil
+				return m.backToSetup("host")
 			}
+			m.screen = m.first
 			return do(m, func(context.Context) error { return m.app.DefaultHost(s.name) }, func(m *Model) tea.Cmd { return m.setupGoesOn("ai") })
 		}
 		var home screen = &home{}

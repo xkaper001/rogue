@@ -96,3 +96,56 @@ func TestTheFirstToolsHost(t *testing.T) {
 		}
 	})
 }
+
+// Closing at any question of the first launch comes back to that question, also
+// inside the parts about the tools host and the AI.
+func TestTheFirstLaunchGoesOnWhereItWasLeft(t *testing.T) {
+	drive(t, func(t *testing.T, d *driver) {
+		d.world.Host()
+		d.world.SSH = []string{"kali-cloud"}
+		again := func(question string) {
+			t.Helper()
+			d.sees(question)
+			d.exit()
+			d.launch("")
+			d.sees(question)
+		}
+		d.fresh()
+		d.press("enter")
+		again("How do you want to start?")
+		d.press("enter")
+		again("Where do your tools run?")
+		d.press("down", "down", "enter")
+		again("What is its address?")
+		d.press("esc", "esc") // the list of machines, then the first launch
+		again("This computer")
+		d.press("down", "enter")
+		again("Who should Rogue sign in as?")
+		d.press("enter")
+		d.sees("Is this the machine you meant?")
+		d.press("esc")
+		again("This computer")
+		d.press("enter")
+		again("Which AI should Rogue use?")
+		d.press("down", "enter")
+		again("What’s the service’s address?")
+		d.press("esc", "esc")
+		again("None for now")
+		d.press("enter")
+		again("What’s the service’s address?")
+		d.answer("https://api.example.com/v1")
+		again("What’s your key?")
+		d.answer(madeUpKey)
+		d.press("enter")
+		d.sees("Your AI is ready")
+		d.press("enter")
+		again("What do you want to work on first?")
+		d.press("enter")
+		d.sees("What should we call this?")
+		d.exit()
+		d.launch("")
+		d.sees("Finish setting up")
+		d.press("enter")
+		d.sees("What should we call this?")
+	})
+}
