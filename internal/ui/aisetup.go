@@ -45,6 +45,9 @@ func (m *Model) aiForm(d *app.AIDraft, back screen, isNew bool) {
 		}
 	}
 	f.leave = func(m *Model) tea.Cmd {
+		if m.first != nil && back == screen(m.first) {
+			return m.backToSetup("ai")
+		}
 		m.screen = back
 		if isNew {
 			return nil

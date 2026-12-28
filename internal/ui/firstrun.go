@@ -9,6 +9,13 @@ import (
 	"github.com/xkaper001/rogue/internal/app"
 )
 
+// Steps of the first launch that have questions of their own. Their answers are
+// in the draft of the tools host or the AI.
+const (
+	setupNewHost = "new host"
+	setupNewAI   = "new ai"
+)
+
 // begin shows the first launch to somebody new, and Home to everybody else.
 func (m *Model) begin() tea.Cmd {
 	return task(m, func(context.Context) (string, error) { return m.app.Setup() }, func(m *Model, step string, err error) tea.Cmd {
@@ -51,7 +58,7 @@ func (*splash) typing() bool { return false }
 func (*splash) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 	switch k.String() {
 	case "enter":
-		return m.setup("mode")
+		return do(m, func(context.Context) error { return m.app.SetSetup("mode") }, func(m *Model) tea.Cmd { return m.setup("mode") })
 	case "esc":
 		return m.endSetup((*Model).goHome)
 	}
@@ -81,6 +88,13 @@ func (m *Model) endSetup(next func(*Model) tea.Cmd) tea.Cmd {
 
 // setup asks the questions of the first launch, starting at a step.
 func (m *Model) setup(step string) tea.Cmd {
+	inside := step
+	switch step {
+	case setupNewHost:
+		step = "host"
+	case setupNewAI:
+		step = "ai"
+	}
 	type known struct {
 		names []string
 		mode  string
@@ -113,12 +127,22 @@ func (m *Model) setup(step string) tea.Cmd {
 			if picked == "later" {
 				return m.endSetup((*Model).goHome)
 			}
-			return m.endSetup(func(m *Model) tea.Cmd { return m.newWorkspace(app.NewDraft()) })
+			d := app.NewDraft()
+			d.Step = "name"
+			return do(m, func(context.Context) error { return m.app.SaveDraft(*d) }, func(m *Model) tea.Cmd {
+				return m.endSetup(func(m *Model) tea.Cmd { return m.newWorkspace(d) })
+			})
 		}
 		f.show(m, step)
 		m.screen, m.first = f, f
 		if err != nil {
 			return m.problem(err)
+		}
+		switch inside {
+		case setupNewHost:
+			return m.addHost()
+		case setupNewAI:
+			return m.addAI()
 		}
 		return nil
 	})
@@ -183,21 +207,33 @@ func (m *Model) setupHost(picked string) tea.Cmd {
 		if name != "" {
 			d = app.HostDraft{Name: name, User: m.app.HostUser(ctx, name), Step: "user"}
 		}
-		return m.app.SaveHostDraft(d)
+		return errors.Join(m.app.SaveHostDraft(d), m.app.SetSetup(setupNewHost))
 	}, (*Model).addHost)
 }
 
 func (m *Model) setupAI(back *form, local bool) tea.Cmd {
-	return task(m, func(context.Context) (app.AIDraft, error) { return m.app.LoadAIDraft() }, func(m *Model, d app.AIDraft, err error) tea.Cmd {
+	return task(m, func(context.Context) (app.AIDraft, error) {
+		d, err := m.app.LoadAIDraft()
 		if err != nil {
-			return m.problem(err)
+			return d, err
 		}
 		if d.Step == "" || d.Local != local {
 			d.Local, d.Step = local, "address"
 		}
+		return d, errors.Join(m.app.SaveAIDraft(d), m.app.SetSetup(setupNewAI))
+	}, func(m *Model, d app.AIDraft, err error) tea.Cmd {
+		if err != nil {
+			return m.problem(err)
+		}
 		m.aiForm(&d, back, true)
 		return nil
 	})
+}
+
+// backToSetup shows the step of the first launch that a part was opened from.
+func (m *Model) backToSetup(step string) tea.Cmd {
+	m.screen = m.first
+	return do(m, func(context.Context) error { return m.app.SetSetup(step) }, nil)
 }
 
 // setupGoesOn shows a later step of the first launch, once a part is finished.
