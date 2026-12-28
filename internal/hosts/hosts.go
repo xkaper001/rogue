@@ -5,6 +5,7 @@ package hosts
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -177,12 +178,12 @@ func (c *Conn) ReadKey(ctx context.Context, t *Terminal) (Key, error) {
 	const nobody = "PreferredAuthentications=none"
 	first := append(slices.Clone(always), nobody, "ControlMaster=no", "ControlPath=none", "StrictHostKeyChecking=accept-new", "GlobalKnownHostsFile=/dev/null", "UserKnownHostsFile="+quoteOption(seen), "HashKnownHosts=no")
 	look := func(t *Terminal) (text []byte, err error) {
-		said, err := c.run(ctx, t, "Rogue reads the key of "+c.Host.Name, append(c.with(first), "--", c.Host.Name, "true"))
-		if stopped(err) {
-			return nil, err
+		said, ended := c.run(ctx, t, "Rogue reads the key of "+c.Host.Name, append(c.with(first), "--", c.Host.Name, "true"))
+		if stopped(ended) {
+			return nil, ended
 		}
 		if text, err = os.ReadFile(seen); err != nil { // it always fails to sign in
-			err = said.explain(err)
+			err = said.explain(cmp.Or(ended, err))
 		}
 		return text, err
 	}

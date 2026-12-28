@@ -271,15 +271,20 @@ kill -KILL $$`))
 	c := known(t)
 	open := filepath.Join(filepath.Dir(c.ssh), "open")
 	gone := false
-	err := c.SignIn(ctx, &Terminal{Ask: func(ctx context.Context, _ askpass.Question) (askpass.Secret, error) {
+	waits := &Terminal{Ask: func(ctx context.Context, _ askpass.Question) (askpass.Secret, error) {
 		if err := os.WriteFile(open, nil, 0o600); err != nil {
 			t.Error(err)
 		}
 		<-ctx.Done()
 		gone = true
 		return nil, ctx.Err()
-	}})
-	if err == nil || errors.Is(err, context.Canceled) || !errors.Is(err, errSilent) || !gone {
+	}}
+	err := c.SignIn(ctx, waits)
+	if !errors.Is(err, errSilent) || errors.Is(err, context.Canceled) || !gone {
 		t.Errorf("%v, the question ended: %v", err, gone)
+	}
+	// Reading the key says the same, and nothing about files of Rogue.
+	if _, err := c.ReadKey(ctx, waits); !errors.Is(err, errSilent) || strings.Contains(err.Error(), "/seen") {
+		t.Errorf("%v", err)
 	}
 }
