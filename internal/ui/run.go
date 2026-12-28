@@ -414,16 +414,21 @@ func (r *runMenu) start(m *Model, c app.Check, typed string, agreed bool) tea.Cm
 	return m.prepare("Nothing was run. ", begin)
 }
 
-// prepare starts the part that runs tools, with the terminal free for ssh and
-// sudo.
+// prepare starts the part that runs tools, for which ssh or sudo may need a
+// password.
 func (m *Model) prepare(failed string, next func(*Model) tea.Cmd) tea.Cmd {
 	w := m.work
-	return m.exec(&handover{say: w.ws.ExplainStart, run: func() error { return w.ws.Prepare(w.ctx) }}, func(err error) tea.Msg {
-		return then(func(m *Model) tea.Cmd {
-			if err != nil {
-				return m.tell(failed+sentence(err.Error()), true)
-			}
-			return next(m)
-		})
+	doing := "Starting the part that runs tools…"
+	if h := w.ws.Host(); h.Remote {
+		doing = "Connecting to " + h.Name + "…"
+	}
+	return m.try(w.ctx, doing, w.ws.Prepare, w.ws.ExplainStart, func(m *Model, err error) tea.Cmd {
+		if m.work != w {
+			return nil
+		}
+		if err != nil {
+			return m.tell(failed+sentence(err.Error()), true)
+		}
+		return next(m)
 	})
 }

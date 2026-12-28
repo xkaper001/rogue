@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/xkaper001/rogue/internal/action"
+	"github.com/xkaper001/rogue/internal/askpass"
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/engine"
 	"github.com/xkaper001/rogue/internal/redact"
@@ -273,11 +274,12 @@ func (w *Workspace) AllowWithoutGateway(ctx context.Context) error { return w.e.
 // Ready reports whether tools can start without asking for a password.
 func (w *Workspace) Ready() bool { return w.e.Ready() }
 
-// Prepare starts the part that runs tools. Call it only while the terminal is
-// free, because sudo may ask for a password there.
+// Prepare starts the part that runs tools. ssh and sudo may ask for a password in
+// the way that the context says. Without one, it works only if they need none.
 func (w *Workspace) Prepare(ctx context.Context) error {
-	w.terminal.Store(true)
-	defer w.terminal.Store(false)
+	if mayAsk(ctx) == nil {
+		ctx = askpass.With(ctx, func(context.Context, askpass.Question) (askpass.Secret, error) { return nil, errNobodyAsks })
+	}
 	return w.e.Prepare(ctx)
 }
 

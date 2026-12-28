@@ -82,7 +82,7 @@ func (a *App) program(arch string) (hosts.Program, error) {
 	return hosts.FindProgram(arch)
 }
 
-// theTerminal is where ssh and sudo ask for passwords.
+// theTerminal is the one Rogue runs in.
 func theTerminal() *hosts.Terminal {
 	return &hosts.Terminal{In: os.Stdin, Out: os.Stdout, Err: os.Stderr}
 }
@@ -225,12 +225,8 @@ func (a *App) SaveHostDraft(d HostDraft) error {
 	return writeFile(hostDraftFile, d)
 }
 
-// NeedsPassword reports whether signing in failed because ssh was not allowed to
-// ask for a password.
-func NeedsPassword(err error) bool { return errors.Is(err, hosts.ErrSignIn) }
-
-// HostSetup takes a host from its name to one that can run tools. Every step
-// that may ask for a password needs the terminal to be free.
+// HostSetup takes a host from its name to one that can run tools. The context of
+// each step says whether ssh and sudo may ask for a password, and where.
 type HostSetup struct {
 	a    *App
 	host hosts.Host
@@ -275,14 +271,9 @@ func (a *App) SetUpHost(name, user string) (*HostSetup, error) {
 // Name is the host's name.
 func (s *HostSetup) Name() string { return s.host.Name }
 
-// ReadKey asks the host for its key. Free says that the terminal is free, because
-// a jump host may ask for a password.
-func (s *HostSetup) ReadKey(ctx context.Context, free bool) error {
-	var t *hosts.Terminal
-	if free {
-		t = theTerminal()
-	}
-	k, err := s.link.ReadKey(ctx, t)
+// ReadKey asks the host for its key. A jump host may want a password for that.
+func (s *HostSetup) ReadKey(ctx context.Context) error {
+	k, err := s.link.ReadKey(ctx, mayAsk(ctx))
 	s.key, s.Key = k, HostKey{Fingerprint: k.Fingerprint, Kind: k.Kind, Known: k.Known, Changed: k.Changed}
 	return err
 }
@@ -291,12 +282,8 @@ func (s *HostSetup) ReadKey(ctx context.Context, free bool) error {
 func (s *HostSetup) Confirm() error { return s.link.Confirm(s.key) }
 
 // SignIn signs in and looks at the host. It changes nothing there.
-func (s *HostSetup) SignIn(ctx context.Context, free bool) error {
-	var t *hosts.Terminal
-	if free {
-		t = theTerminal()
-	}
-	if err := s.link.SignIn(ctx, t); err != nil {
+func (s *HostSetup) SignIn(ctx context.Context) error {
+	if err := s.link.SignIn(ctx, mayAsk(ctx)); err != nil {
 		return err
 	}
 	r, err := s.link.Look(ctx)
@@ -319,13 +306,13 @@ func (s *HostSetup) SignIn(ctx context.Context, free bool) error {
 	return nil
 }
 
-// Install puts the runner on the host. The operator must have said yes, and sudo
-// asks for the password there.
+// Install puts the runner on the host. The operator must have said yes. sudo may
+// want a password there.
 func (s *HostSetup) Install(ctx context.Context) error {
-	if err := s.link.Install(ctx, theTerminal(), s.prog); err != nil {
+	if err := s.link.Install(ctx, mayAsk(ctx), s.prog); err != nil {
 		return err
 	}
-	return s.SignIn(ctx, false)
+	return s.SignIn(ctx)
 }
 
 // Save adds the host to the list, or saves what was found this time.
@@ -345,8 +332,9 @@ func (s *HostSetup) Save() error {
 // Close ends the connection.
 func (s *HostSetup) Close() error { return s.link.Close() }
 
-// WithHosts lets the engine use the tools hosts in the list. free says whether
-// ssh and sudo may ask for a password at the terminal just now.
+// WithHosts lets the engine use the tools hosts in the list. free says that the
+// terminal is always free for ssh and sudo to ask in, as on the command line. With
+// screens it is not, and only the context of what the operator does lets them ask.
 func (a *App) WithHosts(opts engine.Options, free func() bool) engine.Options {
 	opts.Away, opts.Servers = a.away, serverList{a}
 	opts.Host = func(name string) (*engine.Remote, error) {
@@ -364,11 +352,11 @@ func (a *App) WithHosts(opts engine.Options, free func() bool) engine.Options {
 }
 
 func (a *App) remote(h hosts.Host, free func() bool) *engine.Remote {
-	terminal := func() *hosts.Terminal {
+	terminal := func(ctx context.Context) *hosts.Terminal {
 		if free() {
 			return theTerminal()
 		}
-		return nil
+		return mayAsk(ctx)
 	}
 	// use signs in, and closes the connection again unless f finds a runner.
 	use := func(ctx context.Context, f func(HostLink) (engine.RemoteRunner, error)) (engine.RemoteRunner, error) {
@@ -376,7 +364,7 @@ func (a *App) remote(h hosts.Host, free func() bool) *engine.Remote {
 		if err != nil {
 			return nil, err
 		}
-		if err = l.SignIn(ctx, terminal()); err == nil {
+		if err = l.SignIn(ctx, terminal(ctx)); err == nil {
 			var r engine.RemoteRunner
 			if r, err = f(l); err == nil {
 				return &remoteRunner{r, l, terminal}, nil
@@ -399,13 +387,13 @@ func (a *App) remote(h hosts.Host, free func() bool) *engine.Remote {
 				if !errors.Is(err, runner.ErrNone) {
 					return r, err
 				}
-				if terminal() == nil {
+				if terminal(ctx) == nil {
 					return nil, errors.New("the part that starts tools does not run there. Run the action again to start it")
 				}
 				if err := a.fit(ctx, l); err != nil {
 					return nil, err
 				}
-				if err := l.Start(ctx, terminal(), workspace); err != nil {
+				if err := l.Start(ctx, terminal(ctx), workspace); err != nil {
 					return nil, err
 				}
 				return l.Join(ctx, workspace, changed)
@@ -436,7 +424,7 @@ func (a *App) fit(ctx context.Context, l HostLink) error {
 type remoteRunner struct {
 	engine.RemoteRunner
 	link     HostLink
-	terminal func() *hosts.Terminal
+	terminal func(context.Context) *hosts.Terminal
 }
 
 func (r *remoteRunner) Close() error { return errors.Join(r.RemoteRunner.Close(), r.link.Close()) }
@@ -454,7 +442,7 @@ const againTime = 30 * time.Second
 // Again signs in once more after the connection was lost, which may need a
 // password, and waits until the runner answers.
 func (r *remoteRunner) Again(ctx context.Context) error {
-	if err := r.link.SignIn(ctx, r.terminal()); err != nil {
+	if err := r.link.SignIn(ctx, r.terminal(ctx)); err != nil {
 		return err
 	}
 	if h, ok := r.RemoteRunner.(interface{ Hurry() }); ok {
@@ -518,7 +506,7 @@ const usualAway = 30 // minutes
 // ExplainStart says why the terminal is about to ask for a password.
 func (w *Workspace) ExplainStart(out io.Writer) {
 	if r := w.e.Remote(); r != nil {
-		fmt.Fprintf(out, "\nConnecting to %s. If SSH or sudo needs a password, it asks you itself. Rogue never sees it.\n", r.Name)
+		fmt.Fprintf(out, "\nConnecting to %s. If SSH or sudo needs a password, it asks you here, in the terminal.\n", r.Name)
 		return
 	}
 	w.a.ExplainSudo(out)

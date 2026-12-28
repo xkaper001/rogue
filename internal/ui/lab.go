@@ -2,7 +2,6 @@ package ui
 
 import (
 	"context"
-	"io"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -120,7 +119,7 @@ func (m *Model) labOn(host string, from screen, ask *form) tea.Cmd {
 		if s.set = set; m.screen != screen(s) {
 			return do(m, func(context.Context) error { return set.Close() }, nil)
 		}
-		return s.look(m, false)
+		return s.look(m)
 	})
 }
 
@@ -133,22 +132,14 @@ func (s *labScreen) where() string {
 	return s.set.Now.Where
 }
 
-// look finds out how things are, with the terminal free for a password if asked.
-func (s *labScreen) look(m *Model, free bool) tea.Cmd {
+// look finds out how things are. For another machine, ssh may need a password.
+func (s *labScreen) look(m *Model) tea.Cmd {
 	s.stage = labLooking
-	after := func(m *Model, err error) tea.Cmd {
-		if err != nil && !free && app.NeedsPassword(err) && m.screen == screen(s) {
-			return s.look(m, true)
+	return m.try(m.ctx, "Asking "+s.where()+"…", s.set.Look, connectingTo(s.where()), func(m *Model, err error) tea.Cmd {
+		if m.screen != screen(s) {
+			return nil
 		}
 		return s.after(err)
-	}
-	if !free {
-		return task(m, func(ctx context.Context) (struct{}, error) { return struct{}{}, s.set.Look(ctx, false) }, func(m *Model, _ struct{}, err error) tea.Cmd { return after(m, err) })
-	}
-	return m.exec(&handover{say: func(w io.Writer) {
-		_, _ = w.Write([]byte("\nConnecting to " + app.Escape(s.where()) + ". If SSH needs a password, it asks you itself. Rogue never sees it.\n"))
-	}, run: func() error { return s.set.Look(m.ctx, true) }}, func(err error) tea.Msg {
-		return then(func(m *Model) tea.Cmd { return after(m, err) })
 	})
 }
 
@@ -166,7 +157,7 @@ func (s *labScreen) work(m *Model, doing string, f func(context.Context) error) 
 	s.stop = cancel
 	return task(m, func(context.Context) (struct{}, error) { defer cancel(); return struct{}{}, f(ctx) }, func(m *Model, _ struct{}, err error) tea.Cmd {
 		if s.stop = nil; s.gaveUp && err != nil {
-			return s.look(m, false)
+			return s.look(m)
 		}
 		return s.after(err)
 	})
@@ -218,7 +209,7 @@ func (s *labScreen) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		return s.leave(m, nil)
 	}
 	if s.stage == labFailed && (key == "enter" || key == "t") {
-		return s.look(m, false)
+		return s.look(m)
 	}
 	if s.stage != labShown {
 		return nil
@@ -226,10 +217,10 @@ func (s *labScreen) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 	now := s.set.Now
 	switch {
 	case key == "t":
-		return s.look(m, false)
+		return s.look(m)
 	case !now.Ready:
 		if key == "enter" {
-			return s.look(m, false)
+			return s.look(m)
 		}
 	case key == "enter" && now.Running && now.Folder != "":
 		return s.enter(m)

@@ -89,7 +89,7 @@ func hostPages(names []string, d *app.HostDraft, user func(string) string) []pag
 				return nil
 			}},
 		page{id: "user", step: "User", next: "done", title: "Who should Rogue sign in as?", help: "The user name on " + d.Name + ".", placeholder: "kali",
-			tip: "If it needs a password, SSH asks you directly. Rogue never sees it.", get: func() string { return d.User }, set: func(s string) error {
+			tip: "If it needs a password, Rogue asks you for it and passes it to SSH. It is not kept.", get: func() string { return d.User }, set: func(s string) error {
 				if err := app.CheckHost(d.Name, s); err != nil {
 					return err
 				}
@@ -157,16 +157,12 @@ func (s *hostSetup) leave(m *Model, next func(*Model) tea.Cmd) tea.Cmd {
 	})
 }
 
-// step runs a part of the setup, with the terminal free for a password if asked.
-func (s *hostSetup) step(m *Model, stage int, free bool, f func(ctx context.Context, free bool) error, next func(*Model) tea.Cmd) tea.Cmd {
-	s.stage = stage
+// step runs a part of the setup, for which ssh or sudo may need a password. With
+// terminal set they ask there, after a yes.
+func (s *hostSetup) step(m *Model, stage int, terminal bool, f func(context.Context) error, next func(*Model) tea.Cmd) tea.Cmd {
 	after := func(m *Model, err error) tea.Cmd {
-		m.busy = ""
 		if m.screen != screen(s) {
 			return nil
-		}
-		if err != nil && !free && app.NeedsPassword(err) {
-			return s.step(m, stage, true, f, next)
 		}
 		if err != nil {
 			s.stage, s.failed, s.err = hostFailed, stage, sentence(err.Error())
@@ -174,26 +170,33 @@ func (s *hostSetup) step(m *Model, stage int, free bool, f func(ctx context.Cont
 		}
 		return next(m)
 	}
-	if !free {
-		m.busy = "Asking " + s.name + "…"
-		return task(m, func(ctx context.Context) (struct{}, error) { return struct{}{}, f(ctx, false) }, func(m *Model, _ struct{}, err error) tea.Cmd { return after(m, err) })
+	say := connectingTo(s.name)
+	if terminal {
+		return m.offerTerminal("SSH and sudo can also ask you there themselves", func(m *Model) tea.Cmd {
+			s.stage = stage
+			return m.inTerminal(m.ctx, f, say, after)
+		})
 	}
-	return m.exec(&handover{say: func(w io.Writer) {
-		_, _ = w.Write([]byte("\nConnecting to " + app.Escape(s.name) + ". If SSH or sudo needs a password, it asks you itself. Rogue never sees it.\n"))
-	}, run: func() error { return f(m.ctx, true) }}, func(err error) tea.Msg {
-		return then(func(m *Model) tea.Cmd { return after(m, err) })
-	})
+	s.stage = stage
+	return m.try(m.ctx, "Asking "+s.name+"…", f, say, after)
 }
 
-func (s *hostSetup) readKey(m *Model, free bool) tea.Cmd {
-	return s.step(m, readingKey, free, s.set.ReadKey, func(m *Model) tea.Cmd {
+// connectingTo is what the terminal shows before ssh or sudo asks there.
+func connectingTo(name string) func(io.Writer) {
+	return func(w io.Writer) {
+		_, _ = io.WriteString(w, "\nConnecting to "+app.Escape(name)+". If SSH or sudo needs a password, it asks you here, in the terminal.\n")
+	}
+}
+
+func (s *hostSetup) readKey(m *Model, terminal bool) tea.Cmd {
+	return s.step(m, readingKey, terminal, s.set.ReadKey, func(m *Model) tea.Cmd {
 		s.stage = askKey
 		return nil
 	})
 }
 
-func (s *hostSetup) signIn(m *Model, free bool) tea.Cmd {
-	return s.step(m, signingIn, free, s.set.SignIn, func(*Model) tea.Cmd { s.stage = showReport; return nil })
+func (s *hostSetup) signIn(m *Model, terminal bool) tea.Cmd {
+	return s.step(m, signingIn, terminal, s.set.SignIn, func(*Model) tea.Cmd { s.stage = showReport; return nil })
 }
 
 func (s *hostSetup) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
@@ -235,7 +238,7 @@ func (s *hostSetup) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 			return s.signIn(m, false)
 		case now.Problem != "":
 		case key == "enter" && (now.Install || now.Must), key == "u" && now.Update:
-			return s.step(m, showReport, true, func(ctx context.Context, _ bool) error { return s.set.Install(ctx) }, func(m *Model) tea.Cmd { return m.say("The runner is in place.") })
+			return s.step(m, showReport, false, s.set.Install, func(m *Model) tea.Cmd { return m.say("The runner is in place.") })
 		case key == "enter":
 			return save(m)
 		}
@@ -243,12 +246,12 @@ func (s *hostSetup) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-func (s *hostSetup) again(m *Model, free bool) tea.Cmd {
+func (s *hostSetup) again(m *Model, terminal bool) tea.Cmd {
 	switch s.failed {
 	case readingKey:
-		return s.readKey(m, free)
+		return s.readKey(m, terminal)
 	case signingIn:
-		return s.signIn(m, free)
+		return s.signIn(m, terminal)
 	}
 	return s.signIn(m, false) // the install failed: look at what is there now
 }
@@ -287,7 +290,7 @@ func (s *hostSetup) draw(m *Model, w, h int) []string {
 	case hostFailed:
 		add(wrap("That did not work", bw, l.bold)...)
 		add(wrap(s.err, bw, l.danger)...)
-		left = []hint{{"enter", "try again"}, {"p", "try again, and let SSH ask me"}}
+		left = []hint{{"enter", "try again"}, {"p", "try again in the terminal"}}
 	case showReport:
 		body, left = s.report(l, bw)
 	default:
@@ -355,6 +358,6 @@ func (s *hostSetup) explain(*Model) explanation {
 		return explanation{title: "Host key", kind: "question", text: "The first time you connect to a machine, its key proves who it is. Later, Rogue refuses any machine that shows another one.",
 			matters: "Somebody between you and the machine could otherwise read your commands and results", next: "Compare the whole line with the one you got from the machine or its provider."}
 	}
-	return explanation{title: "Tools host", kind: "question", text: "Rogue signs in with your own SSH settings and keys. It never passes on your SSH agent, and never sees a password.",
+	return explanation{title: "Tools host", kind: "question", text: "Rogue signs in with your own SSH settings and keys. It never passes on your SSH agent. If SSH or sudo needs a password, Rogue asks you, passes it on, and does not keep it.",
 		next: "Nothing is installed until you say yes."}
 }

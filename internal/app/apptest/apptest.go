@@ -14,7 +14,9 @@ import (
 	"github.com/zalando/go-keyring"
 
 	"github.com/xkaper001/rogue/internal/app"
+	"github.com/xkaper001/rogue/internal/askpass"
 	"github.com/xkaper001/rogue/internal/engine"
+	"github.com/xkaper001/rogue/internal/hosts"
 	"github.com/xkaper001/rogue/internal/lab/labtest"
 	"github.com/xkaper001/rogue/internal/proxy/proxytest"
 	"github.com/xkaper001/rogue/internal/runner"
@@ -38,6 +40,7 @@ type World struct {
 	blocked []gateway.Blocked
 	SSH     []string          // the names in the SSH settings
 	Failing error             // what starting the runner answers
+	Sudo    Login             // on this computer
 	Docker  *labtest.Docker   // the same on every host
 	Proxy   *proxytest.Helper // where the traffic proxy leads, on every host
 	Server  *Server           // the only MCP server, at every address
@@ -56,9 +59,13 @@ func New(t *testing.T) *World {
 	// The list of skills is on a real website, so tests get an empty one.
 	w.App = &app.App{SkillStore: &skills.Store{Dir: t.TempDir()}, SSHNames: func() []string { return w.SSH }, SSHUser: func(context.Context, string) string { return "kali" }, Options: engine.Options{
 		OS: "linux", NoGateway: true, Resolver: w, ToolsHost: func() []netip.Addr { return nil },
-		Launch: func(context.Context) (engine.Runner, error) {
+		Launch: func(ctx context.Context) (engine.Runner, error) {
 			if w.Failing != nil {
 				return nil, w.Failing
+			}
+			terminal := &hosts.Terminal{Ask: askpass.From(ctx)}
+			if err := w.Sudo.let(ctx, terminal, askpass.Question{Program: "sudo", Why: "Rogue starts each tool as its own user"}, errors.New("the runner did not start: 3 incorrect password attempts")); err != nil {
+				return nil, err
 			}
 			return fake{w, make(chan struct{})}, nil
 		},

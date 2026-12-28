@@ -145,15 +145,11 @@ func (l *Lab) Close() error {
 	return l.link.Close()
 }
 
-// Look says how things are, and changes nothing. Free says that the terminal is
-// free, because ssh may ask for a password.
-func (l *Lab) Look(ctx context.Context, free bool) error {
+// Look says how things are, and changes nothing. The context says whether ssh may
+// ask for a password.
+func (l *Lab) Look(ctx context.Context) error {
 	if l.link != nil {
-		var t *hosts.Terminal
-		if free {
-			t = theTerminal()
-		}
-		if err := l.link.SignIn(ctx, t); err != nil {
+		if err := l.link.SignIn(ctx, mayAsk(ctx)); err != nil {
 			return err
 		}
 	}
@@ -312,7 +308,7 @@ func (l *Lab) Stop(ctx context.Context) error {
 	if err := l.lab.Stop(ctx); err != nil {
 		return err
 	}
-	return l.Look(ctx, false)
+	return l.Look(ctx)
 }
 
 // Remove deletes the lab, and the download if it was Rogue's. The workspace
@@ -331,7 +327,7 @@ func (l *Lab) Remove(ctx context.Context) error {
 			return err
 		}
 	}
-	return l.Look(ctx, false)
+	return l.Look(ctx)
 }
 
 // ByHand lists the commands that stop and remove the lab without Rogue.

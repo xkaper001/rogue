@@ -19,7 +19,7 @@ func openLab(t *testing.T, w *apptest.World) *app.Lab {
 	l, err := w.App.OpenLab(p.Host)
 	must(t, err)
 	t.Cleanup(func() { _ = l.Close() })
-	must(t, l.Look(t.Context(), false))
+	must(t, l.Look(t.Context()))
 	return l
 }
 
@@ -113,9 +113,9 @@ func TestLabRunsBesideTheTools(t *testing.T) {
 	h.Ready()
 	set, err := w.App.SetUpHost("kali-cloud", "kali")
 	must(t, err)
-	must(t, set.ReadKey(t.Context(), false))
+	must(t, set.ReadKey(t.Context()))
 	must(t, set.Confirm())
-	must(t, set.SignIn(t.Context(), false))
+	must(t, set.SignIn(t.Context()))
 	must(t, set.Save())
 	must(t, w.App.DefaultHost("kali-cloud"))
 	l := openLab(t, w)
@@ -142,14 +142,14 @@ func TestLabGoesWhereTheOperatorWants(t *testing.T) {
 	h.Ready()
 	set, err := w.App.SetUpHost("kali-cloud", "kali")
 	must(t, err)
-	must(t, set.ReadKey(t.Context(), false))
+	must(t, set.ReadKey(t.Context()))
 	must(t, set.Confirm())
-	must(t, set.SignIn(t.Context(), false))
+	must(t, set.SignIn(t.Context()))
 	must(t, set.Save())
 	must(t, w.App.DefaultHost("kali-cloud"))
 	l, err := w.App.OpenLab("") // here, though the tools of others run elsewhere
 	must(t, err)
-	must(t, l.Look(t.Context(), false))
+	must(t, l.Look(t.Context()))
 	must(t, l.Start(t.Context()))
 	ws, err := w.App.Open(t.Context(), l.Now.Folder)
 	must(t, err)
@@ -218,12 +218,12 @@ func TestLabSaysWhatIsMissing(t *testing.T) {
 		}
 		return errors.New("permission denied while trying to connect to the Docker daemon socket")
 	}
-	must(t, l.Look(t.Context(), false))
+	must(t, l.Look(t.Context()))
 	if l.Now.Ready || !strings.Contains(l.Now.Fix, "root") {
 		t.Errorf("%+v", l.Now)
 	}
 	w.Docker.Before = nil
-	must(t, l.Look(t.Context(), false))
+	must(t, l.Look(t.Context()))
 	if !l.Now.Ready || l.Now.Problem != "" {
 		t.Errorf("%+v", l.Now)
 	}

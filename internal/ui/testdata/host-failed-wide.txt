@@ -42,4 +42,4 @@
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  enter try again   p try again, and let SSH ask me                                                                                       ? explain   esc back
+  enter try again   p try again in the terminal                                                                                           ? explain   esc back

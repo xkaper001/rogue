@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"errors"
+	"os"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -12,6 +13,7 @@ import (
 // Run shows the screens until the operator quits. However it ends, every tool
 // is stopped and the workspace is closed before it returns.
 func Run(ctx context.Context, a *app.App, opts Options) error {
+	_ = os.Unsetenv("TEA_TRACE") // Bubble Tea would write every key to that file, also those of a password
 	m := New(a, opts)
 	_, err := tea.NewProgram(m, tea.WithContext(ctx), tea.WithFPS(30)).Run()
 	if ctx.Err() != nil {

@@ -57,6 +57,7 @@ type Model struct {
 	spin    int
 	ticking bool
 	busy    string                                          // something the screen waits for
+	trying  *attempt                                        // which may ask for a password
 	exec    func(tea.ExecCommand, tea.ExecCallback) tea.Cmd // hands over the terminal
 	Err     error                                           // why the program ended, if something went wrong
 }
@@ -250,6 +251,9 @@ func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 		return m.askQuit()
 	}
 	if m.busy != "" {
+		if m.trying != nil && k.String() == "esc" {
+			m.trying.stop(m)
+		}
 		return nil
 	}
 	if p := m.top(); p != nil {
@@ -342,6 +346,7 @@ func (m *Model) leaving(does string) question {
 }
 
 func (m *Model) quit() tea.Cmd {
+	m.abandon()
 	if s, ok := m.screen.(*hostSetup); ok {
 		m.screen = &home{}
 		return do(m, func(context.Context) error { _ = s.set.Close(); return nil }, (*Model).quit)
@@ -359,6 +364,7 @@ func (m *Model) leave(why string, next func(*Model) tea.Cmd) tea.Cmd {
 	if m.work == nil {
 		return next(m)
 	}
+	m.abandon()
 	m.busy, m.popups = why, nil
 	ws, keep := m.work.ws, m.work.report.last(m.work.ws)
 	m.work.stop()
@@ -435,6 +441,8 @@ func (m *Model) View() tea.View {
 	v.WindowTitle = "Rogue"
 	v.ProgramStatus = &tea.ProgramStatus{State: tea.ProgramStateIdle, App: "rogue"}
 	switch {
+	case m.trying != nil && m.trying.box != nil:
+		v.ProgramStatus.State = tea.ProgramStateBlocked
 	case m.work == nil:
 	case m.work.needsYou():
 		v.ProgramStatus.State = tea.ProgramStateBlocked
@@ -451,7 +459,7 @@ func (m *Model) draw() string {
 	}
 	rows, last := m.fit(), m.bottom()
 	if m.busy != "" {
-		rows[last] = paint(m.w, nil, span{"  " + m.spinner() + " ", m.look.info}, span{m.busy, m.look.bold})
+		rows[last] = paint(m.w, nil, span{"  " + m.spinner() + " ", m.look.info}, span{m.busy, m.look.bold}, span{m.stops(), m.look.dim})
 	} else if m.notice.text != "" {
 		st, mark := m.look.good, "  ✓ "
 		if m.notice.bad {

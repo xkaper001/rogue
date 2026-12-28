@@ -328,11 +328,11 @@ func (a *App) Open(ctx context.Context, name string) (*Workspace, error) {
 		return nil, err
 	}
 	w := newWorkspace(a)
-	opts := a.WithHosts(a.Options, w.terminal.Load)
+	opts := a.WithHosts(a.Options, func() bool { return false })
 	opts.Events = w.event
 	launch := opts.Launch
 	opts.Launch = func(ctx context.Context) (engine.Runner, error) {
-		if !w.terminal.Load() {
+		if mayAsk(ctx) == nil { // this is not Prepare, but a tool or the agent
 			return nil, errors.New("the part that starts tools has stopped. Run the action again to start it")
 		}
 		return launch(ctx)

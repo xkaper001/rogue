@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/xkaper001/rogue/internal/app"
+	"github.com/xkaper001/rogue/internal/askpass"
 	"github.com/xkaper001/rogue/internal/engine"
 	"github.com/xkaper001/rogue/internal/hosts"
 	"github.com/xkaper001/rogue/internal/runner"
@@ -16,11 +17,12 @@ import (
 
 // Host is a made-up tools host. Its tools go on when Rogue leaves.
 type Host struct {
-	Key      hosts.Key
-	Report   hosts.Report
-	Password bool // it needs one to sign in
-	Err      error
-	VPN      *Tunnel
+	Key    hosts.Key
+	Report hosts.Report
+	Login  Login // of ssh
+	Sudo   Login
+	Err    error
+	VPN    *Tunnel
 
 	w         *World
 	mu        sync.Mutex
@@ -117,14 +119,20 @@ func (l *hostLink) Confirm(k hosts.Key) error {
 	return nil
 }
 func (l *hostLink) Forget() error { return nil }
-func (l *hostLink) SignIn(_ context.Context, t *hosts.Terminal) error {
-	if l.h.Password && t == nil {
-		return hosts.ErrSignIn
+func (l *hostLink) SignIn(ctx context.Context, t *hosts.Terminal) error {
+	if l.h.Err != nil {
+		return l.h.Err
 	}
-	return l.h.Err
+	return l.h.Login.let(ctx, t, askpass.Question{Program: "ssh", Host: l.host.Name, Why: "Rogue signs in to " + l.host.Name}, hosts.ErrSignIn)
+}
+func (l *hostLink) sudo(ctx context.Context, t *hosts.Terminal, why string) error {
+	return l.h.Sudo.let(ctx, t, askpass.Question{Program: "sudo", Host: l.host.Name, Why: why}, errors.New("the tools host could not do that. It said: sudo: 3 incorrect password attempts"))
 }
 func (l *hostLink) Look(context.Context) (hosts.Report, error) { return l.h.Report, l.h.Err }
-func (l *hostLink) Install(context.Context, *hosts.Terminal, hosts.Program) error {
+func (l *hostLink) Install(ctx context.Context, t *hosts.Terminal, _ hosts.Program) error {
+	if err := l.sudo(ctx, t, "Rogue puts its runner in /opt/rogue"); err != nil {
+		return err
+	}
 	l.h.Installed++
 	l.h.Ready()
 	return nil
@@ -132,7 +140,10 @@ func (l *hostLink) Install(context.Context, *hosts.Terminal, hosts.Program) erro
 func (l *hostLink) Docker(ctx context.Context, args ...string) (string, error) {
 	return l.h.w.Docker.Run(ctx, args...)
 }
-func (l *hostLink) Start(context.Context, *hosts.Terminal, string) error {
+func (l *hostLink) Start(ctx context.Context, t *hosts.Terminal, _ string) error {
+	if err := l.sudo(ctx, t, "Rogue starts each tool as its own user"); err != nil {
+		return err
+	}
 	l.h.mu.Lock()
 	defer l.h.mu.Unlock()
 	l.h.up = true

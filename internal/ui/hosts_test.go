@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -40,17 +39,20 @@ func TestAddingAToolsHost(t *testing.T) {
 		if len(h.Confirmed) != 0 {
 			t.Fatal("the key was accepted before anyone saw it")
 		}
-		h.Password = true // so ssh needs the terminal
+		h.Login.Password, h.Login.Prompt = secret(), "kali@203.0.113.24's password: "
 		d.press("enter")
-		if len(h.Confirmed) != 1 || !strings.Contains(d.sudo.String(), "Rogue never sees it") {
+		d.sees("ssh needs your password", "the tools host kali-cloud", "┃ kali@203.0.113.24's password:", "does not keep it")
+		if len(h.Confirmed) != 1 || d.sudo.Len() != 0 {
 			t.Errorf("%v, %q", h.Confirmed, d.sudo.String())
 		}
+		d.picture("password-ssh")
+		d.reply(secret())
 		d.sees("Put Rogue’s runner on kali-cloud?", "/opt/rogue", "cannot tell if it is encrypted")
 		d.picture("host-install")
 		if h.Installed != 0 {
 			t.Fatal("it was installed before anyone agreed")
 		}
-		h.Password = false
+		h.Login.Password = ""
 		d.press("enter")
 		d.sees("kali-cloud is ready", "the client may need to agree")
 		d.picture("host-ready")
@@ -157,7 +159,7 @@ func TestWorkingOnAToolsHost(t *testing.T) {
 		d.press("enter") // the same scan without the excluded address
 		d.sees("Runs on", "kali-cloud, firewall on")
 		d.press("enter")
-		if !strings.Contains(d.sudo.String(), "Connecting to kali-cloud") {
+		if d.sudo.Len() != 0 { // no password is needed, so the screens stay
 			t.Errorf("%q", d.sudo.String())
 		}
 		if len(d.world.Started()) != 1 {

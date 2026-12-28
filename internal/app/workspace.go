@@ -22,10 +22,9 @@ const (
 
 // Workspace is an open workspace.
 type Workspace struct {
-	a        *App
-	e        *engine.Engine
-	folder   string
-	terminal atomic.Bool // sudo may ask for a password now
+	a      *App
+	e      *engine.Engine
+	folder string
 
 	agent    *agent.Agent
 	mode     atomic.Value // action.Mode
