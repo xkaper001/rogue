@@ -35,17 +35,6 @@ const (
 // AIAbilities is what a service says that a model can do.
 type AIAbilities = providers.Abilities
 
-// AIService is a service whose address Rogue knows.
-type AIService = providers.Service
-
-// KnownAIs are the services to suggest, on this computer or on the internet.
-func KnownAIs(local bool) []AIService {
-	if local {
-		return providers.Here
-	}
-	return providers.Online
-}
-
 // AILimits is how much a key may use, as the service wrote it.
 type AILimits = providers.Limits
 

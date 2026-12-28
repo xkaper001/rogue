@@ -27,7 +27,6 @@ type page struct {
 	secret   bool // shown as dots
 	joined   bool // it is so small that it is drawn below the line of text before it
 	path     app.PathKind
-	known    []option                                      // ready answers
 	read     func(context.Context, string) (func(), error) // instead of set, for what takes time. The answer keeps it
 
 	// one of several answers. pick may name the page to go to
@@ -147,7 +146,7 @@ func (f *form) fieldOf(l look, p page) *field {
 	if t, ok := f.typed[p.id]; ok {
 		value = t
 	}
-	in := newField(l, value, p.placeholder).forPath(p.path).withKnown(p.known)
+	in := newField(l, value, p.placeholder).forPath(p.path)
 	if p.secret {
 		in.secret()
 	}
@@ -232,13 +231,11 @@ func (f *form) paste(m *Model, s string) tea.Cmd {
 	p := f.page()
 	lines := strings.FieldsFunc(s, func(r rune) bool { return r == '\n' || r == '\r' || r == ',' })
 	if p.add == nil || len(lines) < 2 {
-		f.field.pasteKnown(s)
 		if f.field.paste(s); p.finds() {
 			f.err = ""
 			f.find.search()
 			return nil
 		}
-		f.field.typedKnown()
 		return m.suggest(f.field)
 	}
 	added, bad := 0, ""
@@ -349,10 +346,6 @@ func (f *form) findKey(m *Model, p page, k tea.KeyPressMsg) tea.Cmd {
 }
 
 func (f *form) textKey(m *Model, p page, k tea.KeyPressMsg) tea.Cmd {
-	if f.field.knownKey(k) {
-		f.err = ""
-		return nil
-	}
 	switch k.String() {
 	case "enter":
 		if p.read != nil {
@@ -365,9 +358,7 @@ func (f *form) textKey(m *Model, p page, k tea.KeyPressMsg) tea.Cmd {
 		return f.goOn(m, "")
 	}
 	f.err = ""
-	next := m.typed(f.field, k)
-	f.field.typedKnown()
-	return next
+	return m.typed(f.field, k)
 }
 
 // readAnswer checks an answer away from the screen. If something else was typed

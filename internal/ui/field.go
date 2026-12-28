@@ -17,7 +17,6 @@ type field struct {
 	hidden bool      // it is drawn as dots
 	fresh  bool      // the text was replaced and has not been drawn yet
 	paths  *pathHelp // set if it takes a path
-	known  *known    // set if there are ready answers
 }
 
 func newField(l look, value, placeholder string) *field {

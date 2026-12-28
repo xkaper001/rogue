@@ -98,16 +98,12 @@ func (m *Model) aiPages(d *app.AIDraft, models []app.AIModel, lines []option, f 
 	if d.Local {
 		kind = "local"
 	}
-	example, tip := "https://api.example.com/v1", "Choose one, or type any other. Setup only asks it for a list of models and sends one short test message."
+	example, tip := "https://api.example.com/v1", "Setup only asks it for a list of models and sends one short test message."
 	keyHelp := "Your AI service gives you this. It works like a password."
 	if d.Local {
 		example = "http://localhost:11434/v1"
 		tip = "Rogue starts nothing. The program that runs the model has to be running already."
 		keyHelp = "Most AIs on your own computer need none. Then leave this empty."
-	}
-	var services []option
-	for _, s := range app.KnownAIs(d.Local) {
-		services = append(services, option{value: s.Address, label: s.Name})
 	}
 	choose := func(name string) {
 		before := d.AI
@@ -151,13 +147,8 @@ func (m *Model) aiPages(d *app.AIDraft, models []app.AIModel, lines []option, f 
 			choices: []option{{value: "online", label: "An online service", help: "You’ll need an account and a key from them"},
 				{value: "local", label: "An AI on this computer", help: "Private, but needs a fairly powerful machine"}},
 			chosen: func() string { return kind }, pick: func(s string) string { d.Local = s == "local"; return "" }},
-		{id: "address", step: "Service", title: "What’s the service’s address?", help: "Any service that works like OpenAI’s. You’ll find this in its help pages.", placeholder: example, tip: tip, known: services,
-			get: func() string {
-				if d.Address == "" && d.Local {
-					return services[0].value // most often it is this one
-				}
-				return d.Address
-			}, set: func(s string) error {
+		{id: "address", step: "Service", title: "What’s the service’s address?", help: "Any service that works like OpenAI’s. You’ll find this in its help pages.", placeholder: example, tip: tip,
+			get: func() string { return d.Address }, set: func(s string) error {
 				before := d.Address
 				err := m.app.SetAddress(&d.AI, s)
 				if d.Address != before {
