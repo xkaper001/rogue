@@ -15,6 +15,7 @@ import (
 type field struct {
 	in     *huh.Input
 	hidden bool      // it is drawn as dots
+	fresh  bool      // the text was replaced and has not been drawn yet
 	paths  *pathHelp // set if it takes a path
 }
 
@@ -53,6 +54,7 @@ func (f *field) set(s string) {
 	empty := ""
 	f.in.Value(&empty)
 	f.in.Value(&s)
+	f.fresh = true
 }
 
 func (f *field) key(k tea.KeyPressMsg) { f.in.Update(k) }
@@ -79,6 +81,12 @@ func framed(line string, c color.Color) []string {
 // line draws only the text.
 func (f *field) line(w int) string {
 	f.in.WithWidth(w) // with a cell for the cursor after the last letter
+	if f.fresh {
+		// The input scrolls to its cursor only when that moves, and it was put at
+		// the end before the width was known.
+		f.fresh = false
+		f.key(tea.KeyPressMsg{Code: tea.KeyEnd})
+	}
 	view := f.in.View()
 	if f.hidden && f.raw() != "" { // huh has only stars
 		view = strings.ReplaceAll(view, "*", "•")

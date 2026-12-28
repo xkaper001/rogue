@@ -48,3 +48,16 @@ func TestALongPlaceholderStaysOnOneLine(t *testing.T) {
 		t.Errorf("%q", rows)
 	}
 }
+
+// A path that is already there is as long as the folder it is in.
+func TestALongValueShowsItsEnd(t *testing.T) {
+	long := "/a/" + strings.Repeat("long-folder/", 10) + "lab.ovpn"
+	f := newField(rose, long, "")
+	if got := unstyled(f.line(30)); !strings.Contains(got, "lab.ovpn") {
+		t.Errorf("%q", got)
+	}
+	f.set("/b" + long)
+	if got := unstyled(f.line(30)); !strings.Contains(got, "lab.ovpn") {
+		t.Errorf("after set: %q", got)
+	}
+}
