@@ -207,5 +207,6 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 201 | A page may ask two questions when both are very small and belong together. Changes decision 15 | A page for each half of one answer is slower and no clearer. Everything else in decision 15 stays |
 | 202 | Fang draws the help and errors of the command line, but not those of `rogue runner` | The help is easier to read. Rogue reads what the runner writes, so nothing may come between |
 | 203 | `Enter` alone moves on in every question, also in lists and to skip. `Tab` never does | In workspace setup the key changed halfway, which nobody expects. `Tab` is then free to complete what is typed |
+| 204 | The screens take a word list file from this computer, as `rogue run` did already | Rogue reads and checks the words here before they go to the tools host, and the screens asked for a list they then refused |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

@@ -11,7 +11,10 @@ import (
 )
 
 // field is one line of input in a box.
-type field struct{ in textinput.Model }
+type field struct {
+	in    textinput.Model
+	paths *pathHelp // set if it takes a path
+}
 
 func newField(l look, value, placeholder string) *field {
 	in := textinput.New()
@@ -25,7 +28,7 @@ func newField(l look, value, placeholder string) *field {
 	in.SetValue(value)
 	in.CursorEnd()
 	in.Focus()
-	return &field{in}
+	return &field{in: in}
 }
 
 // secret shows dots in place of what is typed.
@@ -41,6 +44,9 @@ func (f *field) value() string {
 	}
 	return strings.TrimSpace(f.in.Value())
 }
+
+// raw is the text with the spaces around it.
+func (f *field) raw() string { return f.in.Value() }
 
 func (f *field) set(s string) {
 	f.in.SetValue(s)

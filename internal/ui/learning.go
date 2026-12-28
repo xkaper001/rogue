@@ -54,7 +54,7 @@ func (p *learning) key(m *Model, s *settings, k tea.KeyPressMsg) tea.Cmd {
 		}
 		return p.practise(m)
 	case "e":
-		q := &prompt{title: "Where should the copy go?", help: "It holds your level and what you practised, and nothing about a target.", does: "export", field: newField(m.look, "", "~/learner.json")}
+		q := &prompt{title: "Where should the copy go?", help: "It holds your level and what you practised, and nothing about a target.", does: "export", field: newField(m.look, "", "~/learner.json").forPath(app.PathToFile)}
 		q.use = func(m *Model, to string) tea.Cmd {
 			return task(m, func(context.Context) (string, error) { return m.app.ExportLearner(to) }, func(m *Model, file string, err error) tea.Cmd {
 				if err != nil {

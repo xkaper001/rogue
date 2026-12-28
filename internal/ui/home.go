@@ -212,7 +212,7 @@ type prompt struct {
 func (p *prompt) typing() bool { return true }
 func (p *prompt) width() int   { return max(66, p.size) }
 
-func (p *prompt) paste(_ *Model, s string) tea.Cmd { p.field.paste(s); return nil }
+func (p *prompt) paste(m *Model, s string) tea.Cmd { p.field.paste(s); return m.suggest(p.field) }
 
 func (p *prompt) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 	switch k.String() {
@@ -222,7 +222,7 @@ func (p *prompt) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		return p.use(m, p.field.value())
 	default:
 		p.err = ""
-		p.field.key(k)
+		return m.typed(p.field, k)
 	}
 	return nil
 }
@@ -230,16 +230,20 @@ func (p *prompt) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 func (p *prompt) draw(m *Model, w int) []string {
 	l := m.look
 	rows := append([]string{l.bold.Render(p.title)}, p.field.box(l, w, true)...)
+	keys := []hint{{"enter", p.does}}
+	if p.field.paths != nil {
+		rows, keys = append(rows, p.field.names(l, w, pathLines)...), append(keys, hint{"tab", "complete"})
+	}
 	if p.err != "" {
 		rows = append(rows, wrap(p.err, w, l.danger)...)
 	} else if p.help != "" {
 		rows = append(rows, wrap(p.help, w, l.dim)...)
 	}
-	return append(rows, "", l.hints(w, []hint{{"enter", p.does}}, []hint{{"esc", "close"}}))
+	return append(rows, "", l.hints(w, keys, []hint{{"esc", "close"}}))
 }
 
 func (m *Model) openFolder() tea.Cmd {
-	p := &prompt{title: "Which folder holds the workspace?", help: "Type its path, or drop the folder on this window.", does: "open", field: newField(m.look, "", "~/clients/acme")}
+	p := &prompt{title: "Which folder holds the workspace?", help: "Type its path, or drop the folder on this window.", does: "open", field: newField(m.look, "", "~/clients/acme").forPath(app.PathToFolder)}
 	p.use = func(m *Model, s string) tea.Cmd {
 		dir, err := app.FolderPath(s)
 		if err != nil {

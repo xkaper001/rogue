@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/xkaper001/rogue/internal/app"
 )
 
 // page is one question. Which of the functions are set says what kind it is.
@@ -22,6 +24,7 @@ type page struct {
 	set      func(string) error
 	optional bool
 	secret   bool // shown as dots
+	path     app.PathKind
 
 	// one of several answers. pick may name the page to go to
 	choices []option
@@ -104,7 +107,7 @@ func (f *form) show(m *Model, id string) {
 		if t, ok := f.typed[id]; ok {
 			value = t
 		}
-		f.field = newField(m.look, value, p.placeholder)
+		f.field = newField(m.look, value, p.placeholder).forPath(p.path)
 		if p.secret {
 			f.field.secret()
 		}
@@ -192,7 +195,7 @@ func (f *form) paste(m *Model, s string) tea.Cmd {
 	lines := strings.FieldsFunc(s, func(r rune) bool { return r == '\n' || r == '\r' || r == ',' })
 	if p.add == nil || len(lines) < 2 {
 		f.field.paste(s)
-		return nil
+		return m.suggest(f.field)
 	}
 	added, bad := 0, ""
 	for _, line := range lines {
@@ -279,8 +282,6 @@ func (f *form) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 
 func (f *form) textKey(m *Model, p page, k tea.KeyPressMsg) tea.Cmd {
 	switch k.String() {
-	case "tab": // only enter moves on
-		return nil
 	case "enter":
 		if err := p.set(f.field.value()); err != nil {
 			f.err = sentence(err.Error())
@@ -289,8 +290,7 @@ func (f *form) textKey(m *Model, p page, k tea.KeyPressMsg) tea.Cmd {
 		return f.goOn(m, "")
 	}
 	f.err = ""
-	f.field.key(k)
-	return nil
+	return m.typed(f.field, k)
 }
 
 func (f *form) listKey(m *Model, p page, k tea.KeyPressMsg) tea.Cmd {
@@ -366,7 +366,11 @@ func (f *form) draw(m *Model, w, h int) []string {
 	switch {
 	case p.set != nil:
 		body = append(body, f.field.box(l, bw, true)...)
+		body = append(body, f.field.names(l, bw, room-3)...)
 		left = []hint{{"enter", "save and continue"}}
+		if p.path != app.NoPath {
+			left = append(left, hint{"tab", "complete"})
+		}
 		if p.optional && f.field.value() == "" {
 			left[0].does = "skip"
 		} else if p.optional {

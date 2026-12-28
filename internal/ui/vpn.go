@@ -363,7 +363,7 @@ func (m *Model) addVPN() tea.Cmd {
 }
 
 func (m *Model) askVPNFile() tea.Cmd {
-	p := &prompt{title: "Where is the VPN file?", help: "Type its path, or drop the file on this window. OpenVPN and WireGuard work.", does: "read it", field: newField(m.look, "", "~/Downloads/training-lab.ovpn"), size: 76}
+	p := &prompt{title: "Where is the VPN file?", help: "Type its path, or drop the file on this window. OpenVPN and WireGuard work.", does: "read it", field: newField(m.look, "", "~/Downloads/training-lab.ovpn").forPath(app.PathToFile), size: 76}
 	p.use = func(m *Model, s string) tea.Cmd { return m.readVPN(app.VPNDraft{File: s}, p) }
 	m.push(p)
 	return nil

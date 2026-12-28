@@ -136,12 +136,12 @@ func (g *general) chooseFolder(m *Model) tea.Cmd {
 		return m.say("ROGUE_WORKSPACES names the folder. Unset it to choose one here.")
 	}
 	return m.askText(prompt{title: "Where should new workspaces go?", help: "Rogue makes the folder if it is not there. Leave it empty for the usual one.", does: "save",
-		field: newField(m.look, g.folder, "~/Rogue/Workspaces")}, m.app.SetWorkspacesFolder, g.load)
+		field: newField(m.look, g.folder, "~/Rogue/Workspaces").forPath(app.PathToFolder)}, m.app.SetWorkspacesFolder, g.load)
 }
 
 func (g *general) chooseEditor(m *Model) tea.Cmd {
 	return m.askText(prompt{title: "Which editor should open long text?", help: "Type how you start it, such as nano or code --wait. Leave it empty to use what VISUAL or EDITOR says.", does: "save",
-		field: newField(m.look, m.prefs.Editor, "nano")}, m.app.SetEditor, g.load)
+		field: newField(m.look, m.prefs.Editor, "nano").forPath(app.PathInCommand)}, m.app.SetEditor, g.load)
 }
 
 // askText asks for one text and keeps asking until it can be saved.

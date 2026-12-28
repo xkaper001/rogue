@@ -133,6 +133,7 @@ Points that are easy to miss:
 - `Enter` checks the answer, **saves it** and moves on, on every kind of page. In a list it adds what was typed, and on an empty line it goes on. On an empty optional question it skips. `Tab` never moves on. Explain a problem beside the input, and never clear what was typed.
 - Answers are saved as a draft at every step. After closing or crashing, Home shows "Finish setting up" and returns to the same question.
 - `Esc` goes back without losing anything. Optional questions can be skipped, and questions that do not apply are not shown. For example, only client work asks for a reference.
+- Where a path on this computer is typed, show the names that fit and let `Tab` complete as much as is certain. Rogue reads only names, never a file, and gives up on very large folders. Hidden files show after a `.` is typed. A path on a tools host gets no suggestions.
 - Show the steps along the top, with a tick on finished ones.
 - For lists, such as targets, add and save one item at a time, and also accept a pasted list.
 - End with a review page. Choosing a line goes to that question and then straight back to the review.

@@ -250,7 +250,10 @@ func (r *runMenu) options(m *Model, a app.Action, i int) tea.Cmd {
 	} else if f.Most == 0 {
 		help = ""
 	}
-	p := &prompt{title: f.Label, help: help, does: "next", field: newField(m.look, value, f.Default)}
+	if f.Path != app.NoPath {
+		help = "Or the path of your own list on this computer, with a word on each line."
+	}
+	p := &prompt{title: f.Label, help: help, does: "next", field: newField(m.look, value, f.Default).forPath(f.Path)}
 	p.use = func(m *Model, s string) tea.Cmd {
 		a.Fields[f.Name] = s
 		m.pop()
