@@ -72,7 +72,11 @@ func (e *explanation) draw(m *Model, w int) []string {
 
 func (f *form) explain(*Model) explanation {
 	p := f.page()
-	return explanation{title: p.title, kind: "question", text: p.help, next: "Every answer is saved, so you can leave and finish later. Nothing is contacted while you answer."}
+	next := "Every answer is saved, so you can leave and finish later. Nothing is contacted while you answer."
+	if f.unsaved {
+		next = "Nothing is contacted while you answer, and nothing changes before the end."
+	}
+	return explanation{title: p.title, kind: "question", text: p.help, next: next}
 }
 
 func (w *work) explain(m *Model) explanation {

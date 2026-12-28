@@ -14,7 +14,9 @@ import (
 
 func openLab(t *testing.T, w *apptest.World) *app.Lab {
 	t.Helper()
-	l, err := w.App.OpenLab()
+	p, err := w.App.LabPlaces()
+	must(t, err)
+	l, err := w.App.OpenLab(p.Host)
 	must(t, err)
 	t.Cleanup(func() { _ = l.Close() })
 	must(t, l.Look(t.Context(), false))
@@ -131,6 +133,74 @@ func TestLabRunsBesideTheTools(t *testing.T) {
 	must(t, w.App.DefaultHost(""))
 	if l := openLab(t, w); l.Now.Where != "kali-cloud" || !l.Now.Running {
 		t.Errorf("%+v", l.Now)
+	}
+}
+
+func TestLabGoesWhereTheOperatorWants(t *testing.T) {
+	w := apptest.New(t)
+	h := w.Host()
+	h.Ready()
+	set, err := w.App.SetUpHost("kali-cloud", "kali")
+	must(t, err)
+	must(t, set.ReadKey(t.Context(), false))
+	must(t, set.Confirm())
+	must(t, set.SignIn(t.Context(), false))
+	must(t, set.Save())
+	must(t, w.App.DefaultHost("kali-cloud"))
+	l, err := w.App.OpenLab("") // here, though the tools of others run elsewhere
+	must(t, err)
+	must(t, l.Look(t.Context(), false))
+	must(t, l.Start(t.Context()))
+	ws, err := w.App.Open(t.Context(), l.Now.Folder)
+	must(t, err)
+	if ws.Host().Remote || l.Now.Where != "" {
+		t.Errorf("%+v %+v", ws.Host(), l.Now)
+	}
+	must(t, ws.Close())
+	// A second one would make Rogue forget the first.
+	if _, err := w.App.OpenLab("kali-cloud"); err == nil || !strings.Contains(err.Error(), "already set up on this computer") {
+		t.Errorf("%v", err)
+	}
+	if _, err := w.App.OpenLab("stranger"); err == nil {
+		t.Error("the lab may run on a host that is not known")
+	}
+	must(t, l.Remove(t.Context()))
+	if _, err := w.App.OpenLab("kali-cloud"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestLabOfTheOperator(t *testing.T) {
+	w := apptest.New(t)
+	w.App.Options.OS = "darwin"
+	for _, bad := range []string{"", "10.0.0.0/24", "*.example.com", "http://10.0.0.5:3000", "10.0.0.5:3000", "[fd00::5]:3000", "!10.0.0.5"} {
+		if _, err := w.App.PracticeAt(t.Context(), bad); err == nil {
+			t.Errorf("%q was taken", bad)
+		}
+	}
+	for _, x := range []struct{ typed, name string }{{" 10.0.0.5 ", "10.0.0.5"}, {"lab.example.com", "lab.example.com"}, {"127.0.0.1", "127.0.0.1"}} {
+		folder, err := w.App.PracticeAt(t.Context(), x.typed)
+		must(t, err)
+		ws, err := w.App.Open(t.Context(), folder)
+		must(t, err)
+		s, err := ws.Load(t.Context())
+		must(t, err)
+		if s.Mode != app.Learn || s.NoLessons != "" || len(s.Scope.Entries) != 1 || s.Scope.Entries[0].Value != x.name {
+			t.Errorf("%s: mode %s, no lessons %q, scope %+v", x.typed, s.Mode, s.NoLessons, s.Scope.Entries)
+		}
+		must(t, ws.StartLesson(t.Context(), "first-scan", app.Target{Name: x.name, Kind: app.HostTarget, State: app.InScope}, false))
+		must(t, ws.Close())
+	}
+	if len(w.Docker.Calls) != 0 || len(w.Lookups()) != 0 {
+		t.Errorf("something was contacted: %q %q", w.Docker.Calls, w.Lookups())
+	}
+	// The address of the machine itself leads nowhere behind the gateway.
+	w.Guard("10.0.0.5", "tcp", 1, 1)
+	w.App.Options.OS = "linux"
+	for _, own := range []string{"127.0.0.1", "::1", "localhost"} {
+		if err := w.App.CheckPractice(own); err == nil {
+			t.Errorf("%s was taken", own)
+		}
 	}
 }
 

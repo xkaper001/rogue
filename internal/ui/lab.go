@@ -21,6 +21,7 @@ const (
 // started without a yes.
 type labScreen struct {
 	from   screen
+	ask    *form // where it should run, unless it was there already
 	set    *app.Lab
 	stage  int
 	doing  string
@@ -29,10 +30,89 @@ type labScreen struct {
 	gaveUp bool
 }
 
+// openLab shows the practice lab. If there is none yet, it asks where it should
+// run.
 func (m *Model) openLab() tea.Cmd {
-	s := &labScreen{from: m.screen}
+	from := m.screen
+	return task(m, func(context.Context) (app.LabPlaces, error) { return m.app.LabPlaces() }, func(m *Model, p app.LabPlaces, err error) tea.Cmd {
+		switch {
+		case m.screen != from:
+			return nil
+		case err != nil:
+			return m.problem(err)
+		case p.Set:
+			return m.labOn(p.Host, from, nil)
+		}
+		m.askLab(p, from)
+		return nil
+	})
+}
+
+// The answers to where the lab runs that are not the name of a host.
+const (
+	labHere = "here"
+	labOwn  = "own"
+	labHost = "host "
+)
+
+func (m *Model) askLab(p app.LabPlaces, from screen) {
+	at := labHere
+	if p.Host != "" {
+		at = labHost + p.Host
+	}
+	tools := "this computer"
+	if p.Host != "" {
+		tools = p.Host
+	}
+	address := ""
+	choices := []option{{value: labHere, label: "This computer", help: "Rogue starts it here, and its tools run here too"}}
+	for _, name := range p.Hosts {
+		choices = append(choices, option{value: labHost + name, label: name, help: "Rogue starts it there, and its tools run there too"})
+	}
+	choices = append(choices, option{value: labOwn, label: "I already have one running", help: "Your own lab, on any machine. You type its address"})
+	f := &form{steps: []string{"Where", "Practice lab"}, typed: map[string]string{}, unsaved: true}
+	f.save = func(string) func(context.Context) error { return func(context.Context) error { return nil } }
+	f.leave = func(m *Model) tea.Cmd { m.screen = from; return nil }
+	f.pages = func() []page {
+		return []page{
+			{id: "where", step: "Where", title: "Where should the practice lab run?", help: "It needs Docker there. Nobody else can reach a lab that Rogue starts.",
+				tip: "To use another machine, add it in Settings under Tools hosts first.", choices: choices,
+				chosen: func() string { return at }, pick: func(s string) string {
+					if at = s; s == labOwn {
+						return "address"
+					}
+					return "done"
+				}},
+			{id: "address", step: "Where", hidden: true, next: "done", title: "What is the address of your lab?", help: "As " + tools + " reaches it, because your tools run there. Without a port.", placeholder: "10.0.0.5",
+				tip: "Everything on that machine may then be tested, so only give one that is yours. Rogue never starts, stops or checks it. Keep it off the internet: it is easy to break into.",
+				get: func() string { return address }, set: func(s string) error { address = s; return m.app.CheckPractice(s) }},
+		}
+	}
+	f.done = func(m *Model) tea.Cmd {
+		if at != labOwn {
+			host := ""
+			if at != labHere {
+				host = at[len(labHost):]
+			}
+			return m.labOn(host, from, f)
+		}
+		return task(m, func(ctx context.Context) (string, error) { return m.app.PracticeAt(ctx, address) }, func(m *Model, folder string, err error) tea.Cmd {
+			if err != nil {
+				f.err = sentence(err.Error())
+				return nil
+			}
+			return m.practise(folder, func(m *Model, next func(*Model) tea.Cmd) tea.Cmd { m.screen = from; return next(m) })
+		})
+	}
+	f.show(m, "where")
+	m.screen = f
+}
+
+// labOn shows the practice lab of one computer.
+func (m *Model) labOn(host string, from screen, ask *form) tea.Cmd {
+	s := &labScreen{from: from, ask: ask}
 	m.screen = s
-	return task(m, func(context.Context) (*app.Lab, error) { return m.app.OpenLab() }, func(m *Model, set *app.Lab, err error) tea.Cmd {
+	return task(m, func(context.Context) (*app.Lab, error) { return m.app.OpenLab(host) }, func(m *Model, set *app.Lab, err error) tea.Cmd {
 		if err != nil {
 			m.screen = s.from
 			return m.problem(err)
@@ -104,10 +184,17 @@ func (s *labScreen) start(m *Model) tea.Cmd {
 func (s *labScreen) leave(m *Model, next func(*Model) tea.Cmd) tea.Cmd {
 	m.screen = s.from
 	set := s.set
+	again := next == nil && s.ask != nil && (set == nil || !set.Now.There)
+	if again { // nothing is set up, so it may still go elsewhere
+		m.screen = s.ask
+	}
 	if set == nil {
 		return nil
 	}
 	cmds := []tea.Cmd{func() tea.Msg { _ = set.Close(); return nil }}
+	if again {
+		return tea.Batch(cmds...)
+	}
 	if next != nil {
 		return tea.Batch(append(cmds, next(m))...)
 	}
@@ -158,23 +245,25 @@ func (s *labScreen) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 }
 
 // enter opens the workspace of the lab.
-func (s *labScreen) enter(m *Model) tea.Cmd {
-	folder := s.set.Now.Folder
+func (s *labScreen) enter(m *Model) tea.Cmd { return m.practise(s.set.Now.Folder, s.leave) }
+
+// practise opens the workspace of a lab. Leave is how to get away from here.
+func (m *Model) practise(folder string, leave func(*Model, func(*Model) tea.Cmd) tea.Cmd) tea.Cmd {
 	open := func(m *Model) tea.Cmd { return m.open(folder) }
 	if m.first != nil {
-		return s.leave(m, func(m *Model) tea.Cmd { return m.endSetup(open) })
+		return leave(m, func(m *Model) tea.Cmd { return m.endSetup(open) })
 	}
 	if w := m.work; w != nil {
 		if w.ws.Folder() == folder {
-			return s.leave(m, func(m *Model) tea.Cmd { m.screen = w; return nil })
+			return leave(m, func(m *Model) tea.Cmd { m.screen = w; return nil })
 		}
 		if w.busy() {
 			q := m.leaving("close")
-			q.then = func(m *Model) tea.Cmd { return s.leave(m, open) }
+			q.then = func(m *Model) tea.Cmd { return leave(m, open) }
 			return m.ask(q)
 		}
 	}
-	return s.leave(m, open)
+	return leave(m, open)
 }
 
 func (s *labScreen) draw(m *Model, w, h int) []string {
@@ -264,6 +353,6 @@ func (s *labScreen) shown(l look, w int) (out []string, left []hint) {
 }
 
 func (s *labScreen) explain(*Model) explanation {
-	return explanation{title: "Practice lab", kind: "Learn", text: "A small web shop with many known holes, made for learning. It runs in Docker, on the computer that runs your tools.",
+	return explanation{title: "Practice lab", kind: "Learn", text: "A small web shop with many known holes, made for learning. It runs in Docker, and the tools of its workspace run on the same computer.",
 		matters: "It must never be open to a network, so Rogue checks that each time", next: "Start it, open its workspace, and choose a lesson."}
 }

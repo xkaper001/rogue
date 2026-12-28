@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/xkaper001/rogue/internal/hosts"
 	"github.com/xkaper001/rogue/internal/lab"
+	"github.com/xkaper001/rogue/internal/scope"
 )
 
 // LabName is what the practice lab is called in Docker.
@@ -77,22 +80,43 @@ func (a *App) HasLab() (bool, error) {
 	return r.Set, err
 }
 
-// OpenLab finds the computer for the practice lab: where it runs already, or
-// where new workspaces run their tools. It contacts nobody.
-func (a *App) OpenLab() (*Lab, error) {
-	r, err := a.labRecord()
+// LabPlaces is where the practice lab runs, or could run. An empty name is this
+// computer.
+type LabPlaces struct {
+	Set   bool     // it is set up at Host already
+	Host  string   // otherwise where new workspaces run their tools
+	Hosts []string // the known tools hosts
+}
+
+// LabPlaces lists them. It contacts nobody.
+func (a *App) LabPlaces() (LabPlaces, error) {
+	r, err1 := a.labRecord()
+	list, err2 := a.Hosts()
+	p := LabPlaces{Host: a.defaultHost()}
+	for _, h := range list {
+		p.Hosts = append(p.Hosts, h.Name)
+	}
+	if r.Set && (r.Host == "" || slices.Contains(p.Hosts, r.Host)) {
+		p.Set, p.Host = true, r.Host
+	}
+	return p, errors.Join(err1, err2)
+}
+
+// OpenLab is the way to the practice lab on a computer. There is only one lab,
+// so another computer has to wait until it is removed. It contacts nobody.
+func (a *App) OpenLab(name string) (*Lab, error) {
+	places, err := a.LabPlaces()
 	if err != nil {
 		return nil, err
+	}
+	if places.Set && places.Host != name {
+		return nil, errors.New("the practice lab is already set up on " + cmp.Or(places.Host, "this computer") + ". Remove it there first")
 	}
 	list, err := a.Hosts()
 	if err != nil {
 		return nil, err
 	}
 	find := func(name string) int { return slices.IndexFunc(list, func(h ToolsHost) bool { return h.Name == name }) }
-	name := a.defaultHost()
-	if r.Set && (r.Host == "" || find(r.Host) >= 0) {
-		name = r.Host
-	}
 	l := &Lab{a: a, lab: &lab.Lab{Wait: time.Second}}
 	l.Now.Where = name
 	if name == "" {
@@ -225,6 +249,54 @@ func (l *Lab) Start(ctx context.Context) error {
 		}
 	}
 	return l.found(ctx, s, nil)
+}
+
+// PracticeAt makes a workspace for a lab that the operator runs, and returns its
+// folder. Its tools run where those of any new workspace do. Rogue contacts
+// nobody, and never starts, stops or checks that lab.
+func (a *App) PracticeAt(ctx context.Context, address string) (string, error) {
+	host := a.defaultHost()
+	rule, err := a.practiceRule(address, host)
+	if err != nil {
+		return "", err
+	}
+	d := NewDraft()
+	d.Name, d.Permission, d.Targets = freeName("practice-lab"), string(scope.OwnLab), []Rule{rule}
+	return a.create(ctx, *d, Learn, host)
+}
+
+// CheckPractice says why an address cannot be that of a lab.
+func (a *App) CheckPractice(address string) error {
+	_, err := a.practiceRule(address, a.defaultHost())
+	return err
+}
+
+// practiceRule reads the address of a lab, for tools on this host. Lessons are
+// about a whole machine, so a page, a port or a range does not fit.
+func (a *App) practiceRule(text, tools string) (Rule, error) {
+	text = strings.TrimSpace(text)
+	if strings.Contains(text, "://") {
+		return Rule{}, errors.New("give only the address or name of the machine, without http:// or a port")
+	}
+	if host, port, err := net.SplitHostPort(text); err == nil && host != "" && port != "" {
+		return Rule{}, errors.New("give only " + host + ", without the port")
+	}
+	e, err := ParseRule(text, false)
+	if err != nil {
+		return Rule{}, err
+	}
+	if !SingleAddress(e) && !SingleName(e) {
+		return Rule{}, errors.New("a practice lab is one machine, not a range")
+	}
+	at, err := netip.ParseAddr(e.Value)
+	if own := err == nil && at.IsLoopback() || e.Value == "localhost" || strings.HasSuffix(e.Value, ".localhost"); own {
+		// Behind the gateway that is the tool's own empty network, and on a tools
+		// host it is another computer than the operator may think.
+		if guarded, _ := a.Options.Gateway(); guarded || tools != "" {
+			return Rule{}, errors.New("your tools cannot reach a lab at " + e.Value + ". Give the address that its machine has on the network")
+		}
+	}
+	return Rule{Value: e.Value, Whole: SingleName(e)}, nil
 }
 
 func freeName(name string) string {
