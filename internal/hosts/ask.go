@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"regexp"
 	"strconv"
-	"strings"
 	"syscall"
 	"time"
 
@@ -77,17 +76,4 @@ func (c *Conn) canAsk(ctx context.Context) error {
 		}
 	}
 	return &askpass.TerminalError{Why: "the ssh on this computer can ask for a password only in the terminal. OpenSSH 8.4 and newer can also ask inside Rogue"}
-}
-
-// ptyWords are what sudo says when it wants a terminal, or does not know how to
-// ask in another way.
-var ptyWords = []string{"must have a tty", "a terminal is required", "no tty present", "usage: sudo", "invalid option", "unrecognized option"}
-
-func wantsTerminal(said string) bool {
-	for _, w := range ptyWords {
-		if strings.Contains(said, w) {
-			return true
-		}
-	}
-	return false
 }

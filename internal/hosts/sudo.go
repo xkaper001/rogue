@@ -74,7 +74,7 @@ func (c *Conn) sudoSaid(err error, said words) error {
 		return err
 	case exit.ExitCode() == 255:
 		return fmt.Errorf("%w: the connection broke", ErrUnreachable)
-	case wantsTerminal(said.all):
+	case askpass.WantsTerminal(said.all):
 		return &askpass.TerminalError{Why: "sudo on " + c.Host.Name + " can ask for a password only in a terminal"}
 	}
 	text := askpass.Last(said.clean)

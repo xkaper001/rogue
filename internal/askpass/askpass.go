@@ -136,3 +136,12 @@ func Last(text string) string {
 	}
 	return text
 }
+
+// terminalWords are what sudo says when it wants a terminal, or does not know how
+// to ask in another way.
+var terminalWords = []string{"must have a tty", "a terminal is required", "no tty present", "usage: sudo", "invalid option", "unrecognized option"}
+
+// WantsTerminal reports whether sudo refused to ask outside a terminal.
+func WantsTerminal(said string) bool {
+	return slices.ContainsFunc(terminalWords, func(w string) bool { return strings.Contains(said, w) })
+}
