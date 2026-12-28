@@ -89,9 +89,7 @@ func (s *shell) rogue(answers []string, args ...string) (stdout, stderr string, 
 		Launch:    func(context.Context) (engine.Runner, error) { return s.runner, nil },
 		ToolsHost: func() []netip.Addr { return nil },
 	}
-	cmd := a.command()
-	cmd.SetArgs(args)
-	err = cmd.ExecuteContext(s.ctx)
+	err = a.execute(s.ctx, args)
 	return out.String(), errs.String(), err
 }
 

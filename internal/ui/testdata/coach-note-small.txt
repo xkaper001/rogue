@@ -12,7 +12,7 @@
  The scan of 10.0.0.5 found 8080/tcp open. It is saved as
  E-001.
  ╭────────────────────────────────────────────────────────╮
- │ The scan of 10.0.0.5 found 8080/tcp open. It is saved… │
+ │ 0/tcp open. It is saved as E-001.                      │
  ╰────────────────────────────────────────────────────────╯
  It is saved as evidence.
  enter save the note

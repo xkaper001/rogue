@@ -12,35 +12,65 @@ import (
 
 // newWorkspace asks for everything a workspace needs. It contacts nobody.
 func (m *Model) newWorkspace(d *app.Draft) tea.Cmd {
+	return task(m, func(context.Context) (*setupVPN, error) { return readSetupVPN(m.app, d), nil }, func(m *Model, v *setupVPN, _ error) tea.Cmd {
+		m.screen = m.workspaceForm(d, v)
+		return nil
+	})
+}
+
+func (m *Model) workspaceForm(d *app.Draft, v *setupVPN) *form {
 	f := &form{
-		steps: []string{"Name", "Goal", "Permission", "Targets", "Never touch", "Review"}, at: d.Step, typed: map[string]string{}, saved: d.Step != "",
+		steps: []string{"Name", "Goal", "Permission", "Targets", "Never touch", "VPN", "Review"}, at: d.Step, typed: map[string]string{}, saved: d.Step != "",
 		save: func(step string) func(context.Context) error {
 			c := *d
 			c.Step = step
-			// Whole is changed in place, so the list needs its own copy.
+			// These are changed in place, so the draft needs its own copy.
 			c.Targets = slices.Clone(d.Targets)
+			if d.VPN != nil {
+				answers := *d.VPN
+				c.VPN = &answers
+			}
 			return func(context.Context) error { return m.app.SaveDraft(c) }
 		},
 		leave: (*Model).goHome,
 	}
 	guarded, _ := m.app.Options.Gateway()
-	f.pages = func() []page { return workspacePages(d, guarded) }
+	f.pages = func() []page { return workspacePages(d, v, guarded) }
 	f.finish = func(m *Model) tea.Cmd {
+		if page, why := v.missing(); page != "" {
+			f.show(m, page)
+			f.editing, f.err = true, why
+			return nil
+		}
 		copied := *d
-		return task(m, func(ctx context.Context) (string, error) { return m.app.Create(ctx, copied) }, func(m *Model, dir string, err error) tea.Cmd {
-			if err != nil {
+		return task(m, func(ctx context.Context) (string, error) {
+			return m.app.CreateWithVPN(ctx, copied, v.file, v.password)
+		}, func(m *Model, dir string, err error) tea.Cmd {
+			if err != nil && !errors.Is(err, app.ErrVPNNotKept) {
 				f.err = sentence(err.Error())
 				return nil
 			}
-			return m.open(dir)
+			return m.openNew(dir, func(m *Model) tea.Cmd {
+				if err != nil {
+					return m.ask(question{title: "The VPN of this workspace was not saved", help: sentence(err.Error()) + " Without it, tools use the normal network.", yes: "Add it again", no: "Later", then: (*Model).addVPN})
+				} else if copied.VPN != nil {
+					return m.say("The workspace is ready. Its VPN is not connected yet: open VPN to connect it.")
+				}
+				return nil
+			})
 		})
 	}
 	if d.Step == "" {
 		d.Step = "name"
 	}
+	if f.index(d.Step) < 0 { // the VPN file is gone or has changed
+		d.Step = "vpnfile"
+	}
 	f.show(m, d.Step)
-	m.screen = f
-	return nil
+	if d.Step == "vpnfile" {
+		f.err = v.problem
+	}
+	return f
 }
 
 func ruleItems(rules []app.Rule, exclude bool) (out []option) {
@@ -73,7 +103,7 @@ func addRule(list *[]app.Rule, text string, exclude bool) (name, address bool, e
 	return app.SingleName(e), app.SingleAddress(e), nil
 }
 
-func workspacePages(d *app.Draft, guarded bool) []page {
+func workspacePages(d *app.Draft, v *setupVPN, guarded bool) []page {
 	never := "Rogue refuses any command it sees would touch these."
 	if guarded {
 		never = "These are always blocked, for you and for the agent."
@@ -178,17 +208,19 @@ func workspacePages(d *app.Draft, guarded bool) []page {
 		first = d.Excludes[len(d.Excludes)-1].Value
 	}
 	pages = append(pages,
-		page{id: "excludemore", step: "Never touch", hidden: true, next: "review", title: "Does " + first + " have other addresses?",
+		page{id: "excludemore", step: "Never touch", hidden: true, next: "vpn", title: "Does " + first + " have other addresses?",
 			help: "A second network card or an IPv6 address would need blocking too.", placeholder: "fd00::10",
 			tip: "Not sure? Ask the client. You can add more later.", items: func() []option { return ruleItems(d.Excludes, true) },
-			remove: remove(&d.Excludes), add: func(s string) (string, error) { _, _, err := addRule(&d.Excludes, s, true); return "", err }},
+			remove: remove(&d.Excludes), add: func(s string) (string, error) { _, _, err := addRule(&d.Excludes, s, true); return "", err }})
+	pages = append(pages, v.pages()...)
+	pages = append(pages,
 		page{id: "review", step: "Review", title: "Ready to create", help: "Choose any line to change it.", finish: "Create workspace", note: "Nothing is contacted yet.",
 			review: func() []option {
-				return []option{
+				return append([]option{
 					{value: "name", label: "Name", right: d.Name}, {value: "goal", label: "Goal", right: or(d.Goal, "none")},
 					{value: "permission", label: "Permission", right: permission}, {value: "when", label: "When", right: when},
 					{value: "targets", label: "Targets", right: itoa(len(d.Targets)) + " added"}, {value: "exclude", label: "Never touch", right: itoa(len(d.Excludes)) + " added"},
-				}
+				}, v.review()...)
 			}})
 	return pages
 }

@@ -1,6 +1,5 @@
-  💀 ROGUE                                   6 of 6 Review
+  💀 ROGUE                                   7 of 7 Review
 ────────────────────────────────────────────────────────────
-
 
   Ready to create
   Choose any line to change it.
@@ -11,6 +10,7 @@
      When                         2030-01-15, 22:00-06:00
      Targets                                      2 added
      Never touch                                  1 added
+     VPN                                             none
 
    ^S  Create workspace   Nothing is contacted yet.
 

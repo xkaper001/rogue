@@ -41,7 +41,7 @@ The built-in actions a person or the agent can pick instead of writing a command
 - **Leads are not findings.** A person or the agent may draft a finding from a lead, and a person confirms it.
 - **Missing tool:** keep the action visible but unavailable, and name the tool it needs. The same goes for a UDP scan where nmap may not send its own packets, which includes every Mac, and for the known issues check until there are accepted templates.
 - **Names:** a scan or page check uses the address that was checked, so a name that changes in between leads nowhere new.
-- **Word list:** Rogue brings a short one. Words that lead to an excluded page are left out, and Rogue says how many.
+- **Word list:** Rogue brings a short one. You can name a file of your own on this computer instead, up to 1 MB. Words that lead to an excluded page are left out, and Rogue says how many.
 - **Parsers** read each tool's structured output where it has one. Check the exact flags against the real tools when building.
 
 ## Goals that use several actions

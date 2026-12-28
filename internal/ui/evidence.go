@@ -397,7 +397,7 @@ func (l look) textLine(w int, number, text, want string, marked bool) string {
 // importScan asks for a file, shows what it holds, and adds it after a yes.
 func (m *Model) importScan() tea.Cmd {
 	w := m.work
-	p := &prompt{title: "Which scan do you want to import?", help: "Type its path, or drop the file on this window. nmap XML, ffuf and nuclei JSON, and gobuster text.", does: "look at it", field: newField(m.look, "", "~/Downloads/monday-scan.xml"), size: 80}
+	p := &prompt{title: "Which scan do you want to import?", help: "Type its path, or drop the file on this window. nmap XML, ffuf and nuclei JSON, and gobuster text.", does: "look at it", field: newField(m.look, "", "~/Downloads/monday-scan.xml").forPath(app.PathToFile), size: 80}
 	p.use = func(m *Model, file string) tea.Cmd {
 		return task(m, func(ctx context.Context) (app.Imported, error) { return w.ws.LookAt(ctx, file) }, func(m *Model, got app.Imported, err error) tea.Cmd {
 			if err != nil {

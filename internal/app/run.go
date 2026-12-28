@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"slices"
@@ -160,7 +161,7 @@ func (w *Workspace) askFor(kind string, fields map[string]string, command string
 		ask.Mode = action.Learn
 	}
 	if kind != OwnCommand {
-		return ask, nil
+		return ask, readsWords(&ask)
 	}
 	if strings.TrimSpace(command) == "" {
 		return ask, errors.New("type a command first")
@@ -169,6 +170,24 @@ func (w *Workspace) askFor(kind string, fields map[string]string, command string
 	ask.Command, ask.Fields = command, nil
 	ask.Folder, err = os.Getwd()
 	return ask, err
+}
+
+// wordsField names the word list of an action. Rogue reads the file here, checks
+// each word and sends it to the tools host, so it is on this computer.
+const wordsField = "words"
+
+func readsWords(ask *engine.Ask) (err error) {
+	name := ask.Fields[wordsField]
+	own := slices.ContainsFunc(action.Fields(ask.Kind), func(f action.Field) bool { return f.Name == wordsField && f.Default == name })
+	if name == "" || own {
+		return nil
+	}
+	ask.Fields = maps.Clone(ask.Fields)
+	if ask.Fields[wordsField], err = path(name); err != nil {
+		return err
+	}
+	ask.Folder, err = os.Getwd()
+	return err
 }
 
 // Check says what an action would do. It starts nothing.
@@ -388,6 +407,7 @@ type Option struct {
 	Name, Label, Default string
 	Most                 int
 	Choices              []string
+	Path                 PathKind // it takes a file on this computer
 }
 
 // Options lists what can be changed about an action, besides its target.
@@ -395,7 +415,11 @@ func Options(kind string) (out []Option) {
 	fields := action.Fields(action.Kind(kind))
 	for i, f := range fields {
 		if i > 0 {
-			out = append(out, Option{f.Name, f.Label, f.Default, f.Most, f.Choices})
+			o := Option{Name: f.Name, Label: f.Label, Default: f.Default, Most: f.Most, Choices: f.Choices}
+			if f.Name == wordsField {
+				o.Path = PathToFile
+			}
+			out = append(out, o)
 		}
 	}
 	return out

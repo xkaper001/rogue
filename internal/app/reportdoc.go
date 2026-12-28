@@ -24,12 +24,20 @@ const (
 	TableBlock   = export.Table
 	FactsBlock   = export.Facts
 	WarningBlock = export.Warning
+
+	// WrittenBlock is a section as somebody wrote it. It is only for the
+	// preview: no export knows it.
+	WrittenBlock export.Kind = -1
 )
 
 const longDay = "2 January 2006"
 
-// doc puts together what a person wrote and what Rogue knows.
-func (f reportFacts) doc(t ReportText, clean func(string) string) export.Doc {
+// written keeps a section in one piece, as it is.
+func written(text string) export.Doc { return export.Doc{{Kind: WrittenBlock, Text: text}} }
+
+// doc puts together what a person wrote and what Rogue knows. prose turns a
+// section that somebody wrote into blocks.
+func (f reportFacts) doc(t ReportText, clean func(string) string, prose func(string) export.Doc) export.Doc {
 	if clean == nil {
 		clean = func(s string) string { return s }
 	}
@@ -49,7 +57,7 @@ func (f reportFacts) doc(t ReportText, clean func(string) string) export.Doc {
 			}
 			return
 		}
-		d = append(d, export.Prose(clean(text))...)
+		d = append(d, prose(clean(text))...)
 	}
 	section(0, t.Summary)
 	section(1, t.Method)

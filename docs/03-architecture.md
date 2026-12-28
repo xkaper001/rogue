@@ -88,7 +88,7 @@ Labs and many client tests need a VPN. Each workspace can keep one profile, Open
 - **Kept apart:** each workspace has its own runner, [router namespace](02-safety.md#the-gateway), tunnel, routes, name lookups and firewall rules on the tools host. Nothing is forwarded between workspaces, so two clients may use the same addresses. A drop holds only that workspace's work.
 - **Same profile twice:** warn if another workspace has the same profile, because some servers allow one connection per account.
 
-- **Adding one:** give a path, or drop the file on the terminal. Certificates beside the profile are pulled into the stored copy, which only the user can read (mode 600). Private keys in it move to the keychain.
+- **Adding one:** give a path, or drop the file on the terminal. Certificates beside the profile are pulled into the stored copy, which only the user can read (mode 600). Private keys in it move to the keychain. The questions of a new workspace can take one too. Until the workspace is made, only the path, the chosen name servers and the user name are kept. A VPN added there first connects when the operator asks, never by itself.
 - **Cleaning:** keep only directives on a short accepted list, and say which were removed. The lines are shown in full once. After that Rogue remembers only the first word of each, because the rest may hold a password. Refuse the profile if it cannot work without them. Ignore routes and name servers pushed by the VPN server until the operator has seen them.
 - **Login and key:** ask for a login only when the profile needs one. Store both in the keychain only, and hand them to the VPN program through pipes, so they are in no file and no argument. Some Linux versions also let `openvpn` and `wg` read only their usual folders. If the server rejects the login, forget it and ask again. One-time codes, keys locked with a password, proxies and bridged (tap) profiles are refused with the reason.
 - **Root:** starting a tunnel needs root. Rogue uses a small, narrow helper that the operator can read before allowing. `sudo` asks for the password itself, and Rogue never sees it.
@@ -127,12 +127,13 @@ Labs and many client tests need a VPN. Each workspace can keep one profile, Open
 | Need | Use |
 |---|---|
 | UI | `charm.land/bubbletea/v2`, `charm.land/lipgloss/v2`, `charm.land/bubbles/v2` |
+| Questions | `charm.land/huh/v2`: its input and its list, inside Rogue's own pages |
 | Markdown | `charm.land/glamour/v2` |
 | Agent and models | `charm.land/fantasy`, with its `openaicompat` provider for custom endpoints |
 | MCP | `github.com/modelcontextprotocol/go-sdk` |
 | Database | `modernc.org/sqlite` (no cgo), WAL mode, foreign keys on |
 | Shell parsing | `mvdan.cc/sh/v3/syntax` |
-| CLI | `github.com/spf13/cobra` |
+| CLI | `github.com/spf13/cobra`, with `charm.land/fang/v2` for its help and errors |
 | Keychain | `github.com/zalando/go-keyring` |
 | PDFs | `codeberg.org/go-pdf/fpdf`, with a font that is part of Rogue |
 | Lesson files | `github.com/goccy/go-yaml` |

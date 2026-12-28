@@ -204,5 +204,12 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 198 | The limits for work alone in Settings only fill in the brief. They start at 4 hours and $5 | The operator still approves each brief, and nothing changes for somebody who never opens Settings |
 | 199 | Compact spacing and hidden key hints are taken out of the finished screen, in one place | They then work on every screen, also on later ones |
 | 200 | Rogue asks where the practice lab runs: this computer, a tools host, or a lab the operator already runs. The tools of its workspace run beside a lab that Rogue starts. Changes decision 36 | People have Docker in different places. A lab that Rogue starts still never opens to a network |
+| 201 | A page may ask two questions when both are very small and belong together. Changes decision 15 | A page for each half of one answer is slower and no clearer. Everything else in decision 15 stays |
+| 202 | Fang draws the help and errors of the command line, but not those of `rogue runner` | The help is easier to read. Rogue reads what the runner writes, so nothing may come between |
+| 203 | `Enter` alone moves on in every question, also in lists and to skip. `Tab` never does | In workspace setup the key changed halfway, which nobody expects. `Tab` is then free to complete what is typed |
+| 204 | The screens take a word list file from this computer, as `rogue run` did already | Rogue reads and checks the words here before they go to the tools host, and the screens asked for a list they then refused |
+| 205 | New workspace asks whether the work needs a VPN, and `No` is one `Enter`. Making the workspace does not connect it | Without the question, the first tool may run on the wrong network, where the same addresses belong to somebody else |
+| 206 | Huh holds the text fields and the questions with fixed answers. Lists, questions with several answers, reviews and yes-or-no questions stay Rogue's own | Huh's forms know nothing of drafts, escaping or the pause before a yes. Its list of several answers cannot refuse one of them, and turns two lines with the same text on together |
+| 207 | The preview of a report draws the written sections as Markdown, and nothing else does. Titles and texts of findings stay plain | The owner writes that way. A finding can hold the words of a target, which must not look like a heading or a table of the report |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

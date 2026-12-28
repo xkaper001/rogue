@@ -44,6 +44,7 @@ These are pictures of terminal screens, drawn in HTML. Build them with Bubble Te
 | [WsCovers.html](WsCovers.html) | New workspace, website or whole server |
 | [WsExclude.html](WsExclude.html) | New workspace, never touch |
 | [WsExcludeMore.html](WsExcludeMore.html) | New workspace, other addresses of an excluded machine |
+| [WsVpn.html](WsVpn.html) | New workspace, whether it needs a VPN |
 | [WsReview.html](WsReview.html) | New workspace, review |
 | [BriefGoal.html](BriefGoal.html) | Autonomous brief, goal |
 | [BriefTime.html](BriefTime.html) | Autonomous brief, time |

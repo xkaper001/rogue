@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Direct
+────────────────────────────────────────────────────────────
+  Report   Write   Preview   Versions                Draft
+────────────────────────────────────────────────────────────
+  Security test: acme-external
+
+  1 January 2000
+
+  Summary
+  ────────────────────────────────────────────────────────
+
+  We looked at one machine:
+
+  • the web server
+  • the SSH server
+
+   Port                       │ What
+  ────────────────────────────┼───────────────────────────
+────────────────────────────────────────────────────────────
+  ↑↓ scroll   p write     ^K search   ? explain   esc back

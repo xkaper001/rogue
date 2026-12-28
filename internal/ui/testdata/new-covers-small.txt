@@ -1,4 +1,4 @@
-  💀 ROGUE                                  4 of 6 Targets
+  💀 ROGUE                                  4 of 7 Targets
 ────────────────────────────────────────────────────────────
 
   What may you test at app.acme.test?

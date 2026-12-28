@@ -1,4 +1,4 @@
-  💀 ROGUE                                  4 of 6 Targets
+  💀 ROGUE                                  4 of 7 Targets
 ────────────────────────────────────────────────────────────
   What may you test?
   Add one at a time. Everything else needs your approval.
@@ -17,4 +17,4 @@
 
 
 ────────────────────────────────────────────────────────────
-  enter add   tab done   ↑ edit or remove         esc back
+  enter continue   ↑ edit or remove               esc back

@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/xkaper001/rogue/internal/app"
 )
 
 // page is one question. Which of the functions are set says what kind it is.
@@ -16,12 +18,16 @@ type page struct {
 	placeholder string
 	hidden      bool   // reached only from another page
 	next        string // where a hidden page goes on
+	prev        string // where a hidden page goes back to, if not to the last one that is not hidden
 
 	// a line of text
 	get      func() string
 	set      func(string) error
 	optional bool
 	secret   bool // shown as dots
+	joined   bool // it is so small that it is drawn below the line of text before it
+	path     app.PathKind
+	read     func(context.Context, string) (func(), error) // instead of set, for what takes time. The answer keeps it
 
 	// one of several answers. pick may name the page to go to
 	choices []option
@@ -61,6 +67,7 @@ type form struct {
 	pages   func() []page
 	at      string
 	field   *field
+	answers *answers
 	typed   map[string]string // text that was not entered yet
 	sel     int
 	top     int
@@ -90,7 +97,10 @@ func (f *form) index(id string) int {
 	return slices.IndexFunc(f.pages(), func(p page) bool { return p.id == id })
 }
 
-func (p page) text() bool { return p.set != nil || p.add != nil }
+func (p page) text() bool { return p.line() || p.add != nil }
+
+// line reports whether the answer is one line of text.
+func (p page) line() bool { return p.set != nil || p.read != nil }
 
 func (f *form) typing() bool { return f.page().text() && !f.inList }
 
@@ -99,20 +109,27 @@ func (f *form) show(m *Model, id string) {
 	f.at, f.sel, f.top, f.inList, f.err = id, 0, 0, false, ""
 	p := f.page()
 	switch {
-	case p.set != nil:
-		value := p.get()
-		if t, ok := f.typed[id]; ok {
-			value = t
-		}
-		f.field = newField(m.look, value, p.placeholder)
-		if p.secret {
-			f.field.secret()
-		}
+	case p.line():
+		f.field = f.fieldOf(m.look, p)
 	case p.add != nil:
 		f.field = newField(m.look, f.typed[id], p.placeholder)
 	case p.chosen != nil:
 		f.sel = max(0, slices.IndexFunc(p.choices, func(o option) bool { return o.value == p.chosen() }))
+		f.answers = newAnswers(p.choices, &f.sel)
 	}
+}
+
+// fieldOf is the field of a line of text, with what was typed there before.
+func (f *form) fieldOf(l look, p page) *field {
+	value := p.get()
+	if t, ok := f.typed[p.id]; ok {
+		value = t
+	}
+	in := newField(l, value, p.placeholder).forPath(p.path)
+	if p.secret {
+		in.secret()
+	}
+	return in
 }
 
 // keep remembers half-typed text.
@@ -177,14 +194,16 @@ func (f *form) back(m *Model) tea.Cmd {
 	if f.changes && p.review != nil {
 		return f.leave(m)
 	}
-	all := f.pages()
-	for i := f.index(p.id) - 1; i >= 0; i-- {
+	all, to := f.pages(), p.prev
+	for i := f.index(p.id) - 1; i >= 0 && to == ""; i-- {
 		if !all[i].hidden {
-			to := all[i].id
-			return f.store(m, to, func(m *Model) tea.Cmd { f.show(m, to); return nil })
+			to = all[i].id
 		}
 	}
-	return f.leave(m)
+	if to == "" {
+		return f.leave(m)
+	}
+	return f.store(m, to, func(m *Model) tea.Cmd { f.show(m, to); return nil })
 }
 
 func (f *form) paste(m *Model, s string) tea.Cmd {
@@ -192,7 +211,7 @@ func (f *form) paste(m *Model, s string) tea.Cmd {
 	lines := strings.FieldsFunc(s, func(r rune) bool { return r == '\n' || r == '\r' || r == ',' })
 	if p.add == nil || len(lines) < 2 {
 		f.field.paste(s)
-		return nil
+		return m.suggest(f.field)
 	}
 	added, bad := 0, ""
 	for _, line := range lines {
@@ -225,7 +244,7 @@ func (f *form) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		return f.back(m)
 	}
 	switch {
-	case p.set != nil:
+	case p.line():
 		return f.textKey(m, p, k)
 	case p.add != nil:
 		return f.listKey(m, p, k)
@@ -262,15 +281,15 @@ func (f *form) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 			return f.finish(m)
 		}
 	default:
-		if at, ok := move(k, f.sel, len(p.choices)); ok {
-			f.sel = at
-		} else if key == "enter" {
-			if p.able != nil {
-				if err := p.able(p.choices[f.sel].value); err != nil {
-					f.err = sentence(err.Error())
-					return nil
-				}
+		done, err := f.answers.key(k, func(i int) error {
+			if p.able == nil {
+				return nil
 			}
+			return p.able(p.choices[i].value)
+		})
+		if err != nil {
+			f.err = sentence(err.Error())
+		} else if done {
 			return f.goOn(m, p.pick(p.choices[f.sel].value))
 		}
 	}
@@ -279,13 +298,10 @@ func (f *form) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 
 func (f *form) textKey(m *Model, p page, k tea.KeyPressMsg) tea.Cmd {
 	switch k.String() {
-	case "tab":
-		if !p.optional {
-			return nil
-		}
-		f.field.set("")
-		fallthrough
 	case "enter":
+		if p.read != nil {
+			return f.readAnswer(m, p, f.field.value())
+		}
 		if err := p.set(f.field.value()); err != nil {
 			f.err = sentence(err.Error())
 			return nil
@@ -293,8 +309,23 @@ func (f *form) textKey(m *Model, p page, k tea.KeyPressMsg) tea.Cmd {
 		return f.goOn(m, "")
 	}
 	f.err = ""
-	f.field.key(k)
-	return nil
+	return m.typed(f.field, k)
+}
+
+// readAnswer checks an answer away from the screen. If something else was typed
+// by then, nobody wants the result.
+func (f *form) readAnswer(m *Model, p page, typed string) tea.Cmd {
+	return task(m, func(ctx context.Context) (func(), error) { return p.read(ctx, typed) }, func(m *Model, keep func(), err error) tea.Cmd {
+		if m.screen != f || f.at != p.id || f.field.value() != typed {
+			return nil
+		}
+		if err != nil {
+			f.err = sentence(err.Error())
+			return nil
+		}
+		keep()
+		return f.goOn(m, "")
+	})
 }
 
 func (f *form) listKey(m *Model, p page, k tea.KeyPressMsg) tea.Cmd {
@@ -311,8 +342,6 @@ func (f *form) listKey(m *Model, p page, k tea.KeyPressMsg) tea.Cmd {
 			}
 			f.sel = max(0, min(f.sel, len(items)-2))
 			return f.store(m, f.at, func(*Model) tea.Cmd { return nil })
-		case "tab":
-			return f.goOn(m, "")
 		case "down", "j":
 			if f.sel == len(items)-1 {
 				f.inList = false
@@ -327,169 +356,26 @@ func (f *form) listKey(m *Model, p page, k tea.KeyPressMsg) tea.Cmd {
 		if len(items) > 0 {
 			f.inList, f.sel = true, len(items)-1
 		}
-	case "tab", "enter":
-		if v := f.field.value(); v != "" {
-			to, err := p.add(v)
-			if err != nil {
-				f.err = sentence(err.Error())
-				return nil
-			}
-			f.err = ""
-			f.field.set("")
-			if to != "" {
-				return f.goOn(m, to)
-			}
-			if k.String() == "enter" {
-				return f.store(m, f.at, func(*Model) tea.Cmd { return nil })
-			}
-		} else if k.String() == "enter" {
+	case "tab": // only enter moves on
+	case "enter":
+		v := f.field.value()
+		if v == "" {
+			return f.goOn(m, "") // nothing more to add
+		}
+		to, err := p.add(v)
+		if err != nil {
+			f.err = sentence(err.Error())
 			return nil
 		}
-		return f.goOn(m, "")
+		f.err = ""
+		f.field.set("")
+		if to != "" {
+			return f.goOn(m, to)
+		}
+		return f.store(m, f.at, func(*Model) tea.Cmd { return nil })
 	default:
 		f.err = ""
 		f.field.key(k)
 	}
 	return nil
-}
-
-func (f *form) draw(m *Model, w, h int) []string {
-	l, p := m.look, f.page()
-	rows := m.head(w, nil, f.stepLine(l, p, w))
-	bw := min(76, w-4)
-	body := append(wrap(p.title, bw, l.bold), wrap(p.help, bw, l.dim)...)
-	body = append(body, "")
-	left := []hint{{"enter", "save and continue"}, {"↑↓", "choose"}}
-	right := []hint{{"?", "explain"}, {"esc", "back"}}
-	if f.typing() {
-		right = right[1:]
-	}
-	var after []string
-	if f.err != "" {
-		after = wrap(f.err, bw, l.danger)
-	} else if p.tip != "" {
-		after = wrap(p.tip, bw, l.dim)
-	}
-	room := h - 4 - len(body) - len(after) - 2
-	switch {
-	case p.set != nil:
-		body = append(body, f.field.box(l, bw, true)...)
-		left = []hint{{"enter", "save and continue"}}
-		if p.optional {
-			left = append(left, hint{"tab", "skip"})
-		}
-	case p.add != nil:
-		items := p.items()
-		if len(items) > 0 {
-			body = append(body, f.rows(l, items, bw, room-4, f.inList, nil)...)
-			body = append(body, "")
-		}
-		body = append(body, f.field.box(l, bw, !f.inList)...)
-		left = []hint{{"enter", "add"}, {"tab", "done"}}
-		if len(items) > 0 {
-			left = append(left, hint{"↑", "edit or remove"})
-		}
-		if f.inList {
-			left = []hint{{"enter", "edit"}, {"d", "remove"}, {"↑↓", "choose"}, {"tab", "done"}}
-		}
-	case p.toggle != nil:
-		body = append(body, f.rows(l, p.items(), bw, room, true, p.marked)...)
-		left = []hint{{"space", "on or off"}, {"enter", "save and continue"}, {"↑↓", "choose"}}
-	case p.tasks != nil:
-		body = append(body, taskRows(l, p.tasks, bw, room)...)
-		left = []hint{{"enter", "done, check it"}}
-		if p.change != "" {
-			left = append(left, hint{"e", "change the address"})
-		}
-	case p.review != nil:
-		body = append(body, f.rows(l, p.review(), bw, room-2, true, nil)...)
-		body = append(body, "", paint(bw, nil, span{" ^S ", l.button}, span{" " + p.finish, l.bold}, span{"   " + p.note, l.dim}))
-		left = []hint{{"^S", strings.ToLower(p.finish)}, {"enter", "change"}, {"↑↓", "choose"}}
-	default:
-		body = append(body, f.rows(l, p.choices, bw, room, true, nil)...)
-	}
-	if len(after) > 0 {
-		body = append(append(body, ""), after...)
-	}
-	if f.saved && f.err == "" && p.review == nil && !p.secret && len(body)+2 < h-4 {
-		body = append(body, "", l.good.Render("✓ ")+l.dim.Render("Saved. You can leave and finish later."))
-	}
-	at := middle(w, h-4, bw, len(body))
-	rows = append(rows, block(nil, w, at.Y)...)
-	rows = append(rows, inset(body, at.X)...)
-	return append(block(rows, w, h-2), l.footer(w, left, right)...)
-}
-
-// taskRows numbers what the operator has to do in another program.
-func taskRows(l look, tasks []option, w, room int) (out []string) {
-	for i, t := range tasks {
-		out = append(out, paint(w, nil, span{itoa(i+1) + "  ", l.key}, span{t.label, l.plain}), paint(w, nil, span{"   " + t.help, l.dim}))
-		if room >= 3*len(tasks) && i+1 < len(tasks) {
-			out = append(out, "")
-		}
-	}
-	return out
-}
-
-// rows draws a list, with help under each line if there is room for it.
-func (f *form) rows(l look, items []option, w, room int, active bool, marked func(int) bool) []string {
-	lines, gap := 1, 0
-	if slices.ContainsFunc(items, func(o option) bool { return o.help != "" }) {
-		lines = 2
-	}
-	if len(items)*(lines+1) <= room && lines == 2 {
-		gap = 1
-	}
-	if len(items)*lines > room && lines == 2 && len(items) > 4 {
-		lines = 1
-	}
-	show := max(1, room/(lines+gap))
-	f.top = window(f.top, f.sel, len(items), show)
-	var out []string
-	for i := f.top; i < min(len(items), f.top+show); i++ {
-		o, on := items[i], active && i == f.sel
-		left := []span{{o.label, l.plain}}
-		if marked != nil {
-			box := span{"[ ] ", l.dim}
-			if marked(i) {
-				box = span{"[x] ", l.good}
-			}
-			left = append([]span{box}, left...)
-		}
-		out = append(out, l.row(w, on, left, []span{{o.right, l.dim}}))
-		if lines == 2 && o.help != "" {
-			indent := ""
-			if marked != nil {
-				indent = "    "
-			}
-			// The second line has the tint, not the mark.
-			out = append(out, l.under(w, on, indent+o.help))
-		}
-		if gap == 1 && i+1 < len(items) {
-			out = append(out, "")
-		}
-	}
-	if len(items) > show {
-		out = append(out, l.dim.Render(" "+itoa(f.sel+1)+" of "+itoa(len(items))))
-	}
-	return out
-}
-
-func (f *form) stepLine(l look, p page, w int) []span {
-	now := slices.Index(f.steps, p.step)
-	if w < 100 {
-		return []span{{itoa(now+1) + " of " + itoa(len(f.steps)) + " ", l.dim}, {p.step, l.active}}
-	}
-	var out []span
-	for i, s := range f.steps {
-		switch {
-		case i == now:
-			out = append(out, span{" " + itoa(i+1) + " " + s + " ", l.active})
-		case i < now || f.editing:
-			out = append(out, span{" ✓", l.good}, span{" " + s + " ", l.dim})
-		default:
-			out = append(out, span{" " + itoa(i+1) + " " + s + " ", l.dim})
-		}
-	}
-	return out
 }

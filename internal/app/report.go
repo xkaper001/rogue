@@ -262,7 +262,13 @@ func (f reportFacts) paths(t ReportText) (in []casefile.ReportPath, left int) {
 // Doc writes the whole report. Clean goes over every text that does not come
 // from Rogue itself. nil changes nothing.
 func (r *Report) Doc(t ReportText, clean func(string) string) export.Doc {
-	return r.facts.doc(t, clean)
+	return r.facts.doc(t, clean, export.Prose)
+}
+
+// Preview is the same report with each written section in one piece, to be shown
+// as Markdown.
+func (r *Report) Preview(t ReportText) export.Doc {
+	return r.facts.doc(t, nil, written)
 }
 
 // DraftReport lets the agent write a version of its own, which touches nothing

@@ -91,7 +91,7 @@ Three panes at 110+ columns, two from 80 to 109 with the right pane as an overla
 | Home | Home |
 | Modes | Main (Direct), Learn, Plan, Assist, Autonomous |
 | Popups | RunAction, Search, Explain, Blocked, Welcome |
-| New workspace | WsName, WsGoal, WsPermission, WsReference, WsWhen, WsTargets, WsCovers (names only), WsExclude, WsExcludeMore (addresses only), WsReview |
+| New workspace | WsName, WsGoal, WsPermission, WsReference, WsWhen, WsTargets, WsCovers (names only), WsExclude, WsExcludeMore (addresses only), WsVpn, WsReview |
 | Autonomous brief | BriefGoal, BriefTime, BriefSpend, BriefAllowed, Brief (review) |
 | Case | Graph, GraphPath, Findings, Evidence, Timeline, Report, Checklist |
 | Setup | Scope, VPN |
@@ -120,25 +120,26 @@ Points that are easy to miss:
 - **VPN** appears under "Case" once the workspace has one. Before that, search adds it. There is no ping time, because Rogue does not measure one.
 - **MCP servers** are added in Settings: which one, what to turn on in it, then a check that shows its tools. Nothing in the program changes until the server is used in a workspace. "On in" counts the workspaces as they were when each was closed. Tools that change a server's own settings are only counted, because the agent never gets them. A server that is on appears under "Case".
 - **Old settings of Burp:** while Burp still points at Rogue's traffic proxy and no workspace uses it, Rogue asks what to do: leave it without a connection, give it its old settings back, or forget them. It asks at the start, when Burp is switched off and before Rogue closes, and `Esc` changes nothing.
-- **Report** includes only confirmed and fixed findings, and names whatever was left out. Under Write the operator chooses a section, writes in it, or opens it in their own editor. Rogue adds who gave permission, the dates, the scope, the table of findings, the evidence behind them and the latest hash of the log. If the log was changed, the report says so at the top. "Before you send it" lists what is missing. What is typed is kept as a draft within a second and survives a crash. `^S` saves a version, which never changes. Under Versions, `u` goes on from an older one or from what the agent wrote.
+- **Report** includes only confirmed and fixed findings, and names whatever was left out. Under Write the operator chooses a section, writes in it, or opens it in their own editor. Rogue adds who gave permission, the dates, the scope, the table of findings, the evidence behind them and the latest hash of the log. If the log was changed, the report says so at the top. "Before you send it" lists what is missing. What is typed is kept as a draft within a second and survives a crash. `^S` saves a version, which never changes. Under Versions, `u` goes on from an older one or from what the agent wrote. Preview draws the written sections as Markdown. Only that view changes: Write, the saved versions and every export keep the text as it was typed, so an export prints the stars of `**bold**`. Tags, entities and anything else that Markdown would leave out stay visible.
 - **Export** is on the right of the report: PDF, web page, Markdown or everything as a zip, then what to hide. `Tab` goes there, `Enter` chooses and `^E` exports. If the text is not saved yet, it asks to save a version first. Afterwards it says where the file is, its SHA-256 and what was left out. The other formats are on the [command line](04-actions-and-data.md#command-line). What an export holds and hides is in [Reports and exports](04-actions-and-data.md#reports-and-exports).
 - **Graph** has a Map and a Path view, uses straight lines and fixed columns, groups low-interest items, and offers the same content as a tree. Hosts nobody knows anything about and most ports without a finding are the low-interest items, and `Enter` opens a group. Below 92 columns the map is always the tree.
 - **Path** is the shortest way with at most eight steps. Each step says how Rogue knows and which evidence shows it, or that none is saved. Nothing excluded is ever on a path or at its end.
 
 ## Asking for input
 
-**Never build one long form.** Ask one question per page.
+**Never build one long form.** Ask one question per page, or two when both are very small and belong together, such as a user name and its password. Each is still answered, checked and saved by itself, and its problem shows below its own input.
 
-- Each page has a plain question, one line of help and one input or set of choices.
-- `Enter` checks the answer, **saves it** and moves on. Explain a problem beside the input, and never clear what was typed.
+- Each question is plain, with one line of help and one input or set of choices.
+- `Enter` checks the answer, **saves it** and moves on, on every kind of page. In a list it adds what was typed, and on an empty line it goes on. On an empty optional question it skips. `Tab` never moves on. Explain a problem beside the input, and never clear what was typed.
 - Answers are saved as a draft at every step. After closing or crashing, Home shows "Finish setting up" and returns to the same question.
 - `Esc` goes back without losing anything. Optional questions can be skipped, and questions that do not apply are not shown. For example, only client work asks for a reference.
+- Where a path on this computer is typed, show the names that fit and let `Tab` complete as much as is certain. Rogue reads only names, never a file, and gives up on very large folders. Hidden files show after a `.` is typed. A path on a tools host gets no suggestions.
 - Show the steps along the top, with a tick on finished ones.
 - For lists, such as targets, add and save one item at a time, and also accept a pasted list.
 - End with a review page. Choosing a line goes to that question and then straight back to the review.
 - **Saving a draft never starts anything.** No target is contacted, and no agent runs, until the operator confirms on the review page. Drafts never contain passwords or keys.
 
-First launch, new workspace, the Autonomous brief, and adding a host, provider, MCP server, VPN or finding all follow this. First launch has four steps: mode, tools host, AI and first workspace. It shows only to somebody with no workspace, tools host or AI yet, goes on where it was left, and never comes back once it is finished or skipped. Autonomous cannot be chosen where the gateway cannot run, and Rogue says why. Any [sponsored provider](01-vision.md#sponsors) is labelled and never preselected. The AI step can be skipped: Learn then uses its built-in lessons, Direct works fully, and Assist and Autonomous ask for an AI before the agent can start. Step 4 runs the same questions as New workspace. If the operator has no permission yet, they can prepare the workspace, but nothing that reaches a target will run.
+First launch, new workspace, the Autonomous brief, and adding a host, provider, MCP server, VPN or finding all follow this. First launch has four steps: mode, tools host, AI and first workspace. It shows only to somebody with no workspace, tools host or AI yet, goes on where it was left, and never comes back once it is finished or skipped. Autonomous cannot be chosen where the gateway cannot run, and Rogue says why. Any [sponsored provider](01-vision.md#sponsors) is labelled and never preselected. The AI step can be skipped: Learn then uses its built-in lessons, Direct works fully, and Assist and Autonomous ask for an AI before the agent can start. Step 4 runs the same questions as New workspace. The last of them is whether the work needs a VPN, and only a yes leads to the questions about it. If the operator has no permission yet, they can prepare the workspace, but nothing that reaches a target will run.
 
 Settings pages are lists, not forms: each change is saved by itself. `/` finds a page or a setting.
 
@@ -201,7 +202,7 @@ Use these where the terminal supports them, and lose nothing where it does not:
 - For a call to a server, the card shows the server, the tool with its exact name, everything that is sent, and whether the traffic goes through Rogue's firewall. A call cannot be edited: say no, and tell the agent what you want instead.
 - Work continues in the background. New data appears without moving the selection.
 - Streaming never blocks input. Batch updates to about 30 frames a second, and draw only visible rows in long lists.
-- Strip or escape terminal control sequences from **all** tool, target and model output before display.
+- Strip or escape terminal control sequences from **all** tool, target and model output before display. Text that a library draws, such as Markdown, is escaped before and filtered after: only colours and styles pass, no links, and no picture is ever loaded.
 - Use plain words first and the technical term second. Pressing `?` on a port, service, tool, flag, severity or scope label explains it in one or two sentences, in every mode. These explanations are built in and work without a model.
 - Every screen has useful empty, loading and error states. Errors say what happened and what to do next.
 - Restore the terminal after quitting, crashing, or handing it to ssh, sudo or `$EDITOR`.

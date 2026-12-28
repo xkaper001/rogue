@@ -65,7 +65,7 @@ func (m *Model) serverPages(d *app.ServerDraft) []page {
 			return m.app.SetServerKind(&d.Server, s)
 		},
 		pick: func(string) string { return "" }}
-	place := page{id: "place", step: "Server", title: "What is its address or command?", placeholder: "127.0.0.1:9000/mcp",
+	place := page{id: "place", step: "Server", path: app.PathInCommand, title: "What is its address or command?", placeholder: "127.0.0.1:9000/mcp",
 		help: "An address is for a program that runs already. A command is started by Rogue, on this computer, without your keys.",
 		tip:  "Only add a server you trust. Rogue limits what the agent may do with it, not what the program does by itself.",
 		get:  func() string { return app.ServerPlace(d.Server) }, set: func(s string) error { return m.app.SetServerPlace(&d.Server, s) }}

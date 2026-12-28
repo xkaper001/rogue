@@ -49,7 +49,7 @@ func TestNeverTouchWithTheGateway(t *testing.T) {
 		d.answer("Check the public systems")
 		d.press("enter", "enter")
 		d.answer("10.0.0.0/24")
-		d.press("tab")
+		d.press("enter")
 		d.sees("Is anything off limits?", "These are always blocked, for you and for the agent.")
 	})
 }

@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external                                  ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Report   Write   Preview   Versions                                         Draft  kept just now
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Security test: acme-external
+
+  1 January 2000
+
+  Summary
+  ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  We looked at one machine:
+
+  • the web server
+  • the SSH server
+
+   Port                                           │ What
+  ────────────────────────────────────────────────┼───────────────────────────────────────────────
+   22                                             │ SSH
+   8080                                           │ Tomcat
+
+  │ Update Tomcat first.
+
+  We ran nmap -sV 10.0.0.5, see the guide http://guide.test/nmap.
+
+  Scope and method
+  ────────────────────────────────────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  ↑↓ scroll   p write   v versions   ^S save version              ^K search   ? explain   esc back

@@ -1,0 +1,45 @@
+  💀 ROGUE  acme-external                                                                                              ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                              │
+  Targets                     │  10.0.0.0/24 in scope
+ › ● 10.0.0.0/24              │
+   ● app.acme.test            │  No hosts found yet
+   × 10.0.0.10       excluded │  Press r to find which addresses answer.
+                              │
+  Case                        │
+   Findings                 0 │
+   Evidence                 0 │
+   Timeline                   │
+   Graph                      │         ╭──────────────────────────────────────────────────────────────────────────────╮
+   Checklist                  │         │  Which scan do you want to import?                                           │
+   Report                     │         │  ╭────────────────────────────────────────────────────────────────────────╮  │
+   Scope                      │         │  │ ~/Downloads/                                                           │  │
+   Jobs                       │         │  ╰────────────────────────────────────────────────────────────────────────╯  │
+                              │         │    monday-notes.txt                                                          │
+                              │         │    monday-scan.xml                                                           │
+                              │         │    sc\u001b[2Jan                                                             │
+                              │         │    tuesday 1                                                                 │
+                              │         │    and 3 more                                                                │
+                              │         │  Type its path, or drop the file on this window. nmap XML, ffuf and nuclei   │
+                              │         │  JSON, and gobuster text.                                                    │
+                              │         │                                                                              │
+                              │         │  enter look at it   tab complete                                  esc close  │
+                              │         ╰──────────────────────────────────────────────────────────────────────────────╯
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  r run   a ask   f new finding   tab next pane   enter open   i import   / filter   m mode                                              ^K search   ? explain

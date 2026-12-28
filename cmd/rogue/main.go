@@ -46,8 +46,7 @@ func main() {
 		terminal: isTerminal(os.Stdin) && isTerminal(os.Stderr), screens: isTerminal(os.Stdin) && isTerminal(os.Stdout),
 	}
 	a.opts.Launch = a.launch
-	if err := a.command().ExecuteContext(ctx); err != nil {
-		fmt.Fprintln(os.Stderr, "rogue: "+link.Escape(err.Error()))
+	if err := a.execute(ctx, os.Args[1:]); err != nil {
 		stop()
 		os.Exit(1)
 	}
@@ -82,7 +81,13 @@ func (t inTurn) Write(p []byte) (int, error) {
 
 func (a *app) command() *cobra.Command {
 	var mu sync.Mutex
-	a.out, a.err = inTurn{&mu, a.out}, inTurn{&mu, a.err}
+	turn := func(w io.Writer) io.Writer {
+		if f, ok := w.(*os.File); ok {
+			return turnFile{inTurn{&mu, f}, f}
+		}
+		return inTurn{&mu, w}
+	}
+	a.out, a.err = turn(a.out), turn(a.err)
 	root := &cobra.Command{
 		Use: "rogue [workspace]", Short: "A terminal app for authorised penetration testing",
 		Args: cobra.MaximumNArgs(1), SilenceUsage: true, SilenceErrors: true,
@@ -96,9 +101,9 @@ func (a *app) command() *cobra.Command {
 			return a.draw(cmd.Context(), "")
 		},
 	}
-	root.CompletionOptions.DisableDefaultCmd = true
-	root.SetOut(a.out)
-	root.SetErr(a.err)
+	root.SetVersionTemplate("rogue {{.Version}}\n")
+	root.SetOut(forHelp(a.out))
+	root.SetErr(forHelp(a.err))
 	root.PersistentFlags().BoolVar(&a.json, "json", false, "write the result as JSON")
 	open := &cobra.Command{Use: "open <workspace>", Short: "Open a workspace, or print what it holds if there is no terminal", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error { return a.show(cmd.Context(), args[0]) }}
@@ -237,11 +242,16 @@ func (a *app) launch(ctx context.Context) (engine.Runner, error) {
 	return runner.Launch(ctx)
 }
 
-func (a *app) version() error {
-	v := "development"
+// number is the version of this program.
+func number() string {
 	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
-		v = info.Main.Version
+		return info.Main.Version
 	}
+	return "development"
+}
+
+func (a *app) version() error {
+	v := number()
 	if a.json {
 		return a.print(map[string]string{"version": v, "os": runtime.GOOS, "arch": runtime.GOARCH, "runner": strconv.Itoa(runner.Version)})
 	}
