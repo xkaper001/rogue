@@ -4,18 +4,17 @@
   Targets                     │  10.0.0.0/24 in scope
  › ● 10.0.0.0/24              │
    ● app.acme.test            │  No hosts found yet
-   × 10.0.0.10       excluded │  Press r to find which addresses answer.
-                              │
-  Case                        │   ╭──────────────────────────────────────────────────────────────────────────────────────────╮
-   Findings                 0 │   │  Run on 10.0.0.0/24                                                                      │
-   Evidence                 0 │   │                                                                                          │
-   Timeline                   │   │   › Find live hosts                                                             active   │
+   × 10.0.0.10       excluded │  P╭──────────────────────────────────────────────────────────────────────────────────────────╮
+                              │   │  Run on 10.0.0.0/24                                                                      │
+  Case                        │   │                                                                                          │
+   Findings                 0 │   │   › Find live hosts                                                             active   │
+   Evidence                 0 │   │     Service scan                                                                active   │
+   Timeline                   │   │     Write my own command                                                                 │
    Graph                      │   │     Finds which addresses answer                                                         │
-   Checklist                  │   │     Service scan                                                                active   │
-   Report                     │   │     Write my own command                                                                 │
-   Scope                      │   │  ──────────────────────────────────────────────────────────────────────────────────────  │
-   Jobs                       │   │  nmap -n --privileged --max-rate 300 -sn -oX - 10.0.0.0/24                               │
-                              │   │                                                                                          │
+   Checklist                  │   │  ──────────────────────────────────────────────────────────────────────────────────────  │
+   Report                     │   │  nmap -n --privileged --max-rate 300 -sn -oX - 10.0.0.0/24                               │
+   Scope                      │   │                                                                                          │
+   Jobs                       │   │                                                                                          │
                               │   │  Blocked: 10.0.0.0-10.0.0.255 includes 10.0.0.10, and 10.0.0.10 is excluded. Nothing     │
                               │   │  was sent.                                                                               │
                               │   │                                                                                          │
@@ -26,12 +25,13 @@
                               │   │  Reaches       10.0.0.0/24 refused                                                       │
                               │   │  Runs on       this computer, not enforced                                               │
                               │   │  Time          about 7s, stopped after 10m 00s                                           │
+                              │   │                                                                                          │
+                              │   │                                                                                          │
+                              │   │                                                                                          │
+                              │   │                                                                                          │
                               │   │  ──────────────────────────────────────────────────────────────────────────────────────  │
                               │   │  enter show this instead   e edit command   o options   ↑↓ choose             esc close  │
                               │   ╰──────────────────────────────────────────────────────────────────────────────────────────╯
-                              │
-                              │
-                              │
                               │
                               │
                               │

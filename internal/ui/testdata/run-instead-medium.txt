@@ -4,17 +4,18 @@
   Ta│  Run on 10.0.0.0/24                                                                      │
  › ●│                                                                                          │
    ●│   › Find live hosts                                                             active   │
-   ×│     Finds which addresses answer                                                         │
-    │     Service scan                                                                active   │
-  Ca│     Write my own command                                                                 │
+   ×│     Service scan                                                                active   │
+    │     Write my own command                                                                 │
+  Ca│     Finds which addresses answer                                                         │
    F│  ──────────────────────────────────────────────────────────────────────────────────────  │
    E│  nmap -n --privileged --max-rate 300 -sn -oX - 10.0.0.0/24                               │
    T│                                                                                          │
-   G│  Blocked: 10.0.0.0-10.0.0.255 includes 10.0.0.10, and 10.0.0.10 is excluded. Nothing     │
-   C│  was sent.                                                                               │
-   R│                                                                                          │
-   S│  Run this instead                                                                        │
-   J│  nmap -n --privileged --max-rate 300 -sn --exclude 10.0.0.10 -oX - 10.0.0.0/24           │
+   G│                                                                                          │
+   C│  Blocked: 10.0.0.0-10.0.0.255 includes 10.0.0.10, and 10.0.0.10 is excluded. Nothing     │
+   R│  was sent.                                                                               │
+   S│                                                                                          │
+   J│  Run this instead                                                                        │
+    │  nmap -n --privileged --max-rate 300 -sn --exclude 10.0.0.10 -oX - 10.0.0.0/24           │
     │  The same scan without the excluded part                                                 │
     │                                                                                          │
     │  Reaches       10.0.0.0/24 refused                                                       │
@@ -23,7 +24,6 @@
     │  ──────────────────────────────────────────────────────────────────────────────────────  │
     │  enter show this instead   e edit command   o options   ↑↓ choose             esc close  │
     ╰──────────────────────────────────────────────────────────────────────────────────────────╯
-                      │
                       │
                       │
 ────────────────────────────────────────────────────────────────────────────────────────────────────

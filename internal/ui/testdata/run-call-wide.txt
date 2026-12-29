@@ -4,34 +4,34 @@
   Targets                     │  10.0.0.5 in scope                                                 Last scan just now  │ Agent
  › ● 10.0.0.5               2 │                                                                                        │ Look at it
    ● 10.0.0.0/24              │     Port       Service     Product                      State             Evidence     │
-   ● app.acme.test            │   › 22/tcp     ssh         OpenSSH                      open              E-001        │ → Suggests: use server tool
-   × 10.0.0.10       excluded │     8080/tcp   http        Apache Tomcat                open              E-001        │
-                              │                                                                                        │ It suggests
-  Case                        │  ────────────────────────────────────────────────────────────────────────────────────  │ Nothing runs until you start it.
-   Findings                 0 │  22 OpenSSH                                                                            │  › Helper: send
-   Evidence                 1 │  F╭──────────────────────────────────────────────────────────────────────────────────────────╮gent stopped: the made-up model
-   Timeline                   │   │  Use a server                                                                            │o more answers
+   ● app.acme.test            │   ╭──────────────────────────────────────────────────────────────────────────────────────────╮gests: use server tool
+   × 10.0.0.10       excluded │   │  Use a server                                                                            │
+                              │   │                                                                                          │ggests
+  Case                        │  ─│  Server        Helper                                                                    │ng runs until you start it.
+   Findings                 0 │  2│  Tool          send                                                                      │lper: send
+   Evidence                 1 │  F│  Sends exactly this                                                                      │gent stopped: the made-up model
+   Timeline                   │   │  "to": "10.0.0.5"                                                                        │o more answers
    Graph                      │  ─│                                                                                          │
-   Checklist                  │  E│  Server        Helper                                                                    │
-   Report                     │  1│  Tool          send                                                                      │
-   Scope                      │  P│  Sends exactly this                                                                      │
-   MCP servers           1 on │  2│  "to": "10.0.0.5"                                                                        │
-   Jobs                       │  8│                                                                                          │
-                              │   │  ! Rogue cannot tell what this tool of Helper would reach                                │
-                              │   │  Reaches       nothing that Rogue can see                                                │
-                              │   │  Traffic       outside Rogue’s firewall                                                  │
-                              │   │  Time          stopped after 5m 00s                                                      │
-                              │   │  Helper is outside Rogue's firewall. Nothing stops what it sends, so only your answer    │
+   Checklist                  │  E│  Reaches       nothing that Rogue can see                                                │
+   Report                     │  1│  Traffic       outside Rogue’s firewall                                                  │
+   Scope                      │  P│  Time          stopped after 5m 00s                                                      │
+   MCP servers           1 on │  2│  ! Rogue cannot tell what this tool of Helper would reach                                │
+   Jobs                       │  8│  Helper is outside Rogue's firewall. Nothing stops what it sends, so only your answer    │
                               │   │  counts                                                                                  │
+                              │   │                                                                                          │
+                              │   │                                                                                          │
+                              │   │                                                                                          │
+                              │   │                                                                                          │
+                              │   │                                                                                          │
+                              │   │                                                                                          │
+                              │   │                                                                                          │
+                              │   │                                                                                          │
+                              │   │                                                                                          │
+                              │   │                                                                                          │
+                              │   │                                                                                          │
                               │   │  ──────────────────────────────────────────────────────────────────────────────────────  │
                               │   │  enter run                                                                    esc close  │
                               │   ╰──────────────────────────────────────────────────────────────────────────────────────────╯
-                              │                                                                                        │
-                              │                                                                                        │
-                              │                                                                                        │
-                              │                                                                                        │
-                              │                                                                                        │
-                              │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │

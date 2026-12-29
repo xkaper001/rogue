@@ -1,29 +1,29 @@
   💀 ROGUE  home-lab                               ● this computer   not enforced   Learn · Guided
 ────────────────────────────────────────────────────────────────────────────────────────────────────
-                      │                          │
-  Targets             │  10.0.0.5 in scope       │ Your first scan                      step 3 of 7
- › ●╭──────────────────────────────────────────────────────────────────────────────────────────╮
-    │  Run on 10.0.0.5                                                                         │
-  Ca│            ╭────────────────────────────────────────────────────────────────╮            │
-   F│   › Service│  Before you use this for the first time: service scan          │   active   │nge
-   E│     Finds c│  What it sends: It knocks on the most common ports, then asks  │            │
-   T│     Full po│  the open ones what they are.                                  │   active   │
-   G│     UDP sca│                                                                │   active   │
-   C│     Page ch│  What could go wrong: Old or fragile machines can slow down    │   active   │V
-   R│     Write m│  or stop. The owner can see it.                                │            │
-   S│  ──────────│                                                                │──────────  │
-   J│  nmap -n --│  How to undo it: It changes nothing on the target. Press x to  │.5          │
-    │            │  stop it while it runs.                                        │            │
-    │  Reaches   │                                                                │            │
-    │  Runs on   │   Not yet     Run it                                           │            │
+    ╭──────────────────────────────────────────────────────────────────────────────────────────╮
+  Ta│  Run on 10.0.0.5                                                                         │f 7
+ › ●│                                                                                          │
+    │   › Service scan                                                                active   │
+  Ca│     Full po╭────────────────────────────────────────────────────────────────╮   active   │
+   F│     UDP sca│  Before you use this for the first time: service scan          │   active   │nge
+   E│     Page ch│  What it sends: It knocks on the most common ports, then asks  │   active   │
+   T│     Finds c│  the open ones what they are.                                  │   1 of 5   │
+   G│  ──────────│                                                                │──────────  │
+   C│  nmap -n --│  What could go wrong: Old or fragile machines can slow down    │.5          │V
+   R│            │  or stop. The owner can see it.                                │            │
+   S│            │                                                                │            │
+   J│  Reaches   │  How to undo it: It changes nothing on the target. Press x to  │            │
+    │  Runs on   │  stop it while it runs.                                        │            │
     │  Time      │                                                                │            │
-    │  ──────────│  y yes   n no   ←→ choose                           esc close  │──────────  │
-    │  enter run ╰────────────────────────────────────────────────────────────────╯ esc close  │
+    │            │   Not yet     Run it                                           │            │
+    │            │                                                                │            │
+    │            │  y yes   n no   ←→ choose                           esc close  │            │
+    │            ╰────────────────────────────────────────────────────────────────╯            │
+    │                                                                                          │
+    │                                                                                          │
+    │  ──────────────────────────────────────────────────────────────────────────────────────  │
+    │  enter run   e edit command   o options   ↑↓ choose                           esc close  │
     ╰──────────────────────────────────────────────────────────────────────────────────────────╯
-                      │                          │
-                      │                          │
-                      │                          │
-                      │                          │
                       │                          │
                       │                          │
   ✓ This workspace is in Learn mode now.

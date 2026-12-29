@@ -241,6 +241,11 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		} else if msg.Button != tea.MouseWheelDown {
 			return nil
 		}
+		if p, ok := m.top().(interface {
+			wheel(m *Model, y int, up bool) tea.Cmd
+		}); ok && m.busy == "" {
+			return p.wheel(m, msg.Y, k.Code == tea.KeyUp)
+		}
 		if s, ok := m.screen.(interface{ point(m *Model, x int) }); ok && m.top() == nil {
 			s.point(m, msg.X)
 		}

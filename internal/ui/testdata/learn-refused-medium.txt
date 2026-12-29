@@ -1,29 +1,29 @@
   💀 ROGUE  home-lab                               ● this computer   not enforced   Learn · Guided
 ────────────────────────────────────────────────────────────────────────────────────────────────────
-                      │
-  Targets             │  10.0.0.5 in scope
- › ●╭──────────────────────────────────────────────────────────────────────────────────────────╮
-    │  Run a command                                                                           │
-  Ca│                                                                                          │
-   F│  ╭────────────────────────────────────────────────────────────────────────────────────╮  │
-   E│  │ nmap -sV 192.0.2.7                                                                 │  │
-   T│  ╰────────────────────────────────────────────────────────────────────────────────────╯  │
-   G│  ──────────────────────────────────────────────────────────────────────────────────────  │
-   C│  nmap -sV 192.0.2.7                                                                      │
-   R│                                                                                          │
-   S│  Blocked: 192.0.2.7 is not in scope. Nothing was sent.                                   │
-   J│  Why this matters: you may only test what somebody with the right to decide has          │
-    │  allowed, and never what is excluded. Testing anything else can be a crime, even by      │
+    ╭──────────────────────────────────────────────────────────────────────────────────────────╮
+  Ta│  Run a command                                                                           │
+ › ●│                                                                                          │
+    │  ╭────────────────────────────────────────────────────────────────────────────────────╮  │
+  Ca│  │ nmap -sV 192.0.2.7                                                                 │  │
+   F│  ╰────────────────────────────────────────────────────────────────────────────────────╯  │
+   E│  ──────────────────────────────────────────────────────────────────────────────────────  │
+   T│  nmap -sV 192.0.2.7                                                                      │
+   G│                                                                                          │
+   C│                                                                                          │
+   R│  Blocked: 192.0.2.7 is not in scope. Nothing was sent.                                   │
+   S│  Why this matters: you may only test what somebody with the right to decide has          │
+   J│  allowed, and never what is excluded. Testing anything else can be a crime, even by      │
     │  mistake. Read the address again. If your permission does cover it, change your scope    │
     │  first.                                                                                  │
     │  Reaches       192.0.2.7 not approved                                                    │
     │  Runs on       this computer, not enforced                                               │
     │  Time          stopped after 10m 00s                                                     │
+    │                                                                                          │
+    │                                                                                          │
+    │                                                                                          │
     │  ──────────────────────────────────────────────────────────────────────────────────────  │
     │  ^O open scope                                                                esc close  │
     ╰──────────────────────────────────────────────────────────────────────────────────────────╯
-                      │
-                      │
                       │
                       │
   ✓ This workspace is in Learn mode now.

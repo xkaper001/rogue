@@ -1,29 +1,29 @@
   💀 ROGUE  acme-external                                  ● this computer   not enforced   Direct
 ────────────────────────────────────────────────────────────────────────────────────────────────────
-                      │                          │
-  Targets             │  10.0.0.5 in scope       │ Agent
- › ● 10.0.0.5       2 │                          │ Look at it
-   ●╭──────────────────────────────────────────────────────────────────────────────────────────╮
-   ●│  Use a server                                                                            │
-   ×│                                                                                          │
-    │  Server        Helper                                                                    │
-  Ca│  Tool          send                                                                      │
-   F│  Sends exactly this                                                                      │
-   E│  "to": "10.0.0.5"                                                                        │ore
-   T│                                                                                          │
+    ╭──────────────────────────────────────────────────────────────────────────────────────────╮
+  Ta│  Use a server                                                                            │
+ › ●│                                                                                          │
+   ●│  Server        Helper                                                                    │
+   ●│  Tool          send                                                                      │
+   ×│  Sends exactly this                                                                      │
+    │  "to": "10.0.0.5"                                                                        │
+  Ca│                                                                                          │
+   F│  Reaches       nothing that Rogue can see                                                │
+   E│  Traffic       outside Rogue’s firewall                                                  │ore
+   T│  Time          stopped after 5m 00s                                                      │
    G│  ! Rogue cannot tell what this tool of Helper would reach                                │
-   C│  Reaches       nothing that Rogue can see                                                │
-   R│  Traffic       outside Rogue’s firewall                                                  │
-   S│  Time          stopped after 5m 00s                                                      │
-   M│  Helper is outside Rogue's firewall. Nothing stops what it sends, so only your answer    │
-   J│  counts                                                                                  │
+   C│  Helper is outside Rogue's firewall. Nothing stops what it sends, so only your answer    │
+   R│  counts                                                                                  │
+   S│                                                                                          │
+   M│                                                                                          │
+   J│                                                                                          │
+    │                                                                                          │
+    │                                                                                          │
+    │                                                                                          │
+    │                                                                                          │
     │  ──────────────────────────────────────────────────────────────────────────────────────  │
     │  enter run                                                                    esc close  │
     ╰──────────────────────────────────────────────────────────────────────────────────────────╯
-                      │                          │
-                      │                          │
-                      │                          │
-                      │                          │
                       │                          │
                       │                          │
   ✓ Helper is connected.

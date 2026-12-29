@@ -1,5 +1,5 @@
-  💀 ROGUE  home-lab         not enforced   Learn · Guided
-────────────────────────────────────────────────────────────
+ ╭────────────────────────────────────────────────────────╮
+─│  Run on 10.0.0.5                                       │─
  ╭────────────────────────────────────────────────────────╮
  │  Before you use this for the first time: service scan  │
  │  What it sends: It knocks on the most common ports,    │
@@ -15,6 +15,6 @@
  │                                                        │
  │  y yes   n no   ←→ choose                   esc close  │
  ╰────────────────────────────────────────────────────────╯
- enter look at the command
+ ╰────────────────────────────────────────────────────────╯
   ✓ This workspace is in Learn mode now.
   enter look at the command   ^G hint 1 of 4     ^K search

@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external                                  ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────
+    ╭──────────────────────────────────────────────────────────────────────────────────────────╮
+  Ta│  Run on app.acme.test                                                                    │
+   ●│                                                                                          │
+ › ●│     DNS lookup                                                                  active   │
+   ×│   › Web fingerprint                                                             active   │
+    │     Page check                                                                  active   │
+  Ca│     Content discovery                                                           active   │
+   F│     Finds what a website is built with                                          2 of 6   │
+   E│  ──────────────────────────────────────────────────────────────────────────────────────  │
+   T│  whatweb '--aggression=1' '--follow-redirect=never' '--color=never' --quiet              │
+   G│  '--log-json=-' http://app.acme.test/                                                    │
+   C│                                                                                          │
+   R│  Reaches       app.acme.test in scope                                                    │
+   S│  Runs on       this computer, not enforced                                               │
+   J│  Time          about 10s, stopped after 5m 00s                                           │
+    │                                                                                          │
+    │                                                                                          │
+    │                                                                                          │
+    │                                                                                          │
+    │                                                                                          │
+    │                                                                                          │
+    │  ──────────────────────────────────────────────────────────────────────────────────────  │
+    │  enter run   e edit command   o options   ↑↓ choose                           esc close  │
+    ╰──────────────────────────────────────────────────────────────────────────────────────────╯
+                      │
+                      │
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  r run   a ask   f new finding   tab next pane   enter open   i import      ^K search   ? explain

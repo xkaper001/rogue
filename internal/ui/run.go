@@ -18,11 +18,16 @@ import (
 type runMenu struct {
 	title, about string
 	actions      []app.Action
-	at           int
+	at, top      int
 	own          *field // the operator writes the command
+	back         int    // the action that was chosen before that
 	check        *app.Check
+	drawn        *app.Check // the one on the screen. Enter takes no other
 	err          string
-	asked        int  // the newest check. Older answers are ignored
+	asked        int    // the newest check. Older answers are ignored
+	stop         func() // ends the check that runs
+	checking     bool
+	slow         bool // it takes long enough to say so
 	scroll, page int  // of what is shown about the command
 	more         bool // some of it was not shown yet
 	since        time.Time
@@ -120,43 +125,9 @@ func (m *Model) agreeHost(next func(*Model) tea.Cmd) tea.Cmd {
 func (r *runMenu) typing() bool { return r.own != nil }
 func (r *runMenu) width() int   { return 92 }
 
-// look checks the chosen action. Nothing runs.
-func (r *runMenu) look(m *Model) tea.Cmd {
-	r.check, r.err, r.scroll, r.more = nil, "", 0, false
-	r.asked++
-	mine, a, command := r.asked, r.actions[r.at], ""
-	fields := maps.Clone(a.Fields) // options may change them meanwhile
-	if r.own != nil {
-		command = r.own.value()
-	} else if a.Kind == app.OwnCommand {
-		return nil
-	}
-	if a.Unavailable != "" {
-		return nil
-	}
-	ws := m.work.ws
-	return task(m, func(ctx context.Context) (app.Check, error) {
-		if r.call != 0 {
-			return ws.CheckCall(ctx, r.call)
-		}
-		return ws.Check(ctx, a.Kind, fields, command)
-	}, func(_ *Model, c app.Check, err error) tea.Cmd {
-		if mine != r.asked {
-			return nil
-		}
-		if err != nil {
-			r.err = sentence(err.Error())
-			return nil
-		}
-		r.check = &c
-		return nil
-	})
-}
-
 func (r *runMenu) paste(_ *Model, s string) tea.Cmd {
 	r.own.paste(s)
-	r.asked++
-	r.check, r.err = nil, ""
+	r.unchecked()
 	return nil
 }
 
@@ -173,12 +144,15 @@ func (r *runMenu) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		switch k.String() {
 		case "esc":
 			if len(r.actions) == 1 {
-				m.pop()
+				r.close(m)
 				return nil
 			}
-			r.own = nil
+			r.own, r.at = nil, r.back
 			return r.look(m)
 		case "enter":
+			if r.checking {
+				return nil
+			}
 			if r.check == nil {
 				return r.look(m)
 			}
@@ -188,8 +162,7 @@ func (r *runMenu) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		}
 		before := r.own.raw()
 		if r.own.key(k); r.own.raw() != before {
-			r.asked++ // what was checked is no longer what is written
-			r.check, r.err = nil, ""
+			r.unchecked() // what was checked is no longer what is written
 		}
 		return nil
 	}
@@ -203,11 +176,10 @@ func (r *runMenu) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 	a := r.actions[r.at]
 	switch k.String() {
 	case "esc":
-		m.pop()
+		r.close(m)
 	case "e":
 		if r.check != nil && r.call == 0 {
-			r.own = newField(m.look, r.check.Command, "")
-			r.at = len(r.actions) - 1
+			r.write(m, r.check.Command, "")
 			return r.look(m)
 		}
 	case "o":
@@ -222,7 +194,7 @@ func (r *runMenu) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		if a.Kind == app.OwnCommand {
-			r.own = newField(m.look, "", "nmap -sV 10.0.0.5")
+			r.write(m, "", "nmap -sV 10.0.0.5")
 			return nil
 		}
 		return r.run(m)
@@ -287,8 +259,8 @@ func (r *runMenu) scopeKey(m *Model) tea.Cmd {
 // run asks what is left to ask, then starts exactly what was shown.
 func (r *runMenu) run(m *Model) tea.Cmd {
 	c := r.check
-	if c == nil {
-		return nil
+	if c == nil || c != r.drawn {
+		return nil // nobody saw it yet
 	}
 	if r.more {
 		r.scroll += max(1, r.page-1)
@@ -372,7 +344,7 @@ func (r *runMenu) keepPassword(m *Model, c app.Check) tea.Cmd {
 			}
 			m.pop()
 			if r.own == nil {
-				r.own, r.at = newField(m.look, "", ""), len(r.actions)-1
+				r.write(m, "", "")
 			}
 			r.own.set(command)
 			return r.look(m) // the new command is shown before it runs
@@ -390,6 +362,7 @@ func (r *runMenu) start(m *Model, c app.Check, typed string, agreed bool) tea.Cm
 		}, func(m *Model, _ struct{}, err error) tea.Cmd {
 			var changed *app.Changed
 			if errors.As(err, &changed) {
+				r.unchecked()
 				r.check = &changed.Now
 				return m.problem(changed)
 			}

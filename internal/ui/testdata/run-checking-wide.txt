@@ -1,0 +1,45 @@
+  💀 ROGUE  acme-external                                                                                              ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                              │
+  Targets                     │  app.acme.test in scope
+   ● 10.0.0.0/24              │
+ › ● app.acme.test            │  No pages seen yet
+   × 10.0.0.10       excluded │  P╭──────────────────────────────────────────────────────────────────────────────────────────╮
+                              │   │  Run on app.acme.test                                                                    │
+  Case                        │   │                                                                                          │
+   Findings                 0 │   │     DNS lookup                                                                  active   │
+   Evidence                 0 │   │   › Web fingerprint                                                             active   │
+   Timeline                   │   │     Page check                                                                  active   │
+   Graph                      │   │     Content discovery                                                           active   │
+   Checklist                  │   │     Known issues check                                                          active   │
+   Report                     │   │     Finds what a website is built with                                          2 of 6   │
+   Scope                      │   │  ──────────────────────────────────────────────────────────────────────────────────────  │
+   Jobs                       │   │  Checking…                                                                               │
+                              │   │                                                                                          │
+                              │   │                                                                                          │
+                              │   │                                                                                          │
+                              │   │                                                                                          │
+                              │   │                                                                                          │
+                              │   │                                                                                          │
+                              │   │                                                                                          │
+                              │   │                                                                                          │
+                              │   │                                                                                          │
+                              │   │                                                                                          │
+                              │   │                                                                                          │
+                              │   │                                                                                          │
+                              │   │                                                                                          │
+                              │   │                                                                                          │
+                              │   │  ──────────────────────────────────────────────────────────────────────────────────────  │
+                              │   │  o options   ↑↓ choose                                                        esc close  │
+                              │   ╰──────────────────────────────────────────────────────────────────────────────────────────╯
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  r run   a ask   f new finding   tab next pane   enter open   i import   / filter   m mode                                              ^K search   ? explain
