@@ -174,7 +174,7 @@ Connecting to a tools host, starting the part that runs tools and looking at a p
 | `Esc` | close or go back, never quit |
 | `r` | actions for the selection |
 | `a` | ask about the selection |
-| `g` | give the agent a goal |
+| `g` | give the agent a goal; in a lab, choose first between "Get the flag" and your own |
 | `c` | chat with the agent about the selected target |
 | `f` | new finding from the selection |
 | `x` | stop the selected job (asks first) |
@@ -210,6 +210,7 @@ Use these where the terminal supports them, and lose nothing where it does not:
 ## Behaviour
 
 - `a` opens a small prompt that already knows the selection. The answer appears in the agent panel. In Direct, `Esc` closes that panel again, and in Learn it goes back to the coach.
+- **Get the flag:** in a workspace for an own lab or a training platform, and nowhere else, `g` first asks whether the agent should get the flag or a goal of the operator's own. "Get the flag" opens the usual goal field, filled in, with the whole text below it. It names the chosen target or the only one there is, never an excluded one, and otherwise says "in this lab". Only `Enter` in that field sets the goal, and `Esc` sets nothing. In Learn and Direct Rogue asks about Assist first and remembers the choice. In Autonomous the brief starts with this goal if it has none yet. While there is no goal, the agent's pane says so in one quiet line, and `Ctrl+K` finds it. After that it is a goal like any other, with the same plan, limits and approvals.
 - **Learn:** the coach has the right pane. While it has the keys and waits for words, every letter goes into its box, and `Esc` gives the keys back to the app. When a step is about a port, Rogue selects it and marks its line in the evidence.
 - A new workspace opens in the mode chosen at first launch, and in Direct before there is one. The mode is saved with the workspace. Changing it stops what the agent does.
 - **Autonomous:** choosing it opens the questions of the brief. The list on the left then starts with **Overview**, which shows what runs, findings to review and recent activity. Each skipped step says why, and `Enter` opens it as a command for the operator to check and run. Before the work starts, Rogue says that it must stay open, with the computer awake and connected, and shows the command that stops everything. Taking over switches to Assist, where the same goal goes on step by step.

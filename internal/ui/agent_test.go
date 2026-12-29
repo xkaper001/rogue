@@ -86,7 +86,7 @@ func TestDirectAnswersAndSuggests(t *testing.T) {
 func TestAssistFromGoalToDone(t *testing.T) {
 	drive(t, func(t *testing.T, d *driver) {
 		d.withAI()
-		d.press("g")
+		d.press("g", "down", "enter") // my own goal
 		d.sees("Switch to Assist mode?")
 		d.press("y")
 		d.sees("What should the agent do?")
@@ -175,7 +175,7 @@ func TestDirectHidesTheGoal(t *testing.T) {
 		d.withAI()
 		d.assist()
 		d.world.AI.Does("propose_plan", `{"steps":[{"what":"Scan the host"}]}`).Says("Port 22 is open.")
-		d.press("g")
+		d.press("g", "down", "enter")
 		d.answer("Look at 10.0.0.5")
 		d.soon()
 		d.sees("Scan the host", "? waits for you")

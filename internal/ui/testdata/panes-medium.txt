@@ -4,9 +4,9 @@
   Targets               │  10.0.0.5 in │ Agent
  › ● 10.0.0.5         2 │              │ It waits for you.
    ● 10.0.0.0/24        │     Port     │
-   ● app.acme.test      │   › 22/tcp   │ Press a to ask about what is selected, or g to give it a
-   × 10.0.0.10 excluded │     8080/tcp │ goal.
-                        │              │
+   ● app.acme.test      │   › 22/tcp   │ Press a to ask about what is selected.
+   × 10.0.0.10 excluded │     8080/tcp │
+                        │              │ g  get the flag, or give another goal
   Case                  │  ────────────│
    Findings           0 │  22 OpenSSH  │
    Evidence           1 │  First seen  │

@@ -4,9 +4,9 @@
  Agent
  It waits for you.
 
- Press a to ask about what is selected, or g to give it a
- goal.
+ Press a to ask about what is selected.
 
+ g  get the flag, or give another goal
 
 
 

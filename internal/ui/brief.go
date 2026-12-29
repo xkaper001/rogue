@@ -20,7 +20,11 @@ func (w *work) oldBrief(g *app.Goal) bool {
 }
 
 // openBrief asks what the agent may do alone, or goes on where that was left.
-func (m *Model) openBrief() tea.Cmd {
+func (m *Model) openBrief() tea.Cmd { return m.briefFor("", false) }
+
+// briefFor is openBrief with a goal to begin with. One that the operator wrote
+// before stays, unless this one was chosen. Nothing is saved before they go on.
+func (m *Model) briefFor(goal string, chosen bool) tea.Cmd {
 	w := m.work
 	if err := w.ws.MayWorkAlone(); err != nil {
 		return m.problem(err)
@@ -30,7 +34,11 @@ func (m *Model) openBrief() tea.Cmd {
 			if err != nil {
 				return m.problem(err)
 			}
-			return m.briefForm(&d, nil)
+			if goal == "" || d.Goal != "" && !chosen {
+				return m.briefForm(&d, nil, "")
+			}
+			d.Goal, d.Step = goal, ""
+			return m.briefForm(&d, nil, goal)
 		})
 	})
 }
@@ -42,11 +50,12 @@ func (m *Model) editBrief() tea.Cmd {
 		return m.openBrief()
 	}
 	d := app.BriefOf(*g)
-	return m.briefForm(&d, g)
+	return m.briefForm(&d, g, "")
 }
 
-// briefForm shows the questions. Old is the goal whose brief they change.
-func (m *Model) briefForm(d *app.BriefDraft, old *app.Goal) tea.Cmd {
+// briefForm shows the questions. Old is the goal whose brief they change, and
+// suggested is one that Rogue filled in.
+func (m *Model) briefForm(d *app.BriefDraft, old *app.Goal, suggested string) tea.Cmd {
 	w := m.work
 	return task(m, w.ws.BriefFacts, func(m *Model, facts app.BriefFacts, err error) tea.Cmd {
 		if err != nil {
@@ -72,7 +81,15 @@ func (m *Model) briefForm(d *app.BriefDraft, old *app.Goal) tea.Cmd {
 				return w.ws.KeepBriefDraft(ctx, c)
 			}
 		}
-		f.pages = func() []page { return briefPages(m, d, facts, old) }
+		f.pages = func() []page {
+			pages := briefPages(m, d, facts, old)
+			for i := range pages {
+				if pages[i].id == "goal" && suggested != "" && d.Goal == suggested {
+					pages[i].help = "Rogue suggests this. Change it as you like. " + suggested
+				}
+			}
+			return pages
+		}
 		f.finish = func(m *Model) tea.Cmd {
 			c, seen := *d, w.snap.Scope.Version
 			if old != nil {

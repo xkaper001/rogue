@@ -172,38 +172,6 @@ func (w *work) asksBack() bool {
 	return g != nil && !w.agent.Busy && app.Asked(*g)
 }
 
-// giveGoal lets the agent write a plan.
-func (m *Model) giveGoal() tea.Cmd {
-	w := m.work
-	if w.alone() {
-		return m.openBrief()
-	}
-	if !w.assists() {
-		return m.ask(question{title: "Switch to Assist mode?", help: "The agent plans and works there. You approve each step that reaches a target.", yes: "Switch", no: "Stay in " + w.snap.Mode, then: func(m *Model) tea.Cmd {
-			return m.setMode(app.Assist, (*Model).giveGoal)
-		}})
-	}
-	return m.withAI(func(m *Model) tea.Cmd {
-		p := &prompt{title: "What should the agent do?", help: "It reads the case and writes a plan. Nothing is sent to a target before you approve it.", does: "plan it", field: newField(m.look, "", "Find out which web services 10.0.0.5 runs"), size: 80}
-		if w.goal() != nil {
-			p.help = "This ends the goal there is now. What was found stays."
-		}
-		p.use = func(m *Model, goal string) tea.Cmd {
-			if goal == "" {
-				p.err = "Type a goal first."
-				return nil
-			}
-			return m.toAgent("", func(ctx context.Context) error { return w.ws.SetGoal(ctx, "", goal) }, func(m *Model) tea.Cmd {
-				m.pop()
-				m.screen, w.toRight, w.planAt = w, true, 0
-				return w.readChat(m, "")
-			})
-		}
-		m.push(p)
-		return nil
-	})
-}
-
 // chooseMode offers the modes there are.
 func (m *Model) chooseMode() tea.Cmd {
 	w := m.work

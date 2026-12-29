@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Assist
+────────────────────────────────────────────────────────────
+
+  Targets
+ ╭────────────────────────────────────────────────────────╮
+ │  What should the agent do?                             │
+ │  You read the whole goal before it is set.             │
+ │                                                        │
+ │   › Get the flag                                       │
+ │     It looks for a way in and shows you the flag       │
+ │     Write my own goal                                  │
+ │                                                        │
+ │  enter choose   ↑↓ move                     esc close  │
+ ╰────────────────────────────────────────────────────────╯
+   Checklist
+   Report
+   Scope
+   Jobs
+  ✓ This workspace is in Assist mode now.
+  enter open   r run   a ask         ^K search   ? explain

@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external                                  ● this computer   not enforced   Assist
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                      │
+  Targets             │  10.0.0.5 in scope                                      Last scan just now
+ › ● 10.0.0.5       2 │
+   ● 10.0.0.0/24      │     Port       Service     Product           State             Evidence
+   ● app.a╭──────────────────────────────────────────────────────────────────────────────╮01
+   × 10.0.│  What should the agent do?                                                   │01
+          │  ╭────────────────────────────────────────────────────────────────────────╮  │
+  Case    │  │ ay in, read the flag and show me where it was. Stay inside the scope.  │  │────────
+   Finding│  ╰────────────────────────────────────────────────────────────────────────╯  │
+   Evidenc│  All of it, as the agent gets it:                                            │
+   Timelin│  Get the flag on 10.0.0.5: find a way in, read the flag and show me where    │
+   Graph  │  it was. Stay inside the scope.                                              │
+   Checkli│                                                                              │
+   Report │  It reads the case and writes a plan. Nothing is sent to a target before     │
+   Scope  │  you approve it.                                                             │
+   Jobs   │                                                                              │
+          │  enter plan it                                                    esc close  │
+          ╰──────────────────────────────────────────────────────────────────────────────╯
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+  ✓ This workspace is in Assist mode now.
+  r run   a ask   f new finding   tab next pane   enter open   g goal        ^K search   ? explain

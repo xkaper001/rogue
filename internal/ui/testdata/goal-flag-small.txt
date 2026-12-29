@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Assist
+────────────────────────────────────────────────────────────
+ ╭────────────────────────────────────────────────────────╮
+ │  What should the agent do?                             │
+ │  ╭──────────────────────────────────────────────────╮  │
+ │  │ ay in, read the flag and show me where it was. … │  │
+ │  ╰──────────────────────────────────────────────────╯  │
+ │  All of it, as the agent gets it:                      │
+ │  Get the flag on 10.0.0.5: find a way in, read the     │
+ │  flag and show me where it was. Stay inside the        │
+ │  scope.                                                │
+ │                                                        │
+ │  It reads the case and writes a plan. Nothing is sent  │
+ │  to a target before you approve it.                    │
+ │                                                        │
+ │  enter plan it                              esc close  │
+ ╰────────────────────────────────────────────────────────╯
+   Jobs
+  ✓ This workspace is in Assist mode now.
+  enter open   r run   a ask         ^K search   ? explain

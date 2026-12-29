@@ -227,10 +227,14 @@ func (w *work) agentTop(m *Model, in int) []string {
 	add := func(rows ...string) { out = append(out, rows...) }
 	if g == nil && w.alone() && !w.asked && !v.Busy {
 		add(wrap("There is no brief yet. Press b to say what the agent may do alone.", in, l.dim)...)
-		return append(out, w.problem(l, in, "")...)
+		return append(append(out, w.flagLine(l, in)...), w.problem(l, in, "")...)
 	}
 	if g == nil {
-		return append(out, w.lastAnswer(m, in)...)
+		out = append(out, w.lastAnswer(m, in)...)
+		if v.Busy {
+			return out
+		}
+		return append(out, w.flagLine(l, in)...)
 	}
 	add(wrap(g.Goal, in, l.bold)...)
 	add("")
@@ -375,6 +379,9 @@ func (w *work) lastAnswer(m *Model, in int) []string {
 	}
 	if from < 0 && !w.agent.Busy {
 		add(l.dim.Render("It waits for you."), "")
+		if len(w.flagLine(l, in)) > 0 { // which says what g does
+			return append(out, wrap("Press a to ask about what is selected.", in, l.dim)...)
+		}
 		return append(out, wrap("Press a to ask about what is selected, or g to give it a goal.", in, l.dim)...)
 	}
 	if from >= 0 {

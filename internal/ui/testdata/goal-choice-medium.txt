@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external                                  ● this computer   not enforced   Assist
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                      │
+  Targets             │  10.0.0.5 in scope                                      Last scan just now
+ › ● 10.0.0.5       2 │
+   ● 10.0.0.0/24      │     Port       Service     Product           State             Evidence
+   ● app.acme.test    │     22/tcp     ssh         OpenSSH           open              E-001
+   × 10.0.0… excluded │     8080/tcp   http        Apache Tomcat     open              E-001
+               ╭────────────────────────────────────────────────────────────────────╮
+  Case         │  What should the agent do?                                         │─────────────
+   Findings    │  You read the whole goal before it is set.                         │
+   Evidence    │                                                                    │
+   Timeline    │   › Get the flag                                                   │
+   Graph       │     It looks for a way in and shows you the flag                   │
+   Checklist   │     Write my own goal                                              │
+   Report      │                                                                    │
+   Scope       │  enter choose   ↑↓ move                                 esc close  │
+   Jobs        ╰────────────────────────────────────────────────────────────────────╯
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+  ✓ This workspace is in Assist mode now.
+  r run   a ask   f new finding   tab next pane   enter open   g goal        ^K search   ? explain
