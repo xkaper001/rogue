@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external                                  ● this computer   not enforced   Assist
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                        │              │
+  Targets               │  10.0.0.5 in │ Agent
+ › ● 10.0.0.5         2 │              │ It waits for you.
+   ● 10.0.0.0/24        │     Port     │
+   ● app.acme.test      │   › 22/tcp   │ Press a to ask about what is selected, or g to give it a
+   × 10.0.0.10 excluded │     8080/tcp │ goal.
+                        │              │
+  Case                  │  ────────────│
+   Findings           0 │  22 OpenSSH  │
+   Evidence           1 │  First seen  │
+   Timeline             │              │
+   Graph                │              │
+   Checklist            │              │
+   Report               │              │
+   Scope                │              │
+   Jobs                 │              │
+                        │              │
+                        │              │
+                        │              │
+                        │              │
+                        │              │
+                        │              │
+                        │              │
+                        │              │
+                        │              │
+                        │              │
+  ✓ This workspace is in Assist mode now.
+  a ask   g give a goal   c chat   tab next pane   m mode                    ^K search   ? explain

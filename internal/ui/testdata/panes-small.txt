@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Assist
+────────────────────────────────────────────────────────────
+
+ Agent
+ It waits for you.
+
+ Press a to ask about what is selected, or g to give it a
+ goal.
+
+
+
+
+
+
+
+
+
+
+  ✓ This workspace is in Assist mode now.
+  a ask   g give a goal   c chat     ^K search   ? explain

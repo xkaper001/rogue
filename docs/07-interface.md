@@ -83,6 +83,8 @@ Two rows, in the theme's primary colour, centred under the emblem.
 
 Three panes at 110+ columns, two from 80 to 109 with the right pane as an overlay, and one below 80. Support 60×20, and show a clear message below that. On small screens hide the emblem first.
 
+The operator can make the panes wider and narrower, by dragging the line between two of them or with `<`, `>` and `=`. The line lights up while it is held. The centre keeps at least 40 columns, the left 18 and the right 30, and as an overlay the right pane leaves at least 20 of what is below it. In a smaller window the panes give way, and the wish counts again once the window grows. The widths belong to the person, not to the case: they are saved in the settings when a drag ends or shortly after the last key.
+
 ## Screens
 
 | Group | Design files |
@@ -178,6 +180,8 @@ Connecting to a tools host, starting the part that runs tools and looking at a p
 | `l` | choose a lesson |
 | `m` | change mode |
 | `/` | filter this list |
+| `<` / `>` | make the pane that has the keys narrower or wider |
+| `=` | give all panes their usual width again |
 | `Ctrl+K` | search everything and run any command |
 | `?` | explain the selection; press again for all keys |
 | `p`, `t`, `b` | in Autonomous: pause or go on, take over, edit the brief. `x` stops everything there |
@@ -189,7 +193,7 @@ In the timeline, `w` changes whose events are listed, `n` writes a note and `v` 
 
 A screen may add its own keys, shown along the bottom, and its own meaning wins there. Do not use `h` or `l` for movement, because `l` is used by screens. Never bind `Ctrl+H`, `Ctrl+I` or `Ctrl+M`: terminals send them as Backspace, Tab and Enter. In the coach's text box, use `Ctrl+G` for a hint, `Ctrl+O` for show me and `Ctrl+N` for skip.
 
-Single-letter keys never fire while a text field has focus. Everything works without a mouse. The wheel scrolls the pane under the pointer.
+Single-letter keys never fire while a text field has focus. Everything works without a mouse. The wheel scrolls the pane under the pointer, and dragging the line between two panes moves it. A click anywhere else does nothing.
 
 ## Terminal features
 

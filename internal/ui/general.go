@@ -67,7 +67,8 @@ func (g *general) load(m *Model) tea.Cmd {
 // loadPrefs reads the choices about the program itself, for every screen.
 func (m *Model) loadPrefs(next func(*Model) tea.Cmd) tea.Cmd {
 	return task(m, func(context.Context) (app.Preferences, error) { return m.app.Preferences() }, func(m *Model, p app.Preferences, err error) tea.Cmd {
-		if m.prefs = p; err != nil {
+		m.prefs = p
+		if m.useSizes(p); err != nil {
 			return tea.Batch(m.problem(err), next(m))
 		}
 		return next(m)

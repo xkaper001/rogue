@@ -13,8 +13,8 @@ import (
 func (w *work) hasRight() bool { return w.assists() || w.learns() || w.asked }
 
 // layout has room for the pane if it is there, or if it is asked for.
-func (w *work) layout(width, height int) Layout {
-	return layOut(width, height, w.hasRight() && (width >= threePanes || w.toRight))
+func (w *work) layout(m *Model, width, height int) Layout {
+	return m.wide.layOut(width, height, w.hasRight() && (width >= threePanes || w.toRight))
 }
 
 // proposed is a suggestion of the agent, or nil if this is something else.

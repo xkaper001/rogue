@@ -47,6 +47,7 @@ var allKeys = []hint{
 	{"↑ ↓ j k", "move"}, {"tab", "next pane or view"}, {"enter", "open"}, {"esc", "close or go back"}, {"r", "run an action on the selection"},
 	{"a", "ask about the selection"}, {"g", "give the agent a goal"}, {"c", "chat with the agent"}, {"l", "lessons"}, {"m", "change mode"},
 	{"f", "new finding from the selection"}, {"x", "stop the selected job, after asking"}, {"i", "import a scan"}, {"p t b", "in Autonomous: pause, take over, edit the brief"}, {"/", "filter the list, or find in text"},
+	{"< >", "make this pane narrower or wider"}, {"=", "all panes as wide as usual"},
 	{"^K", "search everything, or run any command"}, {"?", "explain the selection, then these keys"}, {"^C", "quit"},
 }
 

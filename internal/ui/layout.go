@@ -7,6 +7,18 @@ const (
 	threePanes          = 110
 )
 
+// What each pane keeps at least, whatever somebody wishes.
+const (
+	leastLeft, leastCentre, leastRight = 18, 40, 30
+	leastBelow                         = 20 // of what the agent's pane lies over
+)
+
+// sizes are the widths somebody wished for. 0 means the usual width.
+type widths struct {
+	left, right int // of the main screen
+	list        int // beside the text of evidence
+}
+
 // Rect is a part of the window, in cells.
 type Rect struct{ X, Y, W, H int }
 
@@ -17,11 +29,16 @@ type Layout struct {
 	Header, Footer       Rect
 	Left, Centre, Right  Rect
 	OnePane, RightIsOver bool
+	MostLeft, MostRight  int // how wide these can be made now
 }
 
+// layOut splits the window with the usual widths.
+func layOut(w, h int, right bool) Layout { return widths{}.layOut(w, h, right) }
+
 // layOut splits the window. The header and the footer each have a line under or
-// over them.
-func layOut(w, h int, right bool) Layout {
+// over them. A wish that does not fit is squeezed, the left one last, and counts
+// again once there is room.
+func (s widths) layOut(w, h int, right bool) Layout {
 	if w < minWidth || h < minHeight {
 		return Layout{TooSmall: true}
 	}
@@ -37,6 +54,10 @@ func layOut(w, h int, right bool) Layout {
 		l.Left.W = 30
 	}
 	if !l.OnePane {
+		if l.MostLeft = w - 1 - leastCentre; right && w >= threePanes {
+			l.MostLeft -= 1 + leastRight
+		}
+		l.Left.W = wished(s.left, l.Left.W, leastLeft, l.MostLeft)
 		l.Centre.X, l.Centre.W = l.Left.W+1, w-l.Left.W-1 // a line stands between them
 	}
 	if !right {
@@ -44,16 +65,29 @@ func layOut(w, h int, right bool) Layout {
 	}
 	l.Right = body
 	if w >= threePanes {
-		l.Right.W = max(38, w/4)
+		l.MostRight = l.Centre.W - 1 - leastCentre
+		l.Right.W = wished(s.right, max(38, w/4), leastRight, l.MostRight)
 		l.Centre.W -= l.Right.W + 1
-	} else {
-		l.RightIsOver = true
-		if l.Right.W = 50; l.OnePane {
-			l.Right.W = w
-		}
+	} else if l.RightIsOver = true; !l.OnePane {
+		l.MostRight = w - 1 - leastBelow
+		l.Right.W = wished(s.right, 50, leastRight, l.MostRight)
 	}
 	l.Right.X = w - l.Right.W
 	return l
+}
+
+// listWidth is how wide the list beside a text is, and how wide it can be.
+func (s widths) listWidth(w int) (now, most int) {
+	most = w - 1 - leastCentre
+	return wished(s.list, 37, leastLeft, most), most
+}
+
+// wished is a width as somebody wants it, or the usual one, as far as it fits.
+func wished(want, usual, least, most int) int {
+	if want == 0 {
+		want = usual
+	}
+	return max(least, min(want, most))
 }
 
 // middle places a box in the window, a little above the centre.
