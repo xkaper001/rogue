@@ -85,6 +85,12 @@ func TestTheFirstLesson(t *testing.T) {
 		d.sees("The scan of 10.0.0.5 found 8080/tcp open. It is saved as E-001.", "save the note")
 		d.picture("coach-note")
 		d.write(" lab?")
+		before := d.m.wide
+		d.write("<>=") // words in the box, and not the keys for the panes
+		d.sees("lab?<>=")
+		if d.m.wide != before {
+			t.Error("typing to the coach moved a pane")
+		}
 		d.press("enter")
 		d.sees("finished", "You practised: finding open ports,", "Saved in this case: E-001, E-002.")
 		d.picture("coach-done")
