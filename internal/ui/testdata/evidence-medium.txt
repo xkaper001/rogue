@@ -1,6 +1,6 @@
   💀 ROGUE  acme-external                                  ● this computer   not enforced   Direct
 ────────────────────────────────────────────────────────────────────────────────────────────────────
-  Evidence   Reader   Original   What the AI sees                                           1 item
+  Evidence   Reader   Laid out   Original   What the AI sees                                1 item
 ────────────────────────────────────────────────────────────────────────────────────────────────────
                                      │
  / filter               newest first │  E-001 Imported scan                                  10:24

@@ -263,7 +263,7 @@ func TestSharingShowsTheExactText(t *testing.T) {
 		d.sees("Nothing was said here yet")
 		d.press("tab", "ctrl+e")
 		d.sees("E-001 Imported scan")
-		d.press("tab", "tab")
+		d.press("tab", "tab", "tab") // over the layout and the original
 		d.sees("Word for word what the AI gets")
 	})
 }

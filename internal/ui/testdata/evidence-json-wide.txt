@@ -1,0 +1,45 @@
+  💀 ROGUE  acme-external                                                                                              ● this computer   not enforced   Direct
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Evidence   Reader   Laid out   Original   What the AI sees                                                                                            1 item
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                                     │
+ / filter               newest first │  E-001 Command                                                                                                    10:24
+                                     │  Command       curl http://10.0.0.5/findings
+  › Command                   E-001  │  Run by        you, on this computer
+    10.0.0.5                  10:24  │  ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                                     │  › 1 {
+                                     │    2   "template-id": "tomcat-manager",
+                                     │    3   "info": {
+                                     │    4     "name": "Tomcat Manager",
+                                     │    5     "severity": "info",
+                                     │    6     "tags": [
+                                     │    7       "apache",
+                                     │    8       "tomcat"
+                                     │    9     ]
+                                     │   10   },
+                                     │   11   "matched-at": "http://10.0.0.5:8080/manager/html",
+                                     │   12   "status": 401,
+                                     │   13   "size": 12345678901234567890
+                                     │   14 }
+                                     │   15 {
+                                     │   16   "template-id": "tech-detect"
+                                     │   17 }
+                                     │
+                                     │
+                                     │
+                                     │
+                                     │
+                                     │
+                                     │
+                                     │
+                                     │
+                                     │
+                                     │
+                                     │
+                                     │
+                                     │
+                                     │
+                                     │  ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                                     │  Only the layout was changed                                                                           lines 1–17 of 17
+  ✓ Command curl http://10.0.0.5/findings is done.
+  ↑↓ line   / find   tab view   a ask   f finding from this   c copy                                                          ^K search   ? explain   esc back

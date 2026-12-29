@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external            not enforced   Direct
+────────────────────────────────────────────────────────────
+  Evidence   Reader   Laid out   Original   What t… 1 item
+────────────────────────────────────────────────────────────
+
+  E-001 Imported scan                                10:24
+  Added by      you, from a file
+  ────────────────────────────────────────────────────────
+    1 <?xml version="1.0"?>
+    2 <nmaprun scanner="nmap" args="nmap -sV -sC
+          --exclude 10.0.0.10 --max-rate 300 -oX -
+          10.0.0.0/24 app.acme.test" version="7.95"
+          start="1">
+    3   <host>
+  › 4     <status state="up"/>
+    5     <address addr="10.0.0.5" addrtype="ipv4"/>
+  ────────────────────────────────────────────────────────
+  Only the layout was changed              lines 1–5 of 20
+  ✓ Imported as E-001.
+  ↑↓ line   / find        ^K search   ? explain   esc back
