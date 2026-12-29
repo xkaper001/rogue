@@ -141,7 +141,21 @@ func (e *evidence) jump(back bool) {
 }
 
 func (e *evidence) point(m *Model, x int) {
-	e.inText = m.w < twoPanes && e.inText || m.w >= twoPanes && x > 38
+	list, _ := m.wide.listWidth(m.w)
+	e.inText = m.w < twoPanes && e.inText || m.w >= twoPanes && x > list+1
+}
+
+// edges is the line between the list and the text.
+func (e *evidence) edges(m *Model) []edge {
+	if m.w < twoPanes {
+		return nil
+	}
+	now, most := m.wide.listWidth(m.w)
+	keys := 1
+	if e.inText {
+		keys = -1
+	}
+	return []edge{{name: listEdge, x: now, top: 4, now: now, least: leastLeft, most: most, keys: keys}}
 }
 
 func (e *evidence) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
@@ -267,7 +281,8 @@ func (e *evidence) draw(m *Model, w, h int) []string {
 	if w < twoPanes {
 		rows = append(rows, l.split(w, body, 0, e.inText, left, right)...)
 	} else {
-		rows = append(rows, l.split(w, body, w-38, true, left, right)...)
+		list, _ := m.wide.listWidth(w)
+		rows = append(rows, l.splitBy(m.divider(listEdge), w, body, w-1-list, true, left, right)...)
 	}
 	keys := []hint{{"↑↓", "choose"}, {"enter", "read"}, {"tab", "view"}, {"f", "finding"}, {"i", "import"}, {"/", "filter"}}
 	if e.inText {

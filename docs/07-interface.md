@@ -83,7 +83,7 @@ Two rows, in the theme's primary colour, centred under the emblem.
 
 Three panes at 110+ columns, two from 80 to 109 with the right pane as an overlay, and one below 80. Support 60×20, and show a clear message below that. On small screens hide the emblem first.
 
-The operator can make the panes wider and narrower, by dragging the line between two of them or with `<`, `>` and `=`. The line lights up while it is held. The centre keeps at least 40 columns, the left 18 and the right 30, and as an overlay the right pane leaves at least 20 of what is below it. In a smaller window the panes give way, and the wish counts again once the window grows. The widths belong to the person, not to the case: they are saved in the settings when a drag ends or shortly after the last key.
+The operator can make the panes wider and narrower, by dragging the line between two of them or with `<`, `>` and `=`. The line lights up while it is held. The centre keeps at least 40 columns, the left 18 and the right 30, and as an overlay the right pane leaves at least 20 of what is below it. In a smaller window the panes give way, and the wish counts again once the window grows. The list beside Evidence works the same. The widths belong to the person, not to the case: they are saved in the settings when a drag ends or shortly after the last key.
 
 ## Screens
 

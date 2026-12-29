@@ -404,6 +404,37 @@ func TestEveryLineFitsAtEveryWidth(t *testing.T) {
 	})
 }
 
+func TestTheListBesideEvidence(t *testing.T) {
+	drive(t, func(t *testing.T, d *driver) {
+		d.create()
+		d.importFile(apptest.NmapXML("10.0.0.5", "22 ssh OpenSSH"))
+		d.press("y")
+		width := func() int { n, _ := d.m.wide.listWidth(d.m.w); return n }
+		d.click(37, 10)
+		d.pull(50)
+		d.letGo(50)
+		if _, _, l := d.saved(); width() != 50 || l != 50 {
+			t.Fatalf("%d, saved %d", width(), l)
+		}
+		d.press(">") // the text has the keys
+		if width() != 48 {
+			t.Errorf("%d", width())
+		}
+		d.press("esc", ">")
+		if width() != 50 {
+			t.Errorf("%d", width())
+		}
+		d.send(tea.MouseWheelMsg{X: 45, Y: 10, Button: tea.MouseWheelDown})
+		if e := d.m.screen.(*evidence); e.inText {
+			t.Error("the wheel over the list scrolls the text")
+		}
+		d.press("=")
+		if width() != 37 {
+			t.Errorf("%d", width())
+		}
+	})
+}
+
 func TestResizedPanes(t *testing.T) {
 	drive(t, func(_ *testing.T, d *driver) {
 		d.withAI()
