@@ -17,6 +17,7 @@ import (
 type Scope struct {
 	Version    int64
 	Permission string
+	Lab        bool // it is an own lab or a training platform
 	Reference  string
 	When       string
 	Entries    []ScopeEntry
@@ -55,7 +56,7 @@ func (w *Workspace) scopeView(ctx context.Context) (Scope, error) {
 		return Scope{}, err
 	}
 	now := all[0]
-	out := Scope{Version: now.Number, Reference: now.Reference, When: WhenText(now.Terms)}
+	out := Scope{Version: now.Number, Reference: now.Reference, When: WhenText(now.Terms), Lab: isLab(now)}
 	for _, p := range Permissions {
 		if p.Value == string(now.Terms.Permission) {
 			out.Permission = p.Label
