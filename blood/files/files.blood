@@ -17,7 +17,8 @@ fn why(k: std.sys.IoKind) -> str {
 pub fn make_dirs(path: str) needs { std.sys.Fs } fails { words.Problem } {
     if path.is_empty() || exists(path) { return }
     if words.last(path, "/") is .Some(at) { if at > 0 { make_dirs(path[0..at])? } }
-    std.sys.Fs.create_dir_mode(path, PRIVATE_DIR) catch { e => fail fault(e) }
+    // Another process may have been faster.
+    std.sys.Fs.create_dir_mode(path, PRIVATE_DIR) catch { e => if !exists(path) { fail fault(e) } }
 }
 
 /// Makes one folder. It is an error if it is there already, so that two copies of

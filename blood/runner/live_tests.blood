@@ -170,3 +170,127 @@ test "live: tools end with the runner" {
         }
     }
 }
+
+/// Someone who came through SSH. Each test has its own, because they run side by side.
+struct Person { b: str, uid: u32 }
+
+fn someone(uid: u32) -> Option<Person> needs { std.sys.Env, runner.Root } { if binary() is .Some(b) { .Some(Person { b, uid }) } else { .None } }
+
+const PLACE: str = "0123456789abcdef"
+
+/// Runs a part of the runner, as root who was asked by a person, or as that person.
+fn part(p: Person, args: [str], root: bool) -> (i64, str) needs { runner.Root } {
+    let all: Vec<str> = if root { ["SUDO_UID=${p.uid}", p.b.clone()] } else { ["setpriv", "--reuid=${p.uid}", "--regid=${p.uid}", "--clear-groups", p.b.clone()] }
+    for a in args { all.push(a.clone()) }
+    let end = std.sys.Process.run_status(std.sys.Command { program: "env", args: all, cwd: "/", stdout: .Capture, stderr: .Capture, timeout_ns: 60_000_000_000 }) catch { _ => return (-1, "it did not start") }
+    (if end.status is .Code(c) { c.to_i64() } else { -1 }, "${end.stdout}${end.stderr}")
+}
+
+fn far(p: Person) -> runner.Far needs { runner.Root } {
+    runner.reach(["setpriv", "--reuid=${p.uid}", "--regid=${p.uid}", "--clear-groups", p.b.clone(), "runner", "connect", PLACE], PLACE)
+}
+
+/// The next message of one type, or how long it took.
+fn hears(mut f: runner.Far, kind: str) -> runner.Message needs { runner.Root } {
+    for _ in 0..300u64 { for m in f.next(100) { if m.type == kind { return m.clone() } else if kind == "gone" || m.type == "error" { let _ = dbg(m.text.clone()); return m.clone() } } }
+    runner.Message { type: "nothing" }
+}
+
+fn end_of(m: runner.Message) -> str { if m.end is .Some(e) { e.reason.clone() } else { "${m.type} ${m.text}" } }
+
+fn start(mut f: runner.Far, id: str, st: runner.Start) needs { runner.Root } { f.send(runner.Message { type: "start", action: id.clone(), start: .Some(st.clone()) }) }
+
+fn nothing_left(p: Person) -> bool needs { runner.Root } {
+    for _ in 0..200u64 {
+        if files.about("/var/lib/rogue-blood/${p.uid}-$PLACE") is .None { return true }
+        std.sys.Clock.sleep(std.time.millis(50))
+    }
+    false
+}
+
+test "live: a runner that stays" {
+    provide { runner.Root, std.sys.SystemEnv } {
+        let .Some(p) = someone(54321) else { return }
+        let f = far(p)
+        assert hears(mut f, "gone").type == runner.ENDED // nobody started it
+        assert part(p, ["runner", "start", PLACE], true) == (0, "")
+        assert part(p, ["runner", "start", PLACE], true) == (0, "") // again changes nothing
+        let f = far(p)
+        assert hears(mut f, runner.BACK).addresses.len() > 0
+        start(mut f, "a-1", bash("id -u; echo first; sleep 2; echo last; ls /var/lib/rogue-blood /run/rogue-blood/x"))
+        let first = hears(mut f, "output")
+        let user = words.before(words.lossy(runner.from_base64(first.data)?), "\n")
+        assert runner.is_tool_user((std.num.parse_u64(user) ?? 0).to_u32())
+        f.close()
+        let f = far(p)
+        assert hears(mut f, runner.BACK).type == runner.BACK
+        f.send(runner.Message { type: "follow", action: "a-1" })
+        assert end_of(hears(mut f, "ended")) == runner.EXITED
+        f.send(runner.Message { type: "fetch", action: "a-1", stream: runner.STDOUT, position: .Some(0) })
+        assert words.lossy(runner.from_base64(hears(mut f, "fetched").data)?) == "$user\nfirst\nlast\n"
+        f.send(runner.Message { type: "delete", action: "a-1" })
+        assert hears(mut f, "deleted").action == "a-1"
+        f.close()
+        assert nothing_left(p)
+    }
+}
+
+test "live: the emergency stop" {
+    provide { runner.Root, std.sys.SystemEnv } {
+        let .Some(p) = someone(54322) else { return }
+        assert part(p, ["runner", "stop", "--all"], false) == (0, "Nothing is running.\n")
+        assert part(p, ["runner", "stop"], false).0 == 1
+        assert part(p, ["runner", "start", PLACE], true) == (0, "")
+        let f = far(p)
+        assert hears(mut f, runner.BACK).type == runner.BACK
+        start(mut f, "a-1", bash("${ESCAPE}sleep 100"))
+        let user = words.lossy(runner.from_base64(hears(mut f, "output").data)?)
+        assert part(p, ["runner", "stop", "--all"], false) == (0, "Stopped every tool, in every workspace.\n")
+        assert end_of(hears(mut f, "ended")) == runner.STOPPED && user_gone(user)
+        start(mut f, "a-2", bash("true"))
+        assert hears(mut f, "error").code == "stopped"
+        f.send(runner.Message { type: "delete", action: "a-1" })
+        let _ = hears(mut f, "deleted")
+        f.close()
+        assert nothing_left(p)
+    }
+}
+
+test "live: a runner that was killed" {
+    provide { runner.Root, std.sys.SystemEnv } {
+        let .Some(p) = someone(54323) else { return }
+        assert part(p, ["runner", "start", PLACE], true).0 == 0
+        let f = far(p)
+        assert hears(mut f, runner.BACK).type == runner.BACK
+        start(mut f, "a-1", bash("${ESCAPE}echo half; sleep 100"))
+        let user = words.before(words.lossy(runner.from_base64(hears(mut f, "output").data)?), "\n")
+        let _ = std.sys.Process.run_status(std.sys.Command { program: "pkill", args: ["-KILL", "-f", "runner stay $PLACE ${p.uid}"], cwd: "", stdout: .Null, stderr: .Null, timeout_ns: 9_000_000_000 })?
+        assert hears(mut f, runner.LOST).type == runner.LOST
+        f.hurry()
+        assert hears(mut f, "gone").type == runner.ENDED
+        assert user_gone(user)
+        assert part(p, ["runner", "start", PLACE], true).0 == 0
+        let f = far(p)
+        assert hears(mut f, runner.BACK).type == runner.BACK
+        f.send(runner.Message { type: "follow", action: "a-1" })
+        assert end_of(hears(mut f, "ended")) == runner.INTERRUPTED
+        f.send(runner.Message { type: "delete", action: "a-1" })
+        let _ = hears(mut f, "deleted")
+        f.close()
+        assert nothing_left(p)
+    }
+}
+
+test "live: someone else gets nothing from a runner" {
+    provide { runner.Root, std.sys.SystemEnv } {
+        let .Some(p) = someone(54324) else { return }
+        assert part(p, ["runner", "start", PLACE], true).0 == 0
+        let script = "import socket,sys\ns = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1])\ntry:\n    s.sendall(b'{\"type\":\"stop\"}\\n'); print(len(s.recv(100)))\nexcept OSError: print(0)"
+        let end = std.sys.Process.run_status(std.sys.Command { program: "setpriv", args: ["--reuid=65534", "--regid=65534", "--clear-groups", "python3", "-I", "-c", script, "/run/rogue-blood/${p.uid}/$PLACE.sock"], cwd: "/", stdout: .Capture, stderr: .Capture, timeout_ns: 20_000_000_000 })?
+        assert end.stdout == "0\n"
+        let f = far(p)
+        assert hears(mut f, runner.BACK).type == runner.BACK
+        f.close()
+        assert nothing_left(p)
+    }
+}

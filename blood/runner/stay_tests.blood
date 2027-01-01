@@ -1,0 +1,338 @@
+namespace runner
+
+const SOME: str = "0123456789abcdef"
+
+layer Here = { Root, std.sys.Unix.Live, std.sys.SystemEnv }
+
+/// A runner that stays, without root and without tools it could start. The test lets it
+/// take its turns.
+fn staying(dir: str) -> Server needs { Here } fails { words.Problem } {
+    let root = "$dir/w"
+    files.make_dirs(root)?
+    files.make_dirs("$dir/s")?
+    let s = Server { root, path: [], nobody: true, uid: FIRST_UID + 1000, workspace: SOME, owner: Own.getuid(), lost: Moment.now() }
+    s.recall()?
+    s.listener = listen("$dir/s/a.sock")?
+    s
+}
+
+/// An action whose tool is a real process, but one the test started.
+fn pretend(mut s: Server, id: str, away: i64, text: str) needs { Here } fails { words.Problem } {
+    s.uid += 1
+    let folder = "${s.root}/${s.uid}"
+    files.make_dirs(folder)?
+    for (name, t) in [(STDOUT, text.clone()), (STDERR, "")] { std.sys.Fs.write("$folder/$name", words.to_bytes(t)) catch { e => fail files.fault(e) } }
+    let empty = std.os.Libc.open("/dev/null", 2, 0) catch { e => fail errno("x", e) }
+    let pid = spawn(["/bin/sleep", "100"], [], [empty, empty, empty], std.sys.SPAWN_SETSID)?
+    let _ = Own.close(empty)
+    let sum = digest.start()
+    sum.add(words.to_bytes(text))
+    s.running.push(Running { id: id.clone(), uid: s.uid, pid, folder, tool: Tool { name: "nmap", path: "/usr/bin/nmap" }, away, began: std.sys.Clock.now(), limit: 1 << 62, ends_at: .None,
+        streams: [Stream { name: STDOUT, pipe: -1, file: std.os.Libc.open("$folder/$STDOUT", 2, 0) ?? -1, sum, size: text.len() }, Stream { name: STDERR, pipe: -1, file: std.os.Libc.open("$folder/$STDERR", 2, 0) ?? -1, sum: digest.start() }] })
+    s.record(id)
+}
+
+/// The other side of a connection.
+struct Peer { fd: i32, lines: Lines = Lines {} }
+
+fn far(dir: str) -> Peer needs { Here } { Peer { fd: dial("$dir/s/a.sock") } }
+
+fn Peer.says(f: Peer, m: Message) needs { Here } { write_all(f.fd, encode(m)) ?? () }
+
+/// What it hears next, while the runner takes turns. An empty type means the connection
+/// is over.
+fn Peer.hears(mut f: Peer, mut s: Server) -> Message needs { Here } {
+    for _ in 0..400u64 {
+        if (f.lines.next() ?? .None) is .Some(line) { return decode(line) ?? Message { type: "broken" } }
+        let fds = Fds.one(f.fd)
+        let _ = Own.poll(mut fds, 1, 0)
+        if fds.ready() {
+            let buf = Vec.filled(PIECE, 0u8)
+            let n = std.os.Libc.read(f.fd, mut buf[..]) ?? 0
+            if n <= 0 { return Message { type: "" } }
+            f.lines.add(buf.view_of()[..n.to_u64()])
+            continue
+        }
+        s.round()
+    }
+    Message { type: "nothing" }
+}
+
+fn Peer.asks(mut f: Peer, mut s: Server, m: Message) -> Message needs { Here } { f.says(m); f.hears(mut s) }
+
+fn joined(dir: str, mut s: Server) -> Peer needs { Here } {
+    let f = far(dir)
+    let m = f.asks(mut s, hello(SOME))
+    if m.type != "hello" { let _ = dbg(m) }
+    f
+}
+
+fn hello(workspace: str) -> Message { Message { type: "hello", version: .Some(VERSION), workspace: workspace.clone() } }
+
+fn about(type_: str, id: str) -> Message { Message { type: type_.clone(), action: id.clone() } }
+
+fn ended(m: Message) -> str { if m.end is .Some(e) { e.reason.clone() } else { "${m.type} ${m.code} ${m.text}" } }
+
+fn stdout_of(m: Message) -> Sums {
+    let none = Sums { size: 0, sha256: "" }
+    if m.end is .Some(e) { (e.output.get(STDOUT) ?? none).clone() } else { none }
+}
+
+fn rounds(mut s: Server, n: u64) needs { Here } { for _ in 0..n { s.round() } }
+
+/// Fetches all of the output, as Rogue does after it was away.
+fn collect_all(mut f: Peer, mut s: Server, id: str) -> str needs { Here } {
+    let out = std.bytes.Bytes.new()
+    loop {
+        let m = f.asks(mut s, Message { type: "fetch", action: id.clone(), stream: STDOUT, position: .Some(out.len()) })
+        let data = from_base64(m.data) ?? Vec.new()
+        if m.type != "fetched" || data.is_empty() { return words.lossy(out) }
+        out.push_bytes(data)
+    }
+}
+
+test "stay: an action outlives a lost connection" {
+    provide { Here } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let s = staying(t.path())?
+        let text = "0123456789abcde\n".repeat(20_000) // several pieces
+        pretend(mut s, "a-1", USUAL_AWAY, text)?
+        let f = joined(t.path(), mut s)
+        assert f.asks(mut s, about("follow", "a-1")).tool is .Some(x) && x.name == "nmap"
+        let _ = Own.close(f.fd)
+        rounds(mut s, 2)
+        assert s.link < 0 && s.running.len() == 1
+        s.running[0].end_for(CANCELLED) // while nobody listens
+        rounds(mut s, 3)
+        assert s.running.is_empty() && !s.over(Moment.now())
+        let f = joined(t.path(), mut s)
+        assert f.asks(mut s, about("follow", "a-1")).type == "started"
+        let m = f.hears(mut s)
+        assert ended(m) == CANCELLED && stdout_of(m) == Sums { size: text.len(), sha256: digest.of(words.to_bytes(text)) }
+        assert collect_all(mut f, mut s, "a-1") == text
+        assert f.asks(mut s, about("delete", "a-1")).type == "deleted"
+        f.says(Message { type: "bye" })
+        rounds(mut s, 2)
+        assert s.over(Moment.now()) // it has nothing left to do
+        s.end_stay()
+        assert files.about(s.root) is .None
+        let _ = Own.close(f.fd)
+    }
+}
+
+test "stay: closing Rogue leaves a tool running" {
+    provide { Here } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let s = staying(t.path())?
+        pretend(mut s, "a-1", USUAL_AWAY, "partial")?
+        let f = joined(t.path(), mut s)
+        f.says(Message { type: "bye" })
+        rounds(mut s, 3)
+        assert !s.over(Moment.now()) && s.running.len() == 1
+        s.running[0].end_for(CANCELLED)
+        rounds(mut s, 3)
+        assert s.over(Moment.now())
+        s.end_stay()
+        let _ = Own.close(f.fd)
+
+        // The next runner still has what nobody collected.
+        let s = staying(t.path())?
+        let f = joined(t.path(), mut s)
+        assert f.asks(mut s, about("follow", "a-1")).type == "started" && ended(f.hears(mut s)) == CANCELLED
+        assert collect_all(mut f, mut s, "a-1") == "partial"
+        assert f.asks(mut s, Message { type: "start", action: "a-1", start: .Some(Start { argv: ["true"], unprotected: true, time_limit: 1_000_000_000 }) }).type != "started" // never twice
+        let _ = Own.close(f.fd)
+        s.end_stay()
+    }
+}
+
+// The clock is set back by hand, as if the time had passed.
+test "stay: what ends while Rogue is away" {
+    provide { Here } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let minute: i64 = 60_000_000_000
+        let now = Moment { steady: 1 << 62, wall: 1 << 62 }
+        for (away, gone, running, left, stop, stops, end) in [
+            (USUAL_AWAY, minute, true, false, false, false, false), // just gone
+            (USUAL_AWAY, 31 * minute, true, false, false, true, false), // too long
+            (0, 1200 * minute, true, false, false, false, false), // may finish
+            (0, 0, false, true, false, false, true), // closed and idle
+            (USUAL_AWAY, 0, true, true, false, false, false), // closed, still running
+            (0, minute, false, false, false, false, false), // dropped and idle
+            (0, 31 * minute, false, false, false, false, true), // dropped long ago
+            (0, 0, false, false, true, false, true), // stopped by a person
+            (USUAL_AWAY, 0, true, false, true, false, false), // stopped, still running
+        ] {
+            let s = Server { root: t.path().clone(), path: [], nobody: true, left, stopped: stop, lost: Moment { steady: now.steady - gone.to_u64(), wall: now.wall - gone } }
+            if running { pretend(mut s, "a", away, "")? }
+            assert s.over(now) == end
+            assert s.running.any(|r| r.stop == ALONE) == stops
+            for r in s.running { let _ = std.sys.ProcSys.send_signal(r.pid, SIGKILL) ?? 0 }
+        }
+        // A computer that slept: only the clock on the wall went on.
+        assert Moment { steady: 5, wall: 5 }.since(Moment { steady: 5, wall: 5 + 60 * minute }) >= 60 * minute
+    }
+}
+
+test "stay: a restart marks what it cut off" {
+    provide { Here } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let folder = "${t.path()}/w/1879048300"
+        files.make_dirs("$folder/home")?
+        files.make_dirs("${t.path()}/w/1879048301")?
+        std.sys.Fs.write("$folder/$STDOUT", words.to_bytes("half"))?
+        std.sys.Fs.write("$folder/$RECORD", words.to_bytes("{\"action\":\"a-7\",\"tool\":{\"name\":\"nmap\",\"path\":\"/usr/bin/nmap\"}}"))?
+        let s = staying(t.path())?
+        let f = joined(t.path(), mut s)
+        assert f.asks(mut s, about("follow", "a-7")).type == "started"
+        let m = f.hears(mut s)
+        assert ended(m) == INTERRUPTED && stdout_of(m).size == 4
+        assert collect_all(mut f, mut s, "a-7") == "half"
+        assert files.about("${t.path()}/w/1879048301") is .None
+        assert f.asks(mut s, about("follow", "a-8")).code == "unknown_action"
+        let _ = Own.close(f.fd)
+        s.end_stay()
+    }
+}
+
+test "stay: only the right person and workspace" {
+    provide { Here } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let s = staying(t.path())?
+        let wrong = far(t.path())
+        assert wrong.asks(mut s, hello("fedcba9876543210")).code == "refused"
+        assert wrong.hears(mut s).type == "" && s.link < 0
+        s.owner += 1 // someone else's
+        let other = far(t.path())
+        assert other.asks(mut s, Message { type: "stop" }).type == "" && !s.stopped
+        for f in [wrong, other] { let _ = Own.close(f.fd) }
+        s.end_stay()
+    }
+}
+
+test "stay: a new connection replaces an old one" {
+    provide { Here } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let s = staying(t.path())?
+        let old = joined(t.path(), mut s)
+        let new = joined(t.path(), mut s)
+        assert old.hears(mut s).type == ""
+        assert new.asks(mut s, Message { type: "ping" }).type == "pong"
+        // Whoever only knocks changes nothing.
+        let quiet = far(t.path())
+        rounds(mut s, 2)
+        assert new.asks(mut s, Message { type: "ping" }).type == "pong"
+        for f in [old, new, quiet] { let _ = Own.close(f.fd) }
+        s.end_stay()
+    }
+}
+
+test "stay: the emergency stop" {
+    provide { Here } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let s = staying(t.path())?
+        pretend(mut s, "a-1", 0, "partial")?
+        let f = joined(t.path(), mut s)
+        let stops = far(t.path())
+        assert stops.asks(mut s, Message { type: "stop" }).type == "stopped" && s.running.is_empty()
+        assert ended(f.hears(mut s)) == STOPPED
+        assert f.asks(mut s, Message { type: "start", action: "a-2", start: .Some(Start { argv: ["true"], unprotected: true, time_limit: 1_000_000_000 }) }).code == "stopped"
+        for x in [f, stops] { let _ = Own.close(x.fd) }
+        rounds(mut s, 2)
+        assert s.over(Moment.now())
+        s.end_stay()
+        assert stop_in("${t.path()}/s")? == "Nothing is running."
+    }
+}
+
+test "stay: a quiet connection is lost" {
+    provide { Here } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let s = staying(t.path())?
+        let f = joined(t.path(), mut s)
+        rounds(mut s, 2)
+        assert s.link >= 0
+        s.heard = std.sys.Clock.now() - std.num.min(SILENCE + 1, std.sys.Clock.now())
+        if std.sys.Clock.now() > SILENCE { s.round(); assert s.link < 0 }
+        let _ = Own.close(f.fd)
+        s.end_stay()
+    }
+}
+
+/// Lets the runner and Rogue take turns until Rogue hears something.
+fn meets(mut f_: Far, mut s: Server) -> Message needs { Here } {
+    for _ in 0..1000u64 {
+        s.round()
+        let got = f_.next(0)
+        if !got.is_empty() { return got[0].clone() }
+    }
+    Message { type: "nothing" }
+}
+
+/// What ssh would run on the host: a welcome, the marker, and the way to the socket.
+const WIRE: str = r#"import os, select, socket, sys
+print("Welcome!\nrogue-runner maybe", flush=True)
+s = socket.socket(socket.AF_UNIX)
+try: s.connect(sys.argv[1])
+except OSError: print("rogue-runner none", flush=True); sys.exit()
+print("rogue-runner ready", flush=True)
+while True:
+    r, _, _ = select.select([0, s], [], [])
+    for a in r:
+        d = os.read(0, 65536) if a == 0 else s.recv(65536)
+        if not d: sys.exit()
+        s.sendall(d) if a == 0 else os.write(1, d)
+"#
+
+test "far: Rogue finds its runner, loses it and finds it again" {
+    provide { Here } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let s = staying(t.path())?
+        let f = reach(["python3", "-I", "-c", WIRE, "${t.path()}/s/a.sock"], SOME)
+        assert meets(mut f, mut s).type == BACK && f.place == .Up
+        assert std.num.max(f.ahead, 0 - f.ahead) < 1_000_000_000
+        f.send(Message { type: "status" })
+        assert meets(mut f, mut s).type == "status"
+        let _ = std.sys.ProcSys.kill(f.line.pid, SIGKILL)
+        assert meets(mut f, mut s).type == LOST && f.place == .Away
+        f.send(Message { type: "status" }) // said to nobody
+        f.hurry()
+        assert meets(mut f, mut s).type == BACK
+        f.close()
+        rounds(mut s, 3)
+        assert s.left
+        s.end_stay()
+        let f = reach(["python3", "-I", "-c", WIRE, "${t.path()}/s/a.sock"], SOME)
+        let m = f.next(0)
+        while m.is_empty() { m = f.next(100) }
+        assert m[0].type == ENDED && f.place == .Gone
+    }
+}
+
+test "far: what does not answer like a runner" {
+    provide { Here } {
+        for (script, want) in [("echo hi; echo 'me@kali: Permission denied (publickey).' >&2; exit 255", "Permission denied"), ("", "the connection ended"), ("echo rogue-runner ready; echo what; sleep 9", "did not answer like a runner")] {
+            let f = reach(["sh", "-c", script.clone()], SOME)
+            let m = f.next(0)
+            while m.is_empty() { m = f.next(100) }
+            assert m[0].type == NO_WAY && m[0].text.contains(want) && f.place == .Off
+        }
+        let f = reach(["/nowhere/ssh"], SOME)
+        assert f.next(0)[0].type == NO_WAY
+    }
+}
+
+test "far: the clock of the host counts" {
+    let f = Far { wire: [], workspace: SOME, ahead: 3600 * 1_000_000_000 }
+    assert f.by_its_clock(Start { argv: [], time_limit: 1, ends_at: "2026-01-02T03:04:05Z" }).ends_at == "2026-01-02T04:04:05Z"
+    assert f.by_its_clock(Start { argv: [], time_limit: 1 }).ends_at == ""
+}

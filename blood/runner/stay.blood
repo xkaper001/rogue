@@ -1,0 +1,443 @@
+/// On a remote tools host the runner stays while Rogue is away. Rogue reaches it
+/// through a private socket, which only the person who started it may use.
+namespace runner
+
+const USUAL_AWAY: i64 = 1800 * 1_000_000_000 // a tool may go on this long without Rogue
+const SILENCE: u64 = 45_000_000_000 // after this long, the connection is lost
+const RECORD: str = "action.json"
+const MOST_KNOCKS: u64 = 8
+
+// The Go app uses /run/rogue and /var/lib/rogue. The two never mix, because their
+// runners keep different records.
+const SOCKETS: str = "/run/rogue-blood" // emptied when the host restarts
+const STAYS: str = "/var/lib/rogue-blood" // survives it
+
+/// A point in time by both clocks. The one on the wall keeps going while a computer
+/// sleeps.
+struct Moment { steady: u64 = 0, wall: i64 = 0 }
+
+fn Moment.now() -> Moment needs { std.sys.Clock } { Moment { steady: std.sys.Clock.now(), wall: std.sys.Clock.wall().ns } }
+
+/// How many nanoseconds have gone by.
+fn Moment.since(m: Moment, now: Moment) -> i64 { std.num.max(now.steady.to_i64() - m.steady.to_i64(), now.wall - m.wall) }
+
+/// Somebody who connected and did not say yet what they want, or who waits until
+/// everything has stopped.
+struct Knock { fd: i32, lines: Lines = Lines {}, began: u64, stops: bool = false }
+
+pub fn own_addresses() -> Vec<str> needs { std.sys.Fs } {
+    let text = try { std.sys.Fs.read_text("/proc/net/fib_trie")? } catch { _ => return [] }
+    let out: Vec<str> = []
+    let last = ""
+    for line in std.text.split(text, "\n") {
+        if line.contains("|-- ") { last = words.trim(words.after(line, "|-- ")) }
+        if line.contains("/32 host LOCAL") && !out.contains(last) { out.push(last.clone()) }
+    }
+    out
+}
+
+fn user_dir(uid: u32) -> str { "$SOCKETS/$uid" }
+
+fn socket_of(uid: u32, name: str) -> str { "${user_dir(uid)}/$name.sock" }
+
+/// Makes a private socket. Anyone may knock, but only one user is let in.
+fn listen(path: str) -> i32 needs { Root, std.sys.Unix } fails { words.Problem } {
+    files.remove(path)?
+    let fd = std.sys.Unix.listen_with_mode(path, 8, 0o666) catch { e => fail files.fault(e) }
+    let raw = std.os.into_raw(move fd)
+    let _ = Own.chmod(for_c(path), 0o666) catch { e => fail errno(path, e) }
+    std.os.fcntl_nonblocking(raw, true) ?? ()
+    raw
+}
+
+fn listen_for(uid: u32, name: str) -> i32 needs { Root, std.sys.Unix } fails { words.Problem } {
+    for dir in [SOCKETS, user_dir(uid)] {
+        files.make_dirs(dir)?
+        let _ = Own.chmod(for_c(dir), 0o755) catch { e => fail errno(dir, e) }
+    }
+    listen(socket_of(uid, name))?
+}
+
+/// Somebody at the door of a socket, or -1. Only the owner is let in.
+fn accept_from(listener: i32, owner: u32) -> i32 needs { Own, std.sys.Unix, std.os.Libc } {
+    let fds = Fds.one(listener)
+    let _ = Own.poll(mut fds, 1, 0)
+    if !fds.ready() { return -1 }
+    let l = std.os.from_raw(listener)
+    let got = try std.sys.Unix.accept(l)
+    let _ = std.os.into_raw(move l)
+    let .Ok(fd) = move got else { return -1 }
+    let who = try std.sys.Unix.peer(fd)
+    let raw = std.os.into_raw(move fd)
+    if who is .Ok(p) && p.uid() == owner { std.os.fcntl_nonblocking(raw, true) ?? (); return raw }
+    let _ = Own.close(raw)
+    -1
+}
+
+/// Lets in whoever knocks, and hears what they want.
+fn Server.visitors(mut s: Server) needs { Root, std.sys.Unix } {
+    if s.listener < 0 { return }
+    while s.knocks.len() < MOST_KNOCKS {
+        let fd = accept_from(s.listener, s.owner)
+        if fd < 0 { break }
+        s.knocks.push(Knock { fd, began: std.sys.Clock.now() })
+    }
+    let i: u64 = 0
+    while i < s.knocks.len() {
+        if s.knocks[i].stops {
+            if !s.running.is_empty() { i += 1; continue }
+            write_all(s.knocks[i].fd, encode(Message { type: "stopped" })) ?? ()
+            s.turn_away(i)
+            continue
+        }
+        let fds = Fds.one(s.knocks[i].fd)
+        let _ = Own.poll(mut fds, 1, 0)
+        if fds.ready() {
+            let buf = Vec.filled(PIECE, 0u8)
+            let n = std.os.Libc.read(s.knocks[i].fd, mut buf[..]) ?? 0
+            if n <= 0 { s.turn_away(i); continue }
+            s.knocks[i].lines.add(buf.view_of()[..n.to_u64()])
+        }
+        match try s.knocks[i].lines.next() {
+            .Ok(.Some(line)) => if !s.welcome(i, line) { s.turn_away(i) },
+            .Ok(.None) => if std.sys.Clock.now() - s.knocks[i].began > SILENCE { s.turn_away(i) } else { i += 1 },
+            .Err(_) => s.turn_away(i),
+        }
+    }
+}
+
+fn Server.turn_away(mut s: Server, i: u64) needs { Own } { if (try s.knocks.remove(i)) is .Ok(k) { if k.fd >= 0 { let _ = Own.close(k.fd) } } }
+
+/// Deals with the first message of a connection. A new one takes the place of an older
+/// one, which may be left over from a network that dropped. It returns false if the
+/// connection is over.
+fn Server.welcome(mut s: Server, i: u64, line: [u8]) -> bool needs { Root } {
+    let .Ok(m) = (try decode(line)) else { return false }
+    if m.type == "stop" {
+        s.stopped = true // first, so that nothing starts behind it
+        s.end_all(STOPPED)
+        s.knocks[i].stops = true
+        return true
+    }
+    let fd = s.knocks[i].fd
+    if s.workspace.is_empty() {
+        write_all(fd, encode(Message { type: "error", code: "refused", text: "this runner answers only the Rogue that started it" })) ?? ()
+        return false
+    }
+    let before = (s.greeted, s.out.clone())
+    s.greeted = false
+    s.out.clear()
+    if (try s.answer(m)) is .Err(_) {
+        write_all(fd, s.out.view_of()) ?? ()
+        s.greeted = before.0
+        s.out = before.1
+        return false
+    }
+    if s.link >= 0 { let _ = Own.close(s.link) }
+    s.lines = s.knocks[i].lines.clone()
+    s.link = fd
+    s.heard = std.sys.Clock.now()
+    s.left = false
+    s.knocks[i].fd = -1
+    false
+}
+
+fn Server.drop_link(mut s: Server) needs { Own, std.sys.Clock } {
+    if s.link < 0 { return }
+    closed(mut s.link)
+    s.lines = Lines {}
+    s.out.clear()
+    s.lost = Moment.now()
+}
+
+/// Answers whoever connects, for one moment.
+fn Server.round(mut s: Server) needs { Root, std.sys.Unix } {
+    let (from, to) = (s.link, s.link)
+    let fine = try s.turn(mut from, mut to, TICK)
+    if s.link >= 0 && (fine is .Err(_) || from < 0 || to < 0 || std.sys.Clock.now() - s.heard > SILENCE) { s.drop_link() }
+    if s.link < 0 { s.out.clear() }
+    s.visitors()
+    // What the first message of a connection left behind.
+    if s.link >= 0 && !s.lines.is_empty() { if (try s.feed([])) is .Err(_) { s.drop_link() } }
+}
+
+/// Stops what may not go on without Rogue, and says whether the runner has nothing left
+/// to do.
+fn Server.over(mut s: Server, now: Moment) -> bool {
+    if s.ending { return true }
+    if s.link >= 0 || s.knocks.any(|k| k.stops) { return false }
+    let away = s.lost.since(now)
+    for i in 0..s.running.len() { if s.running[i].away > 0 && away >= s.running[i].away { s.running[i].end_for(ALONE) } }
+    s.ending = s.running.is_empty() && (s.left || s.stopped || away >= USUAL_AWAY)
+    s.ending
+}
+
+/// Answers whoever connects, until Rogue is gone and nothing runs any more, or until
+/// the host shuts down.
+fn Server.stay(mut s: Server, quit: std.sys.SignalWatcher) needs { Root, std.sys.Unix, std.sys.Signals } {
+    s.lost = Moment.now()
+    while !s.over(Moment.now()) {
+        s.round()
+        if (std.sys.Signals.try_recv(quit) ?? .None) is .Some(_) { s.ending = true }
+    }
+    s.end_stay()
+}
+
+fn Server.end_stay(mut s: Server) needs { Root } {
+    s.close_door()
+    s.stopped = true
+    s.end_all(INTERRUPTED)
+    while !s.running.is_empty() {
+        let (from, to) = (s.link, s.link)
+        s.turn(mut from, mut to, TICK) ?? ()
+        if from < 0 || to < 0 { s.drop_link() }
+    }
+    if s.link >= 0 { write_all(s.link, s.out.view_of()) ?? () } // the last words
+    s.drop_link()
+    while !s.knocks.is_empty() { s.turn_away(0) }
+    s.tidy()
+}
+
+/// Removes the workspace's folder, unless it holds output that Rogue has not collected.
+fn Server.tidy(s: Server) needs { Root } {
+    for e in s.ended { if files.about(e.folder) is .Some(_) { return } }
+    std.sys.Fs.remove_tree(s.root) ?? ()
+}
+
+/// Sends output from a given position.
+fn Server.fetch(mut s: Server, m: Message) needs { Root } {
+    let folder = ""
+    for r in s.running { if r.id == m.action { folder = r.folder.clone() } }
+    for e in s.ended { if e.id == m.action { folder = e.folder.clone() } }
+    if folder.is_empty() || m.stream != STDOUT && m.stream != STDERR { s.fail_(m.action, "unknown_action", "the runner does not have this output"); return }
+    let at = m.position ?? 0
+    let fd = std.os.Libc.open("$folder/${m.stream}", std.os.O_CLOEXEC, 0) ?? -1
+    if fd < 0 { s.fail_(m.action, "disk", "the output cannot be read"); return }
+    defer { let _ = Own.close(fd) }
+    let buf = Vec.filled(PIECE, 0u8)
+    let n = std.os.Libc.pread(fd, mut buf[..], at.to_i64()) ?? -1
+    if n < 0 { s.fail_(m.action, "disk", "the output cannot be read"); return }
+    s.tell(Message { type: "fetched", action: m.action.clone(), stream: m.stream.clone(), position: .Some(at), data: to_base64(buf.view_of()[..n.to_u64()]) })
+}
+
+/// Says again what happened to an action so far. Its output is fetched.
+fn Server.follow(mut s: Server, id: str) {
+    for r in s.running { if r.id == id { s.tell(Message { type: "started", action: id.clone(), tool: .Some(r.tool.clone()) }); return } }
+    for e in s.ended {
+        if e.id != id { continue }
+        if !e.problem.is_empty() { s.fail_(id, "start", e.problem); return }
+        if e.tool is .Some(t) { s.tell(Message { type: "started", action: id.clone(), tool: .Some(t.clone()) }) }
+        s.tell(Message { type: "ended", action: id.clone(), end: .Some(e.end.clone()) })
+        return
+    }
+    s.fail_(id, "unknown_action", "the runner has not seen this action")
+}
+
+/// What the runner writes down about an action, for when it or its host stops before
+/// Rogue has collected the output.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct Record { action: str, @std.Json(omit_empty) tool: Option<Tool> = .None, @std.Json(omit_empty) end: Option<End> = .None, @std.Json(omit_empty) problem: str = "" }
+
+fn Server.record(s: Server, id: str) needs { Root } {
+    if s.workspace.is_empty() { return } // nothing outlives this connection
+    for r in s.running { if r.id == id { write_record(r.folder, Record { action: id.clone(), tool: .Some(r.tool.clone()) }) } }
+    for e in s.ended { if e.id == id { write_record(e.folder, Record { action: id.clone(), tool: e.tool.clone(), end: .Some(e.end.clone()), problem: e.problem.clone() }) } }
+}
+
+/// If the disk is full, the action still counts for as long as this runner is there.
+fn write_record(folder: str, r: Record) needs { Root } { files.replace("$folder/$RECORD", words.to_bytes(std.json.encode(r))) catch { _ => () } }
+
+/// Reads what an earlier runner of this workspace left behind. It must have ended: the
+/// caller holds the lock on the folder.
+fn Server.recall(mut s: Server) needs { Root } fails { words.Problem } {
+    let found = std.sys.Fs.list(s.root) catch { e => fail files.fault(e) }
+    for f in found {
+        let folder = "${s.root}/${f.name}"
+        let uid = uid_of(f.name)
+        if !is_tool_user(uid) || !(f.kind is .Dir) { continue }
+        if !s.nobody { kill_user(uid) }
+        std.sys.Fs.remove_tree("$folder/home") ?? ()
+        let r = try { std.json.decode_bytes<Record>(files.read("$folder/$RECORD")?)? } catch { _ => Record { action: "" } }
+        if !is_action_id(r.action) {
+            // It never got as far as starting a tool.
+            std.sys.Fs.remove_tree(folder) catch { e => fail files.fault(e) }
+            continue
+        }
+        let cut_off = r.end is .None
+        let end = r.end ?? End { reason: INTERRUPTED }
+        if cut_off { for name in [STDOUT, STDERR] { end.output.insert(name.clone(), measure("$folder/$name")) } }
+        s.ended.push(Ended { id: r.action.clone(), end, folder, tool: r.tool, problem: r.problem })
+        if cut_off { s.record(r.action) }
+    }
+}
+
+fn measure(file: str) -> Sums needs { Root } {
+    let size = if files.about(file) is .Some(x) { x.len } else { 0 }
+    Sums { size, sha256: sum_of(file) ?? digest.of([]) }
+}
+
+/// Who started this through sudo, or root who needed no sudo.
+fn person() -> u32 needs { Own, std.sys.Env } fails { words.Problem } {
+    if Own.geteuid() != 0 { fail words.problem("the runner needs root, so that it can start each tool as another user") }
+    let .Some(text) = std.sys.Env.var("SUDO_UID") else { return 0 }
+    let n = std.num.parse_u64(text) ?? 1 << 40
+    if n >= 1 << 32 { fail words.problem("sudo does not say who you are") }
+    n.to_u32()
+}
+
+const NOT_ONE: str = "that is not a workspace"
+const UP: str = "ready"
+
+fn only_linux() fails { words.Problem } { if !std.os.linux() { fail words.problem("a remote tools host needs Linux") } }
+
+/// `rogue runner start`. It makes sure that a workspace's runner is up, and returns once
+/// it answers. It runs through SSH and sudo, and the runner stays when both have ended.
+pub fn begin(workspace: str) needs { Root, std.sys.Env } fails { words.Problem } {
+    only_linux()?
+    let uid = person()?
+    if !is_workspace(workspace) { fail words.problem(NOT_ONE) }
+    let says = pipe()?
+    defer { let _ = Own.close(says.read) }
+    let empty = std.os.Libc.open("/dev/null", 2, 0) catch { e => { let _ = Own.close(says.write); fail errno("/dev/null", e) } }
+    let pid = try spawn_self(["runner", "stay", workspace.clone(), "$uid"], [empty, empty, empty, says.write])
+    close_all([empty, says.write])
+    let _ = pid?
+    let said = words.trim(words.lossy(read_all(says.read, 64 << 10)?))
+    if said != UP { fail words.problem("the runner did not start: ${if said.is_empty() { "it ended at once" } else { said }}") }
+}
+
+/// `rogue runner stay`. Begin runs it, and its fourth file is for what it says.
+pub fn stay(workspace: str, user: str) needs { Root, std.sys.Unix, std.sys.Signals } fails { words.Problem } {
+    only_linux()?
+    let _ = std.os.Libc.fcntl(3, 2, 1) catch { _ => fail words.problem("this is started by the runner") }
+    let uid = std.num.parse_u64(user) ?? 1 << 40
+    let done = try {
+        if Own.geteuid() != 0 || !is_workspace(workspace) || uid >= 1 << 32 { fail words.problem("this is started by the runner") }
+        stay_for(workspace, uid.to_u32())?
+    }
+    if done is .Err(e) { write_all(3, words.to_bytes(e.why)) ?? () } // unread once it was ready
+    done?
+}
+
+fn stay_for(workspace: str, uid: u32) needs { Root, std.sys.Unix, std.sys.Signals } fails { words.Problem } {
+    for sig in [SIGINT, SIGHUP, SIGPIPE] { let _ = std.sys.ProcSys.signal(sig, 1) }
+    let _ = Own.chdir(for_c("/")) catch { e => fail errno("/", e) }
+    let root = "$STAYS/$uid-$workspace"
+    let .Some(lock) = lock_stay(root, socket_of(uid, workspace))? else { return say_up()? }
+    defer { let _ = Own.close(lock) }
+    let s = Server { root, path: TOOL_PATH.to_vec(), watch: start_watcher()?, uid: random_uid()?, workspace: workspace.clone(), owner: uid }
+    s.recall()?
+    s.socket = socket_of(uid, workspace)
+    s.listener = listen_for(uid, workspace)?
+    let quit = std.sys.Signals.open([.Term]) catch { e => { s.close_door(); fail files.fault(e) } }
+    if (try say_up()) is .Err(_) { s.ending = true }
+    s.stay(quit)
+    std.sys.Signals.close(move quit) ?? ()
+}
+
+fn say_up() needs { Own, std.os.Libc } fails { words.Problem } {
+    defer { let _ = Own.close(3) }
+    write_all(3, words.to_bytes(UP))?
+}
+
+/// Takes the folder of a workspace. None means another runner has it and answers, which
+/// is enough.
+fn lock_stay(root: str, socket: str) -> Option<i32> needs { Root, std.sys.Unix } fails { words.Problem } {
+    let begin = std.sys.Clock.now()
+    loop {
+        files.make_dirs(root)?
+        for dir in [STAYS, root.clone()] { let _ = Own.chmod(for_c(dir), 0o711) catch { e => fail errno(dir, e) } }
+        if lock_root(root) is .Some(lock) {
+            // The earlier runner may have removed the folder just before it let go.
+            let file = std.os.from_raw(lock)
+            let held = try file.fstat()
+            let _ = std.os.into_raw(move file)
+            let now = try std.os.lstat("$root/lock")
+            if held is .Ok(a) && now is .Ok(b) && std.sys.stat_ino(a) == std.sys.stat_ino(b) { return .Some(lock) }
+            let _ = Own.close(lock)
+        }
+        // It answers, or it is starting, or about to end.
+        let other = dial(socket)
+        if other >= 0 { let _ = Own.close(other); return .None }
+        if std.sys.Clock.now() - begin > 20_000_000_000 { fail words.problem("an earlier runner of this workspace does not end") }
+        std.sys.Clock.sleep(std.time.millis(200))
+    }
+}
+
+fn Server.close_door(mut s: Server) needs { Root } {
+    closed(mut s.listener)
+    if !s.socket.is_empty() { files.remove(s.socket) catch { _ => () } }
+}
+
+/// Connects to a private socket, or returns -1.
+fn dial(path: str) -> i32 needs { std.sys.Unix } { if (try std.sys.Unix.connect(path)) is .Ok(fd) { std.os.into_raw(move fd) } else { -1 } }
+
+/// The two lines that `runner connect` begins with. Whatever a host prints first is not
+/// taken for an answer of the runner.
+pub const PRESENT: str = "rogue-runner ready"
+pub const ABSENT: str = "rogue-runner none"
+
+/// `rogue runner connect`, which ssh runs without root. It joins the runner's socket and
+/// its own input and output, and ends as soon as either side does.
+pub fn join(workspace: str) needs { Root, std.sys.Unix } fails { words.Problem } {
+    if !is_workspace(workspace) { fail words.problem(NOT_ONE) }
+    let fd = dial(socket_of(Own.getuid(), workspace))
+    if fd < 0 { write_all(1, words.to_bytes("$ABSENT\n"))?; return }
+    defer { let _ = Own.close(fd) }
+    write_all(1, words.to_bytes("$PRESENT\n"))?
+    let buf = Vec.filled(PIECE, 0u8)
+    loop {
+        let fds = Fds.two(0, fd)
+        let _ = Own.poll(mut fds, 2, -1)
+        for (i, from, to) in [(0u64, 0i32, fd), (1, fd, 1)] {
+            if fds.items[i].revents == 0 { continue }
+            let n = std.os.Libc.read(from, mut buf[..]) ?? 0
+            if n <= 0 { return }
+            write_all(to, buf.view_of()[..n.to_u64()])?
+        }
+    }
+}
+
+/// `rogue runner stop --all`. It stops every tool that this user's runners started, in
+/// every workspace, and needs no password.
+pub fn stop_all() -> str needs { Root, std.sys.Unix } fails { words.Problem } { stop_in(user_dir(Own.getuid()))? }
+
+fn stop_in(dir: str) -> str needs { Root, std.sys.Unix } fails { words.Problem } {
+    let all = try { std.sys.Fs.list(dir)? } catch { _ => [] }
+    let asked: Vec<i32> = []
+    for f in all {
+        if !f.name.ends_with(".sock") { continue }
+        let fd = dial("$dir/${f.name}")
+        if fd < 0 { continue } // left over from a runner that is gone, and so are its tools
+        asked.push(fd)
+        write_all(fd, encode(Message { type: "stop" })) ?? ()
+    }
+    if asked.is_empty() { return "Nothing is running." }
+    let bad: Vec<str> = []
+    for fd in asked { if (try stopped(fd)) is .Err(e) { bad.push("a runner did not confirm that it stopped: ${e.why}") } }
+    close_all(asked)
+    if !bad.is_empty() { fail words.problem(std.text.join(bad, "\n")) }
+    "Stopped every tool, in every workspace."
+}
+
+/// Waits until one runner says that everything has stopped.
+fn stopped(fd: i32) needs { Root } fails { words.Problem } {
+    let lines = Lines {}
+    let begin = std.sys.Clock.now()
+    loop {
+        if lines.next()? is .Some(line) {
+            let m = decode(line)?
+            if m.type == "stopped" { return }
+            fail words.problem(if m.text.is_empty() { "an unexpected answer" } else { m.text })
+        }
+        if std.sys.Clock.now() - begin > SILENCE { fail words.problem("it does not answer") }
+        let fds = Fds.one(fd)
+        let _ = Own.poll(mut fds, 1, 1000)
+        if !fds.ready() { continue }
+        let buf = Vec.filled(PIECE, 0u8)
+        let n = std.os.Libc.read(fd, mut buf[..]) ?? 0
+        if n <= 0 { fail words.problem(GONE) }
+        lines.add(buf.view_of()[..n.to_u64()])
+    }
+}

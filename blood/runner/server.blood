@@ -26,15 +26,31 @@ struct Server {
     greeted: bool = false
     running: Vec<Running> = []
     ended: Vec<Ended> = [] // kept, so that nothing can ever run twice
+
+    // The rest is for a runner that stays: see stay.blood.
+    workspace: str = "" // empty for a runner that ends with its connection
+    listener: i32 = -1
+    socket: str = "" // its path, removed at the end
+    owner: u32 = 0 // the only user who may connect
+    knocks: Vec<Knock> = []
+    link: i32 = -1
+    heard: u64 = 0 // when Rogue last said something
+    lost: Moment = Moment {} // when there was last a connection
+    left: bool = false // Rogue said goodbye
+    stopped: bool = false // by the emergency stop, or because it ends
+    ending: bool = false
 }
 
-struct Ended { id: str, end: End, folder: str }
+/// `problem` is set if it never ran.
+struct Ended { id: str, end: End, folder: str, tool: Option<Tool> = .None, problem: str = "" }
 
 struct Running {
     id: str
     uid: u32
     pid: i32
     folder: str
+    tool: Tool
+    away: i64 // nanoseconds it may go on without Rogue, or 0 for ever
     began: u64
     limit: u64
     ends_at: Option<i64>
@@ -62,12 +78,16 @@ fn Server.feed(mut s: Server, data: [u8]) needs { Root } fails { words.Problem }
 
 fn Server.answer(mut s: Server, m: Message) needs { Root } fails { words.Problem } {
     if !s.greeted {
+        if m.type == "hello" && m.version == .Some(VERSION) && m.workspace != s.workspace {
+            s.tell(Message { type: "error", code: "refused", text: "this runner belongs to another workspace" })
+            fail words.problem("the workspaces differ")
+        }
         if m.type != "hello" || m.version != .Some(VERSION) {
             s.tell(Message { type: "error", code: "version", text: "this runner does not match this version of Rogue" })
             fail words.problem("the versions differ")
         }
         s.greeted = true
-        s.tell(Message { type: "hello", version: .Some(VERSION), text: "this app has none" })
+        s.tell(Message { type: "hello", version: .Some(VERSION), workspace: s.workspace.clone(), text: "this app has none", now: std.time.format_rfc3339(std.sys.Clock.wall()), addresses: if s.workspace.is_empty() { [] } else { own_addresses() } })
         return
     }
     if !m.action.is_empty() && !is_action_id(m.action) { fail words.problem("an action ID is malformed") }
@@ -76,6 +96,10 @@ fn Server.answer(mut s: Server, m: Message) needs { Root } fails { words.Problem
         "cancel" => s.cancel(m.action),
         "status" => s.tell(Message { type: "status", known: s.known("") }),
         "delete" => s.delete(m.action),
+        "fetch" => s.fetch(m),
+        "follow" => s.follow(m.action),
+        "ping" => s.tell(Message { type: "pong" }),
+        "bye" => { s.left = true; s.drop_link() },
         "inventory" => s.tell(Message { type: "inventory", tools: s.inventory() }),
         _ => s.fail_(m.action, "unknown", "the runner does not know the message ${words.quote(m.type)}"),
     }
@@ -93,6 +117,7 @@ fn Server.start(mut s: Server, m: Message) needs { Root } {
     if id.is_empty() { s.fail_(id, "refused", "the action has no ID"); return }
     let known = s.known(id)
     if !known.is_empty() { s.tell(Message { type: "status", action: id, known }); return } // never run twice
+    if s.stopped { s.fail_(id, "stopped", "someone stopped everything on this host. Close Rogue and open it again to go on"); return }
     let .Some(st) = m.start else { s.fail_(id, "refused", "there is no command"); return }
     if (try st.check()) is .Err(e) { s.fail_(id, "refused", e.why); return }
     if !st.unprotected { s.fail_(id, "no_gateway", "this app has no network gateway, and nobody allowed running without it"); return }
@@ -104,21 +129,27 @@ fn Server.start(mut s: Server, m: Message) needs { Root } {
     s.uid += 1
     let folder = "${s.root}/$uid"
     let home = try { s.prepare(folder, uid, st.files)? } catch { e => {
-        s.forget(id, folder)
-        s.fail_(id, "disk", "the runner could not make a folder for the tool: ${e.why}")
+        let why = "the runner could not make a folder for the tool: ${e.why}"
+        s.forget(id, folder, why)
+        s.fail_(id, "disk", why)
         return
     } }
-    try { s.launch(id, folder, home, uid, tool.path, st, ends_at)? } catch { e => {
-        s.forget(id, folder)
-        s.fail_(id, "start", "${tool.name} did not start: ${e.why}")
+    try { s.launch(id, folder, home, uid, tool, st, ends_at)? } catch { e => {
+        let why = "${tool.name} did not start: ${e.why}"
+        s.forget(id, folder, why)
+        s.fail_(id, "start", why)
         return
     } }
     let _ = real
+    s.record(id)
     s.tell(Message { type: "started", action: id, tool: .Some(tool) })
 }
 
 /// Notes an action that never ran, so that its ID cannot be used again.
-fn Server.forget(mut s: Server, id: str, folder: str) { s.ended.push(Ended { id: id.clone(), end: End { reason: SAVE_FAILED }, folder: folder.clone() }) }
+fn Server.forget(mut s: Server, id: str, folder: str, why: str) needs { Root } {
+    s.ended.push(Ended { id: id.clone(), end: End { reason: SAVE_FAILED }, folder: folder.clone(), problem: why.clone() })
+    s.record(id)
+}
 
 /// Makes the folder a tool runs in. The tool owns its home and nothing else: its
 /// output is kept beside it, where it cannot change what it wrote.
@@ -161,10 +192,10 @@ fn is_taken(uid: u32) -> bool needs { Root } {
 @std.Json(deny_unknown_fields)
 struct Order { uid: Option<u32>, raw: bool, home: str, path: str, argv: Vec<str>, env: Map<str, str> }
 
-fn Server.launch(mut s: Server, id: str, folder: str, home: str, uid: u32, path: str, st: Start, ends_at: Option<i64>) needs { Root } fails { words.Problem } {
+fn Server.launch(mut s: Server, id: str, folder: str, home: str, uid: u32, tool: Tool, st: Start, ends_at: Option<i64>) needs { Root } fails { words.Problem } {
     let env = st.env.clone()
     for (name, value) in [("PATH", std.text.join(s.path, ":")), ("HOME", home.clone()), ("TMPDIR", home.clone()), ("LANG", "C.UTF-8"), ("TERM", "dumb")] { env.insert(name.clone(), value.clone()) }
-    let order = Order { uid: if s.nobody { .None } else { .Some(uid) }, raw: st.raw_sockets && !s.nobody, home: home.clone(), path: path.clone(), argv: st.argv.clone(), env }
+    let order = Order { uid: if s.nobody { .None } else { .Some(uid) }, raw: st.raw_sockets && !s.nobody, home: home.clone(), path: tool.path.clone(), argv: st.argv.clone(), env }
     let ours: Vec<i32> = [] // closed again if it does not start
     let theirs: Vec<i32> = []
     let started = false
@@ -202,7 +233,7 @@ fn Server.launch(mut s: Server, id: str, folder: str, home: str, uid: u32, path:
         fail words.problem(why)
     }
     started = true
-    s.running.push(Running { id: id.clone(), uid, pid, folder: folder.clone(), began: std.sys.Clock.now(), limit: st.time_limit.to_u64(), ends_at,
+    s.running.push(Running { id: id.clone(), uid, pid, folder: folder.clone(), tool: tool.clone(), away: if st.let_finish == .Some(true) { 0 } else if st.away is .Some(n) && n > 0 { n } else { USUAL_AWAY }, began: std.sys.Clock.now(), limit: st.time_limit.to_u64(), ends_at,
         streams: [Stream { name: STDOUT, pipe: ours[0], file: ours[2], sum: digest.start() }, Stream { name: STDERR, pipe: ours[1], file: ours[3], sum: digest.start() }] })
 }
 
@@ -314,8 +345,9 @@ fn Server.close_one(mut s: Server, r: Running) needs { Root } {
         end.output.insert(st.name.clone(), Sums { size: st.size, sha256: st.sum.hex() })
     }
     std.sys.Fs.remove_tree("${r.folder}/home") ?? ()
-    s.tell(Message { type: "ended", action: r.id.clone(), end: .Some(end.clone()) })
-    s.ended.push(Ended { id: r.id.clone(), end, folder: r.folder.clone() })
+    s.ended.push(Ended { id: r.id.clone(), end: end.clone(), folder: r.folder.clone(), tool: .Some(r.tool.clone()) })
+    s.record(r.id)
+    s.tell(Message { type: "ended", action: r.id.clone(), end: .Some(end) })
 }
 
 /// Waits up to `wait` milliseconds for something to happen, and deals with it.
@@ -341,7 +373,7 @@ fn Server.turn(mut s: Server, mut input: i32, mut output: i32, wait: i32) needs 
         if n == 0 {
             input = -1
             if !s.lines.is_empty() { fail words.problem("a message was cut off") }
-        } else { s.feed(buf.view_of()[0..n.to_u64()])? }
+        } else { s.heard = std.sys.Clock.now(); s.feed(buf.view_of()[0..n.to_u64()])? }
     }
     if fds.items[1].revents != 0 {
         let n = try { std.os.Libc.write(output, s.out.view_of())?.to_u64() } catch { e => if would_block(e) || interrupted(e) { 0 } else { output = -1; 0 } }
@@ -352,9 +384,11 @@ fn Server.turn(mut s: Server, mut input: i32, mut output: i32, wait: i32) needs 
     if output < 0 { s.out.clear() }
 }
 
+fn Server.end_all(mut s: Server, why: str) { for i in 0..s.running.len() { s.running[i].end_for(why) } }
+
 /// Stops every tool and removes what the runner made.
 fn Server.finish(mut s: Server) needs { Root } {
-    for i in 0..s.running.len() { s.running[i].end_for(CANCELLED) }
+    s.end_all(CANCELLED)
     let (input, output) = (-1i32, -1i32)
     while !s.running.is_empty() { s.turn(mut input, mut output, TICK) ?? () }
     std.sys.Fs.remove_tree(s.root) ?? ()
@@ -362,10 +396,11 @@ fn Server.finish(mut s: Server) needs { Root } {
 
 /// Answers messages until the connection closes. Then it stops every tool and
 /// removes what it made.
-fn Server.serve(mut s: Server, input: i32, output: i32) needs { Root } fails { words.Problem } {
-    defer s.finish()
+fn Server.serve(mut s: Server, input: i32, output: i32) needs { Root, std.sys.Unix } fails { words.Problem } {
+    defer { s.finish(); s.close_door() }
     let (from, to) = (input, output)
-    try { while from >= 0 { s.turn(mut from, mut to, -1)? } } catch { e => {
+    // Somebody may also knock, for the emergency stop.
+    try { while from >= 0 { s.turn(mut from, mut to, if s.listener < 0 { -1 } else { TICK })?; s.visitors() } } catch { e => {
         // The last answer may say what was wrong.
         let _ = std.os.Libc.write(to, s.out.view_of()) ?? 0
         fail e

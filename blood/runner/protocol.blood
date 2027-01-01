@@ -2,8 +2,8 @@
 ///
 /// It is the only part of Rogue that runs as root, so it does as little as it can
 /// and treats every message as hostile. The messages are those of
-/// docs/12-runner-protocol.md, without the ones about the gateway, the VPN, the
-/// traffic proxy and a runner that stays on another computer.
+/// docs/12-runner-protocol.md, without the ones about the gateway, the VPN and the
+/// traffic proxy.
 namespace runner
 
 /// The version of the messages. Both sides must match.
@@ -23,6 +23,12 @@ pub const TIMED_OUT: str = "time_limit"
 pub const CANCELLED: str = "cancelled"
 pub const TOO_MUCH: str = "too_much_output"
 pub const SAVE_FAILED: str = "disk"
+/// Rogue was away for too long.
+pub const ALONE: str = "disconnected"
+/// By the emergency stop.
+pub const STOPPED: str = "stopped"
+/// The runner or its host stopped.
+pub const INTERRUPTED: str = "interrupted"
 
 /// One line in either direction. Each type uses some of the fields.
 @derive(std.Json, Show, Eq)
@@ -31,6 +37,9 @@ pub struct Message {
     type: str = ""
     @std.Json(omit_empty) action: str = ""
     @std.Json(omit_empty) version: Option<i64> = .None // hello
+    @std.Json(omit_empty) workspace: str = "" // hello
+    @std.Json(omit_empty) now: str = "" // hello: the clock of the tools host
+    @std.Json(omit_empty) addresses: Vec<str> = [] // hello: of the tools host
     @std.Json(omit_empty) start: Option<Start> = .None
     @std.Json(omit_empty) tool: Option<Tool> = .None // started
     @std.Json(omit_empty) tools: Vec<Tool> = [] // inventory
@@ -58,6 +67,10 @@ pub struct Start {
     raw_sockets: bool = false // Linux only
     time_limit: i64 = 0 // in nanoseconds
     @std.Json(omit_empty) ends_at: str = "" // whichever comes first wins
+    /// How long it may go on without Rogue, in nanoseconds. None is the usual time.
+    @std.Json(omit_empty) away: Option<i64> = .None
+    /// It may finish however long Rogue is away. JSON leaves it out if it is not set.
+    @std.Json(omit_empty) let_finish: Option<bool> = .None
 }
 
 /// A program on this computer.
@@ -83,6 +96,8 @@ pub struct Finished { action: str, @std.Json(omit_empty) end: Option<End> = .Non
 const LOWER: str = "abcdefghijklmnopqrstuvwxyz0123456789"
 const NAME: str = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_"
 
+fn is_workspace(id: str) -> bool { id.len() >= 10 && id.len() <= 64 && words.only(id, LOWER) }
+
 fn is_action_id(id: str) -> bool { id.len() <= 64 && words.only(id, "$LOWER-") && !id.is_empty() && !id.starts_with("-") }
 
 fn is_file_name(s: str) -> bool { !s.is_empty() && s.len() <= 100 && words.only(s, "$NAME.-") && words.only(s[0..1], NAME) }
@@ -100,6 +115,7 @@ pub fn Start.check(s: Start) fails { words.Problem } {
     if s.argv.is_empty() || s.argv.len() > 10000 { fail words.problem("there is no command") }
     if !is_file_name(s.argv[0]) { fail words.problem("name the program without a path") }
     if s.time_limit <= 0 || s.time_limit > DAY { fail words.problem("the time limit is missing or too long") }
+    if (s.away ?? 0) < 0 { fail words.problem("the time without a connection makes no sense") }
     let rate = s.rate ?? 0
     if rate < 0 || rate > MAX_RATE { fail words.problem("the traffic limit makes no sense") }
     if s.files.len() > 16 || s.env.len() > 64 { fail words.problem("there are too many files or variables") }

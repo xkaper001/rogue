@@ -1,7 +1,14 @@
 namespace runner
 
 /// Rogue's side of the connection.
-pub struct Client { pid: i32, to: i32, from: i32, err: i32, lines: Lines = Lines {}, said: str = "", met: bool = false }
+pub struct Client {
+    pid: i32, to: i32, from: i32, err: i32, lines: Lines = Lines {}
+    /// The runner answered.
+    met: bool = false
+    /// What it writes for people is kept in `said`, and not shown in the terminal.
+    quiet: bool = false
+    said: str = ""
+}
 
 const PROMPT: str = "Rogue starts each tool as its own user, which needs your password: "
 
@@ -59,20 +66,28 @@ pub fn Client.next(mut c: Client, wait: i32) -> Vec<Message> needs { Root } fail
     while c.lines.next()? is .Some(line) { out.push(decode(line)?) }
     if !out.is_empty() { return out }
     if c.from < 0 { fail words.problem(GONE) }
-    let fds = Fds { items: [std.os.PollFd { fd: -1, events: 0, revents: 0 }; 64] }
-    fds.items[0] = std.os.PollFd { fd: c.from, events: READABLE, revents: 0 }
-    fds.items[1] = std.os.PollFd { fd: c.err, events: READABLE, revents: 0 }
+    let _ = c.fill(wait)
+    while c.lines.next()? is .Some(line) { out.push(decode(line)?) }
+    out
+}
+
+/// Reads what is there, and returns false once nothing more can come.
+fn Client.fill(mut c: Client, wait: i32) -> bool needs { Root } {
+    if c.from < 0 { return false }
+    let fds = Fds.two(c.from, c.err)
     let _ = Own.poll(mut fds, 2, wait)
     let buf = Vec.filled(PIECE, 0u8)
     if fds.items[1].revents != 0 {
         let n = std.os.Libc.read(c.err, mut buf[..]) ?? 0
-        if n <= 0 { closed(mut c.err) } else if !c.met { write_all(2, buf.view_of()[0..n.to_u64()]) ?? () }
+        let data = buf.view_of()[0..std.num.max(n, 0).to_u64()]
+        if n <= 0 { closed(mut c.err) }
+        else if c.quiet { if c.said.len() < PIECE { c.said.push(words.lossy(data)) } }
+        else if !c.met { write_all(2, data) ?? () }
     }
-    if fds.items[0].revents == 0 { return [] }
+    if fds.items[0].revents == 0 { return true }
     let n = std.os.Libc.read(c.from, mut buf[..]) ?? 0
     if n <= 0 { closed(mut c.from) } else { c.lines.add(buf.view_of()[0..n.to_u64()]) }
-    while c.lines.next()? is .Some(line) { out.push(decode(line)?) }
-    out
+    n > 0
 }
 
 /// Ends the connection. The runner then stops every tool, and this waits for it.

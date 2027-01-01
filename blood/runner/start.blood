@@ -7,7 +7,7 @@ const ROOT_PARENT: str = "/var/tmp"
 const ROOT_PREFIX: str = "rogue-runner-"
 
 /// `rogue runner`. It must run as root.
-pub fn serve() needs { Root } fails { words.Problem } {
+pub fn serve() needs { Root, std.sys.Env, std.sys.Unix } fails { words.Problem } {
     if Own.geteuid() != 0 { fail words.problem("the runner needs root, so that it can start each tool as another user") }
     // Ctrl-C in Rogue's terminal, or Rogue closing, must not stop the runner
     // halfway. It ends when the connection closes. Tools get their signals back.
@@ -17,6 +17,13 @@ pub fn serve() needs { Root } fails { words.Problem } {
     let (root, _lock) = make_root()?
     std.os.fcntl_nonblocking(1, true) catch { e => fail errno("the output", e) }
     let s = Server { root, path: TOOL_PATH.to_vec(), watch, uid: random_uid()? }
+    // The emergency stop reaches it too. On a Mac, closing Rogue stops every tool.
+    if std.os.linux() {
+        s.owner = person()?
+        let name = "here-${std.sys.Process.pid()}"
+        s.socket = socket_of(s.owner, name)
+        s.listener = listen_for(s.owner, name)?
+    }
     s.serve(0, 1)?
 }
 

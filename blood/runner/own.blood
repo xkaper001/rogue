@@ -6,6 +6,7 @@ pub shareable extern service Own {
     fn setgid(gid: u32) -> i32 fails { std.os.Errno } = "setgid"
     fn setgroups(n: u64, @ptr list: Option<[u32]>) -> i32 fails { std.os.Errno } = "setgroups"
     fn geteuid() -> u32 = "geteuid"
+    fn getuid() -> u32 = "getuid"
     fn lchown(@ptr path: [u8], uid: u32, gid: u32) -> i32 fails { std.os.Errno } = "lchown"
     fn chmod(@ptr path: [u8], mode: u32) -> i32 fails { std.os.Errno } = "chmod"
     fn chdir(@ptr path: [u8]) -> i32 fails { std.os.Errno } = "chdir"

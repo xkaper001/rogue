@@ -1,0 +1,188 @@
+/// Rogue's side of a runner that stays on another computer. The connection may drop and
+/// come back, and nothing here ever waits for it.
+namespace runner
+
+@derive(Eq)
+pub enum Place {
+    /// Nobody tried, or the only try failed.
+    Off
+    Dialing
+    Up
+    /// It was lost, and is tried again.
+    Away
+    /// The runner has ended.
+    Gone
+}
+
+const GAPS: [u64; 6] = [1, 2, 5, 10, 30, 60] // seconds between attempts
+const BEAT: u64 = 15_000_000_000
+
+// What `next` adds to the messages of the runner.
+/// There is a connection, for the first time or again.
+pub const BACK: str = "back"
+pub const LOST: str = "lost"
+/// The runner has ended, and with it all its tools.
+pub const ENDED: str = "gone"
+/// The first try did not work. The text says why.
+pub const NO_WAY: str = "no_way"
+
+pub struct Far {
+    /// Runs `rogue runner connect` there.
+    wire: Vec<str>
+    workspace: str
+    pub place: Place = .Off
+    line: Client = Client { pid: 0, to: -1, from: -1, err: -1 }
+    marked: bool = false
+    /// It was up once.
+    was_up: bool = false
+    tries: u64 = 0
+    at: u64 = 0 // when to try again, or when this try began
+    asked: u64 = 0 // when it said hello
+    heard: u64 = 0
+    beat: u64 = 0
+    /// Why there is no connection.
+    pub trouble: str = ""
+    /// How far the clock of the tools host is ahead, in nanoseconds.
+    ahead: i64 = 0
+}
+
+/// Begins to connect. `next` tells how that went.
+pub fn reach(wire: Vec<str>, workspace: str) -> Far needs { Root } {
+    let f = Far { wire: wire.clone(), workspace: workspace.clone() }
+    f.dial()
+    f
+}
+
+fn Far.dial(mut f: Far) needs { Root } {
+    f.place = .Dialing
+    f.marked = false
+    f.at = std.sys.Clock.now()
+    match try connect(f.wire.clone()) {
+        .Ok(c) => { f.line = c },
+        .Err(e) => { f.trouble = e.why.clone() },
+    }
+    f.line.quiet = true
+}
+
+/// What the runner said, after waiting up to `wait` milliseconds for something.
+pub fn Far.next(mut f: Far, wait: i32) -> Vec<Message> needs { Root } {
+    match f.place {
+        .Off | .Gone => [],
+        .Away => {
+            if std.sys.Clock.now() < f.at { let _ = Own.poll(mut Fds.one(-1), 0, std.num.min(wait, TICK)) } else { f.dial() }
+            []
+        },
+        .Dialing => f.greet(wait),
+        .Up => f.take(wait),
+    }
+}
+
+fn Far.take(mut f: Far, wait: i32) -> Vec<Message> needs { Root } {
+    let now = std.sys.Clock.now()
+    if now - f.beat > BEAT { f.beat = now; f.line.send(Message { type: "ping" }) catch { _ => () } }
+    let got = try f.line.next(std.num.min(wait, 1000))
+    if got is .Ok(list) {
+        if !list.is_empty() { f.heard = std.sys.Clock.now() }
+        if std.sys.Clock.now() - f.heard <= SILENCE { return [m.clone() for m in list if m.type != "pong"] }
+    }
+    f.hang_up()
+    f.place = .Away
+    f.trouble = ""
+    f.tries = 0
+    f.at = std.sys.Clock.now() + GAPS[0] * 1_000_000_000
+    [Message { type: LOST }]
+}
+
+/// Skips what a host prints first, and then says hello.
+fn Far.greet(mut f: Far, wait: i32) -> Vec<Message> needs { Root } {
+    if std.sys.Clock.now() - f.at > SILENCE { return f.failed("the tools host does not answer") }
+    let alive = f.line.fill(std.num.min(wait, 1000))
+    loop {
+        let .Ok(got) = (try f.line.lines.next()) else { return f.failed("the tools host did not answer like a runner") }
+        let .Some(line) = got else { break }
+        if f.marked {
+            let .Ok(m) = (try decode(line)) else { return f.failed("the tools host did not answer like a runner") }
+            return f.met(m)
+        }
+        let said = words.lossy(line)
+        if said == ABSENT { return f.over("the runner is not there any more") }
+        if said == PRESENT {
+            f.marked = true
+            f.asked = std.sys.Clock.wall().ns.to_u64()
+            f.line.send(Message { type: "hello", version: .Some(VERSION), workspace: f.workspace.clone() }) catch { _ => () }
+        }
+    }
+    if alive { return [] }
+    let said = words.trim(f.line.said)
+    f.failed(said)
+}
+
+fn Far.met(mut f: Far, m: Message) -> Vec<Message> needs { Root } {
+    if m.type != "hello" || m.version != .Some(VERSION) { return f.over(if m.type == "error" && !m.text.is_empty() { m.text.clone() } else { "the runner is another version" }) }
+    f.ahead = 0
+    // The answer was written about halfway.
+    if (try std.time.parse_rfc3339(m.now)) is .Ok(t) { f.ahead = t.ns - (f.asked.to_i64() + std.sys.Clock.wall().ns) / 2 }
+    f.place = .Up
+    f.was_up = true
+    f.trouble = ""
+    f.heard = std.sys.Clock.now()
+    f.beat = f.heard
+    [Message { type: BACK, addresses: m.addresses.clone() }]
+}
+
+fn Far.hang_up(mut f: Far) needs { Root } {
+    for fd in [f.line.to, f.line.from, f.line.err] { if fd >= 0 { let _ = Own.close(fd) } }
+    if f.line.pid > 0 {
+        let _ = std.sys.ProcSys.kill(f.line.pid, SIGKILL)
+        let status = std.sys.SpawnStatus { value: 0 }
+        let _ = std.sys.ProcSys.wait(f.line.pid, mut status, 0) ?? 0
+    }
+    f.line = Client { pid: 0, to: -1, from: -1, err: -1 }
+}
+
+fn Far.failed(mut f: Far, why: str) -> Vec<Message> needs { Root } {
+    f.trouble = if why.is_empty() { "the connection ended" } else { why.clone() }
+    f.hang_up()
+    if !f.was_up { f.place = .Off; return [Message { type: NO_WAY, text: f.trouble.clone() }] }
+    f.place = .Away
+    f.tries += 1
+    f.at = std.sys.Clock.now() + GAPS[std.num.min(f.tries, GAPS.len() - 1)] * 1_000_000_000
+    []
+}
+
+fn Far.over(mut f: Far, why: str) -> Vec<Message> needs { Root } {
+    f.hang_up()
+    f.trouble = why.clone()
+    f.place = .Gone
+    [Message { type: ENDED, text: why.clone() }]
+}
+
+/// Tries again at once, for example after someone signed in again.
+pub fn Far.hurry(mut f: Far) { f.at = 0 }
+
+/// Says something, if there is a connection. What the runner misses is said again once
+/// it is back.
+pub fn Far.send(mut f: Far, m: Message) needs { Root } {
+    if f.place != .Up { return }
+    let out = m.clone()
+    if out.start is .Some(st) { out.start = .Some(f.by_its_clock(st)) }
+    f.line.send(out) catch { _ => () } // `next` finds out
+}
+
+/// The end of the testing hours, by the clock of the tools host.
+fn Far.by_its_clock(f: Far, st: Start) -> Start {
+    let out = st.clone()
+    if (try std.time.parse_rfc3339(st.ends_at)) is .Ok(t) { out.ends_at = std.time.format_rfc3339(std.time.Timestamp { ns: t.ns + f.ahead }) }
+    out
+}
+
+/// Lets go of the tools host. What runs there goes on.
+pub fn Far.close(mut f: Far) needs { Root } {
+    if f.place == .Up {
+        f.line.send(Message { type: "bye" }) catch { _ => () }
+        // The runner answers by closing the connection.
+        for _ in 0..50u64 { if (try f.line.next(100)) is .Err(_) { break } }
+    }
+    f.hang_up()
+    f.place = .Off
+}
