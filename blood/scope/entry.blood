@@ -1,0 +1,161 @@
+namespace scope
+
+/// How an entry was written. The names match the database.
+@derive(Copy, Eq, Show)
+pub enum Kind { Ip, Cidr, Domain, Wildcard, App }
+
+pub fn Kind.text(k: Kind) -> str {
+    match k { .Ip => "ip", .Cidr => "cidr", .Domain => "domain", .Wildcard => "wildcard", .App => "app" }
+}
+
+/// Whether an entry allows or excludes.
+@derive(Copy, Eq, Show)
+pub enum Rule { Include, Exclude }
+
+/// What may be tested at a name.
+@derive(Copy, Eq, Show)
+pub enum Covers { Website, Server }
+
+/// One line of a scope revision.
+pub struct Entry {
+    pub kind: Kind
+    pub rule: Rule = .Include
+    /// Tidied text, safe to parse again.
+    pub value: str = ""
+    /// For names.
+    pub covers: Covers = .Website
+    /// For names. Empty means 80 and 443.
+    pub ports: Vec<u16> = []
+    /// For names: addresses the operator agreed to.
+    pub confirmed: Vec<Addr> = []
+    /// ip, cidr, and an app at an address.
+    pub addrs: Range = Range {}
+    /// domain, wildcard (without "*."), and an app at a name.
+    pub host: str = ""
+    /// app: the cleaned path, "/" for the whole site.
+    pub page: str = ""
+}
+
+/// Reads what an operator types. A leading "!" excludes.
+pub fn parse_entry(text: str) -> Entry fails { words.Problem } {
+    let s = text.trim()
+    let rule = Rule.Include
+    if s.starts_with("!") {
+        rule = .Exclude
+        s = s[1..s.len()].clone().trim()
+    }
+    if s.contains("://") { return parse_app(rule, s)? }
+    match try parse_addr(s) {
+        .Ok(a) => return Entry { kind: .Ip, rule, value: a.text(), addrs: single(a) }
+        .Err(e) => if e is .Ambiguous { fail words.problem(e.why()) }
+    }
+    if s.contains("/") {
+        let r = try { parse_cidr(s)? } catch { e => fail words.problem(e.why()) }
+        let (_, size) = words.cut(s, "/") ?? ("", "0")
+        let bits = std.num.parse_u64(size) catch { _ => 0 }
+        if r.first.is4() && bits > 32 { bits -= 96 } // written as ::ffff:10.0.0.0/120
+        return Entry { kind: .Cidr, rule, value: "${r.first.text()}/$bits", addrs: r }
+    }
+    let host = parse_host(words.without_start(s, "*."))?
+    if s.starts_with("*.") { return Entry { kind: .Wildcard, rule, value: "*.$host", host } }
+    Entry { kind: .Domain, rule, value: host.clone(), host }
+}
+
+fn parse_app(rule: Rule, s: str) -> Entry fails { words.Problem } {
+    let how = words.problem("write a web address like https://example.test/page")
+    let u = try { weburl.parse(s)? } catch { _ => fail how }
+    if u.user || !u.query.is_empty() || !u.fragment.is_empty() { fail how }
+    let port: u64 = if u.scheme == "http" { 80 } else if u.scheme == "https" { 443 } else {
+        fail words.problem("a web address starts with http:// or https://")
+    }
+    if !u.port().is_empty() {
+        port = std.num.parse_u64(u.port()) catch { _ => 0 }
+        if port == 0 || port > 65535 { fail words.problem("that port number is not valid") }
+    }
+    let .Some(page) = clean_path(u.path) else { fail words.problem("that page address is not valid") }
+    let e = Entry { kind: .App, rule, ports: [port.to_u16()], page }
+    match try parse_addr(u.name()) {
+        .Ok(a) => { e.addrs = single(a) }
+        .Err(x) => {
+            if x is .Ambiguous { fail words.problem(x.why()) }
+            e.host = parse_host(u.name())?
+        }
+    }
+    u.host = std.text.ascii_lower_str(u.host)
+    e.value = u.text()
+    e
+}
+
+/// Tidies a host name. Names must be plain ASCII, so that a lookalike letter can
+/// never pass for a real one.
+pub fn parse_host(text: str) -> str fails { words.Problem } {
+    let bad = words.problem("that is not an address or a name")
+    let s = std.text.ascii_lower_str(words.without_end(text, "."))
+    let b: [u8] = s
+    if b.is_empty() || b.len() > 253 { fail bad }
+    let digits = true
+    let from: u64 = 0
+    for i in 0..=b.len() {
+        if i < b.len() && b[i] != '.' {
+            let c = b[i]
+            if !std.text.is_ascii_lower(c) && !std.text.is_ascii_digit(c) && c != '-' && c != '_' { fail bad }
+            continue
+        }
+        if i == from || i - from > 63 || b[from] == '-' || b[i - 1] == '-' { fail bad }
+        digits = words.only(s[from..i], "0123456789")
+        from = i + 1
+    }
+    // A name ending in a number is a mistyped address.
+    if digits { fail bad }
+    s.clone()
+}
+
+/// Whether the entry covers this exact name.
+pub fn Entry.matches(e: Entry, host: str) -> bool {
+    if e.kind is .Wildcard { return host.len() > e.host.len() && host.ends_with(".${e.host}") }
+    !e.host.is_empty() && e.host == host
+}
+
+pub fn Entry.whole_site(e: Entry) -> bool { e.page.is_empty() || e.page == "/" }
+
+pub fn Entry.web_ports(e: Entry) -> Vec<u16> { if e.ports.is_empty() { [80, 443] } else { e.ports.clone() } }
+
+/// The name an entry was written with, if it has one.
+pub fn Entry.name(e: Entry) -> str { if e.kind is .Wildcard { "" } else { e.host.clone() } }
+
+/// Turns a URL path into the form a server is likely to use: decoded, lower case,
+/// without "..", doubled slashes or ";" parameters.
+pub fn clean_path(path: str) -> Option<str> {
+    let p = std.bytes.of_str(words.before(words.before(path, "?"), "#"))
+    let rounds: u64 = 0
+    while words.has(p, '%') {
+        let next = weburl.unescape(p) catch { _ => return .None }
+        if rounds == 5 { return .None }
+        p = next
+        rounds += 1
+    }
+    let out: Vec<(u64, u64)> = []
+    let from: u64 = 0
+    for i in 0..=p.len() {
+        if i < p.len() && p[i] != '/' && p[i] != '\\' { continue }
+        let to = from
+        while to < i && p[to] != ';' { to += 1 }
+        let dots = to - from
+        let up = dots == 2 && p[from] == '.' && p[from + 1] == '.'
+        if up {
+            if !out.is_empty() { out.truncate(out.len() - 1) }
+        } else if dots > 0 && !(dots == 1 && p[from] == '.') {
+            out.push((from, to))
+        }
+        from = i + 1
+    }
+    let clean: Vec<u8> = []
+    for part in out {
+        clean.push('/')
+        for i in part.0..part.1 { clean.push(p[i]) }
+    }
+    if clean.is_empty() { clean.push('/') }
+    .Some(std.text.lower(words.lossy(clean)))
+}
+
+pub fn under_page(p: str, page: str) -> bool { page == "/" || p == page || p.starts_with("$page/") }

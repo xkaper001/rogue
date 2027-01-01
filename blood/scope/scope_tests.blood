@@ -1,0 +1,296 @@
+namespace scope_tests
+
+fn plain(s: str) -> scope.Addr { try { scope.parse_plain(s)? } catch { _ => scope.Addr {} } }
+
+/// Entries for a test. "a.test = 1.2.3.4 5.6.7.8" also confirms those addresses.
+fn entries(texts: [str]) -> Vec<scope.Entry> fails { words.Problem } {
+    let out: Vec<scope.Entry> = []
+    for t in texts {
+        let (text, agreed) = words.cut(t, " = ") ?? (t.clone(), "")
+        let e = scope.parse_entry(text)?
+        for a in words.fields(agreed) { e.confirmed.push(plain(a)) }
+        out.push(move e)
+    }
+    out
+}
+
+fn lookup(addrs: str, stale: bool = false) -> scope.Lookup {
+    scope.Lookup { addrs: [plain(a) for a in words.fields(addrs)], stale }
+}
+
+fn lookups(list: [(str, str)]) -> Map<str, scope.Lookup> {
+    let m: Map<str, scope.Lookup> = Map.new()
+    for l in list { m.insert(l.0.clone(), lookup(l.1)) }
+    m
+}
+
+fn at(s: str) -> scope.Target {
+    if s.contains("/") { return scope.Target { addrs: .Range(scope.parse_cidr(s) ?? scope.Range {}) } }
+    if words.has_any(s, "-*,") && (try scope.parse_pattern(s)) is .Ok(p) { return scope.Target { addrs: .Pattern(p.clone()) } }
+    scope.Target { addrs: .Range(scope.single(plain(s))) }
+}
+
+fn web(host: str, port: u16) -> scope.Target { scope.Target { host: host.clone(), web: true, ports: [port] } }
+
+/// Decides, and says what went wrong in a way a failed test can show.
+fn says(c: scope.Context, t: scope.Target, want: scope.Verdict, part: str = "") -> str {
+    let d = c.check(t)
+    if d.verdict == want && d.reason.contains(part) { "" } else { "${t.text()} = ${d.verdict} (${d.reason}), want $want with $part" }
+}
+
+test "entries are tidied" {
+    let cases = [
+        ("10.0.0.0/24", "10.0.0.0/24", "cidr", false), ("10.0.0.9/24", "10.0.0.0/24", "cidr", false),
+        ("!10.0.0.10", "10.0.0.10", "ip", true), (" ! 10.10 ", "10.0.0.10", "ip", true),
+        ("2001:db8::1", "2001:db8::1", "ip", false), ("App.Acme.Test.", "app.acme.test", "domain", false),
+        ("*.acme.test", "*.acme.test", "wildcard", false),
+        ("https://App.acme.test/Payments/", "https://app.acme.test/Payments/", "app", false),
+        ("!http://10.0.0.5:8080/admin", "http://10.0.0.5:8080/admin", "app", true),
+    ]
+    for c in cases {
+        let e = scope.parse_entry(c.0)?
+        assert e.value == c.1
+        assert e.kind.text() == c.2
+        assert (e.rule is .Exclude) == c.3
+    }
+    for s in ["", "!", "10.0.0.300", "012.0.0.10", "10.0.0.0/33", "a b", "*.*.test", "a.*.test", "*", "*.", "аcme.test",
+        "-a.test", "http://", "http://user@acme.test/", "ftp://acme.test/", "a..b", "1.2.3.4.5"] {
+        assert (try scope.parse_entry(s)) is .Err(_)
+    }
+}
+
+test "addresses" {
+    let c = scope.Context { entries: entries(["10.0.0.0/24", "!10.0.0.10", "2001:db8::/64", "!2001:db8::bad"])? }
+    assert says(c, at("10.0.0.5"), .InScope) == ""
+    assert says(c, at("10.0.0.10"), .Refused, "10.0.0.10") == ""
+    assert says(c, at("10.0.0.0/24"), .Refused, "10.0.0.10") == ""
+    assert says(c, at("10.0.0.1-9"), .InScope) == ""
+    assert says(c, at("10.0.0-3.5"), .NotApproved) == ""
+    assert says(c, at("10.0.0-3.10"), .Refused) == ""
+    assert says(c, at("0.0.0.0/0"), .Refused) == ""
+    assert says(c, at("2001:db8::5"), .InScope) == ""
+    assert says(c, at("2001:db8::bad"), .Refused) == ""
+    assert says(c, at("2001:db8::/64"), .Refused) == ""
+    assert says(c, at("fe80::1"), .NotApproved) == ""
+    assert says(scope.Context {}, at("10.0.0.5"), .NotApproved) == ""
+    assert says(c, scope.Target {}, .NotApproved) == ""
+}
+
+test "an exclusion beats a more specific inclusion" {
+    let c = scope.Context { entries: entries(["10.0.0.10", "!10.0.0.0/24"])? }
+    assert says(c, at("10.0.0.10"), .Refused) == ""
+}
+
+test "a tool can leave out the exclusion" {
+    let c = scope.Context { entries: entries(["10.0.0.0/24", "!10.0.0.8/29"])? }
+    let t = at("10.0.0.0/24")
+    t.except = [scope.parse_cidr("10.0.0.8/29")?]
+    assert says(c, t, .InScope) == ""
+    t.except = [scope.parse_cidr("10.0.0.10/32")?]
+    assert says(c, t, .Refused) == ""
+}
+
+test "the ends of a range" {
+    let c = scope.Context { entries: entries(["10.0.0.0/24", "10.0.9.0/31"])? }
+    assert says(c, at("10.0.0.0"), .NotApproved, "end of") == ""
+    assert says(c, at("10.0.0.255"), .NotApproved, "end of") == ""
+    assert says(c, at("10.0.9.0"), .InScope) == ""
+    assert says(c, at("10.0.0.0/24"), .InScope) == ""
+    assert c.check(at("10.0.0.0/24")).not_tested.len() == 2
+    assert says(c, at("10.0.0.1-9"), .InScope) == ""
+    assert c.check(at("10.0.0.1-9")).not_tested.is_empty()
+    c.entries.push(scope.parse_entry("10.0.0.255")?)
+    assert says(c, at("10.0.0.255"), .InScope) == ""
+}
+
+test "the tools host itself" {
+    let c = scope.Context { entries: entries(["10.0.0.0/24"])?, tools_host: [plain("10.0.0.7")] }
+    assert says(c, at("10.0.0.7"), .NotApproved, "tools host") == ""
+    assert c.check(at("10.0.0.1-9")).not_tested.len() == 1
+    c.entries.push(scope.parse_entry("10.0.0.7")?)
+    assert says(c, at("10.0.0.7"), .InScope) == ""
+}
+
+test "names" {
+    let c = scope.Context {
+        entries: entries(["example.test = 203.0.113.1", "*.example.test", "!secret.example.test", "!*.internal.example.test"])?,
+        lookups: lookups([("example.test", "203.0.113.1"), ("www.example.test", "203.0.113.2"), ("secret.example.test", "203.0.113.66")]),
+    }
+    assert says(c, web("example.test", 443), .InScope) == ""
+    assert says(c, web("EXAMPLE.test.", 443), .InScope) == ""
+    assert says(c, web("www.example.test", 443), .Pending, "203.0.113.2") == ""
+    assert says(c, web("new.example.test", 443), .Pending, "looked up") == ""
+    assert says(c, web("secret.example.test", 443), .Refused) == ""
+    assert says(c, web("a.b.internal.example.test", 443), .Refused) == ""
+    assert says(c, web("notexample.test", 443), .NotApproved) == ""
+    assert says(c, web("example.test.evil.test", 443), .NotApproved) == ""
+    assert says(scope.Context { entries: entries(["*.example.test"])? }, web("example.test", 443), .NotApproved) == ""
+    assert says(scope.Context { entries: entries(["example.test"])? }, web("www.example.test", 443), .NotApproved) == ""
+}
+
+fn leads_to(addrs: str) -> scope.Context fails { words.Problem } {
+    scope.Context {
+        entries: entries(["app.acme.test = 203.0.113.1 10.0.0.5 169.254.169.254"])?,
+        lookups: lookups([("app.acme.test", addrs.clone())]),
+        tools_host: [plain("203.0.113.99")],
+    }
+}
+
+test "a name never widens the scope" {
+    let t = web("app.acme.test", 443)
+    assert says(leads_to("203.0.113.1")?, t, .InScope) == ""
+    assert says(leads_to("203.0.113.1 203.0.113.50")?, t, .Pending, "203.0.113.50") == ""
+    for a in ["10.0.0.5", "127.0.0.1", "169.254.169.254", "::1", "fe80::1", "fd00:ec2::254", "0.0.0.0", "100.100.100.200",
+        "224.0.0.1", "203.0.113.99", "::ffff:127.0.0.1", "64:ff9b::7f00:1", "2002:7f00:1::"] {
+        assert says(leads_to("203.0.113.1 $a")?, t, .NotApproved) == ""
+    }
+    let lab = leads_to("10.0.0.5")?
+    lab.entries.push(scope.parse_entry("10.0.0.0/24")?)
+    assert says(lab, t, .InScope) == ""
+    lab.entries.push(scope.parse_entry("!10.0.0.5")?)
+    assert says(lab, t, .Refused, "10.0.0.5") == ""
+}
+
+test "a name that is another name" {
+    let c = scope.Context { entries: entries(["shop.acme.test", "*.acme.test"])? }
+    c.lookups.insert("shop.acme.test", scope.Lookup { addrs: [plain("203.0.113.1")], alias: "acme.hosting.test" })
+    assert says(c, web("shop.acme.test", 443), .Pending, "acme.hosting.test") == ""
+    c.entries[0].confirmed = [plain("203.0.113.1")]
+    assert says(c, web("shop.acme.test", 443), .InScope) == ""
+    c.entries.push(scope.parse_entry("!acme.hosting.test")?)
+    assert says(c, web("shop.acme.test", 443), .Refused) == ""
+}
+
+test "the website or the whole server" {
+    let c = scope.Context { entries: entries(["app.acme.test = 203.0.113.1"])?, lookups: lookups([("app.acme.test", "203.0.113.1")]) }
+    let scan = scope.Target { host: "app.acme.test" }
+    assert says(c, scan, .Refused, "only the website") == ""
+    assert says(c, web("app.acme.test", 8080), .Refused, "8080") == ""
+    assert says(c, web("app.acme.test", 80), .InScope) == ""
+    assert says(c, scope.Target { host: "app.acme.test", web: true }, .Refused) == ""
+    c.entries[0].ports = [8080]
+    assert says(c, web("app.acme.test", 8080), .InScope) == ""
+    assert says(c, web("app.acme.test", 80), .Refused) == ""
+    c.entries[0].covers = .Server
+    assert says(c, scan, .InScope) == ""
+    c.lookups.insert("app.acme.test", lookup("203.0.113.2"))
+    assert says(c, scan, .Pending) == ""
+    // An address linked to a name is not in scope by itself.
+    c.lookups.insert("app.acme.test", lookup("203.0.113.1"))
+    assert says(c, at("203.0.113.1"), .Pending, "app.acme.test") == ""
+}
+
+test "an excluded name" {
+    let c = scope.Context {
+        entries: entries(["10.0.0.0/24", "!payroll.acme.test", "!*.old.acme.test", "www.acme.test = 203.0.113.7", "!private.acme.test"])?,
+        lookups: lookups([("payroll.acme.test", "10.0.0.77"), ("a.old.acme.test", "10.0.0.78"), ("www.acme.test", "203.0.113.7"), ("private.acme.test", "203.0.113.7")]),
+    }
+    assert says(c, at("10.0.0.77"), .Refused, "payroll.acme.test") == ""
+    assert says(c, at("10.0.0.78"), .Refused, "a.old.acme.test") == ""
+    assert says(c, at("10.0.0.70-80"), .Refused) == ""
+    assert says(c, at("10.0.0.5"), .InScope) == ""
+    // The excluded name shares its address with an allowed website.
+    assert says(c, web("www.acme.test", 443), .Refused, "private.acme.test") == ""
+    // Last known addresses still block, and Rogue says they are old.
+    c.lookups.insert("payroll.acme.test", lookup("10.0.0.77", true))
+    assert says(c, at("10.0.0.77"), .Refused, "last known") == ""
+    assert says(c, at("10.0.0.5"), .InScope) == ""
+    assert !c.check(at("10.0.0.5")).warnings.is_empty()
+    // With no address known at all, Rogue has to ask.
+    c.lookups.remove("payroll.acme.test")
+    assert says(c, at("10.0.0.5"), .Pending, "payroll.acme.test") == ""
+    assert says(c, at("10.0.0.10"), .Pending, "payroll.acme.test") == ""
+}
+
+fn page(p: str) -> scope.Target {
+    let t = web("app.acme.test", 443)
+    t.path = p.clone()
+    t.avoids_pages = true
+    t
+}
+
+test "an excluded page" {
+    let c = scope.Context {
+        entries: entries(["app.acme.test = 203.0.113.1", "!https://app.acme.test/payments"])?,
+        lookups: lookups([("app.acme.test", "203.0.113.1")]),
+    }
+    assert says(c, page("/"), .InScope) == ""
+    assert says(c, page("/paymentsinfo"), .InScope) == ""
+    for p in ["/payments", "/payments/", "/payments/x", "/Payments", "//payments", "/a/../payments", "/%70ayments",
+        "/%2570ayments", "/payments?x=1", "/payments;v=1", "/./payments", "/a\\..\\payments", "/payments%2fx",
+        "/a/%2e%2e/payments", "/%zz"] {
+        assert says(c, page(p), .Refused) == ""
+    }
+    let raw = web("app.acme.test", 443)
+    raw.path = "/"
+    assert says(c, raw, .Refused, "cannot be sure") == ""
+    assert says(c, web("app.acme.test", 80), .Refused, "cannot be sure") == ""
+    let by_address = at("203.0.113.1")
+    by_address.web = true
+    c.entries.push(scope.parse_entry("203.0.113.0/24")?)
+    assert says(c, by_address, .Refused, "cannot be sure") == ""
+    assert says(c, at("203.0.113.1"), .InScope) == ""
+    // Excluding a site without a page excludes the whole name.
+    c.entries = entries(["app.acme.test = 203.0.113.1", "!https://app.acme.test/"])?
+    assert says(c, page("/"), .Refused) == ""
+    c.entries = entries(["10.0.0.0/24", "!http://10.0.0.10"])?
+    assert says(c, at("10.0.0.10"), .Refused) == ""
+}
+
+test "an included app" {
+    let c = scope.Context {
+        entries: entries(["https://app.acme.test/shop = 203.0.113.1", "http://10.0.0.5:8080"])?,
+        lookups: lookups([("app.acme.test", "203.0.113.1")]),
+    }
+    let shop = web("app.acme.test", 443)
+    shop.path = "/shop/cart"
+    assert says(c, shop, .InScope) == ""
+    shop.path = "/shop/../admin"
+    assert says(c, shop, .NotApproved) == ""
+    assert says(c, web("app.acme.test", 443), .NotApproved) == ""
+    assert says(c, scope.Target { host: "app.acme.test" }, .Refused) == ""
+    let api = at("10.0.0.5")
+    assert says(c, api, .NotApproved) == ""
+    api.web = true
+    api.ports = [8080]
+    assert says(c, api, .InScope) == ""
+    api.ports = [80]
+    assert says(c, api, .NotApproved) == ""
+}
+
+fn only_named(h: str) -> scope.Target { scope.Target { host: h.clone(), name_only: true, web: true, ports: [80] } }
+
+test "a name that is only mentioned" {
+    // A Host header names a site without opening a connection to it.
+    let c = scope.Context { entries: entries(["app.acme.test", "!hr.acme.test", "10.0.0.0/24"])? }
+    assert says(c, only_named("app.acme.test"), .InScope) == ""
+    assert says(c, only_named("hr.acme.test"), .Refused) == ""
+    assert says(c, only_named("other.test"), .NotApproved) == ""
+}
+
+test "an excluded page reached another way" {
+    let c = scope.Context {
+        entries: entries(["10.0.0.0/24", "!http://10.0.0.5/admin", "!http://app.lab.test/pay", "www.lab.test"])?,
+        lookups: lookups([("app.lab.test", "10.0.0.9"), ("www.lab.test", "10.0.0.5")]),
+    }
+    for s in ["10.0.0.4-6", "10.0.0.8-9", "10.0.0.0/24"] {
+        let t = at(s)
+        assert says(c, t, .InScope) == ""
+        t.web = true
+        assert says(c, t, .Refused, "cannot be sure") == ""
+    }
+    assert says(c, web("www.lab.test", 80), .Refused, "cannot be sure") == ""
+}
+
+test "a tidied entry reads back as the same entry" (seed: u64, mut t: std.Tape) {
+    let starts = ["10.0.0.0/24", "!10.10", "*.a.test", "a.test", "https://a.test:8443/x%20y/../z", "::ffff:10.0.0.0/120", "!http://[2001:db8::1]/"]
+    let b = std.bytes.of_str(starts[t.pick(7)])
+    for _ in 0..t.pick(4) {
+        let i = t.pick(b.len())
+        b[i] = "0159abfx:./%[]*!-_?#@ ".byte(t.pick(22))
+    }
+    if (try scope.parse_entry(words.lossy(b))) is .Ok(e) {
+        let again = scope.parse_entry(e.value)?
+        assert again.value == e.value && again.kind == e.kind && again.addrs == e.addrs && again.host == e.host && again.page == e.page
+    }
+}

@@ -1,0 +1,371 @@
+namespace scope
+
+/// The answer for a target or a command, from best to worst. The worst answer
+/// always wins.
+@derive(Copy, Eq, Ord)
+pub enum Verdict {
+    /// It may be tested.
+    InScope
+    /// The operator has to decide first.
+    Pending
+    /// Nobody has said it may be tested.
+    NotApproved
+    /// Rogue cannot tell what would be reached.
+    Unclear
+    /// It touches an exclusion or breaks a limit of the scope.
+    Refused
+}
+
+pub fn Verdict.text(v: Verdict) -> str {
+    match v {
+        .InScope => "in scope",
+        .Pending => "needs review",
+        .NotApproved => "not approved",
+        .Unclear => "unclear",
+        .Refused => "refused",
+    }
+}
+
+impl std.Show for Verdict { fn show(x: Verdict, mut s: str) { s.push(x.text()) } }
+
+/// What a name lookup found.
+pub struct Lookup {
+    pub addrs: Vec<Addr> = []
+    /// The name it points to, if it is a CNAME.
+    pub alias: str = ""
+    /// The lookup failed, and these are the last known addresses.
+    pub stale: bool = false
+}
+
+/// Everything a decision depends on.
+pub struct Context {
+    pub entries: Vec<Entry> = []
+    /// A result for each name, in lower case. It must include every excluded name,
+    /// and every name seen under an excluded wildcard.
+    pub lookups: Map<str, Lookup> = Map.new()
+    /// The tools host's own addresses.
+    pub tools_host: Vec<Addr> = []
+}
+
+/// One thing an action would reach: addresses, or a name.
+pub struct Target {
+    pub addrs: Addrs = .None
+    /// Addresses the tool was told to leave out.
+    pub except: Vec<Range> = []
+    pub host: str = ""
+    /// Only web requests, to `ports`.
+    pub web: bool = false
+    /// TCP. Empty means unknown or many.
+    pub ports: Vec<u16> = []
+    /// The page asked for, if known.
+    pub path: str = ""
+    /// The action promises to ask only for `path`.
+    pub avoids_pages: bool = false
+    /// The name is only mentioned, as in a Host header.
+    pub name_only: bool = false
+}
+
+pub fn Target.text(t: Target) -> str {
+    if !t.host.is_empty() { t.host.clone() } else if t.addrs.is_none() { "no target" } else { t.addrs.text() }
+}
+
+/// A verdict and its reason.
+pub struct Decision {
+    pub verdict: Verdict = .InScope
+    pub reason: str = ""
+    pub warnings: Vec<str> = []
+    /// In the target, but at the end of a range or the tools host itself.
+    pub not_tested: Vec<Addr> = []
+}
+
+fn decide(verdict: Verdict, move reason: str) -> Decision { Decision { verdict, reason } }
+
+/// Decides whether a target may be reached. Permission and testing times are
+/// separate: see `Terms`.
+pub fn Context.check(c: Context, t: Target) -> Decision {
+    let d = Decision {}
+    if !t.host.is_empty() {
+        let host = parse_host(t.host) catch { _ => return decide(.NotApproved, "${words.quote(t.host)} is not a name Rogue can check") }
+        d = check_name(c, t, host)
+    } else if !t.addrs.is_none() {
+        d = check_addrs(c, t)
+    } else {
+        return decide(.NotApproved, "there is no target")
+    }
+    if t.name_only { return d }
+    for e in c.entries {
+        if e.rule is .Include || !(e.kind is .Domain || e.kind is .App && !e.host.is_empty()) { continue }
+        let count: u64 = 0
+        if c.lookups.get_view(e.host) is .Some(l) {
+            count = l.addrs.len()
+            if l.stale && count > 0 { d.warnings.push("${e.host} could not be looked up, so its last known addresses are blocked") }
+        }
+        if count == 0 && d.verdict < .Pending {
+            d.verdict = .Pending
+            d.reason = "the address of ${e.host}, which is excluded, is not known"
+        }
+    }
+    d
+}
+
+pub struct Exclusion {
+    pub range: Range
+    /// How to write it.
+    pub name: str
+    pub why: str
+}
+
+/// Every address that must never be reached.
+pub fn Context.exclusions(c: Context) -> Vec<Exclusion> {
+    let out: Vec<Exclusion> = []
+    for e in c.entries {
+        if e.rule is .Include || !e.whole_site() { continue }
+        if e.addrs.is_valid() {
+            out.push(Exclusion { range: e.addrs, name: e.value.clone(), why: "${e.value} is excluded" })
+            continue
+        }
+        for name in c.lookups.keys_view() {
+            if !e.matches(name) { continue }
+            let .Some(l) = c.lookups.get_view(name) else { continue }
+            for a in l.addrs {
+                let plain = a.unmap()
+                out.push(Exclusion {
+                    range: single(plain),
+                    name: plain.text(),
+                    why: if l.stale { "a last known address of $name is excluded" } else { "$name is excluded" },
+                })
+            }
+        }
+    }
+    out
+}
+
+fn excluded(c: Context, a: Addrs, except: [Range]) -> Option<Decision> {
+    for x in c.exclusions() {
+        if a.overlaps(x.range) && !x.range.within(except) {
+            let text = a.text()
+            if text == x.name { return .Some(decide(.Refused, x.why.clone())) }
+            return .Some(decide(.Refused, "$text includes ${x.range.text()}, and ${x.why}"))
+        }
+    }
+    .None
+}
+
+/// The exclusions a scan of `a` would touch, written as addresses and CIDR ranges.
+pub fn Context.leave_out(c: Context, a: Addrs) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in c.exclusions() { if a.overlaps(x.range) && !out.contains(x.name) { out.push(x.name.clone()) } }
+    out.sort()
+    out
+}
+
+/// The ranges allowed as addresses.
+fn included(c: Context) -> Vec<Range> {
+    [e.addrs for e in c.entries if e.rule is .Include && (e.kind is .Ip || e.kind is .Cidr)]
+}
+
+fn own_entry(c: Context, a: Addr) -> bool {
+    for e in c.entries { if e.rule is .Include && e.kind is .Ip && e.addrs.first == a { return true } }
+    false
+}
+
+/// Addresses inside scope that must still not be named alone: both ends of a
+/// range, and the tools host itself.
+fn held_back(c: Context) -> Vec<(Addr, str)> {
+    let out: Vec<(Addr, str)> = []
+    for e in c.entries {
+        if e.rule is .Exclude || !(e.kind is .Cidr) { continue }
+        let (first, last) = (e.addrs.first, e.addrs.last)
+        if first == last || first.next() == last { continue } // too small to have a network or broadcast address
+        for a in [first, last] {
+            if !own_entry(c, a) { out.push((a, "$a is at the end of ${e.value}, and some networks pass it on to every machine")) }
+        }
+    }
+    for h in c.tools_host {
+        let a = h.unmap()
+        if !own_entry(c, a) { out.push((a, "$a is the tools host itself")) }
+    }
+    out
+}
+
+fn overlaps_any(a: Addrs, addrs: [Addr]) -> bool {
+    for x in addrs { if a.overlaps(single(x.unmap())) { return true } }
+    false
+}
+
+fn lookup_overlaps(c: Context, host: str, a: Addrs) -> bool {
+    if c.lookups.get_view(host) is .Some(l) { overlaps_any(a, l.addrs) } else { false }
+}
+
+fn check_addrs(c: Context, t: Target) -> Decision {
+    if excluded(c, t.addrs, t.except) is .Some(d) { return d }
+    if t.web {
+        for e in c.entries {
+            let same = e.addrs.is_valid() && t.addrs.overlaps(e.addrs) || lookup_overlaps(c, e.host, t.addrs)
+            if same && page_refusal(e, t) is .Some(d) { return d }
+        }
+    }
+    let allowed = included(c)
+    allowed.append_copy(t.except)
+    let one = t.addrs.only()
+    if !t.addrs.within(allowed) {
+        let .Some(a) = one else { return decide(.NotApproved, "${t.addrs.text()} includes addresses outside the scope") }
+        return check_outside(c, t, a)
+    }
+    let d = Decision {}
+    // The last reason for an address wins, as the tools host comes after the ranges.
+    let held = held_back(c)
+    held.reverse()
+    for h in held {
+        if one == Option.Some(h.0) { return decide(.NotApproved, "${h.1}. Add that address on its own to allow it") }
+        if t.addrs.overlaps(single(h.0)) && !single(h.0).within(t.except) && !d.not_tested.contains(h.0) { d.not_tested.push(h.0) }
+    }
+    d.not_tested.sort()
+    d
+}
+
+/// Handles one address that no address entry covers.
+fn check_outside(c: Context, t: Target, a: Addr) -> Decision {
+    for e in c.entries {
+        if e.rule is .Include && e.kind is .App && e.addrs.is_valid() && e.addrs.contains(a) && allows_web(e, t) { return Decision {} }
+    }
+    for name in c.lookups.keys_view() {
+        let .Some(l) = c.lookups.get_view(name) else { continue }
+        if !l.addrs.contains(a) { continue }
+        for e in c.entries {
+            if e.rule is .Include && e.matches(name) {
+                return decide(.Pending, "$a belongs to $name, but the address itself has not been approved")
+            }
+        }
+    }
+    decide(.NotApproved, "$a is not in scope")
+}
+
+fn check_name(c: Context, t: Target, host: str) -> Decision {
+    let found = c.lookups.get_cloned(host) ?? Lookup {}
+    let alias = parse_host(found.alias) catch { _ => "" }
+    let best: Option<u64> = .None
+    for i in 0..c.entries.len() {
+        let e = c.entries[i]
+        if e.rule is .Exclude {
+            if e.whole_site() && (e.matches(host) || !alias.is_empty() && e.matches(alias)) {
+                return decide(.Refused, "${e.value} is excluded")
+            }
+        } else if e.matches(host) {
+            // An exact name says more than a wildcard, and a site with a matching
+            // page more than one without.
+            let better = true
+            if best is .Some(b) {
+                let now = c.entries[b]
+                better = now.kind is .Wildcard || now.kind is .App && !allows_web(now, t)
+            }
+            if better { best = .Some(i) }
+        }
+    }
+    if !t.name_only {
+        for a in found.addrs {
+            if excluded(c, .Range(single(a.unmap())), []) is .Some(d) { return decide(.Refused, "$host is at $a. ${d.reason}") }
+        }
+    }
+    for e in c.entries {
+        let same = e.matches(host)
+        if !same && e.addrs.is_valid() {
+            for a in found.addrs { if e.addrs.contains(a.unmap()) { same = true } }
+        }
+        if same && page_refusal(e, t) is .Some(d) { return d }
+    }
+    let .Some(at) = best else { return decide(.NotApproved, "$host is not in scope") }
+    let e = c.entries[at]
+    if e.covers is .Website && !t.name_only {
+        if !t.web || t.ports.is_empty() {
+            return decide(.Refused, "only the website may be tested at $host, not the rest of the server")
+        }
+        let ports = e.web_ports()
+        for p in t.ports {
+            if !ports.contains(p) { return decide(.Refused, "only the website may be tested at $host, and port $p is not part of it") }
+        }
+        if e.kind is .App && !allows_web(e, t) { return decide(.NotApproved, "only ${e.value} is in scope at $host") }
+    }
+    if t.name_only { return Decision {} }
+    if found.addrs.is_empty() { return decide(.Pending, "$host has not been looked up") }
+    check_resolved(c, host, alias, found, e)
+}
+
+/// Makes sure a name leads only where the operator agreed.
+fn check_resolved(c: Context, host: str, alias: str, l: Lookup, e: Entry) -> Decision {
+    let d = Decision {}
+    let known = alias.is_empty()
+    for x in c.entries { if x.rule is .Include && x.matches(alias) { known = true } }
+    for raw in l.addrs {
+        let a = raw.unmap()
+        // An address that is in scope in its own right needs no confirming.
+        if check_addrs(c, Target { addrs: .Range(single(a)) }).verdict is .InScope { continue }
+        let why = never_by_name(c, a)
+        if !why.is_empty() { return decide(.NotApproved, "$host points to $a, $why") }
+        if e.confirmed.contains(a) { continue }
+        d = decide(.Pending, if known { "$host now points to $a, which has not been confirmed" } else {
+            "$host is another name for $alias, which is probably someone else's service"
+        })
+    }
+    d
+}
+
+fn in_v4(a: Addr, first: u32, bits: u64) -> bool { a.is4() && (a.lo >> (32 - bits)) == (first.to_u64() >> (32 - bits)) }
+
+fn in_v6(a: Addr, hi: u64, bits: u64) -> bool { a.is6() && (a.hi >> (64 - bits)) == (hi >> (64 - bits)) }
+
+/// Addresses that only mean something on one network or one machine.
+fn special(a: Addr) -> bool {
+    in_v4(a, 0, 8) || in_v4(a, 0x0a000000, 8) || in_v4(a, 0x64400000, 10) || in_v4(a, 0x7f000000, 8) ||
+        in_v4(a, 0xa9fe0000, 16) || in_v4(a, 0xac100000, 12) || in_v4(a, 0xc0000000, 24) || in_v4(a, 0xc0a80000, 16) ||
+        in_v4(a, 0xe0000000, 4) || in_v4(a, 0xf0000000, 4) ||
+        in_v4(a, 0xa83f8110, 32) || // cloud metadata outside the usual ranges
+        in_v6(a, 0xfc00000000000000, 7) || in_v6(a, 0xfe80000000000000, 10) || in_v6(a, 0xff00000000000000, 8) ||
+        // IPv6 ranges that carry an IPv4 address inside.
+        a.is6() && a.hi == 0 && (a.lo >> 32) == 0 || a.is6() && a.hi == 0x0064ff9b00000000 && (a.lo >> 32) == 0 ||
+        in_v6(a, 0x0064ff9b00010000, 48) || in_v6(a, 0x2002000000000000, 16) || in_v6(a, 0x2001000000000000, 32)
+}
+
+/// Why a name must never lead to this address, or "".
+fn never_by_name(c: Context, a: Addr) -> str {
+    for h in c.tools_host { if h.unmap() == a { return "the tools host itself" } }
+    if special(a) { "a private or special address that is not in scope itself" } else { "" }
+}
+
+/// Whether a web target stays inside an app entry.
+fn allows_web(e: Entry, t: Target) -> bool {
+    if !t.web || t.ports.is_empty() { return false }
+    let ports = e.web_ports()
+    for p in t.ports { if !ports.contains(p) { return false } }
+    if e.whole_site() { return true }
+    if clean_path(t.path) is .Some(p) { under_page(p, e.page) } else { false }
+}
+
+/// Refuses what might touch an excluded page. The caller checked that the entry is
+/// about the same website.
+fn page_refusal(e: Entry, t: Target) -> Option<Decision> {
+    if e.rule is .Include || e.whole_site() { return .None }
+    if !t.avoids_pages { return .Some(decide(.Refused, "${e.value} is excluded, and Rogue cannot be sure this would avoid it")) }
+    if clean_path(t.path) is .Some(p) && !under_page(p, e.page) { return .None }
+    .Some(decide(.Refused, "${e.value} is excluded"))
+}
+
+/// Why a text names something excluded: an address in any spelling, a range that
+/// holds one, or a name. It is a last check for commands Rogue cannot fully read,
+/// so it may only ever refuse.
+pub fn Context.mentions(c: Context, word: str) -> Option<str> {
+    if (try parse_host(word)) is .Ok(h) {
+        for e in c.entries { if e.rule is .Exclude && e.whole_site() && e.matches(h) { return .Some("${e.value} is excluded") } }
+    }
+    let set = Addrs.None
+    if (try parse_addr(word)) is .Ok(a) { set = .Range(single(a)) }
+    else if (try parse_cidr(word)) is .Ok(r) { set = .Range(r) }
+    else if (try parse_pattern(word)) is .Ok(p) { set = .Pattern(p.clone()) }
+    else if words.cut(word, "-") is .Some((lo, hi)) {
+        let a = parse_addr(lo) ?? Addr {}
+        let b = parse_addr(hi) ?? Addr {}
+        if !a.is_valid() || a.kind != b.kind || b < a { return .None }
+        set = .Range(Range { first: a, last: b })
+    } else { return .None }
+    if excluded(c, set, []) is .Some(d) { .Some(d.reason.clone()) } else { .None }
+}
