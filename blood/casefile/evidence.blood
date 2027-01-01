@@ -1,0 +1,118 @@
+namespace casefile
+
+/// A person removed the content. The record is kept.
+pub const DELETED: str = "deleted"
+
+/// The record of one saved piece of evidence.
+pub struct Evidence {
+    pub number: i64 = 0
+    /// "output", "import", "note" or "screenshot".
+    pub kind: str = ""
+    /// The action that made it, or 0.
+    pub action: i64 = 0
+    /// The name in the evidence folder.
+    pub file: str = ""
+    pub sha256: str = ""
+    pub size: i64 = 0
+    pub incomplete: bool = false
+    /// It holds a credential.
+    pub sensitive: bool = false
+    /// What it is, as its sender said, if it is not text.
+    pub media: str = ""
+    pub created_at: i64 = 0
+    /// 0 unless the content was deleted.
+    pub deleted_at: i64 = 0
+    pub deleted_by: str = ""
+    pub reason: str = ""
+}
+
+/// The number people see, such as E-014.
+pub fn Evidence.id(e: Evidence) -> str { evidence_id(e.number) }
+pub fn evidence_id(n: i64) -> str { "E-${three(n)}" }
+fn three(n: i64) -> str { if n < 10 { "00$n" } else if n < 100 { "0$n" } else { "$n" } }
+
+/// Records a file that is already saved. Use package evidence, which writes the file
+/// as well. `find` is what search may find. Credentials must already be hidden in it,
+/// because only the original may hold them. Facts are saved in the same step, for an
+/// import that must be all or nothing. Output from a tool is saved first and read
+/// afterwards.
+pub fn Case.add_evidence(mut c: Case, actor: str, move e: Evidence, find: str = "", facts: Option<Facts> = .None) -> Evidence needs { System } fails { words.Problem } {
+    c.begin()?
+    errdefer c.undo()
+    e.number = c.next("E")?
+    e.created_at = c.now
+    let id = c.insert("INSERT INTO evidence (number, action, kind, file, sha256, size, incomplete, sensitive, type, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [int(e.number), some(e.action), text(e.kind), text(e.file), text(e.sha256), int(e.size), yes(e.incomplete), yes(e.sensitive), text(e.media), int(c.now)])?
+    if !find.is_empty() { c.add_search("evidence", e.id(), find)? }
+    if facts is .Some(f) { c.record_facts(id, e.id(), f)? }
+    c.log(actor, "evidence_saved", [("evidence", said(e.id())), ("sha256", said(e.sha256)), ("size", "${e.size}"), ("incomplete", "${e.incomplete}")])?
+    c.commit()?
+    e
+}
+
+const EVIDENCE: str = "e.number, e.kind, e.action, e.file, e.sha256, e.size, e.incomplete, e.sensitive, e.type, e.created_at, e.deleted_at, e.deleted_by, e.reason"
+
+fn read_evidence(r: Row) -> Evidence {
+    Evidence {
+        number: r.int(0), kind: r.text(1), action: r.int(2), file: r.text(3), sha256: r.text(4), size: r.int(5), incomplete: r.yes(6), sensitive: r.yes(7),
+        media: r.text(8), created_at: r.int(9), deleted_at: r.int(10), deleted_by: r.text(11), reason: r.text(12),
+    }
+}
+
+fn no_evidence(number: i64) -> words.Problem { coded(NOT_THERE, "there is no ${evidence_id(number)}") }
+
+pub fn Case.evidence(mut c: Case, number: i64) -> Evidence needs { System } fails { words.Problem } {
+    let .Some(r) = c.row("SELECT $EVIDENCE FROM evidence e WHERE number = ?", [int(number)])? else { fail no_evidence(number) }
+    read_evidence(r)
+}
+
+/// The job that made a piece of evidence, or 0.
+pub fn Case.job_of(mut c: Case, number: i64) -> i64 needs { System } fails { words.Problem } {
+    let .Some(r) = c.row("SELECT a.job FROM evidence e JOIN actions a ON a.id = e.action WHERE e.number = ?", [int(number)])? else { return 0 }
+    r.int(0)
+}
+
+/// The records whose content was deleted.
+pub fn Case.deleted_evidence(mut c: Case) -> Vec<Evidence> needs { System } fails { words.Problem } {
+    [read_evidence(r) for r in c.rows("SELECT $EVIDENCE FROM evidence e WHERE deleted_at IS NOT NULL")?]
+}
+
+/// The evidence made from the same file, if there is any.
+pub fn Case.imported_before(mut c: Case, sha256: str) -> Option<Evidence> needs { System } fails { words.Problem } {
+    let .Some(r) = c.row("SELECT $EVIDENCE FROM evidence e WHERE sha256 = ? AND kind = 'import' AND deleted_at IS NULL", [text(sha256)])? else { return .None }
+    .Some(read_evidence(r))
+}
+
+/// Marks the content as deleted and removes everything copied from it, including old
+/// copies of the database. Package evidence removes the file. Only a person may do
+/// this.
+pub fn Case.delete_evidence(mut c: Case, number: i64, who: str, reason: str) needs { System } fails { words.Problem } {
+    person(who) catch { _ => fail coded(PERSON_ONLY, "only a person can delete evidence") }
+    if words.trim(reason).is_empty() { fail words.problem("say why this evidence is being deleted") }
+    c.begin()?
+    errdefer c.undo()
+    let .Some(r) = c.row("SELECT id, deleted_at, action FROM evidence WHERE number = ?", [int(number)])? else { fail no_evidence(number) }
+    if !r.is_null(1) { fail coded(DELETED, "the content of this evidence was deleted") }
+    let id = int(r.int(0))
+    let name = evidence_id(number)
+    let _ = c.run("UPDATE evidence SET deleted_at = ?, deleted_by = ?, reason = ? WHERE id = ?", [int(c.now), text(who), text(reason), id.clone()])?
+    c.drop_search("evidence", name)?
+    let _ = c.run("UPDATE tool_calls SET result = '[deleted]' WHERE id IN (SELECT tool_call FROM tool_call_evidence WHERE evidence = ?)", [id.clone()])?
+    if !r.is_null(2) { let _ = c.run("UPDATE tool_calls SET result = '[deleted]' WHERE action = ?", [int(r.int(2))])? }
+    // Facts that came only from this evidence go. What a person decided stays.
+    for q in [
+        "DELETE FROM service_observations WHERE evidence = ?",
+        "DELETE FROM associations WHERE evidence = ? AND state = 'pending'",
+        "DELETE FROM web_pages WHERE evidence = ?",
+        "DELETE FROM leads WHERE evidence = ?",
+        "DELETE FROM graph_links WHERE evidence = ?",
+    ] { let _ = c.run(q, [id.clone()])? }
+    let _ = c.run("DELETE FROM services WHERE id NOT IN (SELECT service FROM service_observations)")?
+    for f in c.rows("SELECT f.id FROM findings f JOIN finding_evidence e ON e.finding = f.id WHERE e.evidence = ? AND f.state <> 'needs_review' ORDER BY f.id", [id.clone()])? {
+        let _ = c.run("INSERT INTO finding_revisions (finding, change, who, at) VALUES (?, ?, 'rogue', ?)", [int(f.int(0)), text("back to needs review, because $name was deleted"), int(c.now)])?
+    }
+    let _ = c.run("UPDATE findings SET state = 'needs_review' WHERE id IN (SELECT finding FROM finding_evidence WHERE evidence = ?)", [move id])?
+    c.log(who, "evidence_deleted", [("evidence", said(name)), ("reason", said(reason))])?
+    c.commit()?
+    c.forget()?
+}

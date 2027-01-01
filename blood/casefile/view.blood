@@ -1,0 +1,126 @@
+namespace casefile
+
+/// Lists of numbers that belong to something, by its number. The question gives the
+/// owner first. The engine cannot put them into one answer as SQLite does.
+fn Case.grouped(mut c: Case, sql: str, values: [bsqlite.OwnedVal] = []) -> Map<i64, Vec<i64>> needs { System } fails { words.Problem } {
+    let out: Map<i64, Vec<i64>> = Map.new()
+    for r in c.rows(sql, values)? {
+        let list: Vec<i64> = out.remove(r.int(0)) ?? []
+        list.push(r.int(1))
+        let _ = out.insert(r.int(0), list)
+    }
+    out
+}
+
+/// A piece of evidence in a list. Empty unless an action made it.
+pub struct EvidenceLine {
+    pub evidence: Evidence
+    pub command: str = ""
+    pub action_kind: str = ""
+    pub actor: str = ""
+    pub host: str = ""
+    pub findings: Vec<str> = []
+}
+
+/// All evidence, newest first.
+pub fn Case.evidence_list(mut c: Case) -> Vec<EvidenceLine> needs { System } fails { words.Problem } {
+    let used = c.grouped("SELECT e.number, f.number FROM finding_evidence x JOIN findings f ON f.id = x.finding JOIN evidence e ON e.id = x.evidence ORDER BY f.number")?
+    let out: Vec<EvidenceLine> = []
+    for r in c.rows("SELECT $EVIDENCE, a.command, a.kind, a.actor, a.tools_host FROM evidence e LEFT JOIN actions a ON a.id = e.action ORDER BY e.number DESC")? {
+        let list: Vec<i64> = used.get(r.int(0)) ?? []
+        out.push(EvidenceLine {
+            evidence: read_evidence(r), command: r.text(13), action_kind: r.text(14), actor: r.text(15), host: r.text(16), findings: [finding_id(n) for n in list],
+        })
+    }
+    out
+}
+
+/// A web page that was seen.
+pub struct Page { pub seen: PageSeen, pub evidence: str }
+
+/// The web pages, newest first.
+pub fn Case.pages(mut c: Case) -> Vec<Page> needs { System } fails { words.Problem } {
+    let out: Vec<Page> = []
+    for r in c.rows(r#"SELECT a.value, p.url, p.status, p.size, p.title, p.redirect, p.technologies, e.number
+        FROM web_pages p JOIN assets a ON a.id = p.asset JOIN evidence e ON e.id = p.evidence ORDER BY p.id DESC LIMIT 5000"#)? {
+        out.push(Page {
+            seen: PageSeen { site: r.text(0), url: r.text(1), status: r.int(2), size: r.int(3), title: r.text(4), redirect: r.text(5), technologies: json.texts(r.text(6))? },
+            evidence: evidence_id(r.int(7)),
+        })
+    }
+    out
+}
+
+/// Something a tool thinks may be wrong. It is not a finding.
+pub struct Lead { pub seen: LeadSeen, pub evidence: str }
+
+/// The leads nobody has dealt with.
+pub fn Case.leads(mut c: Case) -> Vec<Lead> needs { System } fails { words.Problem } {
+    [Lead { seen: LeadSeen { site: r.text(0), title: r.text(1), severity: r.text(2) }, evidence: evidence_id(r.int(3)) }
+        for r in c.rows(r#"SELECT a.value, l.title, l.severity, e.number FROM leads l
+            LEFT JOIN assets a ON a.id = l.asset JOIN evidence e ON e.id = l.evidence WHERE l.state = 'new' ORDER BY l.id DESC LIMIT 5000"#)?]
+}
+
+/// An address that a name led to, waiting for a person.
+@derive(Eq, Show)
+pub struct Association {
+    pub id: i64
+    pub name: str
+    pub address: str
+    pub evidence: str = ""
+    pub seen_at: i64 = 0
+}
+
+/// The addresses nobody has decided about.
+pub fn Case.pending(mut c: Case) -> Vec<Association> needs { System } fails { words.Problem } {
+    [Association { id: r.int(0), name: r.text(1), address: r.text(2), evidence: evidence_id(r.int(3)), seen_at: r.int(4) }
+        for r in c.rows(r#"SELECT x.id, d.value, h.value, e.number, e.created_at FROM associations x JOIN assets d ON d.id = x.domain
+            JOIN assets h ON h.id = x.address JOIN evidence e ON e.id = x.evidence WHERE x.state = 'pending' ORDER BY x.id"#)?]
+}
+
+/// The addresses a person allowed or excluded.
+pub fn Case.decided(mut c: Case) -> Vec<Association> needs { System } fails { words.Problem } {
+    [Association { id: r.int(0), name: r.text(1), address: r.text(2) } for r in c.rows(r#"SELECT x.id, d.value, h.value FROM associations x
+        JOIN assets d ON d.id = x.domain JOIN assets h ON h.id = x.address WHERE x.state <> 'pending' ORDER BY x.id"#)?]
+}
+
+/// Records what a person said about an address. The scope itself changes only
+/// through a new revision.
+pub fn Case.settle_address(mut c: Case, who: str, id: i64, allow: bool) needs { System } fails { words.Problem } {
+    person(who) catch { _ => fail coded(PERSON_ONLY, "only a person can decide what an address belongs to") }
+    let state = if allow { "allowed" } else { "excluded" }
+    c.begin()?
+    errdefer c.undo()
+    if c.run("UPDATE associations SET state = ?, decided_by = ?, decided_at = ? WHERE id = ? AND state = 'pending'", [text(state), text(who), int(c.now), int(id)])? == 0 {
+        fail words.problem("this address was already decided")
+    }
+    c.log(who, "address_$state", [("association", "$id")])?
+    c.commit()?
+}
+
+/// Something in the graph that stays on top.
+@derive(Eq, Show)
+pub struct Pin { pub kind: str, pub label: str }
+
+/// What a person pinned.
+pub fn Case.pins(mut c: Case) -> Vec<Pin> needs { System } fails { words.Problem } {
+    [Pin { kind: r.text(0), label: r.text(1) } for r in c.rows("SELECT type, label FROM graph_pins ORDER BY type, label")?]
+}
+
+/// Pins something, or lets it go. It only changes how the graph is drawn, so it is
+/// not in the log.
+pub fn Case.set_pin(mut c: Case, p: Pin, on: bool) needs { System } fails { words.Problem } {
+    let _ = c.run(if on { "INSERT INTO graph_pins (type, label) VALUES (?, ?) ON CONFLICT DO NOTHING" } else { "DELETE FROM graph_pins WHERE type = ? AND label = ?" },
+        [text(p.kind), text(p.label)])?
+}
+
+/// The evidence in which a name led to an address, by "name address". Deleted
+/// evidence is not among it.
+pub fn Case.led(mut c: Case) -> std.BTreeMap<str, str> needs { System } fails { words.Problem } {
+    let out: std.BTreeMap<str, str> = std.BTreeMap.new()
+    for r in c.rows(r#"SELECT d.value, h.value, e.number FROM associations x JOIN assets d ON d.id = x.domain
+        JOIN assets h ON h.id = x.address JOIN evidence e ON e.id = x.evidence WHERE e.deleted_at IS NULL"#)? {
+        let _ = out.insert("${r.text(0)} ${r.text(1)}", evidence_id(r.int(2)))
+    }
+    out
+}

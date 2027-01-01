@@ -1,0 +1,181 @@
+namespace casefile
+
+/// One line of the log.
+pub struct Entry {
+    pub id: i64
+    pub at: i64
+    pub actor: str
+    pub event: str
+    /// JSON.
+    pub details: str
+}
+
+/// A detail as words, or "" if the entry has none.
+pub fn Entry.text(e: Entry, name: str) -> str {
+    try { let doc = json.parse(e.details)?; json.text(json.root(doc)?, name)? } catch { _ => "" }
+}
+
+/// A detail as a number, or 0.
+pub fn Entry.number(e: Entry, name: str) -> i64 {
+    try { let doc = json.parse(e.details)?; json.number(json.root(doc)?, name)? } catch { _ => 0 }
+}
+
+/// Entries that say nothing by themselves: how an action or a goal got from one
+/// state to the next, and what Rogue wrote down for its own use.
+const BETWEEN: [str; 25] = [
+    "facts_recorded", "tool_used", "decline_cleared", "chat_shared", "blocked",
+    "action_proposed", "action_waiting_approval", "action_queued", "action_held", "action_running",
+    "goal_running", "goal_paused", "goal_limits", "goal_interrupted", "goal_draft", "plan_changed",
+    "step_added", "old_steps_skipped", "step_waiting", "step_running", "step_needs_you", "step_done", "step_failed", "step_skipped", "step_interrupted",
+]
+
+/// What happened, newest first, without the steps in between.
+pub fn Case.history(mut c: Case, most: i64) -> Vec<Entry> needs { System } fails { words.Problem } {
+    let values: Vec<bsqlite.OwnedVal> = [text(s) for s in BETWEEN]
+    values.push(int(most))
+    [Entry { id: r.int(0), at: r.int(1), actor: r.text(2), event: r.text(3), details: r.text(4) }
+        for r in c.rows("SELECT id, at, actor, event, details FROM log WHERE event NOT IN (${std.text.join(["?" for _ in BETWEEN], ", ")}) ORDER BY id DESC LIMIT ?", values)?]
+}
+
+/// The words of every note whose content was not deleted, by the number of its
+/// evidence. Known credentials are hidden in them.
+pub fn Case.note_texts(mut c: Case) -> std.BTreeMap<str, str> needs { System } fails { words.Problem } {
+    let out: std.BTreeMap<str, str> = std.BTreeMap.new()
+    for e in c.rows("SELECT number FROM evidence WHERE kind = 'note' AND deleted_at IS NULL")? {
+        let id = evidence_id(e.int(0))
+        for r in c.rows("SELECT c2 FROM search_content WHERE c0 = 'evidence' AND c1 = ? ORDER BY id", [text(id)])? { let _ = out.insert(id.clone(), r.text(0)) }
+    }
+    out
+}
+
+/// One look at the ports of one host.
+pub struct Scan {
+    pub host: str
+    pub seen_at: i64
+    pub evidence: str
+    pub kind: str
+    /// It was cut off, so it saw less than it was asked to.
+    pub partial: bool = false
+    pub seen: Vec<Service> = []
+    priv number: i64 = 0
+    /// For a scan that saw nothing: the protocol it looked at.
+    priv protocol: str = ""
+}
+
+/// Every look at the ports of a host, oldest first. One result about several hosts
+/// is several of them. The time is when the ports were seen, so an old scan that was
+/// imported today is in its place.
+pub fn Case.scans(mut c: Case) -> Vec<Scan> needs { System } fails { words.Problem } {
+    let out: Vec<Scan> = []
+    let at: Map<str, u64> = Map.new()
+    for r in c.rows(r#"SELECT a.value, s.port, s.protocol, o.state, o.product, o.version, o.seen_at, e.number, coalesce(x.kind, e.kind), e.incomplete
+        FROM service_observations o JOIN services s ON s.id = o.service JOIN assets a ON a.id = s.asset JOIN evidence e ON e.id = o.evidence
+        LEFT JOIN actions x ON x.id = e.action WHERE o.basis = 'observed' ORDER BY o.seen_at, e.number, a.value, s.protocol, s.port, o.id"#)? {
+        let s = service(r)
+        let key = "${s.evidence} ${s.host}"
+        let known: Option<u64> = try at.get(key)
+        let i = known ?? out.len()
+        if known is .None {
+            let _ = at.insert(key, i)
+            out.push(Scan { host: s.host.clone(), seen_at: s.seen_at, evidence: s.evidence.clone(), kind: r.text(8), partial: r.yes(9), number: r.int(7) })
+        }
+        out[i].seen.push(move s)
+    }
+    for s in c.empty_scans()? { if !at.contains("${s.evidence} ${s.host}") { out.push(s.clone()) } }
+    out.sort_by(|a, b| std.Ord.cmp((a.seen_at, a.number), (b.seen_at, b.number)))
+    out
+}
+
+/// The actions that were stopped from reaching something.
+fn Case.blocked_actions(mut c: Case) -> Vec<i64> needs { System } fails { words.Problem } {
+    [r.int(0) for r in c.rows("SELECT DISTINCT action FROM blocked_connections WHERE action IS NOT NULL")?]
+}
+
+/// The scans of one host that finished. They count also when they saw no port at
+/// all.
+fn Case.empty_scans(mut c: Case) -> Vec<Scan> needs { System } fails { words.Problem } {
+    let stopped = c.blocked_actions()?
+    let out: Vec<Scan> = []
+    for r in c.rows(r#"SELECT h.value, e.created_at, e.number, a.kind, a.id FROM actions a JOIN evidence e ON e.action = a.id
+        JOIN assets h ON h.kind = 'host' AND h.value = json_extract(a.fields, '$.target')
+        WHERE a.kind IN ('service_scan', 'full_port_scan', 'udp_scan') AND a.state = 'done' AND NOT e.incomplete AND e.deleted_at IS NULL"#)? {
+        if stopped.contains(r.int(4)) { continue }
+        out.push(Scan {
+            host: r.text(0), seen_at: r.int(1), evidence: evidence_id(r.int(2)), kind: r.text(3), number: r.int(2), protocol: if r.text(3) == "udp_scan" { "udp" } else { "tcp" },
+        })
+    }
+    out
+}
+
+/// Whether the scan reached anything. Everything it asked for may have been blocked.
+pub fn Scan.looked(s: Scan) -> bool { s.seen.is_empty() || s.seen.any(|x| !(x.state is .NotTested)) }
+
+fn Scan.looks_at(s: Scan, protocol: str) -> bool { s.protocol == protocol || s.seen.any(|x| x.protocol == protocol) }
+
+/// The scans that a scan can be compared with, newest first: those that looked at
+/// the same host and at the same protocol before it.
+pub fn earlier(all: [Scan], s: Scan) -> Vec<Scan> {
+    let out = [o.clone() for o in all if o.host == s.host && o.number != s.number && (o.seen_at, o.number) < (s.seen_at, s.number) && shares(o, s)]
+    out.reverse()
+    out
+}
+
+fn shares(a: Scan, b: Scan) -> bool { !b.protocol.is_empty() && a.looks_at(b.protocol) || b.seen.any(|x| a.looks_at(x.protocol)) }
+
+/// How a port differs between two scans.
+@derive(Copy, Eq, Ord, Show)
+pub enum Change { New, Different, Missing, NotTested, Same }
+
+/// One port in two scans.
+pub struct PortChange {
+    pub what: Change
+    /// None if that scan says nothing about the port.
+    pub before: Option<Service>
+    pub after: Option<Service>
+}
+
+/// The port that the change is about.
+pub fn PortChange.port(p: PortChange) -> Service {
+    if p.after is .Some(s) { return s.clone() }
+    if p.before is .Some(s) { return s.clone() }
+    Service {}
+}
+
+fn answers(s: Service) -> bool { s.state is .Open || s.state is .OpenFiltered }
+
+fn find_port(s: Scan, port: Service) -> Option<Service> {
+    let out: Option<Service> = .None
+    for x in s.seen { if x.port == port.port && x.protocol == port.protocol { out = .Some(x.clone()) } } // the last one counts
+    out
+}
+
+/// What two scans of one host saw differently. That a scan does not name a port
+/// never means that the port is closed: it may not have looked. What was blocked says
+/// nothing about a port either.
+pub fn compare(earlier: Scan, later: Scan) -> Vec<PortChange> {
+    let out: Vec<PortChange> = []
+    let done: Vec<(i64, str)> = []
+    for s in later.seen {
+        if done.contains((s.port, s.protocol.clone())) { continue }
+        done.push((s.port, s.protocol.clone()))
+        let .Some(b) = find_port(later, s) else { continue }
+        let was = find_port(earlier, s)
+        if was is .Some(x) && x.state is .NotTested { was = .None }
+        let what: Option<Change> = if was is .Some(a) {
+            if b.state is .NotTested { if answers(a) { .Some(.NotTested) } else { .None } }
+            else if a.state != b.state || a.product != b.product || a.version != b.version { .Some(.Different) }
+            else if answers(b) { .Some(.Same) } else { .None }
+        } else if answers(b) { .Some(.New) } else { .None }
+        if what is .Some(w) { out.push(PortChange { what: w, before: was.clone(), after: .Some(b.clone()) }) }
+    }
+    for s in earlier.seen {
+        if done.contains((s.port, s.protocol.clone())) { continue }
+        done.push((s.port, s.protocol.clone()))
+        if find_port(earlier, s) is .Some(a) && answers(a) { out.push(PortChange { what: .Missing, before: .Some(a.clone()), after: .None }) }
+    }
+    out.sort_by(|x, y| { let (p, q) = (x.port(), y.port()); std.Ord.cmp((x.what, p.port, p.protocol.clone()), (y.what, q.port, q.protocol.clone())) })
+    out
+}
+
+/// Whether anything but the same is among these.
+pub fn changed(list: [PortChange]) -> bool { list.any(|p| !(p.what is .Same)) }
