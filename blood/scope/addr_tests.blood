@@ -1,0 +1,157 @@
+namespace scope_addr_tests
+
+fn cidr(s: str) -> scope.Range {
+    try { scope.parse_cidr(s)? } catch { _ => scope.Range {} }
+}
+
+fn plain(s: str) -> scope.Addr { try { scope.parse_plain(s)? } catch { _ => scope.Addr {} } }
+
+test "every spelling of an address" {
+    let good = [
+        ("10.0.0.10", "10.0.0.10"), ("10.10", "10.0.0.10"), ("10.0.10", "10.0.0.10"), ("167772170", "10.0.0.10"),
+        ("0x0a00000a", "10.0.0.10"), ("0XA.0.0.0xa", "10.0.0.10"), ("0", "0.0.0.0"), ("::ffff:10.0.0.10", "10.0.0.10"),
+        ("fe80::1%en0", "fe80::1"), ("2001:DB8::1", "2001:db8::1"), ("::ffff:0a00:000a", "10.0.0.10"),
+    ]
+    for g in good { assert scope.parse_addr(g.0)?.text() == g.1 }
+    for s in ["012.0.0.10", "10.0.0.010", "00.0.0.10"] { assert (try scope.parse_addr(s)) is .Err(.Ambiguous) }
+    for s in ["10.0.0.256", "10.0.0.0.1", "4294967296", "99999999999999999999999", "0x", "10..1", "dc01", "", "１0.0.0.10"] {
+        assert (try scope.parse_addr(s)) is .Err(.NotAddress)
+    }
+}
+
+test "ranges written with a size" {
+    let good = [
+        ("10.0.0.0/24", "10.0.0.0-10.0.0.255"), ("10.0.0.77/24", "10.0.0.0-10.0.0.255"), ("10.10/31", "10.0.0.10-10.0.0.11"),
+        ("0.0.0.0/0", "0.0.0.0-255.255.255.255"), ("2001:db8::/126", "2001:db8::-2001:db8::3"),
+        ("::ffff:10.0.0.0/120", "10.0.0.0-10.0.0.255"),
+    ]
+    for g in good { assert scope.parse_cidr(g.0)?.text() == g.1 }
+    for s in ["10.0.0.0/33", "10.0.0.0/", "10.0.0.0/-1", "10.0.0.0/024", "a/24", "10.0.0.0", "::ffff:10.0.0.0/64"] {
+        assert (try scope.parse_cidr(s)) is .Err(_)
+    }
+}
+
+test "patterns against a scope and an exclusion" {
+    let allowed = [cidr("10.0.0.0/24")]
+    let bad = cidr("10.0.0.10/32")
+    let cases = [
+        ("10.0.0.1-20", true, true), ("10.0.0.1-9", true, false), ("10.0.0.11-", true, false), ("10.0.0.-9", true, false),
+        ("10.0.0-3.5", false, false), ("10.0.0-3.10", false, true), ("10.0.0.*", true, true), ("10.0.0.1,3,9-11", true, true),
+        ("*.*.*.5", false, false), ("*.*.*.*", false, true),
+    ]
+    for c in cases {
+        let p = scope.parse_pattern(c.0)?
+        assert p.within(allowed) == c.1
+        assert p.overlaps(bad) == c.2
+    }
+    for s in ["10.0.0", "10.0.0.20-1", "10.0.0.256", "10.0.0.1,", "10.0.0.x", "10.0.0.1-2-3", ""] {
+        assert (try scope.parse_pattern(s)) is .Err(_)
+    }
+    assert (try scope.parse_pattern("10.0.0.01-9")) is .Err(.Ambiguous)
+}
+
+test "neighbouring ranges join" {
+    let halves = [cidr("10.0.0.128/25"), cidr("10.0.0.0/25")]
+    let whole = cidr("10.0.0.0/24")
+    assert whole.within(halves)
+    assert scope.parse_pattern("10.0.0.100-200")?.within(halves)
+    assert !whole.within([halves[0]])
+    assert !whole.within([])
+    let all = scope.Range { first: plain("0.0.0.0"), last: plain("255.255.255.255") }
+    assert all.within([all])
+    assert !all.within([scope.Range { first: plain("::"), last: plain("ffff::") }])
+}
+
+test "the outer bounds of any spelling" {
+    let cases = [
+        ("10.0.0.5", "10.0.0.5 10.0.0.5"), ("10.0.0.0/30", "10.0.0.0 10.0.0.3"), ("10.0.0.1-9", "10.0.0.1 10.0.0.9"),
+        ("10.0,2.*.5", "10.0.0.5 10.2.255.5"), ("2001:db8::1-2001:db8::9", "2001:db8::1 2001:db8::9"),
+        ("10.0.0.1-10.0.0.9", "10.0.0.1 10.0.0.9"), ("app.test", ""), ("", ""), ("a-b", ""),
+    ]
+    for c in cases {
+        let got = if scope.bounds(c.0) is .Some(r) { "${r.first.text()} ${r.last.text()}" } else { "" }
+        assert got == c.1
+    }
+}
+
+test "how many addresses there are" {
+    let cases = [
+        ("10.0.0.0/24", 256u64), ("10.0.0.0/8", 1u64 << 24), ("0.0.0.0/0", 1u64 << 32),
+        ("2001:db8::/64", 18446744073709551615u64), ("2001:db8::/120", 256u64),
+    ]
+    for c in cases { assert scope.size(.Range(scope.parse_cidr(c.0)?)) == c.1 }
+    assert scope.size(.Pattern(scope.parse_pattern("10.0,2.*.1-9")?)) == 2 * 256 * 9
+}
+
+/// Overlap worked out the slow way, from what an octet may be.
+fn slow_overlaps(p: scope.Pattern, first: u32, last: u32) -> bool {
+    // The interesting addresses are few, because the octets come from a short list.
+    for a in 0..=255u64 {
+        if !p.has(0, a) || a < (first >> 24).to_u64() || a > (last >> 24).to_u64() { continue }
+        for b in 0..=255u64 {
+            let two = (a << 8) | b
+            if !p.has(1, b) || two < (first >> 16).to_u64() || two > (last >> 16).to_u64() { continue }
+            for c in 0..=255u64 {
+                let three = (two << 8) | c
+                if !p.has(2, c) || three < (first >> 8).to_u64() || three > (last >> 8).to_u64() { continue }
+                for d in 0..=255u64 {
+                    let n = (three << 8) | d
+                    if p.has(3, d) && n >= first.to_u64() && n <= last.to_u64() { return true }
+                }
+            }
+        }
+    }
+    false
+}
+
+test "overlaps across octets" {
+    let r = std.rand.seeded(1)
+    let list = [0u32, 1, 5, 9, 10, 127, 254, 255]
+    let hits: u64 = 0
+    for _ in 0..1500u64 {
+        let parts: Vec<str> = []
+        for _ in 0..4u64 {
+            let (a, b) = (list[r.below(8)], list[r.below(8)])
+            parts.push(match r.below(4) {
+                0 => "*",
+                1 => "${std.num.min(a, b)}-${std.num.max(a, b)}",
+                2 => "$a,$b",
+                _ => "$a",
+            })
+        }
+        let p = scope.parse_pattern(std.text.join(parts, "."))?
+        let ends: Vec<u32> = []
+        for _ in 0..2u64 {
+            let n: u32 = 0
+            for _ in 0..4u64 { n = (n << 8) | list[r.below(8)] }
+            ends.push(n)
+        }
+        let (lo, hi) = (std.num.min(ends[0], ends[1]), std.num.max(ends[0], ends[1]))
+        if r.below(3) == 0 { hi = lo }
+        let want = slow_overlaps(p, lo, hi)
+        if want { hits += 1 }
+        assert p.overlaps(scope.Range { first: scope.Addr.v4(lo), last: scope.Addr.v4(hi) }) == want
+    }
+    assert hits > 150 && hits < 1350
+    assert !scope.parse_pattern("*.*.*.*")?.overlaps(scope.single(plain("2001:db8::1")))
+}
+
+fn ten(n: u64) -> scope.Addr { scope.Addr.v4((10u32 << 24) | n.to_u32()) }
+
+test "a pattern against a plain look at every address" (seed: u64, mut t: std.Tape) {
+    let s = "10.0.0."
+    for _ in 0..1 + t.pick(8) { s.push_byte("0123459,-*".byte(t.pick(10))) }
+    if (try scope.parse_pattern(s)) is .Ok(p) {
+        let (x, y) = (t.pick(256), t.pick(256))
+        let (a, b) = (std.num.min(x, y), std.num.max(x, y))
+        let overlaps = false
+        let within = true
+        for i in 0..=255u64 {
+            if !p.has(3, i) { continue }
+            if i >= a && i <= b { overlaps = true } else { within = false }
+        }
+        let r = scope.Range { first: ten(a), last: ten(b) }
+        assert p.overlaps(r) == overlaps
+        assert p.within([r]) == within
+    }
+}

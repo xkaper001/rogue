@@ -1,0 +1,489 @@
+/// Decides what may be tested. It is pure: it never looks up a name, reads a file
+/// or sends anything. Callers pass in what it needs to know.
+namespace scope
+
+pub enum AddrError {
+    /// The text is not an address in any known spelling.
+    NotAddress
+    /// Tools read the text as different addresses, such as 012.0.0.10, which is
+    /// 10.0.0.10 to curl and 12.0.0.10 to nmap.
+    Ambiguous
+    /// What is after the slash is not a size.
+    BadSize
+}
+
+pub fn AddrError.why(e: AddrError) -> str {
+    match e {
+        .NotAddress => "not an address",
+        .Ambiguous => "tools read this address differently",
+        .BadSize => "that is not a range size",
+    }
+}
+
+/// One IPv4 or IPv6 address. IPv4 sorts before IPv6. `kind` is 0 for no address.
+@derive(Copy, Eq, Ord)
+pub struct Addr { pub kind: u8 = 0, pub hi: u64 = 0, pub lo: u64 = 0 }
+
+pub fn Addr.v4(n: u32) -> Addr { Addr { kind: 4, lo: n.to_u64() } }
+
+pub fn Addr.is_valid(a: Addr) -> bool { a.kind != 0 }
+pub fn Addr.is4(a: Addr) -> bool { a.kind == 4 }
+pub fn Addr.is6(a: Addr) -> bool { a.kind == 6 }
+
+const MAPPED: u64 = 0xffff
+
+/// An IPv4 address that was written inside an IPv6 one becomes plain IPv4.
+pub fn Addr.unmap(a: Addr) -> Addr {
+    if a.kind == 6 && a.hi == 0 && (a.lo >> 32) == MAPPED { Addr { kind: 4, lo: a.lo & 0xffffffff } } else { a }
+}
+
+/// The next address, or no address after the last one.
+pub fn Addr.next(a: Addr) -> Addr {
+    if a.kind == 4 { return if a.lo == 0xffffffff { Addr {} } else { Addr { kind: 4, lo: a.lo + 1 } } }
+    if a.kind != 6 { return Addr {} }
+    if a.lo != std.u64.MAX { return Addr { kind: 6, hi: a.hi, lo: a.lo + 1 } }
+    if a.hi == std.u64.MAX { Addr {} } else { Addr { kind: 6, hi: a.hi + 1, lo: 0 } }
+}
+
+pub fn Addr.octet(a: Addr, i: u64) -> u8 { ((a.lo >> (24 - 8 * i)) & 255).to_u8() }
+
+fn group(a: Addr, i: u64) -> u64 {
+    if i < 4 { (a.hi >> (48 - 16 * i)) & 0xffff } else { (a.lo >> (48 - 16 * (i - 4))) & 0xffff }
+}
+
+fn push_hex(mut s: str, n: u64) {
+    let digits: [u8] = "0123456789abcdef"
+    let started = false
+    for i in 0..4u64 {
+        let d = (n >> (12 - 4 * i)) & 15
+        if d != 0 || started || i == 3 {
+            s.push_byte(digits[d])
+            started = true
+        }
+    }
+}
+
+fn dotted(n: u64) -> str {
+    let s = ""
+    for i in 0..4u64 {
+        if i > 0 { s.push(".") }
+        std.text.push_u64(mut s, (n >> (24 - 8 * i)) & 255)
+    }
+    s
+}
+
+/// The usual way to write the address, the same as Go's `netip` does.
+pub fn Addr.text(a: Addr) -> str {
+    if a.kind == 0 { return "invalid IP" }
+    if a.kind == 4 { return dotted(a.lo) }
+    if a.unmap().kind == 4 { return "::ffff:${dotted(a.lo & 0xffffffff)}" }
+    // The longest run of empty groups becomes "::".
+    let from: u64 = 9
+    let to: u64 = 9
+    let i: u64 = 0
+    while i < 8 {
+        let j = i
+        while j < 8 && group(a, j) == 0 { j += 1 }
+        if j - i >= 2 && j - i > to - from {
+            from = i
+            to = j
+        }
+        i = if j > i { j } else { i + 1 }
+    }
+    let s = ""
+    let k: u64 = 0
+    while k < 8 {
+        if k == from {
+            s.push("::")
+            k = to
+            if k >= 8 { break }
+        } else if k > 0 {
+            s.push(":")
+        }
+        push_hex(mut s, group(a, k))
+        k += 1
+    }
+    s
+}
+
+impl std.Show for Addr {
+    fn show(x: Addr, mut s: str) { s.push(x.text()) }
+}
+
+/// A number written the way tools read it. The flag says it starts with a zero.
+fn parse_number(b: [u8], bits: u64) -> (u64, bool) fails { AddrError } {
+    if b.is_empty() { fail .NotAddress }
+    let base: u64 = 10
+    let at: u64 = 0
+    if b.len() > 2 && b[0] == '0' && (b[1] == 'x' || b[1] == 'X') {
+        base = 16
+        at = 2
+    }
+    let n: u64 = 0
+    let most: u64 = (1u64 << bits) - 1
+    for i in at..b.len() {
+        let v: u64 = 99
+        let c = b[i]
+        if c >= '0' && c <= '9' { v = (c - '0').to_u64() }
+        else if c >= 'a' && c <= 'f' { v = (c - 'a').to_u64() + 10 }
+        else if c >= 'A' && c <= 'F' { v = (c - 'A').to_u64() + 10 }
+        if v >= base { fail .NotAddress }
+        n = n * base + v
+        if n > most { fail .NotAddress }
+    }
+    (n, base == 10 && b.len() > 1 && b[0] == '0')
+}
+
+/// Where the parts between `sep` are.
+fn pieces(b: [u8], from: u64, to: u64, sep: u8) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let start = from
+    for i in from..to {
+        if b[i] == sep {
+            out.push((start, i))
+            start = i + 1
+        }
+    }
+    out.push((start, to))
+    out
+}
+
+/// Reads an address in any spelling the tools accept: the usual ones, shortened
+/// (10.10), one number (167772170) and hexadecimal (0x0a00000a).
+pub fn parse_addr(s: str) -> Addr fails { AddrError } {
+    let b: [u8] = s
+    if words.has(b, ':') { return parse_plain(s)?.unmap() }
+    let parts = pieces(b, 0, b.len(), '.')
+    if parts.len() > 4 { fail .NotAddress }
+    let value: u64 = 0
+    let ambiguous = false
+    for i in 0..parts.len() {
+        // The last part fills all the bytes that are left.
+        let bits: u64 = if i == parts.len() - 1 { 8 * (4 - i) } else { 8 }
+        let n = parse_number(b[parts[i].0..parts[i].1], bits)?
+        if n.1 { ambiguous = true }
+        value = (value << bits) | n.0
+    }
+    if ambiguous { fail .Ambiguous }
+    Addr { kind: 4, lo: value }
+}
+
+/// Four decimal parts without leading zeros, which is all the usual form allows.
+fn parse_dotted(b: [u8]) -> u64 fails { AddrError } {
+    let parts = pieces(b, 0, b.len(), '.')
+    if parts.len() != 4 { fail .NotAddress }
+    let value: u64 = 0
+    for p in parts {
+        let n = p.1 - p.0
+        if n == 0 || n > 3 || n > 1 && b[p.0] == '0' { fail .NotAddress }
+        for i in p.0..p.1 { if b[i] < '0' || b[i] > '9' { fail .NotAddress } }
+        value = (value << 8) | parse_number(b[p.0..p.1], 8)?.0
+    }
+    value
+}
+
+/// Reads only the usual spelling, as Go's `netip` does. A zone is dropped.
+pub fn parse_plain(s: str) -> Addr fails { AddrError } {
+    let b: [u8] = s
+    if !words.has(b, ':') { return Addr { kind: 4, lo: parse_dotted(b)? } }
+    let end: u64 = 0
+    while end < b.len() && b[end] != '%' { end += 1 }
+    if end < b.len() && end + 1 == b.len() { fail .NotAddress }
+    parse_six(b[0..end])?
+}
+
+fn parse_six(b: [u8]) -> Addr fails { AddrError } {
+    let groups: [u64; 8] = [0u64; 8]
+    let have: u64 = 0
+    let gap: Option<u64> = .None
+    let at: u64 = 0
+    if b.len() >= 2 && b[0] == ':' && b[1] == ':' {
+        gap = .Some(0)
+        at = 2
+        if b.len() == 2 { return Addr { kind: 6 } }
+    }
+    while have < 8 {
+        let from = at
+        let n: u64 = 0
+        while at < b.len() && std.text.is_ascii_hexdigit(b[at]) {
+            if at - from > 3 { fail .NotAddress }
+            n = n * 16 + parse_number_digit(b[at])
+            at += 1
+        }
+        if at == from { fail .NotAddress }
+        if at < b.len() && b[at] == '.' {
+            // The last four bytes may be written as IPv4.
+            if gap.is_none() && have != 6 { fail .NotAddress }
+            if have + 2 > 8 { fail .NotAddress }
+            let v4 = parse_dotted(b[from..b.len()])?
+            groups[have] = v4 >> 16
+            groups[have + 1] = v4 & 0xffff
+            have += 2
+            at = b.len()
+            break
+        }
+        groups[have] = n
+        have += 1
+        if at == b.len() { break }
+        if b[at] != ':' { fail .NotAddress }
+        at += 1
+        if at == b.len() { fail .NotAddress }
+        if b[at] == ':' {
+            if gap.is_some() { fail .NotAddress }
+            gap = .Some(have)
+            at += 1
+            if at == b.len() { break }
+        }
+    }
+    if at != b.len() { fail .NotAddress }
+    if have < 8 {
+        let .Some(g) = gap else { fail .NotAddress }
+        let shift = 8 - have
+        let i: u64 = 8
+        while i > g {
+            i -= 1
+            groups[i] = if i >= g + shift { groups[i - shift] } else { 0 }
+        }
+    } else if gap.is_some() {
+        fail .NotAddress
+    }
+    let hi: u64 = 0
+    let lo: u64 = 0
+    for i in 0..4u64 { hi = (hi << 16) | groups[i] }
+    for i in 4..8u64 { lo = (lo << 16) | groups[i] }
+    Addr { kind: 6, hi, lo }
+}
+
+fn parse_number_digit(c: u8) -> u64 {
+    if c <= '9' { (c - '0').to_u64() } else { (std.text.ascii_lower(c) - 'a').to_u64() + 10 }
+}
+
+// ---- Ranges ----
+
+/// Every address from `first` to `last`. Both have the same family.
+@derive(Copy, Eq)
+pub struct Range { pub first: Addr = Addr {}, pub last: Addr = Addr {} }
+
+pub fn single(a: Addr) -> Range { Range { first: a, last: a } }
+
+pub fn Range.is_valid(r: Range) -> bool { r.first.is_valid() }
+
+pub fn Range.text(r: Range) -> str {
+    if r.first == r.last { r.first.text() } else { "${r.first.text()}-${r.last.text()}" }
+}
+
+pub fn Range.contains(r: Range, a: Addr) -> bool {
+    a.kind == r.first.kind && r.first <= a && a <= r.last
+}
+
+pub fn Range.overlaps(r: Range, o: Range) -> bool { r.contains(o.first) || o.contains(r.first) }
+
+pub fn Range.within(r: Range, ranges: [Range]) -> bool {
+    for m in merge(ranges) { if m.contains(r.first) && m.contains(r.last) { return true } }
+    false
+}
+
+/// The addresses that share the first `bits` bits with `a`.
+fn block(a: Addr, bits: u64) -> Range {
+    if a.kind == 4 {
+        let host: u64 = (1u64 << (32 - bits)) - 1
+        return Range { first: Addr { kind: 4, lo: a.lo - (a.lo & host) }, last: Addr { kind: 4, lo: a.lo | host } }
+    }
+    let low: u64 = if bits <= 64 { std.u64.MAX } else if bits == 128 { 0 } else { (1u64 << (128 - bits)) - 1 }
+    let high: u64 = if bits >= 64 { 0 } else if bits == 0 { std.u64.MAX } else { (1u64 << (64 - bits)) - 1 }
+    Range {
+        first: Addr { kind: 6, hi: a.hi - (a.hi & high), lo: a.lo - (a.lo & low) },
+        last: Addr { kind: 6, hi: a.hi | high, lo: a.lo | low },
+    }
+}
+
+/// Reads address/bits. Bits below the mask are ignored, as tools do.
+pub fn parse_cidr(s: str) -> Range fails { AddrError } {
+    let .Some((base, size)) = words.cut(s, "/") else { fail .NotAddress }
+    let a = parse_addr(base)?
+    let t: [u8] = size
+    if t.is_empty() || t.len() > 3 || t.len() > 1 && t[0] == '0' { fail .BadSize }
+    let bits: u64 = 0
+    for c in t {
+        if c < '0' || c > '9' { fail .BadSize }
+        bits = bits * 10 + (c - '0').to_u64()
+    }
+    if a.is4() && base.contains(":") {
+        if bits < 96 { fail .BadSize }
+        bits -= 96
+    }
+    if bits > (if a.is4() { 32u64 } else { 128u64 }) { fail .BadSize }
+    block(a, bits)
+}
+
+/// Sorts ranges and joins those that touch or overlap.
+pub fn merge(ranges: [Range]) -> Vec<Range> {
+    let sorted = ranges.to_vec()
+    sorted.sort_by { a, b => a.first.cmp(b.first) }
+    let out: Vec<Range> = []
+    for r in sorted {
+        let n = out.len()
+        if n > 0 && (out[n - 1].contains(r.first) || out[n - 1].last.next() == r.first) {
+            if out[n - 1].last < r.last { out[n - 1].last = r.last }
+        } else {
+            out.push(r)
+        }
+    }
+    out
+}
+
+// ---- Patterns ----
+
+/// nmap's way of writing many IPv4 addresses, such as 10.0.0-3.1,5-9.
+pub struct Pattern {
+    pub text: str
+    /// One bit for each number of each part, 256 for a part.
+    priv bits: [u64; 16]
+}
+
+pub fn Pattern.has(p: Pattern, part: u64, n: u64) -> bool { (p.bits[part * 4 + n / 64] >> (n % 64)) & 1 == 1 }
+
+/// Reads an nmap octet pattern. It needs all four parts.
+pub fn parse_pattern(s: str) -> Pattern fails { AddrError } {
+    let b: [u8] = s
+    let parts = pieces(b, 0, b.len(), '.')
+    if parts.len() != 4 { fail .NotAddress }
+    let bits: [u64; 16] = [0u64; 16]
+    for i in 0..4u64 {
+        for item in pieces(b, parts[i].0, parts[i].1, ',') {
+            let one = b[item.0..item.1]
+            let first: (u64, bool) = (0, false)
+            let last: (u64, bool) = (255, false)
+            let dash: u64 = 0
+            while dash < one.len() && one[dash] != '-' { dash += 1 }
+            if one.len() == 1 && one[0] == '*' {
+                // Everything, as set above.
+            } else if dash < one.len() {
+                if dash > 0 { first = parse_number(one[0..dash], 8)? }
+                if dash + 1 < one.len() { last = parse_number(one[dash + 1..one.len()], 8)? }
+            } else {
+                first = parse_number(one, 8)?
+                last = first
+            }
+            if first.0 > last.0 { fail .NotAddress }
+            if first.1 || last.1 { fail .Ambiguous }
+            for n in first.0..=last.0 { bits[i * 4 + n / 64] |= 1u64 << (n % 64) }
+        }
+    }
+    Pattern { text: s.clone(), bits }
+}
+
+/// Whether every address of the pattern under `first` is in `merged`.
+fn inside(p: Pattern, depth: u64, first: u64, merged: [Range]) -> bool {
+    let host: u64 = (1u64 << (32 - 8 * depth)) - 1
+    let b = Range { first: Addr { kind: 4, lo: first }, last: Addr { kind: 4, lo: first | host } }
+    let touches = false
+    for m in merged {
+        if m.contains(b.first) && m.contains(b.last) { return true }
+        if m.overlaps(b) { touches = true }
+    }
+    if !touches || depth == 4 { return false }
+    for n in 0..256u64 {
+        if p.has(depth, n) && !inside(p, depth + 1, first | (n << (24 - 8 * depth)), merged) { return false }
+    }
+    true
+}
+
+pub fn Pattern.within(p: Pattern, ranges: [Range]) -> bool { inside(p, 0, 0, merge(ranges)) }
+
+/// Follows only the two edges of the range, because a command can hold thousands
+/// of patterns: anything between them is inside.
+fn meets(p: Pattern, r: Range, depth: u64, on_lo: bool, on_hi: bool) -> bool {
+    if depth == 4 { return true }
+    let first: u64 = if on_lo { r.first.octet(depth).to_u64() } else { 0 }
+    let last: u64 = if on_hi { r.last.octet(depth).to_u64() } else { 255 }
+    if first > last { return false }
+    for n in first..=last {
+        // Every part allows at least one number, so a block that is wholly inside
+        // the range holds an address of the pattern.
+        if p.has(depth, n) && meets(p, r, depth + 1, on_lo && n == first, on_hi && n == last) { return true }
+    }
+    false
+}
+
+pub fn Pattern.overlaps(p: Pattern, r: Range) -> bool {
+    if !r.first.is4() || !r.last.is4() || r.last < r.first { return false }
+    meets(p, r, 0, true, true)
+}
+
+// ---- Sets ----
+
+/// A set of addresses.
+pub enum Addrs { None, Range(Range), Pattern(Pattern) }
+
+pub fn Addrs.is_none(a: Addrs) -> bool { a is .None }
+
+pub fn Addrs.text(a: Addrs) -> str {
+    match a { .None => "", .Range(r) => r.text(), .Pattern(p) => p.text.clone() }
+}
+
+/// Whether any address is also in `r`.
+pub fn Addrs.overlaps(a: Addrs, r: Range) -> bool {
+    match a { .None => false, .Range(x) => x.overlaps(r), .Pattern(p) => p.overlaps(r) }
+}
+
+/// Whether every address is in one of the ranges.
+pub fn Addrs.within(a: Addrs, ranges: [Range]) -> bool {
+    match a { .None => false, .Range(x) => x.within(ranges), .Pattern(p) => p.within(ranges) }
+}
+
+/// The address, if the set holds exactly one and is written as a range.
+pub fn Addrs.only(a: Addrs) -> Option<Addr> {
+    if a is .Range(r) && r.first == r.last { .Some(r.first) } else { .None }
+}
+
+/// The smallest range that holds everything the text names: an address, a range
+/// or a pattern, as `Addrs.text` writes them.
+pub fn bounds(s: str) -> Option<Range> {
+    if (try parse_cidr(s)) is .Ok(r) { return .Some(r) }
+    if (try parse_addr(s)) is .Ok(a) { return .Some(single(a)) }
+    if words.cut(s, "-") is .Some((lo, hi)) {
+        let a = parse_plain(lo) ?? Addr {}
+        let b = parse_plain(hi) ?? Addr {}
+        if a.is_valid() && a.kind == b.kind && a <= b { return .Some(Range { first: a, last: b }) }
+    }
+    let .Ok(p) = (try parse_pattern(s)) else { return .None }
+    let first: u64 = 0
+    let last: u64 = 0
+    for i in 0..4u64 {
+        let lo: u64 = 256
+        let hi: u64 = 0
+        for n in 0..256u64 {
+            if p.has(i, n) {
+                if lo == 256 { lo = n }
+                hi = n
+            }
+        }
+        first = (first << 8) | lo
+        last = (last << 8) | hi
+    }
+    .Some(Range { first: Addr { kind: 4, lo: first }, last: Addr { kind: 4, lo: last } })
+}
+
+/// Counts the addresses in a set. A count too large for the type becomes the
+/// largest number it holds.
+pub fn size(a: Addrs) -> u64 {
+    match a {
+        .None => 0
+        .Range(r) => {
+            let (f, l) = (r.first, r.last)
+            if l.hi == f.hi { return if l.lo - f.lo == std.u64.MAX { std.u64.MAX } else { l.lo - f.lo + 1 } }
+            // The top half may differ by one and the count still fit.
+            if l.hi - f.hi == 1 && l.lo < f.lo { std.u64.MAX - f.lo + 1 + l.lo + 1 } else { std.u64.MAX }
+        }
+        .Pattern(p) => {
+            let n: u64 = 1
+            for i in 0..4u64 {
+                let set: u64 = 0
+                for k in 0..256u64 { if p.has(i, k) { set += 1 } }
+                n = n * set
+            }
+            n
+        }
+    }
+}
