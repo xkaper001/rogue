@@ -1,0 +1,73 @@
+/// Shortens long output for the AI. The full text stays in the case.
+namespace sift
+
+const WORTH: str = r#"(?i)\b(?:error|warn(?:ing)?|fail(?:ed|ure)?|denied|refused|timed? ?out|unable|cannot|fatal|critical|vulnerab\w*|exploit\w*|CVE-\d|anonymous|open|allowed)\b|\[(?:critical|high|medium|\+|!)\]"#
+
+const LONGEST_LINE: u64 = 400
+
+/// The start of a text, without half a letter at its end.
+fn start_of(s: str, most: u64) -> str {
+    let at = std.num.min(most, s.len())
+    while !s.is_char_boundary(at) { at -= 1 }
+    s[0..at].clone()
+}
+
+fn without_ends(s: str) -> str {
+    let n = s.len()
+    while n > 0 && s.byte(n - 1) == '\n' { n -= 1 }
+    s[0..n].clone()
+}
+
+struct Picked { lines: Vec<str>, keep: Vec<bool>, left: u64 }
+
+/// Keeps a line if there is room. False means there is none.
+fn Picked.take(mut p: Picked, i: u64) -> bool {
+    if p.keep[i] { return true }
+    let cost = p.lines[i].len() + 1
+    if cost > p.left { return false }
+    p.keep[i] = true
+    p.left -= cost
+    true
+}
+
+/// At most about `most` bytes of text, and whether something was left out. It
+/// keeps the start, the end and every line that looks like an error or a result,
+/// and says what is missing and that `id` holds everything.
+pub fn shorten(text: str, most: u64, id: str) -> (str, bool) fails { words.Problem } {
+    if text.len() <= most { return (text.clone(), false) }
+    let worth = regex.Matcher.compile(WORTH, regex.CompileOptions { budget: .Runtime }) catch { _ => fail words.problem("the rule for lines worth keeping cannot be read") }
+    let cut = false
+    let lines: Vec<str> = []
+    for raw in std.text.split(without_ends(text), "\n") {
+        let l = words.without_end(raw, "\r")
+        // A progress line that was drawn over.
+        if words.last(l, "\r") is .Some(at) { l = l[at + 1..l.len()].clone(); cut = true }
+        if l.len() > LONGEST_LINE {
+            l = "${start_of(l, LONGEST_LINE)} [${l.len() - LONGEST_LINE} more characters]"
+            cut = true
+        }
+        lines.push(l.clone())
+    }
+    let n = lines.len()
+    let whole = if most > 200 { most - 200 } else { 0 } // the rest is for the notes
+    let p = Picked { keep: [false for _ in lines], lines, left: whole }
+    // The ends get a third of the room each before the rest is looked at.
+    for i in 0..n { if whole - p.left >= whole / 3 || !p.take(i) { break } }
+    for i in 0..n { if whole - p.left >= whole * 2 / 3 || !p.take(n - 1 - i) { break } }
+    let seen: std.BTreeSet<str> = std.BTreeSet.new()
+    for i in 0..n {
+        if p.keep[i] || !regex.is_match(worth, p.lines[i]) || !seen.insert(p.lines[i].clone()) { continue }
+        if !p.take(i) { break }
+    }
+    let out = ""
+    let missing: u64 = 0
+    let all: u64 = 0
+    for i in 0..=n {
+        if i < n && !p.keep[i] { missing += 1; continue }
+        if missing > 0 { out.push("[$missing lines left out]\n"); all += missing; missing = 0 }
+        if i < n { out.push(p.lines[i]); out.push("\n") }
+    }
+    if all == 0 && !cut { return (text.clone(), false) }
+    out.push("[shortened: $all of $n lines left out. The full text is $id]\n")
+    (out, true)
+}

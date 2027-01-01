@@ -1,0 +1,19 @@
+namespace sift_tests
+
+test "long output is shortened" {
+    assert sift.shorten("a\nb\n", 100, "E-001")? == ("a\nb\n", false)
+    let text = ""
+    for i in 0..5000u64 {
+        text.push(if i == 2500 { "ERROR: the server went away\n" } else if i == 2600 { "[critical] made-up issue CVE-2026-0001\n" } else { "line $i\n" })
+    }
+    let (got, cut) = sift.shorten(text, 4000, "E-007")?
+    for want in ["line 0\n", "line 4999\n", "ERROR: the server", "[critical]", "lines left out]", "The full text is E-007"] {
+        assert got.contains(want)
+    }
+    assert cut && got.len() <= 4200
+    let (one, was_cut) = sift.shorten(std.text.repeat("x", 100000), 2000, "E-008")?
+    assert was_cut && one.len() <= 2000 && one.contains("more characters")
+    let (drawn, _) = sift.shorten("start\n${std.text.repeat("\r50% done", 1000)}\rfinished\nend\n", 500, "E-009")?
+    assert drawn.contains("finished\nend") && !drawn.contains("50%")
+    assert sift.shorten(std.text.repeat("error error error\n", 10000), 1500, "E-010")?.0.len() <= 1700
+}
