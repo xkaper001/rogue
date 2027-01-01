@@ -1,0 +1,322 @@
+namespace casefile
+
+/// Where an action has got to.
+@derive(Copy, Eq, Show)
+pub enum State { Proposed, Waiting, Queued, Held, Running, Done, Failed, Refused, Declined, Skipped, Interrupted, Cancelled }
+
+const STATES: [State; 12] = [.Proposed, .Waiting, .Queued, .Held, .Running, .Done, .Failed, .Refused, .Declined, .Skipped, .Interrupted, .Cancelled]
+
+/// As it is written in the database.
+pub fn State.text(s: State) -> str {
+    match s {
+        .Proposed => "proposed", .Waiting => "waiting_approval", .Queued => "queued", .Held => "held", .Running => "running", .Done => "done",
+        .Failed => "failed", .Refused => "refused", .Declined => "declined", .Skipped => "skipped", .Interrupted => "interrupted", .Cancelled => "cancelled",
+    }
+}
+
+fn read_state(s: str) -> State { for x in STATES { if x.text() == s { return x } }; .Interrupted }
+
+/// An action cannot do that from where it is, for example run again after it
+/// finished.
+pub const WRONG_STATE: str = "wrong_state"
+fn wrong_state(more: str = "") -> words.Problem { coded(WRONG_STATE, "the action is no longer in a state that allows this$more") }
+
+/// The moves that are allowed.
+fn State.may_become(from: State, to: State) -> bool {
+    let list: Vec<State> = match from {
+        .Proposed => [.Waiting, .Queued, .Held, .Refused, .Declined, .Skipped, .Cancelled],
+        .Waiting => [.Queued, .Held, .Refused, .Declined, .Skipped, .Cancelled, .Interrupted],
+        .Queued => [.Running, .Waiting, .Held, .Refused, .Skipped, .Failed, .Cancelled, .Interrupted],
+        .Held => [.Queued, .Waiting, .Refused, .Skipped, .Cancelled, .Interrupted],
+        .Running => [.Done, .Failed, .Cancelled, .Interrupted],
+        _ => [],
+    }
+    list.contains(to)
+}
+
+pub fn State.is_final(s: State) -> bool { !(s is .Proposed || s is .Waiting || s is .Queued || s is .Held || s is .Running) }
+
+fn State.needs_reason(s: State) -> bool { s is .Failed || s is .Refused || s is .Skipped || s is .Held || s is .Interrupted }
+
+/// The tools host that ends its tools when Rogue closes.
+pub const THIS_COMPUTER: str = "this computer"
+
+/// One thing an action reaches, and what the scope said.
+@derive(Eq, Show)
+pub struct ActionTarget { pub target: str, pub verdict: str }
+
+/// The program that ran.
+@derive(Eq, Show)
+pub struct Tool { pub path: str = "", pub version: str = "", pub hash: str = "" }
+
+/// An action. What is below `step` is filled in later.
+pub struct Action {
+    pub id: i64 = 0
+    pub actor: str = ""
+    pub kind: str = ""
+    /// With placeholders in place of credentials.
+    pub command: str = ""
+    /// Of a built-in action.
+    pub fields: Vec<(str, str)> = []
+    pub tools_host: str = ""
+    pub risk: str = ""
+    pub state: State = .Proposed
+    pub reason: str = ""
+    /// In milliseconds.
+    pub time_limit: i64 = 0
+    pub targets: Vec<ActionTarget> = []
+    /// Of the agent's plan, or 0.
+    pub job: i64 = 0
+    pub step: i64 = 0
+    /// 0 if there was no scope yet.
+    pub scope_revision: i64 = 0
+    pub started_at: i64 = 0
+    pub ended_at: i64 = 0
+    pub tool: Tool = Tool {}
+}
+
+/// Saves a new action under the current scope revision.
+pub fn Case.add_action(mut c: Case, n: Action) -> i64 needs { System } fails { words.Problem } {
+    if n.state is .Running || n.state is .Done { fail wrong_state() }
+    if n.state.needs_reason() && n.reason.is_empty() { fail words.problem("say why the action is ${n.state.text()}") }
+    c.begin()?
+    errdefer c.undo()
+    let id = c.insert(r#"INSERT INTO actions (actor, kind, command, fields, tools_host, risk, state, reason, time_limit, ended_at, job, plan_step, scope_revision)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT id FROM scope_revisions ORDER BY number DESC LIMIT 1))"#,
+        [text(n.actor), text(n.kind), text(n.command), text(words.json_fields(n.fields)), text(n.tools_host), text(n.risk), text(n.state.text()),
+         text(n.reason), int(n.time_limit), some(if n.state.is_final() { c.now } else { 0 }), some(n.job), some(n.step)])?
+    for t in n.targets { let _ = c.run("INSERT INTO action_targets (action, target, verdict) VALUES (?, ?, ?)", [int(id), text(t.target), text(t.verdict)])? }
+    c.log(n.actor, "action_${n.state.text()}", [("action", "$id"), ("kind", said(n.kind)), ("command", said(n.command)), ("host", said(n.tools_host)),
+        ("targets", log_targets(n.targets)), ("reason", said(n.reason))])?
+    c.commit()?
+    id
+}
+
+fn log_targets(list: [ActionTarget]) -> str {
+    if list.is_empty() { return "null" }
+    "[${std.text.join(["{\"Target\":${said(t.target)},\"Verdict\":${said(t.verdict)}}" for t in list], ",")}]"
+}
+
+pub fn Case.action(mut c: Case, id: i64) -> Action needs { System } fails { words.Problem } {
+    let .Some(r) = c.row(r#"SELECT a.actor, a.kind, a.command, a.fields, a.tools_host, a.risk, a.state, a.reason, a.time_limit,
+        a.started_at, a.ended_at, r.number, a.tool_path, a.tool_version, a.tool_hash, a.job, a.plan_step
+        FROM actions a LEFT JOIN scope_revisions r ON r.id = a.scope_revision WHERE a.id = ?"#, [int(id)])? else { fail coded(NOT_THERE, "there is no action $id") }
+    Action {
+        id, actor: r.text(0), kind: r.text(1), command: r.text(2), fields: json.pairs(r.text(3))?, tools_host: r.text(4), risk: r.text(5),
+        state: read_state(r.text(6)), reason: r.text(7), time_limit: r.int(8), started_at: r.int(9), ended_at: r.int(10), scope_revision: r.int(11),
+        tool: Tool { path: r.text(12), version: r.text(13), hash: r.text(14) }, job: r.int(15), step: r.int(16),
+        targets: [ActionTarget { target: t.text(0), verdict: t.text(1) } for t in c.rows("SELECT target, verdict FROM action_targets WHERE action = ? ORDER BY id", [int(id)])?],
+    }
+}
+
+/// Changes the state of an action, if that move is allowed.
+pub fn Case.move_action(mut c: Case, who: str, id: i64, to: State, reason: str = "") needs { System } fails { words.Problem } {
+    if to.needs_reason() && reason.is_empty() { fail words.problem("say why the action is ${to.text()}") }
+    c.begin()?
+    errdefer c.undo()
+    let .Some(r) = c.row("SELECT state FROM actions WHERE id = ?", [int(id)])? else { fail coded(NOT_THERE, "there is no action $id") }
+    let from = read_state(r.text(0))
+    if !from.may_become(to) { fail wrong_state(": from ${from.text()} to ${to.text()}") }
+    let _ = c.run("UPDATE actions SET state = ?, reason = ?, started_at = coalesce(?, started_at), ended_at = ? WHERE id = ?",
+        [text(to.text()), text(reason), some(if to is .Running { c.now } else { 0 }), some(if to.is_final() { c.now } else { 0 }), int(id)])?
+    c.log(who, "action_${to.text()}", [("action", "$id"), ("reason", said(reason))])?
+    c.commit()?
+}
+
+/// Records which program is about to run.
+pub fn Case.set_tool(mut c: Case, id: i64, tool: Tool) needs { System } fails { words.Problem } {
+    c.begin()?
+    errdefer c.undo()
+    let _ = c.run("UPDATE actions SET tool_path = ?, tool_version = ?, tool_hash = ? WHERE id = ?", [text(tool.path), text(tool.version), text(tool.hash), int(id)])?
+    c.log("rogue", "tool_used", [("action", "$id"), ("path", said(tool.path)), ("version", said(tool.version)), ("sha256", said(tool.hash))])?
+    c.commit()?
+}
+
+/// Closes what was still open when Rogue last stopped. Nothing is started again by
+/// itself. A tool on a remote host may still run, or have ended with nobody there:
+/// the engine finds out.
+fn Case.interrupt(mut c: Case) needs { System } fails { words.Problem } {
+    for r in c.rows("SELECT id FROM actions WHERE state IN ('queued', 'held', 'waiting_approval') OR state = 'running' AND tools_host = ?", [text(THIS_COMPUTER)])? {
+        c.move_action("rogue", r.int(0), .Interrupted, "Rogue stopped before this finished")?
+    }
+}
+
+fn Case.actions(mut c: Case, list: str, values: [bsqlite.OwnedVal] = []) -> Vec<Action> needs { System } fails { words.Problem } {
+    let out: Vec<Action> = []
+    for r in c.rows(list, values)? { out.push(c.action(r.int(0))?) }
+    out
+}
+
+/// The actions that run, oldest first.
+pub fn Case.running(mut c: Case) -> Vec<Action> needs { System } fails { words.Problem } { c.actions("SELECT id FROM actions WHERE state = 'running' ORDER BY id")? }
+
+/// The newest actions, newest first.
+pub fn Case.last_actions(mut c: Case, most: i64) -> Vec<Action> needs { System } fails { words.Problem } {
+    c.actions("SELECT id FROM actions ORDER BY id DESC LIMIT ?", [int(most)])?
+}
+
+/// What the agent asked for while it worked on a goal and what did not run, oldest
+/// first.
+pub fn Case.skipped_of(mut c: Case, job: i64) -> Vec<Action> needs { System } fails { words.Problem } {
+    c.actions("SELECT id FROM actions WHERE job = ? AND actor = 'agent' AND state IN ('skipped', 'refused') ORDER BY id LIMIT 100", [int(job)])?
+}
+
+/// A kind of action the operator said no to. See package action.
+@derive(Eq, Show)
+pub struct Decline { pub kind: str, pub target: str, pub via: str = "" }
+
+/// Records what the operator said about an action that waits for them.
+pub fn Case.answer(mut c: Case, who: str, id: i64, yes: bool, declines: [Decline] = []) needs { System } fails { words.Problem } {
+    person(who)?
+    c.begin()?
+    errdefer c.undo()
+    let .Some(r) = c.row("SELECT state, command, tools_host FROM actions WHERE id = ?", [int(id)])? else { fail coded(NOT_THERE, "there is no action $id") }
+    if !(read_state(r.text(0)) is .Waiting) { fail wrong_state(": it is ${r.text(0)}") }
+    let _ = c.run("INSERT INTO approvals (action, command, tools_host, answer, answered_by, answered_at) VALUES (?, ?, ?, ?, ?, ?)",
+        [int(id), text(r.text(1)), text(r.text(2)), text(if yes { "approved" } else { "declined" }), text(who), int(c.now)])?
+    if !yes {
+        for d in declines {
+            let _ = c.run("INSERT INTO declines (target, kind, via, said_by, said_at) VALUES (?, ?, ?, ?, ?)", [text(d.target), text(d.kind), text(d.via), text(who), int(c.now)])?
+        }
+    }
+    c.move_action(who, id, if yes { .Queued } else { .Declined })?
+    c.commit()?
+}
+
+/// What the operator said no to and has not asked for since.
+pub fn Case.declines(mut c: Case) -> Vec<Decline> needs { System } fails { words.Problem } {
+    [Decline { kind: r.text(0), target: r.text(1), via: r.text(2) } for r in c.rows("SELECT DISTINCT kind, target, via FROM declines WHERE cleared_at IS NULL")?]
+}
+
+/// For when the operator asks for something they declined.
+pub fn Case.clear_decline(mut c: Case, who: str, d: Decline) needs { System } fails { words.Problem } {
+    person(who)?
+    c.begin()?
+    errdefer c.undo()
+    let _ = c.run("UPDATE declines SET cleared_at = ? WHERE cleared_at IS NULL AND kind = ? AND target = ? AND via = ?", [int(c.now), text(d.kind), text(d.target), text(d.via)])?
+    c.log(who, "decline_cleared", [("kind", said(d.kind)), ("target", said(d.target))])?
+    c.commit()?
+}
+
+/// One "always allow". See package action.
+pub struct Allowance {
+    pub kind: str
+    pub target: str
+    pub fields: Vec<(str, str)> = []
+    pub limits: Vec<(str, i64)> = []
+}
+
+fn json_or_null(s: str, empty: bool) -> str { if empty { "null" } else { s.clone() } }
+
+const ALLOWANCE_LASTS: i64 = 86_400_000
+
+/// Saves an allowance for a day, under the current scope revision.
+pub fn Case.always_allow(mut c: Case, who: str, a: Allowance) needs { System } fails { words.Problem } {
+    person(who)?
+    let fields = json_or_null(words.json_fields(a.fields), a.fields.is_empty())
+    let limits = json_or_null(words.json_object([(k.clone(), "$v") for (k, v) in a.limits]), a.limits.is_empty())
+    c.begin()?
+    errdefer c.undo()
+    let _ = c.run(r#"INSERT INTO always_allowed (kind, target, fields, limits, scope_revision, allowed_by, allowed_at, ends_at)
+        VALUES (?, ?, ?, ?, (SELECT id FROM scope_revisions ORDER BY number DESC LIMIT 1), ?, ?, ?)"#,
+        [text(a.kind), text(a.target), text(fields), text(limits), text(who), int(c.now), int(c.now + ALLOWANCE_LASTS)])?
+    c.log(who, "always_allowed", [("kind", said(a.kind)), ("target", said(a.target)), ("fields", fields), ("limits", limits)])?
+    c.commit()?
+}
+
+/// Ends every "always allow" of this workspace.
+pub fn Case.clear_allowances(mut c: Case, who: str) needs { System } fails { words.Problem } {
+    person(who)?
+    c.begin()?
+    errdefer c.undo()
+    let _ = c.run("DELETE FROM always_allowed")?
+    c.log(who, "always_allowed_cleared")?
+    c.commit()?
+}
+
+/// What still holds at this time, for the current revision.
+pub fn Case.allowances(mut c: Case, now: i64) -> Vec<Allowance> needs { System } fails { words.Problem } {
+    let out: Vec<Allowance> = []
+    for r in c.rows(r#"SELECT kind, target, fields, limits FROM always_allowed
+        WHERE ends_at > ? AND scope_revision = (SELECT id FROM scope_revisions ORDER BY number DESC LIMIT 1)"#, [int(now)])? {
+        out.push(Allowance { kind: r.text(0), target: r.text(1), fields: json.pairs(r.text(2))?, limits: json.counts(r.text(3))? })
+    }
+    out
+}
+
+/// Looks for the same step in the past. The first answer means that the operator
+/// declined it and did not run it themselves later. The second means that it was cut
+/// off, and nobody finished it since.
+pub fn Case.before(mut c: Case, kind: str, command: str) -> (bool, bool) needs { System } fails { words.Problem } {
+    let declined: i64 = 0
+    let ran: i64 = 0
+    let cut: i64 = 0
+    let done: i64 = 0
+    for r in c.rows("SELECT id, actor, state FROM actions WHERE kind = ? AND command = ?", [text(kind), text(command)])? {
+        let id = r.int(0)
+        if r.text(1) == "operator" { ran = std.num.max(ran, id) }
+        if r.text(1) == "agent" && r.text(2) == "declined" { declined = std.num.max(declined, id) }
+        if r.text(2) == "interrupted" { cut = std.num.max(cut, id) }
+        if r.text(2) == "done" { done = std.num.max(done, id) }
+    }
+    (declined > ran, cut > done)
+}
+
+/// The numbers of the evidence an action made.
+pub fn Case.evidence_of(mut c: Case, action: i64) -> Vec<i64> needs { System } fails { words.Problem } {
+    [r.int(0) for r in c.rows("SELECT number FROM evidence WHERE action = ? AND deleted_at IS NULL ORDER BY number", [int(action)])?]
+}
+
+/// A run of ports that something was stopped from reaching. In this app only the
+/// traffic proxy stops connections, because it has no gateway.
+@derive(Eq, Show)
+pub struct Blocked {
+    pub address: str
+    pub protocol: str
+    /// 0 if the protocol has no ports.
+    pub first: i64 = 0
+    pub last: i64 = 0
+}
+
+pub fn Blocked.text(b: Blocked) -> str {
+    if b.first == 0 { return "${b.address} (${b.protocol})" }
+    if b.first == b.last { return "${b.address} port ${b.first}/${b.protocol}" }
+    "${b.address} ports ${b.first}-${b.last}/${b.protocol}"
+}
+
+fn blocked(r: Row, from: u64) -> Blocked {
+    Blocked { address: r.text(from), protocol: r.text(from + 1), first: r.int(from + 2), last: if r.is_null(from + 3) { r.int(from + 2) } else { r.int(from + 3) } }
+}
+
+/// What the gateway of the Go app stopped, by action.
+pub fn Case.blocked_by(mut c: Case) -> std.BTreeMap<i64, Vec<Blocked>> needs { System } fails { words.Problem } {
+    let out: std.BTreeMap<i64, Vec<Blocked>> = std.BTreeMap.new()
+    for r in c.rows("SELECT action, address, protocol, port, last_port FROM blocked_connections WHERE action IS NOT NULL ORDER BY id")? {
+        let list: Vec<Blocked> = out.remove(r.int(0)) ?? []
+        list.push(blocked(r, 1))
+        let _ = out.insert(r.int(0), list)
+    }
+    out
+}
+
+/// Saves where the traffic proxy went and what was refused there. It belongs to no
+/// action, because the operator's own browsing is in it too.
+pub fn Case.add_traffic(mut c: Case, opened: [str], blocked_: [Blocked]) needs { System } fails { words.Problem } {
+    if opened.is_empty() && blocked_.is_empty() { return }
+    c.begin()?
+    errdefer c.undo()
+    for b in blocked_ {
+        let _ = c.run("INSERT INTO blocked_connections (action, address, protocol, port, last_port, at) VALUES (NULL, ?, ?, ?, ?, ?)",
+            [text(b.address), text(b.protocol), int(b.first), int(b.last), int(c.now)])?
+    }
+    let details: Vec<(str, str)> = []
+    if !opened.is_empty() { details.push(("opened", words.json_strings(opened))) }
+    if !blocked_.is_empty() { details.push(("blocked", words.json_strings([b.text() for b in blocked_]))) }
+    c.log("rogue", "proxy_traffic", details)?
+    c.commit()?
+}
+
+/// The last things the traffic proxy was not let through to, newest first.
+pub fn Case.blocked_traffic(mut c: Case, most: i64) -> Vec<Blocked> needs { System } fails { words.Problem } {
+    [blocked(r, 0) for r in c.rows("SELECT address, protocol, port, last_port FROM blocked_connections WHERE action IS NULL ORDER BY id DESC LIMIT ?", [int(most)])?]
+}
