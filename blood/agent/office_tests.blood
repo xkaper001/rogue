@@ -45,7 +45,7 @@ fn office(t: std.r#test.TempDir, scope_: [str] = USUAL_SCOPE) -> Office needs { 
 }
 
 fn open_office(t: std.r#test.TempDir) -> Office needs { Office_ } fails { words.Problem } {
-    let e = engine.new(casefile.open("${t.path()}/acme")?, engine.Options { os: "linux", addresses: fake.look(["192.0.2.77"]).addrs })
+    let e = engine.new(casefile.open("${t.path()}/acme")?, engine.Options { os: "linux", addresses: fake.look(["192.0.2.77"]).addrs, servers: "${t.path()}/servers.json" })
     let a = try hire(mut e, Choices { ai: .Some(Ai { provider: priced(), key: "the-ai-key" }), mode: action.PLAN, ledger: "${t.path()}/spent.json" })
     match a { .Ok(x) => Office { e, a: x.clone() }, .Err(x) => { let _ = try e.close(); fail x.clone() } }
 }

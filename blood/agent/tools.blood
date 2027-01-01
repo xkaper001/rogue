@@ -175,6 +175,8 @@ fn Box.call(mut b: Box, mut e: engine.Engine, tools: [Tool], c: Call) -> Out nee
         "propose_finding" => b.propose_finding(mut e, in_)?,
         "run_action" => b.run_action(mut e, in_)?,
         "shell" => b.act(mut e, engine.Ask { command: in_.str("command") }, in_)?,
+        "list_server_tools" => b.list_server_tools(mut e, in_)?,
+        "use_server_tool" => b.use_server_tool(mut e, in_)?,
         "next_step" => b.next_step(mut e, in_)?,
         "finish_step" => b.finish_step(mut e, in_)?,
         "finish_goal" => b.finish_goal(mut e, in_)?,

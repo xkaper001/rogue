@@ -149,4 +149,4 @@ fn lasting(result: str) -> str {
 }
 
 /// Whether a tool can reach a target.
-fn reaches(name: str) -> bool { name == "run_action" || name == "shell" }
+fn reaches(name: str) -> bool { ["run_action", "shell", "use_server_tool"].any(|n| n == name) }

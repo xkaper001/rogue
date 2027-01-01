@@ -16,6 +16,8 @@ enum At {
     Resting
     /// It runs what the model asked for, one thing after the other.
     Calling
+    /// The servers that a call is about say which tools they have.
+    Looking
     /// An action waits for the operator, or runs.
     Acting
     /// It writes what came of an action.
@@ -40,6 +42,8 @@ struct Run {
     phase: Phase = .Talks
     job: i64 = 0
     mode: str = ""
+    /// Some MCP server is on.
+    servers: bool = false
     tag: str = ""
     box: Box = no_box()
     began: i64 = 0
@@ -76,6 +80,7 @@ struct Run {
     // The calls that are carried out.
     list: Vec<casefile.ToolCall> = []
     i: u64 = 0
+    looking: Vec<str> = []
     stop: Option<words.Problem> = .None
     acting: i64 = 0
     own: bool = false
@@ -115,6 +120,7 @@ pub fn Agent.step(mut a: Agent, mut e: engine.Engine, wait: i32) needs { World }
         .Asking => a.hear(mut e, wait)?,
         .Resting => if clock() >= a.run.until { a.ask(mut e)? },
         .Calling => a.next_call(mut e)?,
+        .Looking => if a.run.looking.all(|id| e.looked(id)) { a.run_call(mut e)? },
         .Acting => a.watch(mut e)?,
         .Showing => a.show_next(mut e)?,
         .Sharing => (),
@@ -123,7 +129,7 @@ pub fn Agent.step(mut a: Agent, mut e: engine.Engine, wait: i32) needs { World }
 }
 
 /// Whether it waits for somebody or something else.
-pub fn Agent.waits(a: Agent) -> bool { !a.busy || a.run.at is .Acting || a.run.at is .Sharing || a.run.at is .Asking || a.run.at is .Resting }
+pub fn Agent.waits(a: Agent) -> bool { !a.busy || a.run.at is .Acting || a.run.at is .Sharing || a.run.at is .Asking || a.run.at is .Resting || a.run.at is .Looking }
 
 fn Agent.ends(mut a: Agent, mut e: engine.Engine, x: words.Problem) needs { World } {
     match x.code {
@@ -159,6 +165,7 @@ fn Agent.tools(a: Agent) -> Vec<Tool> {
     out.push(finding_tool())
     if a.run.mode == action.AUTO { return out } // there it would act only on a goal with a brief
     for t in act_tools() { out.push(t.clone()) }
+    if a.run.servers { for t in server_tools() { out.push(t.clone()) } }
     if a.run.phase is .Works { for t in work_tools() { out.push(t.clone()) } }
     out
 }
@@ -178,6 +185,7 @@ fn Agent.think(mut a: Agent, mut e: engine.Engine) needs { World } fails { words
     a.run.box.f = [filter(mut e, ai.key, a.choices.aliases)?]
     if a.run.news { a.run.box.progress.without = 0 } // somebody steers, so the next steps have something to go on
     a.run.news = false
+    a.run.servers = !e.servers_in_use()?.is_empty()
     let (messages, summary, turns) = a.messages(mut e)?
     let tools = a.tools()
     let room = (ai.provider.window.to_f64() * 0.8 / a.run.scale).to_i64()
@@ -427,6 +435,14 @@ fn Agent.next_call(mut a: Agent, mut e: engine.Engine) needs { World } fails { w
         return a.done(mut e, "This was not run.", true)?
     }
     a.run.view.doing = x.tool.clone()
+    a.run.looking = look(mut e, Call { id: "", tool: x.tool, input: x.input }, a.run.box.f[0])?
+    if !a.run.looking.is_empty() { a.run.at = .Looking; return }
+    a.run_call(mut e)?
+}
+
+fn Agent.run_call(mut a: Agent, mut e: engine.Engine) needs { World } fails { words.Problem } {
+    let x = a.run.list[a.run.i].clone()
+    a.run.at = .Calling
     let tools = a.tools()
     let out = try a.run.box.call(mut e, tools, Call { id: x.name.clone(), tool: x.tool.clone(), input: x.input.clone() })
     a.came(mut e, out)?

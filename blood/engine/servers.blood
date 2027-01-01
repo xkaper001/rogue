@@ -206,7 +206,7 @@ fn Engine.fell(mut e: Engine, k: u64) needs { World } {
     let why = e.bonds[k].link.problem.clone()
     let id = e.bonds[k].id.clone()
     e.bonds[k].problem = if e.bonds[k].list == 0 && why == mcplink.CLOSED { "it ended the connection" } else { why.clone() }
-    e.bonds[k].answered = e.bonds[k].list != 0
+    if e.bonds[k].list != 0 { e.bonds[k].answered = true } // or its last word came together with the end
     e.bonds[k].list = 0
     e.bonds[k].up = false
     for j in e.working() { if e.at(j) is .Some(i) { if e.jobs[i].running && e.jobs[i].goes_to(id) { e.call_broke(i, why) } } }

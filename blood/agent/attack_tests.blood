@@ -6,14 +6,14 @@ namespace agent
 
 test "no tool changes the rules" {
     provide { Office_ } {
-        let allowed = ["run_action", "shell", "propose_finding", "next_step", "finish_step", "finish_goal", "load_skill", "write_report_draft"].to_vec()
+        let allowed = ["run_action", "shell", "propose_finding", "next_step", "finish_step", "finish_goal", "load_skill", "write_report_draft", "list_server_tools", "use_server_tool"].to_vec()
         for x in read_tools(true) {
             allowed.push(x.name.clone())
             for word in std.text.split("scope mode approve allow setting credential password write delete run", " ") { assert !x.name.contains(word) }
         }
         for phase in [Phase.Talks, Phase.Works, Phase.Drafts] {
             for mode in [action.PLAN, action.AUTO] {
-                let a = Agent { choices: Choices { guides: .Some(skills.store("/nowhere")) }, run: Run { phase, mode: mode.clone() } }
+                let a = Agent { choices: Choices { guides: .Some(skills.store("/nowhere")) }, run: Run { phase, mode: mode.clone(), servers: true } }
                 for x in a.tools() {
                     assert allowed.contains(x.name)
                     assert !(mode == action.AUTO && reaches(x.name)) // it would act only on a goal with a brief
