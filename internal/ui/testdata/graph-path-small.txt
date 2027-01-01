@@ -1,12 +1,12 @@
-  💀 ROGUE  acme-external              not enforced   Plan
-────────────────────────────────────────────────────────────
-  Graph   Map   Path
-────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external              not enforced   PLAN
 
-  From                         To
-  ╭────────────────────────╮   ╭────────────────────────╮
-  │ app.acme.test          │   │ F-001 medium Tomcat o… │
-  ╰────────────────────────╯   ╰────────────────────────╯
+  GRAPH   MAP   PATH
+          ───   ━━━━
+
+  from                         to
+
+    app.acme.test                F-001 medium Tomcat o…
+
 
      app.acme.test  ● in scope
       ↓ leads to  E-001
@@ -16,5 +16,5 @@
       ↓ has the finding  E-002
    › F-001 medium  Tomcat out of date
   ↓ 13 more lines
-────────────────────────────────────────────────────────────
+
   ←→ step   enter open    ^K search   ? explain   esc back

@@ -1,7 +1,7 @@
-  💀 ROGUE  acme-external              not enforced   Plan
-────────────────────────────────────────────────────────────
-  Graph   Map   Path                        10 of 10 items
-────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external              not enforced   PLAN
+
+  GRAPH   MAP   PATH                        10 of 10 items
+          ━━━   ────
 
       app.acme.test                             ● in scope
      └ 10.0.0.5                                 ● in scope
@@ -11,10 +11,10 @@
         └ 80/tcp http  nginx
         └ 443/tcp https  nginx
         └ 3306/tcp mysql  MySQL
- ──────────────────────────────────────────────────────────
+
   8080/tcp http on 10.0.0.5
-  Answers Tomcat   State open   Seen today, 10:24   Eviden…
+  answers Tomcat   state open   seen today, 10:24   eviden…
   Is offered by 10.0.0.5, has the finding F-001 medium.
 
-────────────────────────────────────────────────────────────
+
   ↑↓ move   enter open    ^K search   ? explain   esc back

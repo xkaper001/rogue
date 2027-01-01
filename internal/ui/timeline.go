@@ -270,7 +270,7 @@ func (t *timeline) drawList(m *Model, list []app.Event, w, h int) []string {
 		out = []string{l.dim.Render("Reading…")}
 	case len(list) == 0:
 		title, help := t.nothing()
-		out = append([]string{l.bold.Render(title)}, wrap(help, w, l.dim)...)
+		out = append([]string{l.bold.Render(title)}, l.help(help, w)...)
 	default:
 		out = t.lines(l, now, list, w, room)
 	}
@@ -307,9 +307,9 @@ func (t *timeline) lines(l look, now time.Time, list []app.Event, w, room int) [
 		e := list[i]
 		if d := day(e.At, now); d != last {
 			if last != "" {
-				out = append(out, "")
+				out = append(out, l.between())
 			}
-			out = append(out, ends(w, nil, []span{{" " + d, l.bold}}, []span{{plural(count[d], "event", "events") + " ", l.dim}}), "")
+			out = append(out, ends(w, nil, []span{{"  " + caps(d), l.plain}}, []span{{plural(count[d], "event", "events") + " ", l.dim}}), l.between())
 			last = d
 		}
 		if i == at {
@@ -336,5 +336,5 @@ func (t *timeline) line(l look, e app.Event, w int, chosen bool) string {
 		by := strings.TrimPrefix(e.By, "the ")
 		right = append([]span{{by + spaces(8-cellWidth(by)), l.dim}}, right...)
 	}
-	return l.row(w, chosen, left, right)
+	return l.accent.Render(over) + strings.TrimPrefix(l.row(w, chosen, left, right), l.plain.Render(" "))
 }

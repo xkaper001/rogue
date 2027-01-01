@@ -1,22 +1,25 @@
-  💀 ROGUE  acme-external                                                                                                ● this computer   not enforced   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  Graph   Map   Path                                                                                                  Excluded assets are never part of a path
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                                                                                 ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                                                                                           ━━━━   ─────   ────
+  GRAPH   MAP   PATH                                                                                                  Excluded assets are never part of a path
+          ───   ━━━━
 
-  From                                                                           To
-  ╭──────────────────────────────────────────────────────────────────────────╮   ╭──────────────────────────────────────────────────────────────────────────╮
-  │ app.acme.test                                                            │   │ F-001 medium Tomcat out of date                                          │
-  ╰──────────────────────────────────────────────────────────────────────────╯   ╰──────────────────────────────────────────────────────────────────────────╯
+  from                                                                           to
 
-  ╭──────────────────────╮      leads to      ╭──────────────────────╮       offers       ╭──────────────────────╮  has the finding   ╭──────────────────────╮
-  │ app.acme.test        │───────────────────▸│ 10.0.0.5             │───────────────────▸│ 8080/tcp http        │───────────────────▸│›F-001 medium         │
-  │ ● in scope           │       E-001        │ ● in scope           │       E-002        │ Tomcat               │       E-002        │ Tomcat out of date   │
-  ╰──────────────────────╯                    ╰──────────────────────╯                    ╰──────────────────────╯                    ╰──────────────────────╯
+    app.acme.test                                                                  F-001 medium Tomcat out of date
 
-  What this shows
+
+  PATH   how one thing leads to the next, with the evidence for each step
+
+                                           ╭──▸ 22/tcp ssh OpenSSH
+                    leads to               │ offers                    has the finding
+    app.acme.test ──────────▸   10.0.0.5   ┼───────▸   8080/tcp http ─────────────────▸ › F-001 medium
+    ● in scope      E-001       ● in scope │ E-002     Tomcat          E-002 ↗            Tomcat out of date
+                                           ╰──▸ 3306/tcp mysql MySQL, and 3 more
+
+  WHAT THIS SHOWS
   The name app.acme.test leads to 10.0.0.5, which offers Tomcat on port 8080/tcp, where F-001 was found. F-001 says: Tomcat out of date.
 
-     Step Link                                                                                                           How we know             Evidence
+     step link                                                                                                           how we know             evidence
      1    app.acme.test leads to 10.0.0.5                                                                                DNS lookup              E-001
      2    10.0.0.5 offers Tomcat on port 8080/tcp                                                                        Imported scan           E-002
    › 3    Tomcat on port 8080/tcp has the finding F-001                                                                  Imported scan           E-002
@@ -39,7 +42,4 @@
 
 
 
-
-
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   ←→ step   enter open   e evidence   + add to the report   f from   t to   tab map                                           ^K search   ? explain   esc back

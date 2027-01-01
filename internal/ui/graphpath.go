@@ -191,7 +191,7 @@ func (w *way) draw(m *Model, g *graphScreen, width, h int) []string {
 		return i.Title
 	}
 	half := (width - 3) / 2
-	out := []string{"", paint(width, nil, span{"From" + spaces(half+3-4), l.dim}, span{"To", l.dim})}
+	out := []string{"", paint(width, nil, span{"from" + spaces(half+3-4), l.dim}, span{"to", l.dim})}
 	a, b := l.framed(paint(half-4, nil, span{name(w.from), l.plain}), false), l.framed(paint(half-4, nil, span{name(w.to), l.plain}), false)
 	for i := range a {
 		out = append(out, a[i]+"   "+b[i])
@@ -206,7 +206,7 @@ func (w *way) draw(m *Model, g *graphScreen, width, h int) []string {
 		return append(out, wrap(text, width, l.dim)...)
 	}
 	w.step = min(w.step, len(r.Steps)-1)
-	body := append(w.chain(l, r, width), "", l.bold.Render("What this shows"))
+	body := append(w.chain(l, g.data, r, width), "", l.label("What this shows"))
 	body = append(body, wrap(r.Shows, width, l.plain)...)
 	body = append(body, "")
 	cols := []column{{5}, {0}, {24}, {10}}
@@ -221,9 +221,9 @@ func (w *way) draw(m *Model, g *graphScreen, width, h int) []string {
 		}
 		body = append(body, l.row(width, chosen, cells(width-6, cols, texts...), nil))
 	}
-	line(false, span{"Step", l.dim}, span{"Link", l.dim}, span{"How we know", l.dim}, span{"Evidence", l.dim})
+	line(false, span{"step", l.dim}, span{"link", l.dim}, span{"how we know", l.dim}, span{"evidence", l.dim})
 	for i, s := range r.Steps {
-		saved := span{s.Evidence, l.plain}
+		saved := span{s.Evidence, l.ref}
 		if s.Evidence == "" {
 			saved = span{"none", l.attention}
 		}
@@ -235,6 +235,9 @@ func (w *way) draw(m *Model, g *graphScreen, width, h int) []string {
 	}
 	body = append(append(body, ""), wrap(strings.Join(r.Notes, " "), width, st)...)
 	room := max(1, h-len(out))
+	if len(body)+2 <= room {
+		body = append([]string{"", paint(width, nil, span{"PATH   ", l.plain}, span{"how one thing leads to the next, with the evidence for each step", l.dim})}, body...)
+	}
 	w.scroll = max(0, min(w.scroll, len(body)-room))
 	more := len(body) - w.scroll - room
 	body = block(body[w.scroll:], width, room)
@@ -242,57 +245,4 @@ func (w *way) draw(m *Model, g *graphScreen, width, h int) []string {
 		body[room-1] = l.dim.Render("↓ " + itoa(more+1) + " more lines")
 	}
 	return append(out, body...)
-}
-
-// chain draws the things on the way beside each other, or below each other
-// where there is no room.
-func (w *way) chain(l look, r app.Route, width int) []string {
-	const gap = 20
-	size := (width - gap*len(r.Steps)) / len(r.Items)
-	view := func(i int) node { return node{GraphItem: r.Items[i]} }
-	if size < 18 {
-		out := []string{""}
-		for i := range r.Items {
-			title, sub := l.node(view(i))
-			out = append(out, l.row(width, i == w.step+1, append(append(title, span{"  ", l.dim}), sub...), nil))
-			if i < len(r.Steps) {
-				s := r.Steps[i]
-				out = append(out, paint(width, nil, span{"    ↓ " + s.Link + "  ", l.ring}, span{s.Evidence, l.dim}))
-			}
-		}
-		return out
-	}
-	out := make([]string, 5)
-	for part := range 4 {
-		for i := range r.Items {
-			out[part+1] += l.box(view(i), size, part, 4, i == w.step+1, i == w.step)
-			if i == len(r.Steps) {
-				continue
-			}
-			st, text := l.dim, ""
-			if i == w.step {
-				st = l.ring
-			}
-			switch part {
-			case 0:
-				text, st = centred(r.Steps[i].Link, gap), l.plain
-			case 1:
-				text = strings.Repeat("─", gap-1) + "▸"
-			case 2:
-				if text = r.Steps[i].Evidence; text == "" {
-					text, st = "no evidence", l.attention
-				} else {
-					st = l.dim
-				}
-				text = centred(text, gap)
-			}
-			out[part+1] += paint(gap, nil, span{text, st})
-		}
-	}
-	return out
-}
-
-func centred(s string, w int) string {
-	left := max(0, (w-cellWidth(s))/2)
-	return spaces(left) + s
 }

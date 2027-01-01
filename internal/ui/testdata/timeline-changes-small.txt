@@ -1,12 +1,12 @@
-  💀 ROGUE  acme-external              not enforced   Plan
-────────────────────────────────────────────────────────────
-  Timeline   Everything   Changes   Notes         2 events
-────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external              not enforced   PLAN
 
-  Today                                           2 events
+  TIMELINE   EVERYTHING   CHANGES   NOTES         2 events
+             ──────────   ━━━━━━━   ─────
 
-  › 11:24  scan      Imported scan of 10.0.0.5, 1 … E-003
-    10:24  scan      Imported scan of 10.0.0.5, 1 … E-002
+   TODAY                                          2 events
+ │
+ ●› 11:24  scan      Imported scan of 10.0.0.5, 1 … E-003
+ ●  10:24  scan      Imported scan of 10.0.0.5, 1 … E-002
 
 
 
