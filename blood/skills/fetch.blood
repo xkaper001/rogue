@@ -1,0 +1,63 @@
+namespace skills
+
+/// What a helper is asked to do with the guides.
+@derive(std.Json)
+pub struct Order {
+    pub dir: str
+    /// "update", "fit" or "install".
+    pub does: str
+    pub tools: Vec<str> = []
+    pub servers: Vec<str> = []
+    /// Of the plugin to install.
+    pub id: str = ""
+}
+
+/// The website itself. What it sends is checked against a signature, so a redirect
+/// could do no harm, but none is needed either.
+pub layer Website(): Site needs { web.Net } {
+    fn get(url: str, most: u64) -> Vec<u8> fails { words.Problem } {
+        let body: Vec<u8> = []
+        let status: i64 = 0
+        web.carry_out(web.Order { url: url.clone(), accept: "*/*", all: 60_000, most }, |p| {
+            if p is .Status { code } { status = code }
+            if p is .Data { bytes } { for b in bytes { body.push(b) } }
+        })?
+        if status != 200 { fail words.problem("the skills website answered with an error ($status)") }
+        body
+    }
+}
+
+/// The part of Rogue that runs in the helper.
+pub fn helper_part() needs { World, Site, helper.Says } {
+    let done = try {
+        let o = std.json.decode<Order>(helper.order()?) catch { _ => fail words.problem("the order cannot be read") }
+        let s = store(o.dir)
+        match o.does {
+            "update" => s.update(o.tools, o.servers)?,
+            "fit" => s.fit(o.tools, o.servers)?,
+            "install" => s.install(o.id)?,
+            _ => fail words.problem("the order cannot be read"),
+        }
+    }
+    helper.Says.say(if done is .Err(e) { .Failed { why: e.why.clone() } } else { .Done })
+}
+
+/// Work on the guides that is still going on.
+pub struct Work { priv id: i64, pub problem: str = "", pub over: bool = false }
+
+pub fn start(o: Order) -> Work needs { helper.Helpers } fails { words.Problem } { Work { id: helper.Helpers.begin("skills", std.json.encode(o))? } }
+
+/// Returns whether it ended just now.
+pub fn Work.listen(mut w: Work, wait: i32) -> bool needs { helper.Helpers } {
+    if w.over { return false }
+    for p in helper.Helpers.next(w.id, wait) {
+        if p is .Failed { why } { w.problem = why.clone(); w.over = true }
+        if p is .Done { w.over = true }
+    }
+    w.over
+}
+
+pub fn Work.stop(mut w: Work) needs { helper.Helpers } {
+    if !w.over { helper.Helpers.stop(w.id) }
+    w.over = true
+}

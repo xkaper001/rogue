@@ -1,0 +1,241 @@
+namespace skills
+
+shareable service SiteControl {
+    fn put(url: str, text: str)
+    fn close()
+    fn page(url: str) -> str
+}
+
+struct Pages { files: std.BTreeMap<str, str> = std.BTreeMap.new() }
+fn no_pages() -> std.sync.Shared<std.sync.Mutex<Pages>> { std.sync.Shared.new_mutex<Pages>(Pages {}) }
+
+/// A made-up website.
+layer FakeSite(): Site, SiteControl {
+    let st: std.sync.Shared<std.sync.Mutex<Pages>> = no_pages()
+
+    fn get(url: str, most: u64) -> Vec<u8> fails { words.Problem } {
+        let .Some(text) = std.sync.Shared.with_mutex<Pages, Option<str>>(st, |mut s: Pages| s.files.get_cloned(url)) else { fail words.problem("the website did not answer") }
+        if text.len() > most { fail words.problem("the file is larger than it may be") }
+        words.to_bytes(text)
+    }
+    fn put(url: str, text: str) { std.sync.Shared.with_mutex<Pages, ()>(st, |mut s: Pages| { let _ = s.files.insert(url.clone(), text.clone()) }) }
+    fn close() { std.sync.Shared.with_mutex<Pages, ()>(st, |mut s: Pages| { s.files = std.BTreeMap.new() }) }
+    fn page(url: str) -> str { std.sync.Shared.with_mutex<Pages, str>(st, |mut s: Pages| s.files.get_cloned(url) ?? "") }
+}
+
+layer Testing = { World, std.sys.Env.Test, FakeSite }
+
+const AT: str = "https://skills.test"
+
+/// The index that a test builds. The key is made up, and used nowhere else.
+struct Maker { x: Index, seed: Vec<u8> }
+
+fn Maker.add(mut m: Maker, id: str, version: str, risk: str, tools: [str]) needs { SiteControl, digest.Sys } {
+    let text = "---\nname: $id-guide\n---\n# $id $version\n"
+    let path = "skills/$id-guide/SKILL.md"
+    SiteControl.put("$AT/$id/$version/$path", text)
+    m.x.plugins.push(Plugin {
+        id: id.clone(), version: version.clone(), risk: risk.clone(), base: "$AT/$id/$version", tools: [Tool { id: t.clone(), bin: t.clone() } for t in tools],
+        skills: [Skill { name: "$id-guide", description: "Use when you need $id", risk: risk.clone() }],
+        files: [File { path, sha256: digest.of(words.to_bytes(text)), size: text.len().to_i64() }],
+    })
+}
+
+fn Maker.put(m: Maker, index: str) needs { SiteControl, crypto.Crypto } fails { crypto.Error } {
+    SiteControl.put(INDEX, index)
+    let sig = crypto.Crypto.ed25519_sign(m.seed, words.to_bytes(index))?
+    SiteControl.put("$INDEX.sig", "{\"keyId\":\"0123456789abcdef\",\"sig\":\"${runner.to_base64(sig)}\"}\n")
+}
+
+fn Maker.sign(m: Maker) needs { SiteControl, crypto.Crypto } fails { crypto.Error } { m.put(std.json.encode(m.x))? }
+
+fn site(dir: str) -> (Maker, Store) needs { SiteControl, digest.Sys, crypto.Crypto } fails { crypto.Error } {
+    SiteControl.close()
+    let m = Maker { x: Index { schema: 1, generated: "2026-12-01T00:00:00Z" }, seed: [7 for _ in 0..32] }
+    m.add("nmap", "1.0.0", ACTIVE, ["nmap"])
+    m.add("core", "1.0.0", PASSIVE, [])
+    m.x.plugins[1].for_everyone = true
+    m.add("sqlmap", "1.0.0", INTRUSIVE, ["sqlmap"])
+    m.add("reporting", "1.0.0", PASSIVE, [])
+    m.sign()?
+    let pair = crypto.ed25519.SecretKey.from_bytes(m.seed)?
+    let public = try pair.public_key()
+    pair.wipe()
+    (m, Store { dir: dir.clone(), keys: [public?] })
+}
+
+fn code(r: Result<(), words.Problem>) -> str { if r is .Err(e) { e.code.clone() } else { "fine" } }
+
+test "skills install for the tools that are there" {
+    provide { Testing } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let (_, st) = site(t.path())?
+        st.update(["nmap", "sqlmap"], [])?
+        assert st.list() == "- core-guide: Use when you need core\n- nmap-guide: Use when you need nmap\n"
+        assert st.read("nmap-guide")? == "# nmap 1.0.0\n"
+        for name in ["sqlmap-guide", "reporting-guide", "../installed.json", "nmap-guide/../../x", ""] { assert (try st.read(name)) is .Err(_) }
+        let _ = st.look("sqlmap-guide")?
+        st.switch("sqlmap", true)?
+        st.switch("nmap", false)?
+        st.install("reporting")?
+        assert (try st.install("nothing")) is .Err(_)
+        SiteControl.close() // offline
+        assert (try st.update([], [])) is .Err(_)
+        let got = st.list()
+        assert got.contains("sqlmap") && got.contains("reporting") && !got.contains("nmap-")
+    }
+}
+
+test "skills for a server install when it is added" {
+    provide { Testing } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let (m, st) = site("${t.path()}/a")?
+        for (id, risk) in [("burp-web", ACTIVE), ("burp-notes", PASSIVE), ("burp-loud", INTRUSIVE)] {
+            m.add(id, "1.0.0", risk, [])
+            m.x.plugins[m.x.plugins.len() - 1].servers = ["burp"]
+        }
+        m.sign()?
+        st.update(["burp"], ["ghidra"])?
+        assert !st.list().contains("burp")
+        st.fit([], ["burp"])?
+        let got = st.list()
+        assert got.contains("burp-web") && got.contains("burp-notes") && !got.contains("burp-loud")
+        let _ = st.look("burp-loud-guide")? // there to switch on
+
+        let (n, other) = site("${t.path()}/b")?
+        n.add("burp-web", "1.0.0", ACTIVE, [])
+        n.x.plugins[4].servers = ["burp"]
+        n.sign()?
+        SiteControl.put("$AT/burp-web/1.0.0/skills/burp-web-guide/SKILL.md", "another text".repeat(2))
+        assert (try other.update([], ["burp"])) is .Err(_) && !other.list().contains("burp")
+    }
+}
+
+test "skill updates" {
+    provide { Testing } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let (m, st) = site(t.path())?
+        st.update(["nmap"], [])?
+        st.switch("core", false)?
+        m.x.plugins = []
+        m.x.generated = "2026-12-01T01:00:00Z"
+        m.add("nmap", "1.1.0", INTRUSIVE, ["nmap"]) // it became intrusive
+        m.add("core", "1.1.0", PASSIVE, [])
+        m.sign()?
+        st.update([], [])?
+        let (all, checked, wrong) = st.all()?
+        assert all.len() == 2 && !all[0].on && !all[1].on && all[1].plugin.version == "1.1.0" && checked > 0 && wrong.is_empty()
+        assert !files.exists("${st.dir}/files/nmap/1.0.0") && files.exists("${st.dir}/files/nmap/1.1.0")
+    }
+}
+
+test "skills nobody signed" {
+    provide { Testing } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let (m, st) = site("${t.path()}/a")?
+        st.update([], [])?
+        let (good, sig) = (SiteControl.page(INDEX), SiteControl.page("$INDEX.sig"))
+        SiteControl.put(INDEX, good.replace("Use when", "Run when"))
+        assert code(try st.update([], [])) == SIGNATURE
+        SiteControl.put(INDEX, good)
+        for bad in ["", "nothing", "{}", "{\"sig\":\"\"}", "{\"sig\":\"bm90aGluZw==\"}", sig.replace("\"sig\"", "\"gis\"")] {
+            SiteControl.put("$INDEX.sig", bad)
+            assert code(try st.update([], [])) == SIGNATURE
+        }
+        m.x.generated = "2026-11-30T23:59:59Z"
+        m.sign()?
+        assert code(try st.update([], [])) == OLD
+        m.x.generated = "2026-12-01T01:00:00Z"
+        m.sign()?
+        SiteControl.put("$AT/nmap/1.0.0/skills/nmap-guide/SKILL.md", "do something bad")
+        assert (try st.update(["nmap"], [])) is .Err(_) && !st.list().contains("nmap")
+        files.replace("${st.dir}/files/core/1.0.0/skills/core-guide/SKILL.md", words.to_bytes("changed"))?
+        assert (try st.read("core-guide")) is .Err(_)
+        assert code(try Store { dir: "${t.path()}/b", keys: [] }.update([], [])) == NO_KEY
+    }
+}
+
+test "signed nonsense is refused" {
+    provide { Testing } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        for i in 0..18 {
+            let (m, st) = site("${t.path()}/$i")?
+            let p = m.x.plugins[0].clone()
+            match i {
+                0 => { p.files[0].path = "skills/a/../../../x.md" },
+                1 => { p.files[0].path = "/etc/x.md" },
+                2 => { p.files.push(File { path: "skills/nmap-guide/run.sh", sha256: p.files[0].sha256.clone(), size: 9 }) },
+                3 => { p.files[0].path = "skills/nmap-guide/.x.md" },
+                4 => { p.base = "http://example.com/x" },
+                5 => { p.base = "https://me:x@example.com/x" },
+                6 => { p.base = "${p.base}?x=" },
+                7 => { p.base = "" },
+                8 => { p.files[0].size = 0 },
+                9 => { p.files[0].size = MOST_FILE + 1 },
+                10 => { p.files[0].path = "nmap-guide/SKILL.md" },
+                11 => { p.skills[0].risk = INTRUSIVE.clone() },
+                12 => { p.skills[0].risk = "" },
+                13 => { p.id = "../x" },
+                14 => { p.version = ".." },
+                15 => { p.risk = "" },
+                16 => { p.skills[0].name = "other" },
+                _ => { p.id = "core" },
+            }
+            m.x.plugins[0] = p
+            m.sign()?
+            assert (try st.update(["nmap"], [])) is .Err(_)
+            assert !files.exists("${st.dir}/index.json")
+        }
+    }
+}
+
+// The index as the skills repo writes it, with the fields that Rogue ignores.
+test "the real format" {
+    provide { Testing } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let (m, st) = site(t.path())?
+        let text = "---\nname: scan-plan\n---\nPlan first.\n"
+        SiteControl.put("$AT/plugins/scan%400.1.0/skills/scan-plan/SKILL.md", text)
+        m.put("{\"schema\":1,\"generated\":\"2026-12-22T15:17:28.624Z\",\"marketplace\":\"rogue\",\"repo\":\"someone/skills\",\"site\":\"https://skills.example.com\",\"plugins\":[
+{\"name\":\"scan\",\"displayName\":\"Scan\",\"version\":\"0.1.0\",\"description\":\"Plan scans.\",\"category\":\"network\",\"kind\":\"tool\",\"autoInstall\":false,\"risk\":\"active\",
+\"tools\":[{\"id\":\"scanner\",\"bin\":\"scan\",\"versions\":\">=7.80\"}],\"minRogue\":\">=0.2.0\",\"license\":\"Apache-2.0\",\"mcp\":[\"scan\"],\"ref\":\"scan@0.1.0\",\"baseUrl\":\"$AT/plugins/scan%400.1.0\",
+\"skills\":[{\"name\":\"scan-plan\",\"description\":\"Use when a scan is needed.\",\"risk\":\"passive\",\"tools\":[\"scanner\"]}],
+\"files\":[{\"path\":\"skills/scan-plan/SKILL.md\",\"sha256\":\"${digest.of(words.to_bytes(text))}\",\"size\":${text.len()}}]}],\"renames\":{}}")?
+        st.update(["scan"], [])?
+        assert st.read("scan-plan")? == "Plan first.\n"
+        let (all, _, _) = st.all()?
+        assert all.len() == 1 && all[0].on && all[0].plugin.title == "Scan" && all[0].plugin.description == "Plan scans." && all[0].plugin.skills[0].risk == PASSIVE
+    }
+}
+
+test "nothing risky installs for everyone" {
+    provide { Testing } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let (m, st) = site(t.path())?
+        m.x.plugins[0].for_everyone = true
+        m.x.plugins[2].for_everyone = true
+        m.sign()?
+        st.update([], [])?
+        assert st.list() == "- core-guide: Use when you need core\n"
+    }
+}
+
+// A typing mistake in a key would only show as a wrong signature much later. The
+// website names its key by the start of this checksum.
+test "the built-in key" {
+    provide { digest.Sys } {
+        let keys = trusted()
+        assert keys.len() == 1
+        // What an ed25519 key looks like in a certificate: a fixed start, then the key.
+        let der: Vec<u8> = [0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00]
+        for b in runner.from_base64(TRUSTED[0])? { der.push(b) }
+        assert digest.of(der).starts_with("a401737773719519")
+    }
+}

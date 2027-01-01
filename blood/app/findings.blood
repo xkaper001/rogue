@@ -93,7 +93,7 @@ pub fn Workspace.keep_finding_draft(mut w: Workspace, d: FindingDraft) needs { e
 /// The draft, if there is one.
 pub fn Workspace.unfinished_finding(mut w: Workspace) -> Option<FindingDraft> needs { engine.World } fails { words.Problem } {
     let text = w.e.c.finding_draft()?
-    if text.is_empty() { .None } else { .Some(from_json<FindingDraft>(words.to_bytes(text))?) }
+    if text.is_empty() { .None } else { .Some(json.decode<FindingDraft>(words.to_bytes(text))?) }
 }
 
 /// Puts a finding in another column. `evidence` is the new check that shows a fix.

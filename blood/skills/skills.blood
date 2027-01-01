@@ -1,0 +1,372 @@
+/// The guides the agent can read. They come from a signed index. Rogue checks its
+/// signature and every file, and keeps a copy for when it is offline. A guide is only
+/// text: it cannot run anything or change a rule.
+namespace skills
+
+/// Where the index is. Its signature is beside it, ending in ".sig".
+const INDEX: str = "https://skills.rogue.xkaper.dev/index.json"
+
+/// The public keys that may sign the index, in base64. It is a list so that a key
+/// can be replaced: add the new one, release, then remove the old.
+const TRUSTED: [str; 1] = ["a/YnB+nCcgLaWnX8hPg4t5Jckzmuxsq9jNLJDxbhaXM="] // a401737773719519, December 2026
+
+const MOST_INDEX: u64 = 4 << 20
+const MOST_SIGNATURE: u64 = 1024
+const MOST_FILE: i64 = 256 << 10
+const MOST_FILES: u64 = 100
+const MOST_READ: u64 = 20_000 // bytes the agent gets of one guide
+
+// Risks, from the least to the most.
+pub const PASSIVE: str = "passive"
+pub const ACTIVE: str = "active"
+pub const INTRUSIVE: str = "intrusive"
+
+/// What the skills need to check a signature.
+pub layer World = { std.sys.SystemFs, std.sys.Clock.Live, std.os.Libc, digest.Sys, crypto.awslc.Sys, crypto.awslc.Live }
+
+/// Where guides are downloaded from.
+pub service Site { fn get(url: str, most: u64) -> Vec<u8> fails { words.Problem } }
+
+/// A set of guides about one tool or one kind of work. The names are those of the
+/// index.
+@derive(std.Json)
+pub struct Plugin {
+    @std.Json(rename: "name") pub id: str = ""
+    pub version: str = ""
+    @std.Json(rename: "displayName") pub title: str = ""
+    pub description: str = ""
+    pub risk: str = ""
+    /// It installs when one of them is found.
+    pub tools: Vec<Tool> = []
+    /// Or when the operator adds one of these MCP servers, such as burp.
+    @std.Json(rename: "mcp") pub servers: Vec<str> = []
+    /// It installs always, if it is passive.
+    @std.Json(rename: "autoInstall") pub for_everyone: bool = false
+    /// The paths of the files follow it.
+    @std.Json(rename: "baseUrl") pub base: str = ""
+    pub skills: Vec<Skill> = []
+    pub files: Vec<File> = []
+}
+
+/// A program that a plugin is about.
+@derive(std.Json)
+pub struct Tool { pub id: str = "", pub bin: str = "" }
+
+/// One guide. Its text is in skills/<name>/SKILL.md.
+@derive(std.Json)
+pub struct Skill { pub name: str = "", pub description: str = "", pub risk: str = "" }
+
+/// One text file of a plugin.
+@derive(std.Json)
+pub struct File { pub path: str = "", pub sha256: str = "", pub size: i64 = 0 }
+
+@derive(std.Json)
+struct Index {
+    schema: i64 = 0
+    generated: str = ""
+    plugins: Vec<Plugin> = []
+}
+
+/// A plugin on this computer, as the signed index described it, and whether it is on.
+@derive(std.Json)
+struct Installed {
+    @std.Json(flatten) plugin: Plugin
+    on: bool = false
+}
+
+@derive(std.Json)
+struct State {
+    /// The newest index ever seen.
+    released: str = ""
+    checked: str = ""
+    have: std.BTreeMap<str, Installed> = std.BTreeMap.new()
+}
+
+/// The folder with the guides.
+pub struct Store {
+    pub dir: str
+    keys: Vec<crypto.ed25519.PublicKey>
+    url: str = INDEX
+}
+
+// Codes of problems with the index.
+pub const NO_KEY: str = "no_key"
+pub const SIGNATURE: str = "signature"
+pub const OLD: str = "old"
+
+fn no_key() -> words.Problem { words.Problem { code: NO_KEY, why: "this version of Rogue has no key to check skills with, so it does not download any" } }
+fn unsigned() -> words.Problem { words.Problem { code: SIGNATURE, why: "the signature of the skills index is wrong, so nothing was changed" } }
+
+/// The guides in this folder, checked with the keys built into Rogue.
+pub fn store(dir: str) -> Store { Store { dir: dir.clone(), keys: trusted() } }
+
+fn trusted() -> Vec<crypto.ed25519.PublicKey> {
+    let out: Vec<crypto.ed25519.PublicKey> = []
+    for t in TRUSTED {
+        let .Ok(b) = (try runner.from_base64(t)) else { continue }
+        if (try crypto.ed25519.PublicKey.from_bytes(b)) is .Ok(k) { out.push(k) }
+    }
+    out
+}
+
+fn Store.state(s: Store) -> State needs { World } fails { words.Problem } {
+    let path = "${s.dir}/installed.json"
+    if files.exists(path) { json.decode<State>(files.read(path)?)? } else { State {} }
+}
+
+fn Store.write(s: Store, st: State) needs { World } fails { words.Problem } { s.save("installed.json", words.to_bytes(std.json.encode_pretty(st)))? }
+
+fn Store.save(s: Store, name: str, b: [u8]) needs { World } fails { words.Problem } {
+    let to = "${s.dir}/$name"
+    files.make_dirs(to[0..words.last(to, "/") ?? 0].clone())?
+    files.replace(to, b)?
+}
+
+/// One change at a time, also between two copies of Rogue.
+fn Store.alone<T>(s: Store, change: () -> Result<T, words.Problem>) -> T needs { World } fails { words.Problem } {
+    files.make_dirs(s.dir)?
+    let lock = std.sys.Fs.open_mode_os(std.path.OsPath.from_str("${s.dir}/lock"), .ReadWriteCreateNoFollow, 0o600) catch { e => fail files.fault(e) }
+    defer std.os.close_quiet(move lock)
+    std.os.flock(lock, .Exclusive) catch { e => fail words.problem("${s.dir}: ${e.message()}") }
+    change()?
+}
+
+/// The saved index, after checking it again.
+fn Store.known(s: Store) -> Index needs { World } fails { words.Problem } {
+    if !files.exists("${s.dir}/index.json") { return Index {} }
+    s.check(files.read("${s.dir}/index.json")?, files.read("${s.dir}/index.json.sig")?)?
+}
+
+/// Verifies the signature before it looks at anything else.
+fn Store.check(s: Store, b: [u8], sig: [u8]) -> Index needs { World } fails { words.Problem } {
+    if s.keys.is_empty() { fail no_key() }
+    // The file also names a key. Nobody signed that name, so it is not used.
+    let doc = json.parse(words.lossy(sig)) catch { _ => fail unsigned() }
+    let text = json.text(json.root(doc) catch { _ => fail unsigned() }, "sig") catch { _ => fail unsigned() }
+    let raw = runner.from_base64(text) catch { _ => fail unsigned() }
+    let signature = crypto.ed25519.Signature.from_bytes(raw) catch { _ => fail unsigned() }
+    let good = false
+    for k in s.keys { if k.verify(b, signature) { good = true } }
+    if !good { fail unsigned() }
+
+    let strange = "this version of Rogue cannot read the skills index. Update Rogue"
+    let x = json.decode<Index>(b) catch { _ => fail words.problem(strange) }
+    if x.schema != 1 || when(x.generated) is .None { fail words.problem(strange) }
+    let names: std.BTreeSet<str> = std.BTreeSet.new()
+    for p in x.plugins {
+        p.check() catch { e => fail words.problem("the skills index is wrong about ${words.quote(p.id)}: ${e.why}") }
+        let all = [k.name.clone() for k in p.skills]
+        all.push("plugin ${p.id}")
+        for n in all { if !names.insert(n.clone()) { fail words.problem("the skills index has ${words.quote(n)} twice") } }
+    }
+    x
+}
+
+fn when(s: str) -> Option<i64> { if (try std.time.parse_rfc3339(s)) is .Ok(t) { .Some(t.ns) } else { .None } }
+
+/// Small letters and digits, in parts with one of these between them.
+fn parted(s: str, between: str, big: bool) -> bool {
+    let b = std.bytes.of_str(s)
+    let fresh = true
+    for c in b {
+        let plain = c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || big && c >= 'A' && c <= 'Z'
+        if !plain && (fresh || !words.has(between, c)) { return false }
+        fresh = !plain
+    }
+    !fresh
+}
+
+fn good_name(s: str) -> bool { parted(s, "-", false) }
+
+/// A text file in the folder of one guide. No part begins with a point, so the path
+/// cannot lead out of it.
+fn good_path(s: str) -> bool {
+    let parts = std.text.split(s, "/")
+    if parts.len() < 3 || parts[0] != "skills" || !good_name(parts[1]) || !s.ends_with(".md") || s.ends_with("/.md") { return false }
+    for i in 2..parts.len() {
+        let b = std.bytes.of_str(parts[i])
+        if b.is_empty() || b[0] == '.' || b[0] == '-' || !b.all(|c| c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '-') { return false }
+    }
+    true
+}
+
+/// 0 to 2, or None for no risk.
+fn level(risk: str) -> Option<u64> { match risk { "passive" => .Some(0), "active" => .Some(1), "intrusive" => .Some(2), _ => .None } }
+
+fn Plugin.check(p: Plugin) fails { words.Problem } {
+    if !good_name(p.id) || !parted(p.version, ".+-", true) { fail words.problem("its name or version") }
+    let .Some(risk) = level(p.risk) else { fail words.problem("its risk") }
+    if p.files.is_empty() || p.files.len() > MOST_FILES || p.skills.is_empty() { fail words.problem("the number of files") }
+    let u = weburl.parse(p.base) catch { _ => fail words.problem("its address") }
+    if u.scheme != "https" || u.host.is_empty() || u.user || words.has_any(p.base, "?#") { fail words.problem("its address") }
+    for f in p.files {
+        if !good_path(f.path) { fail words.problem("the file ${words.quote(f.path)}") }
+        if f.sha256.len() != 64 || !words.only(f.sha256.lower(), "0123456789abcdef") { fail words.problem("the checksum of ${words.quote(f.path)}") }
+        if f.size <= 0 || f.size > MOST_FILE { fail words.problem("the size of ${words.quote(f.path)}") }
+    }
+    for k in p.skills {
+        if !good_name(k.name) || !p.files.any(|f| f.path == guide(k.name)) { fail words.problem("the skill ${words.quote(k.name)}") }
+        // Only the risk of the plugin decides what starts switched off.
+        let .Some(r) = level(k.risk) else { fail words.problem("the risk of the skill ${words.quote(k.name)}") }
+        if r > risk { fail words.problem("the risk of the skill ${words.quote(k.name)}") }
+    }
+}
+
+fn guide(name: str) -> str { "skills/$name/SKILL.md" }
+
+/// Whether the plugin installs by itself.
+fn Plugin.fits(p: Plugin, tools: [str], servers: [str]) -> bool {
+    p.for_everyone && p.risk == PASSIVE || p.tools.any(|t| tools.any(|x| x == t.id || x == t.bin)) || p.servers.any(|s| servers.any(|x| x == s))
+}
+
+/// Gets the newest index, then newer versions of what is installed, and what fits the
+/// tools that were found and the MCP servers that were added. What is switched off
+/// stays off.
+pub fn Store.update(s: Store, tools: [str], servers: [str]) needs { World, Site } fails { words.Problem } {
+    if s.keys.is_empty() { fail no_key() }
+    let b = Site.get(s.url, MOST_INDEX)?
+    let sig = Site.get("${s.url}.sig", MOST_SIGNATURE)?
+    let x = s.check(b, sig)?
+    s.alone(|| try {
+        let st = s.state()?
+        if (when(x.generated) ?? 0) < (when(st.released) ?? 0) { fail words.Problem { code: OLD, why: "the skills index is older than the one Rogue saw before, so nothing was changed" } }
+        st.released = x.generated.clone()
+        st.checked = std.time.format_rfc3339(std.sys.Clock.wall())
+        // The state goes first: after a crash in between, the old index is refused
+        // rather than trusted.
+        s.write(st)?
+        s.save("index.json.sig", sig)?
+        s.save("index.json", b)?
+        s.fit_(x, mut st, tools, servers)?
+    })?
+}
+
+/// Installs what belongs to these tools and MCP servers, from the saved index.
+pub fn Store.fit(s: Store, tools: [str], servers: [str]) needs { World, Site } fails { words.Problem } {
+    s.alone(|| try {
+        let x = s.known()?
+        let st = s.state()?
+        s.fit_(x, mut st, tools, servers)?
+    })?
+}
+
+fn Store.fit_(s: Store, x: Index, mut st: State, tools: [str], servers: [str]) needs { World, Site } fails { words.Problem } {
+    let wrong: Vec<str> = []
+    for p in x.plugins {
+        let have = st.have.get_cloned(p.id)
+        if have is .Some(h) { if h.plugin.version == p.version { continue } } else if !p.fits(tools, servers) { continue }
+        s.put(mut st, p) catch { e => wrong.push("${p.id}: ${e.why}") }
+    }
+    if !wrong.is_empty() { fail words.problem(std.text.join(wrong, "\n")) }
+}
+
+/// Gets one plugin that the operator asked for.
+pub fn Store.install(s: Store, id: str) needs { World, Site } fails { words.Problem } {
+    s.alone(|| try {
+        let x = s.known()?
+        let st = s.state()?
+        for p in x.plugins { if p.id == id { return .Ok(s.put(mut st, p)?) } }
+        fail words.problem("there is no skill ${words.quote(id)}")
+    })?
+}
+
+fn Store.put(s: Store, mut st: State, p: Plugin) needs { World, Site } fails { words.Problem } {
+    for f in p.files {
+        let b = Site.get("${words.without_end(p.base, "/")}/${f.path}", f.size.to_u64())?
+        f.matches(b)?
+        s.save(p.place(f.path), b)?
+    }
+    let on = p.risk != INTRUSIVE
+    let old = ""
+    if st.have.get_cloned(p.id) is .Some(h) {
+        // A plugin that became intrusive starts off again.
+        on = h.on && (p.risk != INTRUSIVE || h.plugin.risk == INTRUSIVE)
+        old = h.plugin.version.clone()
+    }
+    let _ = st.have.insert(p.id.clone(), Installed { plugin: p.clone(), on })
+    s.write(st)?
+    if !old.is_empty() && old != p.version { std.sys.Fs.remove_tree("${s.dir}/files/${p.id}/$old") catch { e => fail files.fault(e) } }
+}
+
+fn Plugin.place(p: Plugin, name: str) -> str { "files/${p.id}/${p.version}/$name" }
+
+fn File.matches(f: File, b: [u8]) needs { digest.Sys } fails { words.Problem } {
+    if digest.of(b) != f.sha256.lower() { fail words.problem("${f.path} is not the file that was signed, so it was not used") }
+}
+
+/// Turns an installed plugin on or off.
+pub fn Store.switch(s: Store, id: str, on: bool) needs { World } fails { words.Problem } {
+    s.alone(|| try {
+        let st = s.state()?
+        let .Some(h) = st.have.get_cloned(id) else { fail words.problem("${words.quote(id)} is not installed") }
+        h.on = on
+        let _ = st.have.insert(id.clone(), h)
+        s.write(st)?
+    })?
+}
+
+/// A plugin as the settings show it.
+pub struct Listed {
+    pub plugin: Plugin
+    pub have: bool = false
+    pub on: bool = false
+    /// The version that an update would install, if there is a newer one.
+    pub newer: str = ""
+}
+
+/// Every plugin, installed ones first, when the index was checked (in milliseconds),
+/// and what is wrong with the index.
+pub fn Store.all(s: Store) -> (Vec<Listed>, i64, str) needs { World } fails { words.Problem } {
+    let st = s.state()?
+    let out: Vec<Listed> = []
+    for (_, h) in st.have.entries_cloned() { out.push(Listed { plugin: h.plugin.clone(), have: true, on: h.on }) }
+    let wrong = ""
+    let x = s.known() catch { e => { wrong = e.why.clone(); Index {} } }
+    for p in x.plugins {
+        let at = out.len()
+        for i in 0..out.len() { if out[i].plugin.id == p.id { at = i } }
+        if at == out.len() { out.push(Listed { plugin: p.clone() }) } else if out[at].plugin.version != p.version { out[at].newer = p.version.clone() }
+    }
+    out.sort_by(|a, b| std.Ord.cmp((!a.have, a.plugin.id.clone()), (!b.have, b.plugin.id.clone())))
+    (out, (when(st.checked) ?? 0) / 1_000_000, wrong)
+}
+
+/// A line for each guide that is switched on, for the agent.
+pub fn Store.list(s: Store) -> str needs { World } {
+    let st = s.state() catch { _ => return "" }
+    let lines: Vec<str> = []
+    for (_, h) in st.have.entries_cloned() {
+        if h.on { for k in h.plugin.skills { lines.push("- ${k.name}: ${std.text.join(words.fields(k.description), " ")}\n") } }
+    }
+    lines.sort()
+    std.text.join(lines, "")
+}
+
+/// The text of a guide that is switched on, or of a file it names, such as
+/// "nmap-triage/references/ports.md". It checks the file again each time.
+pub fn Store.read(s: Store, name: str) -> str needs { World } fails { words.Problem } { s.text(name, false)? }
+
+/// The same for the operator, who may also look at one that is off.
+pub fn Store.look(s: Store, name: str) -> str needs { World } fails { words.Problem } { s.text(name, true)? }
+
+fn Store.text(s: Store, name: str, off: bool) -> str needs { World } fails { words.Problem } {
+    let file = if name.contains("/") { "skills/$name" } else { guide(name) }
+    for (_, h) in s.state()?.have.entries_cloned() {
+        if !h.on && !off { continue }
+        for f in h.plugin.files {
+            if f.path != file { continue }
+            let b = files.read("${s.dir}/${h.plugin.place(file)}") catch { _ => fail words.problem("its file is missing. Update the skills in Settings") }
+            f.matches(b)?
+            return plain(b)
+        }
+    }
+    fail words.problem("there is no skill ${words.quote(words.without_end(name, "/SKILL.md"))} that is switched on")
+}
+
+/// Drops the header of a guide and keeps it to a readable size.
+fn plain(b: [u8]) -> str {
+    let text = words.lossy(b).replace("\r\n", "\n")
+    if text.starts_with("---\n") && words.cut(text[4..].clone(), "\n---\n") is .Some((_, body)) { text = body }
+    if text.len() > MOST_READ { text = "${words.start_of(text, MOST_READ)}\n[the rest is left out]\n" }
+    "${words.trim(text)}\n"
+}

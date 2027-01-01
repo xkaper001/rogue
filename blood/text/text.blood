@@ -27,6 +27,13 @@ pub fn last(s: str, part: str) -> Option<u64> {
     try { .Some(s.rfind(part)?) } catch { NotFound { .. } => .None }
 }
 
+/// The start of a text, without half a letter at its end.
+pub fn start_of(s: str, most: u64) -> str {
+    let at = std.num.min(most, s.len())
+    while !s.is_char_boundary(at) { at -= 1 }
+    s[0..at].clone()
+}
+
 /// The part before the first `sep`, or all of it.
 pub fn before(s: str, sep: str) -> str {
     let at = s.find(sep) ?? s.len()

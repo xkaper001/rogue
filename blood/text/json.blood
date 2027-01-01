@@ -110,3 +110,17 @@ pub fn counts(text_: str) -> Vec<(str, i64)> fails { words.Problem } {
     }
     out
 }
+
+/// The same JSON without what is null. Go writes that for an empty list.
+fn no_nulls(v: std.json.Value) -> str {
+    match v {
+        .Object { keys, values } => "{${std.text.join(["${std.json.encode(keys[i])}:${no_nulls(values[i])}" for i in 0..keys.len() if !(values[i] is .Null)], ",")}}",
+        .List { items } => "[${std.text.join([no_nulls(items[i]) for i in 0..items.len()], ",")}]",
+        _ => std.json.encode(v),
+    }
+}
+
+/// Reads JSON that Rogue or the Go app wrote.
+pub fn decode<T: std.Json>(b: [u8]) -> T fails { words.Problem } {
+    try { std.json.decode<T>(no_nulls(std.json.decode_value_bytes(b, 64)?))? } catch { e => fail words.problem("it holds something Rogue does not understand: ${e.format()}") }
+}

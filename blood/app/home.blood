@@ -73,26 +73,12 @@ pub fn folder_path(s: str) -> str needs { std.sys.Env, std.sys.Fs } fails { word
     folder(p)?
 }
 
-/// The same JSON without what is null. Go writes that for an empty list.
-fn no_nulls(v: std.json.Value) -> str {
-    match v {
-        .Object { keys, values } => "{${std.text.join(["${std.json.encode(keys[i])}:${no_nulls(values[i])}" for i in 0..keys.len() if !(values[i] is .Null)], ",")}}",
-        .List { items } => "[${std.text.join([no_nulls(items[i]) for i in 0..items.len()], ",")}]",
-        _ => std.json.encode(v),
-    }
-}
-
-/// Reads JSON that Rogue or the Go app wrote.
-pub fn from_json<T: std.Json>(b: [u8]) -> T fails { words.Problem } {
-    try { std.json.decode<T>(no_nulls(std.json.decode_value_bytes(b, 64)?))? } catch { e => fail words.problem("it holds something Rogue does not understand: ${e.format()}") }
-}
-
 /// Reads a JSON file from Rogue's folder. None if there is none.
 pub fn read_file<T: std.Json>(name: str) -> Option<T> needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
     let path = "${home()?}/$name"
     if !files.exists(path) { return .None }
     let b = files.read(path)?
-    .Some(from_json<T>(b) catch { e => fail words.problem("$path: ${e.why}") })
+    .Some(json.decode<T>(b) catch { e => fail words.problem("$path: ${e.why}") })
 }
 
 /// Replaces a JSON file in Rogue's folder in one step, so a crash never leaves half

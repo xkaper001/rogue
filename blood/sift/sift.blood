@@ -5,13 +5,6 @@ const WORTH: str = r#"(?i)\b(?:error|warn(?:ing)?|fail(?:ed|ure)?|denied|refused
 
 const LONGEST_LINE: u64 = 400
 
-/// The start of a text, without half a letter at its end.
-fn start_of(s: str, most: u64) -> str {
-    let at = std.num.min(most, s.len())
-    while !s.is_char_boundary(at) { at -= 1 }
-    s[0..at].clone()
-}
-
 fn without_ends(s: str) -> str {
     let n = s.len()
     while n > 0 && s.byte(n - 1) == '\n' { n -= 1 }
@@ -43,7 +36,7 @@ pub fn shorten(text: str, most: u64, id: str) -> (str, bool) fails { words.Probl
         // A progress line that was drawn over.
         if words.last(l, "\r") is .Some(at) { l = l[at + 1..l.len()].clone(); cut = true }
         if l.len() > LONGEST_LINE {
-            l = "${start_of(l, LONGEST_LINE)} [${l.len() - LONGEST_LINE} more characters]"
+            l = "${words.start_of(l, LONGEST_LINE)} [${l.len() - LONGEST_LINE} more characters]"
             cut = true
         }
         lines.push(l.clone())
