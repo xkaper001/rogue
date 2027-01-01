@@ -48,3 +48,65 @@ pub fn object(n: std.json.DocNode, key: str) -> Option<std.json.DocNode> from { 
     if !f.is_object() { fail bad(key) }
     .Some(f)
 }
+
+/// Every item of a list. Nothing if it is missing.
+pub fn items(n: std.json.DocNode, key: str) -> Vec<std.json.DocNode> from { n } fails { words.Problem } {
+    let .Some(f) = field(n, key) else { return [] }
+    if !f.is_array() { fail bad(key) }
+    all(f)
+}
+
+pub fn all(n: std.json.DocNode) -> Vec<std.json.DocNode> from { n } {
+    let out: Vec<std.json.DocNode> = []
+    let it = n.elems()
+    while it.next(n) is .Some(x) { out.push(x) }
+    out
+}
+
+/// A list of texts.
+pub fn texts(text_: str) -> Vec<str> fails { words.Problem } {
+    let doc = parse(text_)?
+    let out: Vec<str> = []
+    for n in all(doc.root()) {
+        let .Some(s) = n.as_str() else { fail words.problem("this is not a list of texts") }
+        out.push(s)
+    }
+    out
+}
+
+/// A list of whole numbers.
+pub fn numbers(text_: str) -> Vec<i64> fails { words.Problem } {
+    let doc = parse(text_)?
+    let out: Vec<i64> = []
+    for n in all(doc.root()) {
+        let .Some(i) = n.as_i64() else { fail words.problem("this is not a list of numbers") }
+        out.push(i)
+    }
+    out
+}
+
+/// An object whose values are texts.
+pub fn pairs(text_: str) -> Vec<(str, str)> fails { words.Problem } {
+    let doc = parse(text_)?
+    let n = root(doc)?
+    let out: Vec<(str, str)> = []
+    let it = n.fields()
+    while it.next(n) is .Some(f) {
+        let .Some(s) = f.value.as_str() else { fail words.problem("the field ${f.key_str()} is not a text") }
+        out.push((f.key_str(), s))
+    }
+    out
+}
+
+/// An object whose values are whole numbers.
+pub fn counts(text_: str) -> Vec<(str, i64)> fails { words.Problem } {
+    let doc = parse(text_)?
+    let n = root(doc)?
+    let out: Vec<(str, i64)> = []
+    let it = n.fields()
+    while it.next(n) is .Some(f) {
+        let .Some(i) = f.value.as_i64() else { fail words.problem("the field ${f.key_str()} is not a number") }
+        out.push((f.key_str(), i))
+    }
+    out
+}
