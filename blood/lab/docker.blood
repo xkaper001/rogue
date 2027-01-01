@@ -1,0 +1,86 @@
+namespace lab
+
+/// The program docker of this computer, run as the signed-in user.
+pub shareable service Docker {
+    /// Returns what it printed. A problem holds what docker said.
+    fn run(program: str, env: [str], args: [str]) -> str fails { words.Problem }
+}
+
+pub layer Here(): Docker needs { std.sys.Process } {
+    fn run(program: str, env: [str], args: [str]) -> str fails { words.Problem } {
+        let end = try std.sys.Process.run_status(std.sys.Command { program: program.clone(), args: args.to_vec(), cwd: "", env: .Some(env.to_vec()), stdout: .Capture, stderr: .Capture, timeout_ns: 0 })
+        let .Ok(got) = end else { fail words.problem("docker did not start") }
+        if got.status is .Code { code: 0 } { return got.stdout.clone() }
+        let said = words.trim(got.stderr)
+        if said.is_empty() { fail words.problem("docker stopped with an error") }
+        let from = if said.len() > 500 { said.floor_char_boundary(said.len() - 500) } else { 0u64 }
+        fail words.problem("docker: ${said[from..]}")
+    }
+}
+
+/// What docker says about a container, as far as it matters.
+struct Container {
+    running: bool = false
+    image: str = ""
+    ours: bool = false
+    network: str = ""
+    /// It may do more than a lab needs.
+    rights: bool = false
+    all_ports: bool = false
+    /// The port inside, and the address and port outside.
+    ports: Vec<(str, str, str)> = []
+    /// The names of its networks, with its address there.
+    networks: Vec<(str, str)> = []
+}
+
+struct Network { driver: str = "", internal: bool = false, ours: bool = false, subnets: Vec<str> = [] }
+
+fn ours(n: std.json.DocNode) -> bool fails { words.Problem } { if json.object(n, "Labels")? is .Some(l) { !json.text(l, LABEL)?.is_empty() } else { false } }
+
+fn add_ports(mut c: Container, n: std.json.DocNode, key: str) fails { words.Problem } {
+    let .Some(ports) = json.object(n, key)? else { return }
+    let it = ports.fields()
+    while it.next(ports) is .Some(f) {
+        if f.value.is_null() { continue }
+        if !f.value.is_array() { fail words.problem("docker did not describe the practice lab") }
+        for b in json.all(f.value) { c.ports.push((f.key_str(), json.text(b, "HostIp")?, json.text(b, "HostPort")?)) }
+    }
+}
+
+/// Reads the only item that docker described.
+fn described(doc: std.json.Doc) -> std.json.DocNode from { doc } fails { words.Problem } {
+    let n = doc.root()
+    let all = if n.is_array() { json.all(n) } else { [] }
+    if all.len() != 1 || !all[0].is_object() { fail words.problem("docker did not describe the practice lab") }
+    all[0]
+}
+
+fn read_container(text: str) -> Container fails { words.Problem } {
+    let doc = json.parse(text)?
+    let n = described(doc)?
+    let c = Container {}
+    if json.object(n, "State")? is .Some(s) { c.running = json.flag(s, "Running")? }
+    if json.object(n, "Config")? is .Some(s) { c.image = json.text(s, "Image")?; c.ours = ours(s)? }
+    if json.object(n, "HostConfig")? is .Some(h) {
+        c.network = json.text(h, "NetworkMode")?
+        c.rights = json.flag(h, "Privileged")? || !json.items(h, "Binds")?.is_empty() || !json.items(h, "CapAdd")?.is_empty()
+        c.all_ports = json.flag(h, "PublishAllPorts")?
+        add_ports(mut c, h, "PortBindings")?
+    }
+    if json.object(n, "NetworkSettings")? is .Some(s) {
+        add_ports(mut c, s, "Ports")?
+        if json.object(s, "Networks")? is .Some(all) {
+            let it = all.fields()
+            while it.next(all) is .Some(f) { c.networks.push((f.key_str(), if f.value.is_object() { json.text(f.value, "IPAddress")? } else { "" })) }
+        }
+    }
+    c
+}
+
+fn read_network(text: str) -> Network fails { words.Problem } {
+    let doc = json.parse(text)?
+    let n = described(doc)?
+    let out = Network { driver: json.text(n, "Driver")?, internal: json.flag(n, "Internal")?, ours: ours(n)? }
+    if json.object(n, "IPAM")? is .Some(i) { for c in json.items(i, "Config")? { out.subnets.push(json.text(c, "Subnet")?) } }
+    out
+}

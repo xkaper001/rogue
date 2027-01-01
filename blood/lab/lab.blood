@@ -1,0 +1,251 @@
+/// The practice lab: a web shop that is full of holes on purpose, in Docker, on this
+/// computer. Nothing else may ever reach it from a network, so every step checks what
+/// Docker really did.
+namespace lab
+
+/// OWASP Juice Shop 20.5.0. The digest names its exact content, for both kinds of
+/// processor.
+pub const IMAGE: str = "bkimminich/juice-shop@sha256:c9fee339f833aafdcd7da115c9b99409f2766de5e2882f0267838efafbfedd09"
+/// Where the shop listens.
+pub const PORT: str = "3000"
+/// What the lab and its network are called in Docker.
+pub const NAME: str = "rogue-lab"
+
+const LABEL: str = "rogue.practice-lab"
+
+// Reasons why the lab cannot run, which a caller explains in its own way.
+pub const NO_DOCKER: str = "no_docker"
+pub const OFF: str = "docker_off"
+pub const NO_RIGHTS: str = "docker_rights"
+/// The program docker controls another computer.
+pub const ELSEWHERE: str = "docker_elsewhere"
+/// The computer cannot reach a private network of Docker.
+pub const HIDDEN: str = "docker_hidden"
+const NOT_OURS: str = "not_ours"
+
+fn because(code: str, why: str) -> words.Problem { words.Problem { code: code.clone(), why: why.clone() } }
+
+/// What is there now.
+@derive(std.Json, Eq)
+pub struct State {
+    /// Downloaded already.
+    pub image: bool = false
+    /// Set up, though it may be stopped.
+    pub there: bool = false
+    /// And safe.
+    pub running: bool = false
+    /// While it runs.
+    pub address: str = ""
+}
+
+/// The practice lab on this computer.
+pub struct Lab {
+    pub program: str
+    pub env: Vec<str> = []
+    /// Only this computer's own address leads to the lab, because Docker runs in a virtual
+    /// machine, as on a Mac. Otherwise the lab gets a private network that leads nowhere.
+    pub local: bool = false
+    /// Milliseconds between two looks at whether the shop is open.
+    pub wait: i64 = 1000
+    /// What was seen last.
+    pub state: State = State {}
+    /// The socket of Docker.
+    priv at: str = ""
+}
+
+fn Lab.docker(l: Lab, args: [str]) -> str needs { Docker } fails { words.Problem } {
+    let all = ["--host", l.at.clone()].to_vec()
+    for a in args { all.push(a.clone()) }
+    words.trim(Docker.run(l.program, l.env, all)?)
+}
+
+/// Makes sure that Docker runs on this computer, in a way the lab can use.
+fn Lab.find(mut l: Lab) needs { Docker } fails { words.Problem } {
+    if l.program.is_empty() { fail because(NO_DOCKER, "docker is not installed here") }
+    l.at = words.trim(Docker.run(l.program, l.env, ["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"])?)
+    if !l.at.starts_with("unix:///") || words.has_any(l.at, " \n") { fail because(ELSEWHERE, "the program docker is set up to control another computer, and the lab may run only on this one") }
+    let about = l.docker(["info", "--format", "{{.OperatingSystem}} {{json .SecurityOptions}}"]) catch { x => {
+        let said = std.text.lower(x.why)
+        if said.contains("permission denied") { fail because(NO_RIGHTS, "this user may not use Docker") }
+        if said.contains("connect") { fail because(OFF, "docker is installed, but it is not running") }
+        fail x
+    } }
+    if !l.local && (about.contains("Docker Desktop") || about.contains("name=rootless")) {
+        fail because(HIDDEN, "this kind of Docker keeps its private networks out of reach. The practice lab needs the usual Docker Engine")
+    }
+}
+
+/// Looks for something called NAME. A search for a name also finds longer ones.
+fn Lab.exists(l: Lab, kind: str) -> bool needs { Docker } fails { words.Problem } {
+    let args = [kind.clone(), "ls", "--filter", "name=$NAME", "--format", if kind == "container" { "{{.Names}}" } else { "{{.Name}}" }].to_vec()
+    if kind == "container" { args.push("--all") }
+    words.fields(l.docker(args)?).contains(NAME)
+}
+
+fn Lab.container(l: Lab) -> Container needs { Docker } fails { words.Problem } { read_container(l.docker(["container", "inspect", NAME])?)? }
+fn Lab.network(l: Lab) -> Network needs { Docker } fails { words.Problem } { read_network(l.docker(["network", "inspect", NAME])?)? }
+
+fn not_ours() -> words.Problem { because(NOT_OURS, "docker already has something called $NAME that Rogue did not make. Rogue leaves it alone: rename or remove it first") }
+
+/// Says why the network could let somebody else in.
+fn Lab.safe_network(l: Lab, n: Network) fails { words.Problem } {
+    if !n.ours { fail not_ours() }
+    if n.driver != "bridge" { fail words.problem("the network of the practice lab is not a private one") }
+    if !l.local && !n.internal { fail words.problem("the network of the practice lab leads outside") }
+}
+
+/// Says why somebody else could reach the lab, or why it could reach more than it should.
+fn Lab.safe(l: Lab, c: Container) fails { words.Problem } {
+    if !c.ours { fail not_ours() }
+    if c.image != IMAGE { fail words.problem("the practice lab runs another program than it should") }
+    if c.network != NAME { fail words.problem("the practice lab is not in its own network") }
+    if c.rights { fail words.problem("the practice lab has more rights than it should") }
+    if c.networks.any(|n| n.0 != NAME) { fail words.problem("the practice lab is connected to another network") }
+    if c.all_ports || c.ports.any(|p| !l.local || p.1 != "127.0.0.1") { fail words.problem("other computers could reach the practice lab") }
+}
+
+/// Where the tools find the lab. What Docker says may be wrong, so the address must be
+/// one that a lab can have.
+fn Lab.address(l: Lab, c: Container, n: Network) -> str fails { words.Problem } {
+    if l.local {
+        if c.ports.any(|p| p.0 == "$PORT/tcp" && p.1 == "127.0.0.1" && p.2 == PORT) { return "127.0.0.1" }
+        fail words.problem("the practice lab did not get its port")
+    }
+    let a = scope.parse_plain(words.value_of(c.networks, NAME)) ?? scope.Addr {}
+    for private in ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"] {
+        let all = scope.parse_cidr(private) ?? scope.Range {}
+        if !a.is4() || !all.is_valid() || !all.contains(a) { continue }
+        for s in n.subnets {
+            let r = scope.parse_cidr(s) ?? scope.Range {}
+            if r.is_valid() && r.contains(a) { return a.text() }
+        }
+    }
+    fail words.problem("the practice lab has no private address")
+}
+
+/// Reads and checks what is there.
+fn Lab.see(mut l: Lab) needs { Docker } fails { words.Problem } {
+    l.state.there = false
+    l.state.running = false
+    l.state.address = ""
+    l.state.there = l.exists("container")?
+    if !l.state.there { return }
+    let c = l.container()?
+    l.safe(c)?
+    let n = l.network()?
+    l.safe_network(n)?
+    if !c.running { return }
+    l.state.address = l.address(c, n)?
+    l.state.running = true
+}
+
+/// Says what is there, and changes nothing. If that is not safe, it fails, and `state`
+/// still says what there is.
+pub fn Lab.look(mut l: Lab) needs { Docker } fails { words.Problem } {
+    l.state = State {}
+    l.find()?
+    let seen = try l.see()
+    l.state.image = (try l.docker(["image", "inspect", "--format", "{{.Id}}", IMAGE])) is .Ok(_)
+    seen?
+}
+
+/// Downloads the shop if needed, starts it and waits until it is open. The operator must
+/// have said yes.
+pub fn Lab.start(mut l: Lab) needs { Docker, std.sys.Clock } fails { words.Problem } {
+    let seen = try l.look()
+    if seen is .Err(x) {
+        if x.code == NOT_OURS || !l.state.there { fail x.clone() }
+        // It is Rogue's own, and somebody changed it.
+        l.clear()?
+        l.state = State { image: l.state.image }
+    }
+    if l.state.running { return l.open()? }
+    if !l.state.image {
+        let _ = l.docker(["pull", "--quiet", IMAGE]) catch { x => fail words.Problem { code: x.code, why: "downloading the practice lab: ${x.why}" } }
+        l.state.image = true
+    }
+    let made = try {
+        if !l.state.there { l.create()? }
+        // It is checked before it runs, and again once it does.
+        l.see()?
+        let _ = l.docker(["container", "start", NAME]) catch { x => fail if l.local && (x.why.contains("allocated") || x.why.contains("in use")) {
+            words.problem("another program on this computer already uses port $PORT. Close it, then start the lab again")
+        } else { x } }
+        l.see()?
+        if !l.state.running { fail words.problem("the practice lab stopped at once") }
+    }
+    if made is .Err(x) { l.undo(x)? }
+    l.open()?
+}
+
+/// Removes what was made before something went wrong.
+fn Lab.undo(mut l: Lab, x: words.Problem) needs { Docker } fails { words.Problem } {
+    let gone = try l.clear()
+    l.state = State { image: l.state.image, there: gone is .Err(_) }
+    if gone is .Err(y) { if y.code != NOT_OURS { fail words.Problem { code: x.code.clone(), why: "${x.why}\n${y.why}" } } }
+    fail x.clone()
+}
+
+/// After the operator gave up on a start: a lab that already runs, and is safe, stays.
+/// Anything else that was made goes.
+pub fn Lab.tidy(mut l: Lab) needs { Docker } fails { words.Problem } {
+    let seen = try l.look()
+    if seen is .Err(x) { if x.code == NOT_OURS || !l.state.there { fail x.clone() } } else if l.state.running { return }
+    l.clear()?
+    l.look()?
+}
+
+fn Lab.create(mut l: Lab) needs { Docker } fails { words.Problem } {
+    if l.exists("network")? { l.safe_network(l.network()?)? } else {
+        let args = ["network", "create", "--driver", "bridge", "--label", "$LABEL=1"].to_vec()
+        if !l.local { args.push("--internal") }
+        args.push(NAME.clone())
+        let _ = l.docker(args)?
+    }
+    let args = [
+        "container", "create", "--name", NAME, "--label", "$LABEL=1", "--network", NAME, "--restart", "no", "--pull", "never",
+        "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "512", "--memory", "1g",
+    ].to_vec()
+    if l.local { args.push("--publish"); args.push("127.0.0.1:$PORT:$PORT") }
+    args.push(IMAGE.clone())
+    let _ = l.docker(args)?
+}
+
+/// Looks from inside the lab, so that nothing has to be let in for it.
+const ASKS: str = "fetch(\"http://127.0.0.1:3000/\").then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+
+const PATIENCE: u64 = 60 // looks
+
+fn Lab.open(l: Lab) needs { Docker, std.sys.Clock } fails { words.Problem } {
+    for _ in 0..PATIENCE {
+        if (try l.docker(["container", "exec", NAME, "/nodejs/bin/node", "-e", ASKS])) is .Ok(_) { return }
+        std.sys.Clock.sleep(std.time.millis(l.wait))
+    }
+    fail words.problem("the practice lab started, but it does not answer")
+}
+
+/// Stops the lab. It can start again.
+pub fn Lab.stop(mut l: Lab) needs { Docker } fails { words.Problem } {
+    l.find()?
+    if !l.container()?.ours { fail not_ours() }
+    let _ = l.docker(["container", "stop", NAME])?
+}
+
+/// Deletes the lab and its network, and the download too if asked.
+pub fn Lab.remove(mut l: Lab, image: bool) needs { Docker } fails { words.Problem } {
+    l.find()?
+    l.clear()?
+    if !image { return }
+    let _ = l.docker(["image", "rm", IMAGE]) catch { x => { if std.text.lower(x.why).contains("no such image") { return }; fail x } }
+}
+
+/// Removes the container and the network, if they are Rogue's.
+fn Lab.clear(l: Lab) needs { Docker } fails { words.Problem } {
+    if l.exists("container")? {
+        if !l.container()?.ours { fail not_ours() }
+        let _ = l.docker(["container", "rm", "--force", "--volumes", NAME])?
+    }
+    if !l.exists("network")? { return }
+    if !l.network()?.ours { fail not_ours() }
+    let _ = l.docker(["network", "rm", NAME])?
+}

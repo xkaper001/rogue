@@ -1,0 +1,171 @@
+namespace lab
+
+fn linux() -> Lab { Lab { program: "/usr/bin/docker", wait: 0 } }
+fn mac() -> Lab { Lab { program: "/usr/bin/docker", wait: 0, local: true } }
+
+fn why(r: Result<(), words.Problem>) -> str { if r is .Err(x) { x.why.clone() } else { "" } }
+fn code(r: Result<(), words.Problem>) -> str { if r is .Err(x) { x.code.clone() } else { "" } }
+
+test "the lab has no way in on Linux" {
+    provide { fake.Harbour, std.sys.Clock.Test } {
+        let l = linux()
+        l.look()?
+        assert l.state == State {}
+        assert !fake.Dock.did("pull") && !fake.Dock.did("network create") && !fake.Dock.did("container create")
+        l.start()?
+        assert l.state.running && l.state.address == "172.18.0.2"
+        let all = std.text.join(fake.Dock.calls(), "\n")
+        for bad in ["--publish", " -p ", "--privileged", "--volume ", "docker.sock", "latest", "--network host"] { assert !all.contains(bad) }
+        for want in ["--internal", "--cap-drop ALL", "no-new-privileges", "--restart no", "pull --quiet $IMAGE"] { assert all.contains(want) }
+    }
+}
+
+test "on a Mac the lab answers only this computer" {
+    provide { fake.Harbour, std.sys.Clock.Test } {
+        fake.Dock.leads("unix:///var/run/docker.sock", "Docker Desktop [\"name=seccomp\"]")
+        let l = mac()
+        l.start()?
+        assert l.state.address == "127.0.0.1"
+        assert std.text.join(fake.Dock.calls(), "\n").contains("--publish 127.0.0.1:3000:3000")
+    }
+}
+
+// Whatever Docker made of it, a lab that others could reach never stays.
+fn never_stays(how: str, local: bool) needs { Docker, fake.Dock, std.sys.Clock } {
+    fake.Dock.bend(how)
+    let l = if local { mac() } else { linux() }
+    let done = try l.start()
+    let (c, n, _) = fake.Dock.has()
+    assert done is .Err(_)
+    assert !l.state.running && !c && !n
+}
+
+test "an unsafe lab never stays" {
+    for (how, local) in [
+        ("open to all", true), ("open to all, unsaid", true), ("open to all over IPv6", true), ("open once it runs", true), ("open on Linux", false),
+        ("every port", false), ("the computer's network", false), ("a second network", false), ("a network that leads out", false), ("all rights", false),
+        ("files", false), ("another program", false), ("a public address", false), ("somebody else's address", false),
+    ] {
+        provide { fake.Harbour, std.sys.Clock.Test } { never_stays(how, local) }
+    }
+}
+
+test "a lab that somebody opened is made again" {
+    provide { fake.Harbour, std.sys.Clock.Test } {
+        let l = linux()
+        l.start()?
+        l.stop()?
+        fake.Dock.bend("every port")
+        assert (try l.look()) is .Err(_)
+        assert !l.state.running && l.state.there
+        // The bent one is thrown away. What comes instead is bent too, so it goes as well.
+        assert (try l.start()) is .Err(_)
+        assert fake.Dock.did("container rm") && !fake.Dock.has().0
+        fake.Dock.bend("")
+        l.start()?
+        assert l.state.running
+    }
+}
+
+test "what somebody else made stays as it is" {
+    provide { fake.Harbour, std.sys.Clock.Test } {
+        fake.Dock.strangers()
+        let l = linux()
+        let said = [why(try l.start()), why(try l.stop()), why(try l.remove(true)), why(try l.tidy())]
+        for s in said { assert s.contains("did not make") }
+        for c in ["container rm", "container stop", "network rm", "container start", "image rm"] { assert !fake.Dock.did(c) }
+    }
+}
+
+fn refuses(want: str) needs { Docker, fake.Dock, std.sys.Clock } {
+    let l = linux()
+    assert code(try l.start()) == want
+    assert !fake.Dock.did("pull") && !fake.Dock.did("container") && !fake.Dock.did("network")
+}
+
+test "the lab needs a Docker of its own computer" {
+    for (context, info, off, want) in [
+        ("ssh://root@203.0.113.5", "", "", ELSEWHERE),
+        ("tcp://127.0.0.1:2375", "", "", ELSEWHERE),
+        ("unix:///var/run/docker.sock", "Debian [\"name=rootless\"]", "", HIDDEN),
+        ("unix:///var/run/docker.sock", "Docker Desktop []", "", HIDDEN),
+        ("unix:///var/run/docker.sock", "", "docker: Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?", OFF),
+        ("unix:///var/run/docker.sock", "", "docker: permission denied while trying to connect to the Docker daemon socket", NO_RIGHTS),
+    ] {
+        provide { fake.Harbour, std.sys.Clock.Test } {
+            fake.Dock.leads(context, info)
+            fake.Dock.off(off)
+            refuses(want)
+        }
+    }
+    provide { fake.Harbour, std.sys.Clock.Test } {
+        let l = Lab { program: "", wait: 0 }
+        assert code(try l.start()) == NO_DOCKER
+        assert fake.Dock.calls().is_empty()
+    }
+}
+
+test "the lab stops, starts and goes" {
+    provide { fake.Harbour, std.sys.Clock.Test } {
+        let l = linux()
+        l.start()?
+        l.stop()?
+        l.look()?
+        assert l.state.there && !l.state.running
+        l.start()?
+        assert l.state.running
+        l.remove(false)?
+        assert fake.Dock.has() == (false, false, true)
+        l.remove(true)?
+        assert fake.Dock.has() == (false, false, false)
+    }
+}
+
+test "a start that fails leaves nothing" {
+    provide { fake.Harbour, std.sys.Clock.Test } {
+        fake.Dock.busy(true)
+        let l = mac()
+        assert why(try l.start()).contains("port 3000")
+        assert !fake.Dock.has().0 && !fake.Dock.has().1
+    }
+    provide { fake.Harbour, std.sys.Clock.Test } {
+        fake.Dock.closed()
+        let l = linux()
+        assert why(try l.start()).contains("does not answer")
+    }
+}
+
+// The operator changes their mind during the start, which ends the helper.
+test "giving up leaves nothing half made" {
+    for at in ["pull", "network create", "container create", "container start"] {
+        provide { fake.Harbour, std.sys.Clock.Test } {
+            fake.Dock.dies_at(at)
+            let l = linux()
+            assert (try l.start()) is .Err(_)
+            fake.Dock.lives()
+            l.tidy()?
+            assert !fake.Dock.has().0 && !fake.Dock.has().1 && !l.state.there
+        }
+    }
+    provide { fake.Harbour, std.sys.Clock.Test } {
+        fake.Dock.dies_at("container exec")
+        let l = linux()
+        assert (try l.start()) is .Err(_)
+        fake.Dock.lives()
+        l.tidy()?
+        assert l.state.running // it is whole and safe
+    }
+}
+
+test "the helper tells the state and the problem" {
+    provide { fake.Harbour, std.sys.Clock.Test } {
+        let a = carry_out(Order { does: "start", program: "/usr/bin/docker" }, 0)
+        assert a.state.running && a.why.is_empty()
+        let b = carry_out(Order { does: "remove", program: "/usr/bin/docker", image: true }, 0)
+        assert b.state == State {} && b.why.is_empty()
+        assert !carry_out(Order { does: "dance", program: "/usr/bin/docker" }, 0).why.is_empty()
+        fake.Dock.bend("files")
+        let c = carry_out(Order { does: "start", program: "/usr/bin/docker" }, 0)
+        assert c.why.contains("more rights") && !c.state.running
+    }
+}

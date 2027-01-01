@@ -1,0 +1,72 @@
+namespace lab
+
+// Docker can take minutes, so a second copy of Rogue does the work.
+
+/// What the helper should do with the lab.
+@derive(std.Json)
+pub struct Order {
+    /// "look", "start", "stop", "remove" or "tidy".
+    pub does: str
+    pub program: str
+    pub env: Vec<str> = []
+    pub local: bool = false
+    /// For "remove": the download too.
+    pub image: bool = false
+}
+
+/// What came of it. There is a state beside a problem too.
+@derive(std.Json)
+pub struct Answer { pub state: State = State {}, pub code: str = "", pub why: str = "" }
+
+/// Does what was asked, and then looks how things are.
+pub fn carry_out(o: Order, wait: i64) -> Answer needs { Docker, std.sys.Clock } {
+    let l = Lab { program: o.program.clone(), env: o.env.clone(), local: o.local, wait }
+    let done = try { match o.does {
+        "look" => l.look()?,
+        "start" => l.start()?,
+        "stop" => { l.stop()?; l.look()? },
+        "remove" => { l.remove(o.image)?; l.look()? },
+        "tidy" => l.tidy()?,
+        _ => fail words.problem("the order cannot be read"),
+    } }
+    let out = Answer { state: l.state.clone() }
+    if done is .Err(x) { out.code = x.code.clone(); out.why = x.why.clone() }
+    out
+}
+
+/// The part of Rogue that runs in the helper.
+pub fn helper_part() needs { Docker, std.sys.Clock, std.os.Libc, helper.Says } {
+    let done = try {
+        let o = std.json.decode<Order>(helper.order()?) catch { _ => fail words.problem("the order cannot be read") }
+        carry_out(o, 1000)
+    }
+    match done {
+        .Ok(a) => { helper.Says.say(.Data { bytes: words.to_bytes(std.json.encode(a)) }); helper.Says.say(.Done) },
+        .Err(x) => helper.Says.say(.Failed { why: x.why.clone() }),
+    }
+}
+
+/// Work on the lab that is going on.
+pub struct Work { priv id: i64, priv said: Vec<u8> = [], priv over: bool = false }
+
+pub fn begin(o: Order) -> Work needs { helper.Helpers } fails { words.Problem } { Work { id: helper.Helpers.begin("lab", std.json.encode(o))? } }
+
+/// What came of it, once it has ended.
+pub fn Work.listen(mut w: Work, wait: i32) -> Option<Answer> needs { helper.Helpers } {
+    if w.over { return .None }
+    for p in helper.Helpers.next(w.id, wait) {
+        match p {
+            .Data { bytes } => for b in bytes { w.said.push(b) },
+            .Failed { why } => { w.over = true; return .Some(Answer { why: why.clone() }) },
+            .Done => { w.over = true; return .Some(std.json.decode<Answer>(words.lossy(w.said)) ?? Answer { why: "the helper said something that cannot be read" }) },
+            _ => (),
+        }
+    }
+    .None
+}
+
+/// Ends the helper, and the docker it runs.
+pub fn Work.stop(mut w: Work) needs { helper.Helpers } {
+    if !w.over { helper.Helpers.stop(w.id) }
+    w.over = true
+}

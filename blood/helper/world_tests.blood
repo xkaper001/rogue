@@ -3,7 +3,7 @@ namespace fake
 /// What a made-up AI service does with one request: a code, and the events of its answer.
 struct Script { status: i64, events: Vec<str>, half: bool = false, plain: bool = false }
 
-struct Room { scripts: Vec<Script> = [], sent: Vec<str> = [], open: Vec<(i64, Script)> = [], stopped: u64 = 0, hold: bool = false, count: i64 = 0, service: Service = Service {}, tests: i64 = 0, errands: Vec<(i64, str)> = [] }
+struct Room { scripts: Vec<Script> = [], sent: Vec<str> = [], open: Vec<(i64, Script)> = [], stopped: u64 = 0, hold: bool = false, count: i64 = 0, service: Service = Service {}, tests: i64 = 0, errands: Vec<(i64, str)> = [], labs: Vec<(i64, str)> = [] }
 
 /// How the service answers what no script is for.
 pub struct Service {
@@ -39,6 +39,9 @@ pub shareable service Model {
     fn errands() -> Vec<(i64, str)>
     /// Ends one of them.
     fn carried_out(id: i64, why: str)
+    /// What the helper for the practice lab was asked to do. `fake.sail` does it.
+    fn labs() -> Vec<(i64, str)>
+    fn sailed(id: i64, answer: str)
 }
 
 const USAGE: str = "{\"choices\":[],\"usage\":{\"prompt_tokens\":1000,\"completion_tokens\":100}}"
@@ -49,6 +52,7 @@ pub layer Ai(): helper.Helpers, Model {
         std.sync.Shared.with_mutex<Room, i64>(st, |mut r: Room| {
             r.count += 1
             if part == "skills" { r.errands.push((r.count, order.clone())); return r.count }
+            if part == "lab" { r.labs.push((r.count, order.clone())); return r.count }
             if by_itself(r, order) is .Some(s) {
                 if !order.contains("/models\"") { r.tests += 1 }
                 r.open.push((r.count, s.clone()))
@@ -74,7 +78,7 @@ pub layer Ai(): helper.Helpers, Model {
             []
         })
     }
-    fn stop(id: i64) { std.sync.Shared.with_mutex<Room, ()>(st, |mut r: Room| { r.stopped += 1 }) }
+    fn stop(id: i64) { std.sync.Shared.with_mutex<Room, ()>(st, |mut r: Room| { r.stopped += 1; r.labs = [(n, o.clone()) for (n, o) in r.labs if n != id] }) }
     fn says(text: str) { add(st, Script { status: 200, events: [chunk("\"content\":${words.json_string(text)}", "stop"), USAGE, "[DONE]"] }) }
     fn does(what: [str]) {
         let calls: Vec<str> = []
@@ -91,6 +95,8 @@ pub layer Ai(): helper.Helpers, Model {
     fn tests() -> i64 { std.sync.Shared.with_mutex<Room, i64>(st, |mut r: Room| r.tests) }
     fn errands() -> Vec<(i64, str)> { std.sync.Shared.with_mutex<Room, Vec<(i64, str)>>(st, |mut r: Room| std.mem.replace(mut r.errands, [])) }
     fn carried_out(id: i64, why: str) { std.sync.Shared.with_mutex<Room, ()>(st, |mut r: Room| { r.open.push((id, Script { status: 0, events: [why.clone()] })) }) }
+    fn labs() -> Vec<(i64, str)> { std.sync.Shared.with_mutex<Room, Vec<(i64, str)>>(st, |mut r: Room| std.mem.replace(mut r.labs, [])) }
+    fn sailed(id: i64, answer: str) { std.sync.Shared.with_mutex<Room, ()>(st, |mut r: Room| { r.open.push((id, Script { status: 200, events: [answer.clone()], plain: true })) }) }
     fn stopped() -> u64 { std.sync.Shared.with_mutex<Room, u64>(st, |mut r: Room| r.stopped) }
 }
 

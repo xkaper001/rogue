@@ -1,0 +1,153 @@
+namespace fake
+
+/// What a made-up Docker has. It starts nothing.
+struct Hull {
+    calls: Vec<str> = []
+    context: str = "unix:///var/run/docker.sock"
+    info: str = "Debian GNU/Linux 13 [\"name=seccomp,profile=builtin\"]"
+    image: bool = false
+    busy: bool = false
+    closed: bool = false
+    off: str = ""
+    bend: str = ""
+    dies_at: str = ""
+    dead: bool = false
+    address: str = "172.18.0.2"
+    box: Vec<Box> = []
+    net: Vec<Net> = []
+}
+
+struct Box { image: str, label: str, network: str = "", ports: str = "{}", runs: bool = false }
+struct Net { driver: str = "bridge", internal: bool = false, label: str = "" }
+
+fn new_hull() -> std.sync.Shared<std.sync.Mutex<Hull>> { std.sync.Shared.new_mutex<Hull>(Hull {}) }
+
+/// Plays what happens to Docker.
+pub shareable service Dock {
+    fn calls() -> Vec<str>
+    fn did(start: str) -> bool
+    /// Whether the container, the network and the download are there.
+    fn has() -> (bool, bool, bool)
+    /// Where the program docker leads, and what it says about itself.
+    fn leads(context: str, info: str)
+    /// Somebody else downloaded the shop.
+    fn downloaded()
+    /// The port is taken.
+    fn busy(on: bool)
+    /// The shop never opens.
+    fn closed()
+    /// Docker itself refuses, with these words. None ends that.
+    fn off(why: str)
+    /// Docker makes something else of the lab than it was told.
+    fn bend(how: str)
+    /// Nothing works any more once this command was given, as when Rogue is stopped.
+    fn dies_at(start: str)
+    fn lives()
+    fn address(a: str)
+    /// A container and a network that somebody else made.
+    fn strangers()
+}
+
+fn after(args: [str], flag: str) -> str {
+    for i in 0..args.len() { if args[i] == flag && i + 1 < args.len() { return args[i + 1].clone() } }
+    ""
+}
+
+fn labels(l: str) -> str { let k = words.before(l, "="); if k.is_empty() { "{}" } else { "{\"$k\":\"1\"}" } }
+
+fn open_to(ip: str) -> str { "{\"3000/tcp\":[{\"HostIp\":\"$ip\",\"HostPort\":\"3000\"}]}" }
+
+fn box_text(h: Hull) -> str {
+    let b = h.box[0]
+    let image = if h.bend == "another program" { "evil" } else { b.image.clone() }
+    let host = "\"NetworkMode\":\"${if h.bend == "the computer's network" { "host" } else { b.network.clone() }}\""
+    if h.bend == "all rights" { host.push(",\"Privileged\":true") }
+    if h.bend == "files" { host.push(",\"Binds\":[\"/:/host\"]") }
+    if h.bend == "every port" { host.push(",\"PublishAllPorts\":true") }
+    let bound = match h.bend {
+        "open to all" => open_to("0.0.0.0"),
+        "open to all, unsaid" => open_to(""),
+        "open to all over IPv6" => open_to("::"),
+        "open on Linux" => open_to("127.0.0.1"),
+        _ => b.ports.clone(),
+    }
+    host.push(",\"PortBindings\":$bound")
+    let ports = if h.bend == "open once it runs" { open_to("0.0.0.0") } else if b.runs { b.ports.clone() } else { "{}" }
+    let address = if h.bend == "a public address" { "203.0.113.9" } else if h.bend == "somebody else's address" { "192.168.1.1" } else if b.runs { h.address.clone() } else { "" }
+    let more = if h.bend == "a second network" { ",\"bridge\":{}" } else { "" }
+    "[{\"Config\":{\"Image\":\"$image\",\"Labels\":${labels(b.label)}},\"HostConfig\":{$host},\"State\":{\"Running\":${b.runs}},\"NetworkSettings\":{\"Ports\":$ports,\"Networks\":{\"rogue-lab\":{\"IPAddress\":\"$address\"}$more}}}]"
+}
+
+fn net_text(h: Hull) -> str {
+    let n = h.net[0]
+    "[{\"Driver\":\"${n.driver}\",\"Internal\":${n.internal && h.bend != "a network that leads out"},\"Labels\":${labels(n.label)},\"IPAM\":{\"Config\":[{\"Subnet\":\"172.18.0.0/16\"}]}}]"
+}
+
+fn Hull.run(mut h: Hull, all: [str]) -> str fails { words.Problem } {
+    if h.dead { fail words.problem("stopped") }
+    if all[0] == "context" { return "${h.context}\n" }
+    if all.len() < 4 || all[0] != "--host" || all[1] != h.context { fail words.problem("nobody said which Docker") }
+    let args = all[2..]
+    let said = std.text.join(args.to_vec(), " ")
+    if !h.off.is_empty() { fail words.problem(h.off) }
+    if !h.dies_at.is_empty() && said.starts_with(h.dies_at) { h.dead = true; fail words.problem("stopped") }
+    h.calls.push(said.clone())
+    let others = "rogue-lab-of-somebody-else\n"
+    match "${args[0]} ${args[1]}" {
+        "info --format" => h.info.clone(),
+        "image inspect" => { if !h.image { fail words.problem("no such image") }; "sha256:1\n" },
+        "image rm" => { h.image = false; "" },
+        "pull --quiet" => { h.image = true; "" },
+        "container ls" => if h.box.is_empty() { others } else { "${others}rogue-lab\n" },
+        "network ls" => if h.net.is_empty() { others } else { "${others}rogue-lab\n" },
+        "container inspect" => { if h.box.is_empty() { fail words.problem("no such object") }; box_text(h) },
+        "network inspect" => { if h.net.is_empty() { fail words.problem("no such object") }; net_text(h) },
+        "network create" => { h.net = [Net { driver: after(args, "--driver"), internal: args.any(|a| a == "--internal"), label: after(args, "--label") }]; "" },
+        "network rm" => { h.net = []; "" },
+        "container create" => {
+            let ports = if after(args, "--publish") == "127.0.0.1:3000:3000" { open_to("127.0.0.1") } else { "{}" }
+            h.box = [Box { image: args[args.len() - 1].clone(), label: after(args, "--label"), network: after(args, "--network"), ports }]
+            ""
+        },
+        "container start" => {
+            if h.busy { fail words.problem("driver failed programming external connectivity: Bind for 127.0.0.1:3000 failed: port is already allocated") }
+            h.box[0].runs = true
+            ""
+        },
+        "container stop" => { h.box[0].runs = false; "" },
+        "container rm" => { h.box = []; "" },
+        "container exec" => { if h.closed { fail words.problem("docker stopped with an error") }; "" },
+        _ => fail words.problem("unknown command: $said"),
+    }
+}
+
+pub layer Harbour(): lab.Docker, Dock {
+    let st: std.sync.Shared<std.sync.Mutex<Hull>> = new_hull()
+    fn run(program: str, env: [str], args: [str]) -> str fails { words.Problem } {
+        let got = std.sync.Shared.with_mutex<Hull, Result<str, words.Problem>>(st, |mut h: Hull| try h.run(args))
+        got?
+    }
+    fn calls() -> Vec<str> { std.sync.Shared.with_mutex<Hull, Vec<str>>(st, |mut h: Hull| h.calls.clone()) }
+    fn did(start: str) -> bool { std.sync.Shared.with_mutex<Hull, bool>(st, |mut h: Hull| h.calls.any(|c| c.starts_with(start))) }
+    fn has() -> (bool, bool, bool) { std.sync.Shared.with_mutex<Hull, (bool, bool, bool)>(st, |mut h: Hull| (!h.box.is_empty(), !h.net.is_empty(), h.image)) }
+    fn leads(context: str, info: str) { std.sync.Shared.with_mutex<Hull, ()>(st, |mut h: Hull| { h.context = context.clone(); h.info = info.clone() }) }
+    fn downloaded() { std.sync.Shared.with_mutex<Hull, ()>(st, |mut h: Hull| { h.image = true }) }
+    fn busy(on: bool) { std.sync.Shared.with_mutex<Hull, ()>(st, |mut h: Hull| { h.busy = on }) }
+    fn closed() { std.sync.Shared.with_mutex<Hull, ()>(st, |mut h: Hull| { h.closed = true }) }
+    fn off(why: str) { std.sync.Shared.with_mutex<Hull, ()>(st, |mut h: Hull| { h.off = why.clone() }) }
+    fn bend(how: str) { std.sync.Shared.with_mutex<Hull, ()>(st, |mut h: Hull| { h.bend = how.clone() }) }
+    fn dies_at(start: str) { std.sync.Shared.with_mutex<Hull, ()>(st, |mut h: Hull| { h.dies_at = start.clone() }) }
+    fn lives() { std.sync.Shared.with_mutex<Hull, ()>(st, |mut h: Hull| { h.dead = false; h.dies_at = "" }) }
+    fn address(a: str) { std.sync.Shared.with_mutex<Hull, ()>(st, |mut h: Hull| { h.address = a.clone() }) }
+    fn strangers() { std.sync.Shared.with_mutex<Hull, ()>(st, |mut h: Hull| { h.box = [Box { image: "postgres", label: "" }]; h.net = [Net {}] }) }
+}
+
+/// Does what the helper for the practice lab was asked to do.
+pub fn sail() needs { Model, lab.Docker, std.sys.Clock } {
+    for (id, order) in Model.labs() {
+        let .Ok(o) = (try std.json.decode<lab.Order>(order)) else { continue }
+        // Tests have no docker of their own.
+        if !o.env.any(|e| e == "PATH=") { o.program = "/usr/bin/docker" }
+        Model.sailed(id, std.json.encode(lab.carry_out(o, 0)))
+    }
+}

@@ -1,6 +1,6 @@
-/// Second copies of Rogue that do one thing and end: they talk to an AI service or
-/// fetch guides. The screens never wait for a network that way, and stopping one is
-/// ending a process. It knows nothing but its order, which comes through its input
+/// Second copies of Rogue that do one thing and end: they talk to an AI service, fetch
+/// guides or look after the practice lab. The screens never wait for any of it that way,
+/// and stopping one is ending a process. It knows nothing but its order, which comes through its input
 /// because everyone can read arguments.
 namespace helper
 
@@ -110,7 +110,7 @@ fn Child.piece(mut c: Child) -> Option<Piece> {
 
 fn Child.end(mut c: Child) needs { runner.Root } {
     runner.closed(mut c.from)
-    let _ = std.sys.Process.kill(c.pid.to_u64(), runner.SIGKILL) catch { _ => () }
+    let _ = std.sys.ProcSys.kill(-c.pid, runner.SIGKILL) // with what it started, such as docker
     let status = std.sys.SpawnStatus { value: 0 }
     let _ = std.sys.ProcSys.wait(c.pid, mut status, 0) ?? 0
 }
