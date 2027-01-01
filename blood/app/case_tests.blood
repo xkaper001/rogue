@@ -1,0 +1,227 @@
+namespace app
+
+/// Every line as "kind | text | who | about".
+fn story(t: Timeline) -> str { std.text.join(["${e.kind} | ${e.text} | ${e.by} | ${e.about}" for e in t.events], "\n") }
+
+fn scan_xml(host: str, seconds: str, ports: [str]) -> str { fake.nmap_xml(host, ports).replace("<host>", "<host endtime=\"$seconds\">") }
+
+fn Workspace.import_xml(mut w: Workspace, dir: str, xml: str) needs { World } fails { words.Problem } {
+    put("$dir/scan.xml", xml)?
+    let _ = w.import_file("$dir/scan.xml")?
+}
+
+test "the timeline" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = lab(t.path())?
+        let done = try {
+            fake.Control.answer("nmap", fake.nmap_xml("10.0.0.5", ["22 ssh OpenSSH", "80 http nginx"]))
+            w.begin("service_scan", "target", "10.0.0.5")?
+            fake.Control.answer("nmap", fake.nmap_xml("10.0.0.5", ["22 ssh OpenSSH", "8080 http Tomcat"]))
+            w.begin("service_scan", "target", "10.0.0.5")?
+            w.save_note("The client says\ntesting may go on")?
+            w.set_mode(LEARN)?
+            let line = w.timeline()?
+            let got = story(line)
+            for want in [
+                "mode | Changed to Learn | you | \n", "note | The client says testing may go on | you | E-003\n",
+                "scan | Service scan of 10.0.0.5, 1 new service, 1 not seen this time | you | E-002\n", "scan | Service scan of 10.0.0.5 | you | E-001\n", "scope | Workspace created, allowed ",
+            ] { must(got.contains(want), "no $want in\n$got")? }
+            must(std.text.split(got, "E-002").len() == 2, "an action and its evidence are more than one line")?
+            for noise in ["Facts", "Tool used", "queued", "running"] { must(!got.contains(noise), got)? }
+            must(line.events[2].changed && !line.events[3].changed, "the changed scan is not marked")?
+            // The words of a note go with its evidence.
+            w.e.c.delete_evidence(3, "operator", "private")?
+            got = story(w.timeline()?)
+            must(!got.contains("testing may go on") && got.contains("Deleted the content of E-003: private"), got)?
+            // The proxy of the Go app tells where it went.
+            w.e.c.add_traffic(["a.test:80", "b.test:80", "c.test:80", "d.test:80", "e.test:80"], [casefile.Blocked { address: "10.0.0.10", protocol: "tcp", first: 22, last: 22 }])?
+            got = story(w.timeline()?)
+            must(got.contains("The traffic proxy reached a.test:80, b.test:80, c.test:80 and 2 more. The traffic proxy was not let through to 10.0.0.10 port 22/tcp"), got)?
+            // Older versions had other names for the modes.
+            w.e.c.set_setting("operator", MODE_SETTING, "Direct")?
+            got = story(w.timeline()?)
+            must(got.contains("Changed from Learn to Plan (then called Direct)"), got)?
+        }
+        w.close()?
+        done?
+    }
+}
+
+test "scans are compared" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = lab(t.path())?
+        let done = try {
+            w.import_xml(t.path(), scan_xml("10.0.0.5", "3000", ["22 ssh OpenSSH", "80 http nginx"]))?
+            w.import_xml(t.path(), scan_xml("10.0.0.5", "1000", ["80 http Apache", "3306 mysql MySQL"]))? // older, imported later
+            w.import_xml(t.path(), scan_xml("10.0.0.6", "2000", ["80 http nginx"]))?
+            let line = w.timeline()?
+            let c = line.compare(1, 0)
+            must(c.len() == 1 && c[0].before.id == "E-002" && c[0].changed(), "the wrong scans are compared")?
+            let got = std.text.join(["${p.port} ${p.is_} (${p.was})" for p in c[0].ports], "\n")
+            must(got == "22/tcp OpenSSH ()\n80/tcp nginx (Apache)\n3306/tcp MySQL ()" && c[0].ports[0].what is .New && c[0].ports[1].what is .Different && c[0].ports[2].what is .Missing, got)?
+            must(line.earlier(3).is_empty(), "another host was offered")?
+            must(line.compare(2, 0).is_empty(), "the first scan was compared")?
+            must(line.latest().len() == 1 && line.latest()[0].host == "10.0.0.5", "the newest scans are wrong")?
+        }
+        w.close()?
+        done?
+    }
+}
+
+fn Workspace.item(mut w: Workspace, target: str, id: str) -> CheckItem needs { World } fails { words.Problem } {
+    for (_, groups) in w.checklist(target)?.lists { for g in groups { for i in g.items { if i.id == id { return i.clone() } } } }
+    fail words.problem("there is no item $id")
+}
+
+test "a checklist follows the case" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = lab(t.path())?
+        let done = try {
+            let i = w.item("10.0.0.5", "scan")?
+            must(!i.done && i.by.is_empty(), "something is ticked at the start")?
+            fake.Control.answer("nmap", fake.nmap_xml("10.0.0.5", ["22 ssh OpenSSH", "8080 http Tomcat"]))
+            w.begin("service_scan", "target", "10.0.0.5")?
+            for (id, proof, now) in [("scan", "E-001", ""), ("versions", "E-001", ""), ("all_ports", "", "not yet"), ("every_port", "", "0 of 2"), ("web_servers", "", "0 of 1"), ("confirmed", "", "none yet")] {
+                let x = w.item("10.0.0.5", id)?
+                must(x.proof == proof && x.now == now && x.done == now.is_empty() && (x.by == "Rogue") == x.done, "$id: ${x.proof}, ${x.now}, ${x.by}")?
+            }
+            // Another machine learns nothing from it.
+            must(!w.item("10.0.0.6", "scan")?.done, "another machine is ticked")?
+            fake.Control.answer("nmap", fake.nmap_xml("10.0.0.5", ["22 ssh OpenSSH", "8080 http Tomcat"]))
+            w.begin("full_port_scan", "target", "10.0.0.5")?
+            must(w.item("10.0.0.5", "all_ports")?.proof == "E-002", "the full scan does not count")?
+            // Rogue's tick goes with its proof, and a person's stays.
+            w.tick_item("10.0.0.5", "scan", false, "seen by hand")?
+            for n in [1i64, 2] { w.e.c.delete_evidence(n, "operator", "private")? }
+            must(!w.item("10.0.0.5", "all_ports")?.done, "a tick stayed without its proof")?
+            i = w.item("10.0.0.5", "scan")?
+            must(i.done && i.by == "you" && i.reason == "seen by hand" && i.proof.is_empty(), "the tick of a person is gone")?
+            w.untick_item("10.0.0.5", "scan")?
+            must(!w.item("10.0.0.5", "scan")?.done, "it stayed ticked")?
+            must(failed(try w.tick_item("10.0.0.5", "nothing", false, "x")), "ticked an item that does not exist")?
+        }
+        w.close()?
+        done?
+    }
+}
+
+// Work that failed, was cut off or was blocked proves nothing.
+test "a checklist ignores work that did not work" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = lab(t.path())?
+        let done = try {
+            fake.Control.hold(true)
+            let c = w.check("full_port_scan", [("target", "10.0.0.5")], "")?
+            let id = w.start(c, "", true)?
+            for _ in 0..20 { let _ = w.next(0) }
+            must(fake.Control.log().commands.len() == 1, "nothing runs")?
+            w.stop(id)?
+            fake.Control.hold(false)
+            let _ = w.idle()
+            for x in ["scan", "all_ports"] { must(!w.item("10.0.0.5", x)?.done, "$x is ticked")? }
+        }
+        w.close()?
+        done?
+    }
+}
+
+test "the checklist of a web app" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = lab(t.path())?
+        let done = try {
+            fake.NamesControl.set("app.acme.test", ["10.0.0.7"], "")
+            fake.Control.answer("whatweb", "[{\"target\":\"http://app.acme.test/\",\"http_status\":200,\"plugins\":{\"nginx\":{}}}]")
+            w.begin("web_fingerprint", "url", "http://app.acme.test/")?
+            must(w.item("app.acme.test", "technologies")?.done, "the fingerprint does not count")?
+            fake.Control.answer("nmap", fake.nmap_xml("10.0.0.7", ["80 http nginx"]))
+            w.begin("service_scan", "target", "10.0.0.7")?
+            // The machine behind the name was looked at through it.
+            must(w.item("10.0.0.7", "web_servers")?.done, "the machine behind the name learned nothing")?
+            for x in w.load()?.checkable() { must(x.state != EXCLUDED && x.kind != RANGE, "${x.name} has a checklist")? }
+        }
+        w.close()?
+        done?
+    }
+}
+
+/// A case where a name leads to a host with a finding.
+fn connected(dir: str) -> Workspace needs { fake.Whole } fails { words.Problem } {
+    let w = lab(dir)?
+    let done = try {
+        fake.NamesControl.set("app.acme.test", ["10.0.0.5"], "")
+        fake.Control.answer("dig", "app.acme.test. 300 IN A 10.0.0.5\n")
+        w.begin("dns_lookup", "name", "app.acme.test")?
+        fake.Control.answer("nmap", fake.nmap_xml("10.0.0.5", ["22 ssh OpenSSH", "8080 http Tomcat"]))
+        w.begin("service_scan", "target", "10.0.0.5")?
+        let _ = w.save_finding(FindingDraft { title: "Tomcat out of date", summary: "Old", severity: "medium", host: "10.0.0.5", port: 8080, protocol: "tcp", evidence: [2] })?
+    }
+    if done is .Err(x) { w.close() catch { _ => () }; fail x.clone() }
+    w
+}
+
+test "the graph" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = connected(t.path())?
+        let done = try {
+            let g = w.graph()?
+            let got = std.text.join(["${g.item(l.from).title} ${l.words} ${g.item(l.to).title}, ${l.how} ${l.evidence}" for l in g.links], "\n")
+            must(got == "10.0.0.5 offers 22/tcp ssh, Service scan E-002\n10.0.0.5 offers 8080/tcp http, Service scan E-002\n8080/tcp http has the finding F-001 medium, Service scan E-002\napp.acme.test leads to 10.0.0.5, DNS lookup E-001", got)?
+            let x = g.item("host 10.0.0.10")
+            must(x.state == EXCLUDED && x.column == 1, "what is excluded is not drawn so")?
+            x = g.item("finding F-001")
+            must(x.to_review && x.sub == "Tomcat out of date" && x.column == 3, "the finding is wrong")?
+            for on in [true, false] {
+                w.pin_item("service 10.0.0.5 8080/tcp", on)?
+                must(w.graph()?.item("service 10.0.0.5 8080/tcp").pinned == on, "the pin did not stay")?
+            }
+            must(failed(try w.pin_item("nonsense", true)), "pinned nonsense")?
+        }
+        w.close()?
+        done?
+    }
+}
+
+fn route_of(g: Graph, from: str, to: str) -> Route fails { words.Problem } {
+    let .Some(r) = g.route(from, to) else { fail words.problem("there is no way from $from to $to") }
+    r
+}
+
+test "a way through the graph" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = connected(t.path())?
+        let done = try {
+            let g = w.graph()?
+            let r = route_of(g, "domain app.acme.test", "finding F-001")?
+            must(r.steps.len() == 3 && r.whole() && r.shows == "The name app.acme.test leads to 10.0.0.5, which offers Tomcat on port 8080/tcp, where F-001 was found. F-001 says: Tomcat out of date.", r.shows)?
+            must(std.text.join(r.notes, " ") == "Every step has saved evidence. F-001 still needs your review before it goes in the report.", std.text.join(r.notes, " "))?
+            // The other way round reads the other way round.
+            r = route_of(g, "finding F-001", "domain app.acme.test")?
+            must(r.steps[2].words == "10.0.0.5 is an address of app.acme.test", r.steps[2].words)?
+            // Without its evidence a step says so.
+            w.e.c.delete_evidence(1, "operator", "private")?
+            r = route_of(w.graph()?, "domain app.acme.test", "host 10.0.0.5")?
+            must(!r.whole() && r.steps[0].how == "Rogue looked it up" && r.notes[0] == "Step 1 has no saved evidence.", r.notes[0])?
+            // What is excluded is drawn, but nothing leads to it or through it.
+            let _ = w.add_to_scope("!10.0.0.5")?
+            g = w.graph()?
+            must(g.item("host 10.0.0.5").state == EXCLUDED, "the excluded host is not drawn so")?
+            for a in g.items { for b in g.items { if g.route(a.id, b.id) is .Some(way) { must(!way.items.any(|x| x.target == "10.0.0.5"), "${a.id} to ${b.id} goes over an excluded host")? } } }
+        }
+        w.close()?
+        done?
+    }
+}

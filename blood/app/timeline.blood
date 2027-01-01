@@ -1,0 +1,257 @@
+namespace app
+
+/// Keeps a very long log from filling the memory of the screens.
+const MOST_EVENTS: u64 = 10_000
+
+// The kinds of event that a screen treats in its own way.
+pub const SCAN_EVENT: str = "scan"
+pub const NOTE_EVENT: str = "note"
+pub const FINDING_EVENT: str = "finding"
+pub const FIXED_EVENT: str = "fixed"
+
+/// One line of the timeline.
+pub struct Event {
+    pub id: i64 = 0
+    pub at: i64 = 0
+    pub kind: str = ""
+    pub text: str = ""
+    pub by: str = ""
+    /// The finding or the evidence it is about, or "".
+    pub about: str = ""
+    pub evidence: i64 = 0
+    pub finding: i64 = 0
+    /// It is a scan that saw something else than the one before.
+    pub changed: bool = false
+}
+
+/// What happened in a workspace, newest first.
+pub struct Timeline {
+    pub events: Vec<Event> = []
+    /// There is more in the log.
+    pub cut: bool = false
+    scans: Vec<casefile.Scan> = []
+    /// Of the evidence.
+    titles: std.BTreeMap<str, str> = std.BTreeMap.new()
+}
+
+const ENDS: [str; 7] = ["action_done", "action_failed", "action_refused", "action_declined", "action_skipped", "action_interrupted", "action_cancelled"]
+
+fn is_end(event: str) -> bool { ENDS.any(|e| e == event) }
+
+/// Reads what happened. It is not a part of the snapshot, because it reads the whole
+/// log.
+pub fn Workspace.timeline(mut w: Workspace) -> Timeline needs { World } fails { words.Problem } {
+    let h = w.e.hider([])?
+    let entries = w.e.c.history(MOST_EVENTS.to_i64() + 1)?
+    let b = Teller { t: Timeline { cut: entries.len() > MOST_EVENTS, scans: w.e.c.scans()? }, scopes: w.e.c.scopes()?, notes: w.e.c.note_texts()?, decided: w.e.c.decided()? }
+    for e in w.e.c.evidence_list()? {
+        let list = b.made.get_cloned(e.evidence.action) ?? []
+        list.push(e.evidence.id())
+        b.made.insert(e.evidence.action, list)
+        b.evidence.insert(e.evidence.id(), e.clone())
+    }
+    for f in w.e.c.findings()? { b.titles.insert(f.id(), f.text.title.clone()) }
+    let n = std.num.min(entries.len(), MOST_EVENTS)
+    for i in 0..n { if is_end(entries[i].event) { b.ended.insert(entries[i].number("action"), true) } }
+    let out: Vec<Event> = []
+    for i in 0..n { // oldest first, to know what was before
+        let e = entries[n - 1 - i].clone()
+        if b.tell(mut w.e.c, e)? is .Some(said) {
+            let ev = said.clone()
+            ev.id = e.id
+            ev.at = e.at
+            if ev.by.is_empty() { ev.by = who(e.actor) }
+            ev.text = h.hide(ev.text).0
+            out.push(ev)
+        }
+    }
+    out.reverse()
+    b.t.events = out
+    b.t
+}
+
+/// Turns entries of the log into words.
+struct Teller {
+    t: Timeline
+    evidence: std.BTreeMap<str, casefile.EvidenceLine> = std.BTreeMap.new()
+    /// The evidence of each action, newest first.
+    made: std.BTreeMap<i64, Vec<str>> = std.BTreeMap.new()
+    titles: std.BTreeMap<str, str> = std.BTreeMap.new()
+    scopes: Vec<casefile.Revision>
+    notes: std.BTreeMap<str, str>
+    decided: Vec<casefile.Association>
+    ended: std.BTreeMap<i64, bool> = std.BTreeMap.new()
+    mode: str = ""
+}
+
+fn Teller.tell(mut b: Teller, mut c: casefile.Case, e: casefile.Entry) -> Option<Event> needs { World } fails { words.Problem } {
+    if is_end(e.event) { return .Some(b.action(mut c, e)?) }
+    match e.event {
+        "evidence_saved" => b.saved(e),
+        "finding_changed" => {
+            let (id, change) = (e.text("finding"), e.text("change"))
+            let ev = Event { kind: FINDING_EVENT, about: id.clone(), finding: in_id(id), text: b.titles.get_cloned(id) ?? "" }
+            if change.starts_with("fixed") { ev.kind = FIXED_EVENT.clone() } else if change != "written" { ev.text.push(", $change") }
+            .Some(ev)
+        },
+        "setting_changed" => b.setting(e),
+        _ => b.plain(e),
+    }
+}
+
+/// One line for the action and its evidence.
+fn Teller.action(mut b: Teller, mut c: casefile.Case, e: casefile.Entry) -> Event needs { World } fails { words.Problem } {
+    let a = c.action(e.number("action"))?
+    let j = job_view(a)
+    let ev = Event { kind: "action", by: j.by.clone(), text: j.title.clone() }
+    if a.kind == action.COMMAND { ev.text = j.command.clone() } else if !j.about.is_empty() { ev.text.push("${on_what(a.kind)}${j.about}") }
+    let ids = b.made.get_cloned(a.id) ?? []
+    if !ids.is_empty() {
+        ev.about = ids[0].clone()
+        ev.evidence = in_id(ids[0])
+        ev.kind = "evidence"
+        b.t.titles.insert(ids[0].clone(), ev.text.clone())
+    }
+    let state = words.without_start(e.event, "action_")
+    if state != "done" {
+        ev.kind = "action"
+        ev.text.push(", $state")
+        let reason = e.text("reason")
+        if !reason.is_empty() { ev.text.push(": $reason") }
+    }
+    if a.kind == action.FIND_HOSTS || a.kind == action.SERVICE_SCAN || a.kind == action.FULL_PORT_SCAN || a.kind == action.UDP_SCAN { ev.kind = SCAN_EVENT.clone() }
+    b.scan(mut ev)
+    ev
+}
+
+fn on_what(kind: str) -> str {
+    if kind == action.DNS_LOOKUP { " for " } else if kind == action.WEB_FINGERPRINT || kind == action.PAGE_CHECK || kind == action.CONTENT_DISCOVERY || kind == action.KNOWN_ISSUES { " on " } else { " of " }
+}
+
+/// Adds what a scan saw differently.
+fn Teller.scan(b: Teller, mut ev: Event) {
+    if ev.about.is_empty() { return }
+    let (new, different, missing) = (0i64, 0i64, 0i64)
+    for c in b.t.compare(ev.evidence, 0) {
+        for p in c.ports {
+            match p.what { .New => new += 1, .Different => different += 1, .Missing => missing += 1, _ => () }
+            if !(p.what is .Same) { ev.changed = true }
+        }
+    }
+    for (n, one, many) in [(new, "new service", "new services"), (different, "changed", "changed"), (missing, "not seen this time", "not seen this time")] { if n > 0 { ev.text.push(", ${count(n, one, many)}") } }
+}
+
+fn Teller.saved(mut b: Teller, e: casefile.Entry) -> Option<Event> needs { std.sys.Clock } {
+    let .Some(x) = b.evidence.get_cloned(e.text("evidence")) else { return .None }
+    if x.evidence.action != 0 && b.ended.contains(x.evidence.action) { return .None } // the action has a line
+    let id = x.evidence.id()
+    let ev = Event { kind: "evidence", about: id.clone(), evidence: x.evidence.number, text: evidence_view(x, "").title, by: who(if x.actor.is_empty() { e.actor } else { x.actor }) }
+    let kind = x.evidence.kind.clone()
+    if x.evidence.deleted_at != 0 { ev.text.push(", deleted since") }
+    else if kind == "note" { ev.text = std.text.join(words.fields(b.notes.get_cloned(id) ?? ""), " ") }
+    else if kind == "screenshot" { ev.text = "Screenshot" }
+    else if kind == "import" { ev.by = "you" }
+    if kind == "note" { ev.kind = NOTE_EVENT.clone() }
+    if kind == "import" {
+        ev.kind = SCAN_EVENT.clone()
+        let hosts = [s.host.clone() for s in b.t.scans if s.evidence == id]
+        if hosts.len() == 1 { ev.text.push(" of ${hosts[0]}") } else if hosts.len() > 1 { ev.text.push(" of ${hosts.len()} hosts") }
+        b.t.titles.insert(id.clone(), ev.text.clone())
+        b.scan(mut ev)
+    }
+    .Some(ev)
+}
+
+fn Teller.setting(mut b: Teller, e: casefile.Entry) -> Option<Event> {
+    let (name, value) = (e.text("name"), e.text("value"))
+    if name == MODE_SETTING {
+        let (was, now) = (b.mode.clone(), mode_then(value))
+        b.mode = now.clone()
+        // Until then it is the mode a workspace begins with.
+        if was.is_empty() { return .Some(Event { kind: "mode", text: "Changed to $now" }) }
+        return if was == now { .None } else { .Some(Event { kind: "mode", text: "Changed from $was to $now" }) }
+    }
+    if name == GOAL_SETTING { return if value.is_empty() { .None } else { .Some(Event { kind: "workspace", text: "Goal: $value" }) } }
+    if name == engine.HOST_SETTING { return .Some(Event { kind: "workspace", text: "Tools run on ${if value.is_empty() { casefile.THIS_COMPUTER } else { value }}" }) }
+    if name == engine.UNPROTECTED_SETTING && value == "yes" { return .Some(Event { kind: "workspace", text: "Allowed tools to run without the gateway" }) }
+    .None // the rest are for Rogue's own use
+}
+
+/// The entries that are one sentence.
+fn Teller.plain(b: Teller, e: casefile.Entry) -> Option<Event> {
+    let reason = if e.text("reason").is_empty() { "" } else { ": ${e.text("reason")}" }
+    let address = "An address"
+    for a in b.decided { if a.id == e.number("association") { address = "${a.address}, from ${a.name}" } }
+    let (kind, text) = match e.event {
+        "evidence_deleted" => {
+            let id = e.text("evidence")
+            return .Some(Event { kind: "deleted", about: id.clone(), evidence: in_id(id), text: "Deleted the content of $id$reason" })
+        },
+        "scope_saved" => ("scope", b.scope_change(e.number("revision"))),
+        "address_allowed" => ("scope", "$address, is covered by the permission"),
+        "address_excluded" => ("scope", "$address, must not be touched"),
+        "goal_added" => ("goal", "Goal: ${e.text("goal")}"),
+        "goal_done" => ("goal", "Goal done$reason"),
+        "goal_stopped" => ("goal", "Goal ended$reason"),
+        "plan_approved" => ("goal", "Approved the plan"),
+        "brief_approved" => ("goal", "Approved a brief for the agent"),
+        "credential_added" => ("password", "Added the credential ${e.text("name")}"),
+        "credential_removed" => ("password", "Removed the credential ${e.text("name")}"),
+        "always_allowed" => ("allowed", "Always allow ${action.title(e.text("kind"))} on ${e.text("target")}, for a day"),
+        "always_allowed_cleared" => ("allowed", "Took back every “always allow”"),
+        "checklist_done" | "checklist_skipped" | "checklist_open" => {
+            let item = e.text("item")
+            let title = if method.find(item) is .Some(i) { i.title.clone() } else { item }
+            let does = if e.event == "checklist_done" { "Ticked" } else if e.event == "checklist_skipped" { "Skipped" } else { "Took back" }
+            ("checklist", "$does “$title” for ${e.text("target")}$reason")
+        },
+        "report_saved" => ("report", "Wrote version ${e.number("version")} of the report"),
+        "exported" => ("export", "Exported ${export_words(e.text("what"))} as ${e.text("file")}${if e.yes("hidden") { "" } else { ", WITH passwords and keys" }}"),
+        "ai_sharing" => { if !e.yes("shared") { return .None }; ("shared", "Let the AI read ${e.text("what")}") },
+        "proxy_traffic" => {
+            let parts: Vec<str> = []
+            for (name, says) in [("opened", "The traffic proxy reached "), ("blocked", "The traffic proxy was not let through to ")] {
+                let list = e.list(name)
+                if !list.is_empty() { parts.push("$says${three_of(list)}") }
+            }
+            if parts.is_empty() { return .None }
+            ("traffic", std.text.join(parts, ". "))
+        },
+        "chat_deleted" => ("chat", "Deleted a chat"),
+        _ => ("other", capital(e.event.replace("_", " "))),
+    }
+    .Some(Event { kind, text })
+}
+
+fn three_of(list: [str]) -> str {
+    let out = std.text.join([list[i].clone() for i in 0..std.num.min(3, list.len())], ", ")
+    if list.len() > 3 { "$out and ${list.len() - 3} more" } else { out }
+}
+
+/// Names a saved mode. One that had another name keeps it beside the new one, so that
+/// the history still says what was chosen.
+fn mode_then(saved: str) -> str { let now = read_mode(saved); if now == saved || !RENAMED.any(|m| m == saved) { saved.clone() } else { "$now (then called $saved)" } }
+
+fn capital(s: str) -> str { if s.is_empty() || s.byte(0) >= 128 { s.clone() } else { "${std.text.ascii_upper_str(s[..1].clone())}${s[1..]}" } }
+
+/// What a version of the scope has that the one before had not.
+fn Teller.scope_change(b: Teller, revision: i64) -> str {
+    let at = b.scopes.len()
+    for i in 0..b.scopes.len() { if b.scopes[i].number == revision { at = i } }
+    if at == b.scopes.len() { return "Changed the scope" }
+    let now = b.scopes[at].entries.clone()
+    let was = if at + 1 < b.scopes.len() { b.scopes[at + 1].entries.clone() } else { [] }
+    let parts: Vec<str> = []
+    for e in now { if !was.any(|o| same_entry(o, e) && o.covers == e.covers) { parts.push("${if e.rule is .Exclude { "excluded" } else { "allowed" }} ${short(e.value)}") } }
+    for e in was { if !now.any(|o| same_entry(o, e) && o.covers == e.covers) { parts.push("removed ${short(e.value)}") } }
+    if parts.is_empty() { return "Changed the terms of the scope" }
+    if parts.len() > 4 { let more = parts.len() - 4; parts = parts[..4].to_vec(); parts.push("and $more more") }
+    let all = std.text.join(parts, ", ")
+    if revision == 1 { "Workspace created, $all" } else { capital(all) }
+}
+
+/// The number in an ID, such as 14 in E-014.
+fn in_id(id: str) -> i64 { number(words.after(id, "-")) }
+
+/// Names what was exported.
+fn export_words(id: str) -> str { id.clone() }

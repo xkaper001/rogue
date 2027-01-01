@@ -58,6 +58,9 @@ pub fn read_mode(saved: str) -> str {
     }
 }
 
+/// What older versions called the modes.
+const RENAMED: [str; 3] = ["Direct", "Assist", "Autonomous"]
+
 /// How the log and the actions name a mode.
 pub fn mode_value(mode: str) -> str { if mode == LEARN { action.LEARN } else if mode == AUTO { action.AUTO } else { action.PLAN } }
 

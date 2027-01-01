@@ -1,0 +1,233 @@
+namespace app
+
+/// The kinds of thing in the graph, from left to right.
+pub const GRAPH_COLUMNS: [str; 4] = ["Domains", "Hosts", "Services", "Findings"]
+
+/// One thing in the graph.
+pub struct GraphItem {
+    pub id: str = ""
+    pub column: u64 = 0
+    pub title: str = ""
+    pub sub: str = ""
+    /// What the scope says about it, or for a finding how far it is.
+    pub state: str = ""
+    /// The host or name it is on.
+    pub target: str = ""
+    /// For a service.
+    pub port: Port = Port {}
+    pub finding: i64 = 0
+    pub severity: str = ""
+    /// A finding that nobody confirmed.
+    pub to_review: bool = false
+    pub new: bool = false
+    pub pinned: bool = false
+    pub evidence: str = ""
+}
+
+/// A line in the graph. It always goes from left to right, or between two things in
+/// one column.
+pub struct GraphLink {
+    /// IDs of items.
+    pub from: str
+    pub to: str
+    /// What `from` does to `to`.
+    pub words: str
+    /// The same, said from the other side.
+    pub back: str
+    /// How Rogue knows.
+    pub how: str
+    /// "" if none is saved.
+    pub evidence: str = ""
+}
+
+/// How the things in a case are connected.
+pub struct Graph {
+    pub items: Vec<GraphItem> = []
+    pub links: Vec<GraphLink> = []
+    /// Without anything excluded.
+    allowed: graph.Graph = graph.Graph {}
+    nodes: std.BTreeMap<str, graph.Node> = std.BTreeMap.new()
+}
+
+/// Finds an item, or returns an empty one.
+pub fn Graph.item(g: Graph, id: str) -> GraphItem {
+    for i in g.items { if i.id == id { return i.clone() } }
+    GraphItem {}
+}
+
+fn node_id(n: graph.Node) -> str { "${n.kind.text()} ${n.label}" }
+fn column(k: graph.Kind) -> u64 { match k { .Domain => 0, .Host => 1, .Service => 2, .Finding => 3 } }
+
+/// Makes the graph from the case. Like the timeline, it is not a part of the snapshot.
+pub fn Workspace.graph(mut w: Workspace) -> Graph needs { World } fails { words.Problem } {
+    let s = w.load()?
+    let sc = w.scope_now()?
+    let links = w.e.links(|_| true)?
+    let led = w.e.c.led()?
+    let pins = w.e.c.pins()?
+    let g = Graph {}
+    for t in s.targets {
+        if !t.url.is_empty() || t.kind == RANGE || t.name.starts_with("*.") { continue }
+        g.add(s, sc, pins, graph.Node { kind: if t.kind == HOST { .Host } else { .Domain }, label: t.name.clone() })
+    }
+    let finder = sc.finder()
+    let allowed: Vec<graph.Link> = []
+    for x in links {
+        let l = x.clone()
+        if l.label == graph.LEADS_TO { l.evidence = led.get_cloned("${l.from.label} ${l.to.label}") ?? "" }
+        if l.label == graph.FOUND_ON { l.evidence = s.living(in_id(l.from.label)) }
+        g.add(s, sc, pins, l.from)
+        g.add(s, sc, pins, l.to)
+        let v = GraphLink { from: node_id(l.from), to: node_id(l.to), words: l.label.clone(), back: backwards(l.label), evidence: l.evidence.clone(), how: s.how(l) }
+        if column(l.from.kind) > column(l.to.kind) { v = GraphLink { from: v.to.clone(), to: v.from.clone(), words: v.back.clone(), back: v.words.clone(), how: v.how.clone(), evidence: v.evidence.clone() } }
+        g.links.push(v)
+        if finder.find(l.from.label).is_empty() && finder.find(l.to.label).is_empty() { allowed.push(l) }
+    }
+    g.allowed = graph.Graph.new(allowed)
+    g.items.sort_by(|a, b| {
+        if a.column != b.column { return a.column.cmp(b.column) }
+        if a.pinned != b.pinned { return if a.pinned { .Less } else { .Greater } }
+        if a.column == 3 { return a.finding.cmp(b.finding) }
+        if a.target != b.target { return compare_hosts(a.target, b.target) }
+        a.port.number.cmp(b.port.number)
+    })
+    g
+}
+
+fn Graph.add(mut g: Graph, s: Snapshot, sc: scope.Context, pins: [casefile.Pin], n: graph.Node) {
+    let id = node_id(n)
+    if g.nodes.contains(id) { return }
+    g.nodes.insert(id.clone(), n.clone())
+    let i = item_view(s, n)
+    i.id = id
+    i.pinned = pins.any(|p| p.kind == n.kind.text() && p.label == n.label)
+    if i.state.is_empty() { i.state = state_of(sc, i.target) }
+    g.items.push(i)
+}
+
+fn backwards(label: str) -> str {
+    if label == graph.OFFERS { "is offered by" } else if label == graph.LEADS_TO { "is an address of" } else if label == graph.IS_ALIAS { "is also called" } else { "has the finding" }
+}
+
+fn item_view(s: Snapshot, n: graph.Node) -> GraphItem {
+    let i = GraphItem { column: column(n.kind), title: n.label.clone(), target: n.label.clone() }
+    if n.kind is .Service {
+        i.target = words.before(n.label, " ")
+        i.title = words.after(n.label, " ")
+        i.sub = "not identified"
+        let name = i.title.clone()
+        for p in s.ports {
+            if p.host != i.target || p.name() != name { continue }
+            i.port = p.clone()
+            i.evidence = p.evidence.clone()
+            i.new = p.state == "newly open"
+            i.title = words.trim("$name ${p.service()}")
+            if !p.product.is_empty() { i.sub = p.product.clone() }
+        }
+    }
+    if n.kind is .Finding {
+        for f in s.findings {
+            if f.id != n.label { continue }
+            i.finding = f.text.number ?? 0
+            i.title = "${f.id} ${f.text.severity}"
+            i.sub = f.text.title.clone()
+            i.severity = f.text.severity.clone()
+            i.target = f.text.host.clone()
+            i.to_review = f.state == 0
+            i.evidence = s.living(i.finding)
+            i.state = std.text.lower(FINDING_STATES[f.state])
+        }
+    }
+    i
+}
+
+/// The first evidence of a finding that was not deleted.
+fn Snapshot.living(s: Snapshot, finding: i64) -> str {
+    for f in s.findings {
+        if (f.text.number ?? 0) != finding { continue }
+        for n in f.text.evidence { if s.evidence.any(|e| e.number == n && !e.deleted) { return casefile.evidence_id(n) } }
+    }
+    ""
+}
+
+/// Says in words what shows a link.
+fn Snapshot.how(s: Snapshot, l: graph.Link) -> str {
+    for e in s.evidence { if e.id == l.evidence && !e.deleted { return e.title.clone() } }
+    if l.label == graph.LEADS_TO || l.label == graph.IS_ALIAS { "Rogue looked it up" } else if l.label == graph.FOUND_ON { "written down by hand" } else { "not saved" }
+}
+
+/// Keeps an item at the top of the graph, or lets it go.
+pub fn Workspace.pin_item(mut w: Workspace, id: str, on: bool) needs { World } fails { words.Problem } {
+    let (kind, label) = words.cut(id, " ") ?? ("", "")
+    if !["domain", "host", "service", "finding"].any(|k| k == kind) { fail words.problem("that is not in the graph") }
+    w.e.c.set_pin(casefile.Pin { kind, label }, on)?
+}
+
+/// The shortest way from one thing in the graph to another.
+pub struct Route {
+    pub items: Vec<GraphItem> = []
+    /// One less than the items.
+    pub steps: Vec<RouteStep> = []
+    /// In plain words.
+    pub shows: str = ""
+    /// What is missing before it can go in a report.
+    pub notes: Vec<str> = []
+}
+
+/// One link on the way.
+pub struct RouteStep {
+    /// The whole step, such as "app.acme.test leads to 10.0.0.5".
+    pub words: str
+    /// Only the link, such as "leads to".
+    pub link: str
+    pub how: str
+    /// "" if none is saved.
+    pub evidence: str
+}
+
+/// Whether every step has saved evidence.
+pub fn Route.whole(r: Route) -> bool { !r.steps.any(|s| s.evidence.is_empty()) }
+
+/// Finds the shortest way between two items, with at most eight steps. An excluded
+/// item is never on the way, nor at an end of it.
+pub fn Graph.route(g: Graph, from: str, to: str) -> Option<Route> {
+    if from == to { return .None }
+    let .Some(a) = g.nodes.get_cloned(from) else { return .None }
+    let .Some(b) = g.nodes.get_cloned(to) else { return .None }
+    let .Some(p) = g.allowed.shortest(a, b) else { return .None }
+    let at = a
+    let r = Route { items: [g.item(from)] }
+    for l in p.links {
+        let (next, link) = if l.to == at { (l.from.clone(), backwards(l.label)) } else { (l.to.clone(), l.label.clone()) }
+        let (now, then) = (g.item(node_id(at)), g.item(node_id(next)))
+        let how = "not saved"
+        for k in g.links { if k.from == now.id && k.to == then.id || k.from == then.id && k.to == now.id { how = k.how.clone() } }
+        r.steps.push(RouteStep { words: "${now.called()} $link ${then.called()}", link, how, evidence: l.evidence.clone() })
+        r.items.push(then)
+        at = next
+    }
+    r.shows = r.told()
+    for i in 0..r.steps.len() { if r.steps[i].evidence.is_empty() { r.notes.push("Step ${i + 1} has no saved evidence.") } }
+    if r.notes.is_empty() { r.notes.push("Every step has saved evidence.") }
+    for x in r.items { if x.to_review { r.notes.push("${x.called()} still needs your review before it goes in the report.") } }
+    .Some(r)
+}
+
+/// Names an item in a sentence.
+fn GraphItem.called(i: GraphItem) -> str {
+    if i.column == 2 { return if i.port.product.is_empty() { "port ${words.before(i.title, " ")}" } else { "${i.port.product} on port ${i.port.name()}" } }
+    if i.column == 3 { words.after(i.id, " ") } else { i.title.clone() }
+}
+
+/// Tells the whole way in one or two sentences.
+fn Route.told(r: Route) -> str {
+    let first = r.items[0].called()
+    let out = if r.items[0].column == 0 { "The name $first" } else if r.items[0].column == 1 { "The machine $first" } else { capital(first) }
+    for i in 0..r.steps.len() {
+        let (link, next) = (r.steps[i].link.clone(), r.items[i + 1].called())
+        out.push(if i == 0 { " $link $next" } else if link == backwards(graph.FOUND_ON) { ", where $next was found" } else { ", which $link $next" })
+    }
+    out.push(".")
+    for x in r.items { if x.finding != 0 { out.push(" ${x.called()} says: ${words.without_end(x.sub, ".")}.") } }
+    out
+}

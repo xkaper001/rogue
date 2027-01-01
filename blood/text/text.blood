@@ -34,6 +34,9 @@ pub fn start_of(s: str, most: u64) -> str {
     s[0..at].clone()
 }
 
+/// What comes after the first place where `sep` is, or "".
+pub fn after(s: str, sep: str) -> str { (cut(s, sep) ?? ("", "")).1.clone() }
+
 /// The part before the first `sep`, or all of it.
 pub fn before(s: str, sep: str) -> str {
     let at = s.find(sep) ?? s.len()

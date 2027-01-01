@@ -1,0 +1,135 @@
+namespace app
+
+/// One line of a checklist.
+pub struct CheckItem {
+    pub id: str = ""
+    pub title: str = ""
+    pub means: str = ""
+    /// How Rogue ticks it, or "" if only a person can.
+    pub tick: str = ""
+    pub done: bool = false
+    pub skipped: bool = false
+    /// "you" if a person ticked or skipped it, "Rogue" if the case proves it.
+    pub by: str = ""
+    /// What the person said.
+    pub reason: str = ""
+    /// Evidence, a finding or a report version.
+    pub proof: str = ""
+    /// For an open one: how far it is.
+    pub now: str = ""
+    pub left: Vec<str> = []
+}
+
+/// A stage of the work.
+pub struct CheckGroup { pub title: str, pub items: Vec<CheckItem> }
+
+/// Every list for one target.
+pub struct Checklist { pub target: str = "", pub lists: Vec<(str, Vec<CheckGroup>)> = [] }
+
+/// The targets that can have a checklist: not a whole range, and nothing that must
+/// not be touched.
+pub fn Snapshot.checkable(s: Snapshot) -> Vec<Target> { [t.clone() for t in s.targets if t.kind != RANGE && t.state != EXCLUDED] }
+
+/// Works out what the case proves about a target now, and adds what a person decided.
+pub fn Workspace.checklist(mut w: Workspace, target: str) -> Checklist needs { World } fails { words.Problem } {
+    let facts = w.check_facts(target)?
+    let ticks = w.e.c.ticks(target)?
+    Checklist { target: target.clone(), lists: [(l.name.clone(), [CheckGroup { title: g.title.clone(), items: [check_view(i, facts, ticks) for i in g.items] } for g in l.groups]) for l in method.lists()] }
+}
+
+fn check_view(i: method.Item, f: method.Facts, ticks: [casefile.Tick]) -> CheckItem {
+    let r = i.check(f)
+    let c = CheckItem {
+        id: i.id.clone(), title: i.title.clone(), means: i.means.clone(), tick: i.tick.clone(), done: r.done, proof: r.proof.clone(), now: r.now.clone(), left: r.left.clone(), by: if r.done { "Rogue" } else { "" },
+    }
+    for t in ticks { if t.item == i.id { c.done = !t.skipped; c.skipped = t.skipped; c.by = who(t.who); c.reason = t.reason.clone() } }
+    c
+}
+
+/// Saves that the operator checked an item or decided to skip it.
+pub fn Workspace.tick_item(mut w: Workspace, target: str, item: str, skip: bool, reason: str) needs { World } fails { words.Problem } {
+    if method.find(item) is .None { fail words.problem("there is no such item") }
+    w.e.c.tick(action.OPERATOR, casefile.Tick { target: target.clone(), item: item.clone(), skipped: skip, reason: reason.clone() })?
+}
+
+/// Takes back what the operator decided.
+pub fn Workspace.untick_item(mut w: Workspace, target: str, item: str) needs { World } fails { words.Problem } { w.e.c.untick(action.OPERATOR, target, item)? }
+
+/// Gathers what the case holds about a target.
+fn Workspace.check_facts(mut w: Workspace, target: str) -> method.Facts needs { World } fails { words.Problem } {
+    let sc = w.scope_now()?
+    let f = method.Facts {}
+    for r in w.e.c.reports()? { // newest first. What the agent wrote does not count
+        if r.who == action.OPERATOR { f.report = "version ${r.number} of the report"; break }
+    }
+    // A name and its addresses are looked at together. What is excluded never counts,
+    // because nobody may look at it.
+    let me = std.text.lower(target)
+    let about: Vec<str> = [me.clone()]
+    for (name, l) in sc.lookups.entries_cloned() {
+        for a in l.addrs {
+            let addr = a.text()
+            if name == me && state_of(sc, addr) == IN_SCOPE { about.push(addr) }
+            else if addr == target && state_of(sc, name) == IN_SCOPE { about.push(name.clone()) }
+        }
+    }
+    let there: std.BTreeMap<str, bool> = std.BTreeMap.new()
+    for e in w.e.c.evidence_list()? { if e.evidence.deleted_at == 0 { there.insert(e.evidence.id(), true) } }
+    for s in w.e.c.scans()? { if about.contains(s.host) && !s.partial && f.scan.is_empty() && s.looked() { f.scan = s.evidence.clone() } }
+    // What is known about each port, by its number.
+    let prints: std.BTreeMap<i64, str> = std.BTreeMap.new()
+    let looked: std.BTreeMap<i64, str> = std.BTreeMap.new()
+    let web: Vec<i64> = []
+    for p in w.e.c.pages()? {
+        let (host, port) = place(p.seen.site)
+        if !about.contains(host) || !there.contains(p.evidence) { continue }
+        if f.page.is_empty() { f.page = p.evidence.clone() }
+        web.push(port)
+        looked.insert(port, p.evidence.clone())
+    }
+    for x in w.e.c.finished()? {
+        let at = ""
+        for name in ["url", "target", "name"] { if at.is_empty() { at = words.value_of(x.fields, name) } }
+        let (host, port) = place(at)
+        if !about.contains(host) { continue }
+        let e = x.evidence.clone()
+        if x.kind == action.FULL_PORT_SCAN || x.kind == action.SERVICE_SCAN && words.value_of(x.fields, "ports") == "65535" { f.all_ports = e.clone() }
+        if x.kind == action.DNS_LOOKUP { f.lookup = e.clone() }
+        if x.kind == action.WEB_FINGERPRINT { f.tech = e.clone(); prints.insert(port, e.clone()) }
+        if x.kind == action.CONTENT_DISCOVERY { f.discovery = e.clone() }
+        if x.kind == action.KNOWN_ISSUES { f.issues = e.clone() }
+        if x.kind == action.WEB_FINGERPRINT || x.kind == action.PAGE_CHECK || x.kind == action.CONTENT_DISCOVERY || x.kind == action.KNOWN_ISSUES { looked.insert(port, e) }
+    }
+    for l in w.e.c.leads()? { if about.contains(place(l.seen.site).0) { f.leads += 1 } }
+    for x in w.e.c.findings()? {
+        if x.discarded || !about.contains(std.text.lower(x.text.host)) { continue }
+        let kept = x.text.evidence.any(|n| there.contains(casefile.evidence_id(n)))
+        f.findings.push(method.Finding { id: x.id(), settled: !(x.state is .NeedsReview), evidence: kept })
+        if x.text.port != 0 && kept { looked.insert(x.text.port, x.id()) }
+    }
+    for p in w.e.c.ports()? {
+        let s = p.last
+        if !about.contains(s.host) || !(s.state is .Open) { continue }
+        let v = method.Port { name: "${s.port}/${s.protocol}", product: words.trim("${s.product} ${s.version}"), evidence: s.evidence.clone() }
+        if s.protocol == "tcp" {
+            v.print = prints.get_cloned(s.port) ?? ""
+            v.looked = looked.get_cloned(s.port) ?? ""
+            v.web = web.contains(s.port) || !v.print.is_empty() || is_web(s.port, s.product)
+        }
+        f.ports.push(v)
+    }
+    f
+}
+
+/// Splits an address of a page, or a host with or without a port.
+fn place(s: str) -> (str, i64) {
+    let .Ok(u) = try weburl.parse(if s.contains("://") { s.clone() } else { "http://$s" }) else { return ("", 0) }
+    let port = number(u.port())
+    (std.text.lower(u.name()), if port != 0 { port } else if u.scheme == "https" { 443 } else if u.scheme == "http" { 80 } else { 0 })
+}
+
+/// Guesses whether a web server answers, from the port and the program.
+fn is_web(port: i64, product: str) -> bool {
+    let p = std.text.lower(product)
+    [80i64, 443, 8000, 8080, 8443, 8888].any(|n| n == port) || ["http", "nginx", "apache", "tomcat", "iis", "caddy", "jetty"].any(|w| p.contains(w))
+}

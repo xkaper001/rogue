@@ -16,6 +16,8 @@ pub const NO_GATEWAY: str = "this app has none"
 
 /// Saved once the operator agrees to run tools without the gateway.
 pub const UNPROTECTED_SETTING: str = "run_without_gateway"
+/// Which computer the tools run on, if not this one.
+pub const HOST_SETTING: str = "tools_host"
 
 // Codes of problems that a screen treats in its own way.
 pub const WRONG_HOST: str = "wrong_host"

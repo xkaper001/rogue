@@ -20,6 +20,16 @@ pub fn Entry.number(e: Entry, name: str) -> i64 {
     try { let doc = json.parse(e.details)?; json.number(json.root(doc)?, name)? } catch { _ => 0 }
 }
 
+/// Whether a detail is true.
+pub fn Entry.yes(e: Entry, name: str) -> bool {
+    try { let doc = json.parse(e.details)?; json.flag(json.root(doc)?, name)? } catch { _ => false }
+}
+
+/// The words of a list.
+pub fn Entry.list(e: Entry, name: str) -> Vec<str> {
+    try { let doc = json.parse(e.details)?; [x.as_str() ?? "" for x in json.items(json.root(doc)?, name)?] } catch { _ => [] }
+}
+
 /// Entries that say nothing by themselves: how an action or a goal got from one
 /// state to the next, and what Rogue wrote down for its own use.
 const BETWEEN: [str; 25] = [

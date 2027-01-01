@@ -1,0 +1,97 @@
+namespace app
+
+/// One port in two scans of a host.
+pub struct Change {
+    pub what: casefile.Change
+    /// Such as 80/tcp.
+    pub port: str
+    /// What answers, now or the last time it was seen.
+    pub is_: str
+    /// For a different port: how it was before.
+    pub was: str = ""
+}
+
+/// A scan that others can be compared with.
+pub struct ScanRef {
+    pub evidence: i64
+    pub id: str
+    pub title: str
+    pub at: i64
+    /// It was cut off.
+    pub partial: bool = false
+}
+
+/// A scan next to an earlier one of the same host.
+pub struct Comparison { pub host: str, pub before: ScanRef, pub after: ScanRef, pub ports: Vec<Change> }
+
+/// Whether anything but the same was seen.
+pub fn Comparison.changed(c: Comparison) -> bool { c.ports.any(|p| !(p.what is .Same)) }
+
+/// Explains a port that a newer scan does not name.
+pub const WHY_MISSING: str = "This scan may not have looked. That doesn’t mean it’s closed."
+
+/// Explains a port that the gateway of the Go app kept a scan from reaching.
+pub const WHY_BLOCKED: str = "The firewall blocked it, so this says nothing about the port."
+
+/// Sets a scan next to another one for each host it looked at. With 0 it takes the
+/// scan before it.
+pub fn Timeline.compare(t: Timeline, evidence: i64, with: i64) -> Vec<Comparison> {
+    let out: Vec<Comparison> = []
+    for s in t.scans {
+        if s.evidence != casefile.evidence_id(evidence) { continue }
+        for o in casefile.earlier(t.scans, s) {
+            if with != 0 && o.evidence != casefile.evidence_id(with) { continue }
+            out.push(Comparison { host: s.host.clone(), before: t.scan(o), after: t.scan(s), ports: [change_view(p) for p in casefile.compare(o, s)] })
+            break
+        }
+    }
+    out
+}
+
+/// Compares each host's newest scan that has an earlier one with that one.
+pub fn Timeline.latest(t: Timeline) -> Vec<Comparison> {
+    let scans = t.scans.clone()
+    scans.sort_by(|a, b| std.Ord.cmp((b.seen_at, in_id(b.evidence)), (a.seen_at, in_id(a.evidence))))
+    let out: Vec<Comparison> = []
+    for s in scans {
+        if out.any(|c| c.host == s.host) { continue }
+        for c in t.compare(in_id(s.evidence), 0) { if c.host == s.host { out.push(c.clone()) } }
+    }
+    out.sort_by(|a, b| a.host.cmp(b.host))
+    out
+}
+
+/// The scans that a scan can be compared with, newest first.
+pub fn Timeline.earlier(t: Timeline, evidence: i64) -> Vec<ScanRef> {
+    let out: Vec<ScanRef> = []
+    for s in t.scans {
+        if s.evidence != casefile.evidence_id(evidence) { continue }
+        for o in casefile.earlier(t.scans, s) { if !out.any(|x| x.id == o.evidence) { out.push(t.scan(o)) } }
+    }
+    out.sort_by(|a, b| b.at.cmp(a.at))
+    out
+}
+
+fn Timeline.scan(t: Timeline, s: casefile.Scan) -> ScanRef {
+    ScanRef { evidence: in_id(s.evidence), id: s.evidence.clone(), title: t.titles.get_cloned(s.evidence) ?? "Scan", at: s.seen_at, partial: s.partial }
+}
+
+fn change_view(p: casefile.PortChange) -> Change {
+    let x = p.port()
+    let out = Change { what: p.what, port: "${x.port}/${x.protocol}", is_: what_answers(x) }
+    if p.before is .Some(was) {
+        if p.what is .NotTested { out.is_ = what_answers(was) }
+        if p.what is .Different {
+            out.was = what_answers(was)
+            if was.state != x.state { out.is_ = "${port_state(x.state)}, ${out.is_}"; out.was = "${port_state(was.state)}, ${out.was}" }
+        }
+    }
+    out
+}
+
+fn what_answers(s: casefile.Service) -> str {
+    let product = words.trim("${s.product} ${s.version}")
+    if !product.is_empty() { return product }
+    let usual = Port { number: s.port, protocol: s.protocol.clone() }.service()
+    if usual.is_empty() { "not identified" } else { usual }
+}
