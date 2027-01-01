@@ -4,13 +4,13 @@ namespace fake
 
 pub layer World = {
     std.sys.SystemFs, std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemProcess, std.sys.Env.Test, digest.Sys,
-    Runner, Names, Keys,
+    Runner, Names, Keys, Ai,
 }
 
 /// The same with a clock that stands still until a test moves it.
 pub layer StillWorld = {
     std.sys.SystemFs, std.sys.Clock.Test, std.sys.Random.Live, std.sys.SystemProcess, std.sys.Env.Test, digest.Sys,
-    Runner, Names, Keys,
+    Runner, Names, Keys, Ai,
 }
 
 pub struct Log {

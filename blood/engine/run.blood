@@ -36,20 +36,24 @@ struct Output { name: str, path: str, size: u64 = 0, sum: digest.State, shown: r
 
 /// Starts queued actions, in order, while there is room.
 fn Engine.start_next(mut e: Engine) needs { World } {
+    e.start_calls()
     if e.opts.wait_for_prepare && !e.up || e.cut_off() { return }
-    while !e.queue.is_empty() {
+    while e.queue.any(|id| e.runs_here(id)) {
         let busy: u64 = 0
         let rate: i64 = 0
-        for j in e.jobs { if j.running { busy += 1; rate += j.rate } }
-        let id = e.queue[0]
+        for j in e.jobs { if j.running && j.ask.call is .None { busy += 1; rate += j.rate } }
+        let id = ([q for q in e.queue if e.runs_here(q)])[0]
         let .Some(i) = e.at(id) else { e.forget(id); continue }
         // Nothing overtakes it, or it might never start.
         if busy >= AT_ONCE || rate > 0 && rate + e.jobs[i].rate > ALL_RATES { return }
-        e.queue = e.queue[1..].to_vec()
+        e.queue = [q for q in e.queue if q != id]
         let (state, why) = match try e.begin(i) { .Ok(r) => r, .Err(x) => (casefile.State.Failed, x.why.clone()) }
         if !(state is .Running) { e.end(id, state, why) }
     }
 }
+
+/// Whether a queued action goes to the runner, and not to an MCP server.
+fn Engine.runs_here(e: Engine, id: i64) -> bool { if e.at(id) is .Some(i) { e.jobs[i].ask.call is .None } else { true } }
 
 fn Engine.end(mut e: Engine, id: i64, state: casefile.State, why: str) needs { World } {
     if (try e.finish(id, state, why)) is .Err(x) { e.note(id, "the result could not be saved: ${x.why}") }
@@ -60,13 +64,7 @@ fn Engine.end(mut e: Engine, id: i64, state: casefile.State, why: str) needs { W
 fn Engine.begin(mut e: Engine, i: u64) -> (casefile.State, str) needs { World } fails { words.Problem } {
     let job = e.jobs[i].clone()
     let c = e.check(job.ask)?
-    let agreed = job.approved && c.shown.seen == job.seen
-    let asks = c.shown.answer is .Ask || c.shown.answer is .TypeHost
-    if c.shown.command != job.command { return (.Refused, "a name now leads to another address, so the command changed. Start it again to see the new one") }
-    if !(c.shown.answer is .Run) && !(agreed && asks) {
-        let why = if c.shown.answer is .Refuse { "" } else if job.approved { "something changed after this was approved: " } else { "this now needs an answer: " }
-        return (.Refused, "$why${c.shown.reason}")
-    }
+    if job.stands(c) is .Some(why) { return (.Refused, why) }
     e.jobs[i].request = c.request.clone()
     let values = e.credentials()?
     let st = e.start_for(c, values)?
@@ -80,6 +78,16 @@ fn Engine.begin(mut e: Engine, i: u64) -> (casefile.State, str) needs { World } 
     e.runs.push(run)
     e.tell(runner.Message { type: "start", action: key, start: .Some(st) })
     (.Running, "")
+}
+
+/// Why an action may not start, if its last check differs from what was agreed to.
+fn Job.stands(j: Job, c: Checked) -> Option<str> {
+    let agreed = j.approved && c.shown.seen == j.seen
+    let asks = c.shown.answer is .Ask || c.shown.answer is .TypeHost
+    if c.shown.command != j.command { return .Some("a name now leads to another address, so the command changed. Start it again to see the new one") }
+    if c.shown.answer is .Run || agreed && asks { return .None }
+    let why = if c.shown.answer is .Refuse { "" } else if j.approved { "something changed after this was approved: " } else { "this now needs an answer: " }
+    .Some("$why${c.shown.reason}")
 }
 
 /// Makes what an action needs here while it runs.
@@ -128,6 +136,7 @@ fn Engine.run_of(e: Engine, id: i64) -> Option<u64> {
 
 /// Asks a tool to stop. Its end comes later, like any other.
 fn Engine.stop(mut e: Engine, id: i64, why: str) needs { World } {
+    if e.at(id) is .Some(i) { if e.jobs[i].running && e.jobs[i].ask.call is .Some(_) { e.stop_call(i, why); return } }
     let .Some(k) = e.run_of(id) else { return }
     if !e.runs[k].stop.is_empty() { return }
     e.runs[k].stop = why.clone()
@@ -135,10 +144,16 @@ fn Engine.stop(mut e: Engine, id: i64, why: str) needs { World } {
     e.tell(runner.Message { type: "cancel", action: key })
 }
 
+const SHARED_WAIT: i32 = 20 // milliseconds
+
 /// Takes what the runner said.
 fn Engine.listen(mut e: Engine, wait: i32) needs { World } {
+    // While a server works too, neither may keep the other waiting for long.
+    let busy = e.bonds.any(|b| !b.link.over && !b.link.idle())
+    let most = if busy { std.num.min(wait, SHARED_WAIT) } else { wait }
+    e.hear_servers(if !busy { 0 } else if e.up { most } else { wait })
     if !e.up && (e.opts.remote is .None || e.place == .Off || e.place == .Gone) { return }
-    match try Tools.next(wait) {
+    match try Tools.next(most) {
         .Ok(list) => for m in list { e.hear(m) },
         .Err(_) => e.lost(),
     }

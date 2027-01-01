@@ -5,7 +5,7 @@ const MOST_TEXT: u64 = 24_000 // of one tool result or message, in bytes
 const MOST_READ: u64 = 1 << 19 // of one piece of text is looked at
 
 /// What the filter and the tools work with.
-pub layer World = { engine.World, helper.Processes, skills.World }
+pub layer World = { engine.World, skills.World }
 
 /// Decides what the AI may see. Everything that goes out passes through it, in this
 /// order: exclusions, secrets, aliases, size.

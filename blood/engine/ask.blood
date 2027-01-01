@@ -9,6 +9,8 @@ pub struct Ask {
     pub fields: Vec<(str, str)> = []
     /// For a command.
     pub command: str = ""
+    /// For a call to an MCP server.
+    pub call: Option<Call> = .None
     /// In milliseconds. 0 means the usual limit.
     pub time_limit: i64 = 0
     /// Where files named in a command are. Without it, nothing can be read.
@@ -39,6 +41,8 @@ pub struct Proposal {
     pub warnings: Vec<str> = []
     pub not_tested: Vec<scope.Addr> = []
     pub targets: Vec<cmdscan.Reached> = []
+    /// For a call.
+    pub call: Option<CallShown> = .None
     /// What to type for TypeHost.
     pub names: Vec<str> = []
     /// Both in milliseconds.
@@ -60,6 +64,8 @@ struct Checked {
     request: action.Request = action.Request {}
     /// For a built-in action.
     plan: Option<action.Plan> = .None
+    /// For a call.
+    call: Option<ReadCall> = .None
     /// What a refused scan of a range must not touch.
     leave_out: Vec<str> = []
     /// The command as it may be written down.
@@ -89,7 +95,8 @@ const HIDDEN: str = "[hidden]"
 fn Engine.check(mut e: Engine, ask: Ask) -> Checked needs { World } fails { words.Problem } {
     let out = Checked {}
     let rev = e.c.current_scope()?
-    let hosts = names_in(ask, scope.Context { entries: rev.entries.clone() })?
+    if ask.kind == action.CALL { out.call = .Some(e.read_call(ask.call ?? Call { server: "", tool: "" })?) }
+    let hosts = if out.call is .Some(c) { if c.target is .Some(t) { [t.host.clone() for _ in 0..1u64 if !t.host.is_empty()] } else { [] } } else { names_in(ask, scope.Context { entries: rev.entries.clone() })? }
     let (lookups, fresh) = look_up(rev.entries, e.c.last_lookups()?, hosts)
     for (name, l) in fresh.entries_cloned() { e.c.save_lookup(name, l)? }
     let sc = scope.Context { entries: rev.entries.clone(), lookups, tools_host: e.host_addresses() }
@@ -113,6 +120,9 @@ fn Engine.check(mut e: Engine, ask: Ask) -> Checked needs { World } fails { word
         // Nothing can slow a command here, so it gets no rate. And nothing checks the
         // packets it writes, so it gets no right to write its own.
         if limit == 0 { limit = COMMAND_LIMIT }
+    } else if out.call is .Some(c) {
+        check_call(sc, c, mut out, mut r)
+        if limit == 0 { limit = CALL_LIMIT }
     } else {
         let plan = action.build(ask.kind, ask.fields, e.setup(sc, ask))?
         out.rate = plan.rate
@@ -163,6 +173,9 @@ fn Engine.check(mut e: Engine, ask: Ask) -> Checked needs { World } fails { word
         if ask.mode == action.PLAN && ask.job != 0 { r.step_used = e.c.step_used(ask.job, ask.step, ask.saved)? }
     }
     let d = action.decide(r)
+    if out.call is .Some(c) && r.risk() != action.PASSIVE && !(d.answer is .Refuse) && !(d.answer is .Suggest) {
+        if reads_only(c.server) is .Some(why) { d = action.Decision { reason: why.clone() } }
+    }
     let runs = !(d.answer is .Refuse) && !(d.answer is .Suggest) && r.risk() != action.PASSIVE
     if runs && !e.unprotected()? {
         d = action.Decision { reason: "the network gateway is not running here ($NO_GATEWAY), and the operator has not allowed tools to run without it" }
@@ -255,7 +268,8 @@ pub fn Engine.preview(mut e: Engine, ask: Ask) -> Proposal needs { World } fails
 pub fn Engine.propose(mut e: Engine, ask: Ask) -> Proposal needs { World } fails { words.Problem } {
     let c = e.check(ask)?
     if ask.agreed is .Some(seen) { if seen != c.shown.seen { fail casefile.coded(CHANGED, "something changed since this was shown. Look at it again") } }
-    if !(c.shown.answer is .Refuse) && !(c.shown.answer is .Suggest) && !e.host_question()?.is_empty() {
+    let reading = c.call is .Some(_) && c.shown.risk == action.PASSIVE
+    if !reading && !(c.shown.answer is .Refuse) && !(c.shown.answer is .Suggest) && !e.host_question()?.is_empty() {
         fail casefile.coded(HOST_NOT_AGREED, "nobody has agreed yet to run the tools of this workspace on its tools host")
     }
     let state: casefile.State = match c.shown.answer {
@@ -268,9 +282,9 @@ pub fn Engine.propose(mut e: Engine, ask: Ask) -> Proposal needs { World } fails
         for d in c.request.declined_before() { e.c.clear_decline(action.OPERATOR, casefile.Decline { kind: d.kind.clone(), target: d.target.clone(), via: d.via.clone() })? }
     }
     let id = e.c.add_action(casefile.Action {
-        actor: ask.actor.clone(), kind: ask.kind.clone(), command: c.saved.clone(), tools_host: e.tools_host(), risk: c.shown.risk.clone(),
+        actor: ask.actor.clone(), kind: ask.kind.clone(), command: c.saved.clone(), tools_host: if c.call is .Some(_) { casefile.THIS_COMPUTER } else { e.tools_host() }, risk: c.shown.risk.clone(),
         state, reason: c.shown.reason.clone(), time_limit: c.shown.time_limit, job: ask.job, step: ask.step,
-        fields: if c.plan is .Some(p) { p.fields.clone() } else { [] },
+        fields: if c.plan is .Some(p) { p.fields.clone() } else if c.call is .Some(_) { c.request.fields.clone() } else { [] },
         targets: [casefile.ActionTarget { target: t.target.text(), verdict: t.decision.verdict.text() } for t in c.shown.targets],
     })?
     if state is .Queued || state is .Waiting {
@@ -278,9 +292,13 @@ pub fn Engine.propose(mut e: Engine, ask: Ask) -> Proposal needs { World } fails
         own.saved = id
         e.jobs.push(Job {
             id, ask: own, command: c.shown.command.clone(), seen: c.shown.seen.clone(), rate: c.rate, need: c.shown.answer, confirm: c.shown.confirm.clone(),
-            names: c.shown.names.clone(), request: c.request.clone(), grant: c.grant.clone(),
+            names: c.shown.names.clone(), request: c.request.clone(), grant: c.grant.clone(), reading,
         })
         if state is .Queued { e.queue.push(id) }
+    } else if c.call is .Some(_) {
+        let own = ask.clone()
+        own.saved = id
+        e.calls_asked.push((id, own))
     }
     e.emit(Event { action: id, state: .Some(state), reason: c.shown.reason.clone() })
     e.start_next()

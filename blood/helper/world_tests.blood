@@ -3,7 +3,7 @@ namespace fake
 /// What a made-up AI service does with one request: a code, and the events of its answer.
 struct Script { status: i64, events: Vec<str>, half: bool = false, plain: bool = false }
 
-struct Room { scripts: Vec<Script> = [], sent: Vec<str> = [], open: Vec<(i64, Script)> = [], stopped: u64 = 0, hold: bool = false, count: i64 = 0, service: Service = Service {}, tests: i64 = 0, errands: Vec<(i64, str)> = [], labs: Vec<(i64, str)> = [], far: Station = Station {}, plays: Vec<Play> = [] }
+struct Room { scripts: Vec<Script> = [], sent: Vec<str> = [], open: Vec<(i64, Script)> = [], stopped: u64 = 0, hold: bool = false, count: i64 = 0, service: Service = Service {}, tests: i64 = 0, errands: Vec<(i64, str)> = [], labs: Vec<(i64, str)> = [], far: Station = Station {}, plays: Vec<Play> = [], party: Party = Party {} }
 
 /// How the service answers what no script is for.
 pub struct Service {
@@ -46,7 +46,7 @@ pub shareable service Model {
 
 const USAGE: str = "{\"choices\":[],\"usage\":{\"prompt_tokens\":1000,\"completion_tokens\":100}}"
 
-pub layer Ai(): helper.Helpers, Model, hosts.Ssh, Far needs { Control } {
+pub layer Ai(): helper.Helpers, Model, hosts.Ssh, Far, Parties needs { Control } {
     let st: std.sync.Shared<std.sync.Mutex<Room>> = new_room()
     fn begin(part: str, order: str) -> i64 fails { words.Problem } {
         std.sync.Shared.with_mutex<Room, i64>(st, |mut r: Room| {
@@ -66,6 +66,7 @@ pub layer Ai(): helper.Helpers, Model, hosts.Ssh, Far needs { Control } {
     fn ask(part: str, order: str, files: [i32]) -> i64 fails { words.Problem } {
         let (id, effect) = std.sync.Shared.with_mutex<Room, (i64, str)>(st, |mut r: Room| {
             r.count += 1
+            if part == mcplink.BY_ADDRESS || part == mcplink.BY_PROGRAM { r.party.begin(r.count, order); return (r.count, "") }
             let p = Play { id: r.count, order: std.json.decode<hosts.Order>(order) ?? hosts.Order { does: "" } }
             let effect = p.begin(mut r.far)
             if p.carries { r.labs.push((r.count, order.clone())) }
@@ -77,6 +78,7 @@ pub layer Ai(): helper.Helpers, Model, hosts.Ssh, Far needs { Control } {
     }
     fn reply(id: i64, kind: u8, typed: [u8]) {
         let effect = std.sync.Shared.with_mutex<Room, str>(st, |mut r: Room| {
+            r.party.hear(id, words.lossy(typed))
             for i in 0..r.plays.len() {
                 if r.plays[i].id != id { continue }
                 if kind == helper.TYPED {
@@ -105,12 +107,15 @@ pub layer Ai(): helper.Helpers, Model, hosts.Ssh, Far needs { Control } {
         take_effect(effect)
         a
     }
+    fn party() -> Party { std.sync.Shared.with_mutex<Room, Party>(st, |mut r: Room| r.party.clone()) }
+    fn set_party(p: Party) { std.sync.Shared.with_mutex<Room, ()>(st, |mut r: Room| { r.party = p.clone() }) }
     fn station() -> Station { std.sync.Shared.with_mutex<Room, Station>(st, |mut r: Room| r.far.clone()) }
     fn set_station(s: Station) { std.sync.Shared.with_mutex<Room, ()>(st, |mut r: Room| { r.far = s.clone() }) }
     fn hang_up(why: str) { std.sync.Shared.with_mutex<Room, ()>(st, |mut r: Room| { for i in 0..r.plays.len() { if r.plays[i].answer is .None { let _ = r.plays[i].over(hosts.Answer { why: why.clone() }) } } }) }
     fn touch() { std.sync.Shared.with_mutex<Room, ()>(st, |mut r: Room| { for i in 0..r.plays.len() { if r.plays[i].answer is .None { r.plays[i].touched(mut r.far) } } }) }
     fn next(id: i64, wait: i32) -> Vec<helper.Piece> {
         std.sync.Shared.with_mutex<Room, Vec<helper.Piece>>(st, |mut r: Room| {
+            for i in 0..r.party.talks.len() { if r.party.talks[i].id == id { return std.mem.replace(mut r.party.talks[i].says, []) } }
             for i in 0..r.plays.len() { if r.plays[i].id == id { return std.mem.replace(mut r.plays[i].says, []) } }
             if r.hold { return [] }
             for (n, s) in r.open {
@@ -124,7 +129,7 @@ pub layer Ai(): helper.Helpers, Model, hosts.Ssh, Far needs { Control } {
             []
         })
     }
-    fn stop(id: i64) { std.sync.Shared.with_mutex<Room, ()>(st, |mut r: Room| { r.stopped += 1; r.plays = [p.clone() for p in r.plays if p.id != id]; r.labs = [(n, o.clone()) for (n, o) in r.labs if n != id] }) }
+    fn stop(id: i64) { std.sync.Shared.with_mutex<Room, ()>(st, |mut r: Room| { r.stopped += 1; r.party.talks = [t.clone() for t in r.party.talks if t.id != id]; r.plays = [p.clone() for p in r.plays if p.id != id]; r.labs = [(n, o.clone()) for (n, o) in r.labs if n != id] }) }
     fn says(text: str) { add(st, Script { status: 200, events: [chunk("\"content\":${words.json_string(text)}", "stop"), USAGE, "[DONE]"] }) }
     fn does(what: [str]) {
         let calls: Vec<str> = []

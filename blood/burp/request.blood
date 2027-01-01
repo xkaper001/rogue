@@ -53,7 +53,7 @@ fn split(content: str) -> (str, str) fails { words.Problem } {
     }
     if size == 0 { fail words.problem("the headers must end with an empty line") }
     let typed = content[..stop].clone()
-    let head: str = typed.clone().replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\r", "").replace("\r", "")
+    let head: str = typed.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\r", "").replace("\r", "")
     if head.contains("\n\n") || head.starts_with("\n") || head.ends_with("\n") || head.contains("\\r") || head.contains("\\n") { fail words.problem("it is not clear where the headers end") }
     if !printable(head.replace("\n", "")) { fail words.problem("the head of the request holds a character that is not plain text") }
     // A real CR that disappears could join two halves of a name.

@@ -1,7 +1,7 @@
 namespace agent
 
 /// A whole workspace with tools, names, a clock and an AI that are made up.
-pub layer Office_ = { fake.StillWorld, std.os.Libc, crypto.awslc.Sys, crypto.awslc.Live, fake.Ai }
+pub layer Office_ = { fake.StillWorld, std.os.Libc, crypto.awslc.Sys, crypto.awslc.Live }
 
 const USUAL_SCOPE: [str; 3] = ["10.0.0.0/24", "!10.0.0.10", "app.acme.test"]
 

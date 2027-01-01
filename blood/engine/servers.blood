@@ -1,0 +1,220 @@
+namespace engine
+
+// The connections to MCP servers. Each is in a helper, and takes one order at a time.
+
+/// The workspace's setting that lists the servers it uses. In a new workspace there are
+/// none.
+pub const SERVERS_SETTING: str = "mcp_servers"
+
+/// The connection to one server.
+struct Bond {
+    id: str
+    /// What it was made for, which the operator may change.
+    place: str
+    link: mcplink.Link
+    /// The number of the list of tools that is on its way, or 0.
+    list: i64 = 0
+    /// That list came, or the connection broke, and nothing has used this answer yet.
+    answered: bool = false
+    /// It gave its list, so it works.
+    up: bool = false
+    problem: str = ""
+    /// The server with what its last list changed, and that list.
+    server: servers.Server = servers.Server {}
+    tools: Vec<mcplink.Tool> = []
+}
+
+/// How a server is doing in this workspace.
+pub struct ServerState {
+    pub on: bool = false
+    pub connected: bool = false
+    /// Why the last attempt failed.
+    pub problem: str = ""
+    /// Why it can only be read here.
+    pub read_only: str = ""
+}
+
+/// The IDs of the servers this workspace uses.
+pub fn Engine.servers_on(mut e: Engine) -> Vec<str> needs { World } fails { words.Problem } {
+    let text = e.c.setting(SERVERS_SETTING)?
+    if text.is_empty() { return [] }
+    std.json.decode<Vec<str>>(text) catch { _ => fail words.problem("the list of servers of this workspace cannot be read") }
+}
+
+/// The servers that are on here. It contacts none of them.
+pub fn Engine.servers_in_use(mut e: Engine) -> Vec<servers.Server> needs { World } fails { words.Problem } {
+    let out: Vec<servers.Server> = []
+    for id in e.servers_on()? { if (try servers.find(e.opts.servers, id)) is .Ok(s) { out.push(s) } } // or it was removed
+    out
+}
+
+/// Switches a server on or off for this workspace. Only the operator does this. Off ends
+/// the connection and what still ran there.
+pub fn Engine.use_server(mut e: Engine, id: str, on: bool) needs { World } fails { words.Problem } {
+    let ids = [x.clone() for x in e.servers_on()? if x != id]
+    if on {
+        let _ = servers.find(e.opts.servers, id)?
+        ids.push(id.clone())
+    }
+    e.c.set_setting(action.OPERATOR, SERVERS_SETTING, std.json.encode(ids))?
+    if !on {
+        for j in e.working() {
+            let .Some(i) = e.at(j) else { continue }
+            if !e.jobs[i].goes_to(id) { continue }
+            if e.jobs[i].running { e.stop(j, SERVER_OFF) } else { e.end(j, .Cancelled, SERVER_OFF) }
+        }
+        for k in 0..e.bonds.len() { if e.bonds[k].id == id { e.bonds[k].link.close() } }
+        e.bonds = [b.clone() for b in e.bonds if b.id != id]
+    }
+    e.emit(Event {})
+}
+
+const SERVER_OFF: str = "the operator switched this server off"
+
+fn Job.goes_to(j: Job, id: str) -> bool { if j.ask.call is .Some(c) { c.server == id } else { false } }
+
+/// How a server is doing. It asks nobody.
+pub fn Engine.server_state(mut e: Engine, id: str) -> ServerState needs { World } fails { words.Problem } {
+    let st = ServerState { on: e.servers_on()?.any(|x| x == id) }
+    if e.bond(id) is .Some(k) {
+        st.connected = e.bonds[k].up
+        st.problem = e.bonds[k].problem.clone()
+        if st.connected { st.read_only = reads_only(e.bonds[k].server) ?? "" }
+    }
+    st
+}
+
+/// Why a server may not send anything to a target. What Burp sends would have to go
+/// through the traffic proxy, and that works only with the network gateway.
+fn reads_only(s: servers.Server) -> Option<str> {
+    if s.preset != servers.BURP { return .None }
+    .Some("${s.name} can only be read here. To send anything it needs the network gateway, which is not on: $NO_GATEWAY")
+}
+
+fn Engine.bond(e: Engine, id: str) -> Option<u64> {
+    for k in 0..e.bonds.len() { if e.bonds[k].id == id { return .Some(k) } }
+    .None
+}
+
+/// Begins to connect to a server that is on, unless there is a connection, and to ask
+/// which tools it has now. It asks every time, because a tool may have changed.
+pub fn Engine.look(mut e: Engine, id: str) needs { World } {
+    let made = try {
+        let s = servers.find(e.opts.servers, id)?
+        if !e.servers_on()?.any(|x| x == id) { fail words.problem("${s.name} is off in this workspace") }
+        s
+    }
+    let .Ok(s) = made else { return } // `listing` says why
+    let place = std.json.encode((s.address.clone(), s.command.clone(), s.token_id.clone()))
+    if e.bond(id) is .Some(k) {
+        if !e.bonds[k].link.over && e.bonds[k].place == place {
+            e.bonds[k].answered = false
+            if e.bonds[k].list == 0 { e.bonds[k].list = e.bonds[k].link.list() }
+            return
+        }
+        e.bonds[k].link.close()
+        e.bonds = [b.clone() for b in e.bonds if b.id != id]
+    }
+    let link = match try { mcplink.connect(s.at()?)? } { .Ok(l) => l, .Err(x) => mcplink.failed(x.why) }
+    let b = Bond { id: id.clone(), place, link, server: s }
+    if b.link.over { b.answered = true; b.problem = b.link.problem.clone() } else { b.list = b.link.list() }
+    e.bonds.push(b)
+}
+
+/// Whether `look` has its answer. Then a check waits for nothing.
+pub fn Engine.looked(e: Engine, id: str) -> bool { if e.bond(id) is .Some(k) { e.bonds[k].answered } else { true } }
+
+/// What a server has now. It waits for the answer, unless `look` was there before. While
+/// the server works on a call, its last list counts: nothing starts before the next one.
+fn Engine.listing(mut e: Engine, id: str) -> (servers.Server, Vec<mcplink.Tool>) needs { World } fails { words.Problem } {
+    let s = servers.find(e.opts.servers, id)?
+    if !e.servers_on()?.any(|x| x == id) { fail words.problem("${s.name} is off in this workspace") }
+    if e.bond(id) is .Some(k) { if !e.bonds[k].answered && e.works_for(id) { return (e.bonds[k].server.clone(), e.bonds[k].tools.clone()) } }
+    if e.bond(id) is .None || !e.looked(id) { e.look(id) }
+    while !e.looked(id) { e.hear_servers(1000) }
+    let .Some(k) = e.bond(id) else { fail unreachable(s) }
+    e.bonds[k].answered = false
+    if !e.bonds[k].up { fail unreachable(s) }
+    (e.bonds[k].server.clone(), e.bonds[k].tools.clone())
+}
+
+/// Whether a call runs there.
+fn Engine.works_for(e: Engine, id: str) -> bool { e.jobs.any(|j| j.running && j.goes_to(id)) }
+
+/// It leaves out the words of the server, because this can end up in the log. The page of
+/// the server shows them.
+fn unreachable(s: servers.Server) -> words.Problem { words.problem("${s.name} does not answer as it should. Its page in Settings, MCP servers, says why") }
+
+/// What the agent may use of one server. The words in it are the server's own.
+pub struct ServerTools {
+    pub server: servers.Server
+    /// Why there are none.
+    pub problem: str = ""
+    pub allowed: Vec<mcplink.Tool> = []
+}
+
+/// The allowed tools of the servers that are on.
+pub fn Engine.server_tools(mut e: Engine) -> Vec<ServerTools> needs { World } fails { words.Problem } {
+    let out: Vec<ServerTools> = []
+    for s in e.servers_in_use()? {
+        match try e.listing(s.id) {
+            .Ok((now, tools)) => out.push(ServerTools { server: now.clone(), allowed: [t.clone() for t in tools if now.refuses(t) is .None] }),
+            .Err(x) => out.push(ServerTools { server: s.clone(), problem: x.why.clone() }),
+        }
+    }
+    out
+}
+
+/// Connects to a server that is on, and waits for that.
+pub fn Engine.connect_server(mut e: Engine, id: str) needs { World } fails { words.Problem } {
+    e.look(id)
+    let _ = e.listing(id)?
+}
+
+/// Takes what the servers said, after waiting up to this many milliseconds if one of them
+/// has something to do.
+fn Engine.hear_servers(mut e: Engine, wait: i32) needs { World } {
+    let left = wait
+    for k in 0..e.bonds.len() {
+        if e.bonds[k].link.over { continue }
+        let busy = !e.bonds[k].link.idle()
+        let got = e.bonds[k].link.next(if busy { left } else { 0 })
+        if busy { left = 0 }
+        for a in got { if a.id == e.bonds[k].list { e.learn(k, a) } else { e.call_answered(e.bonds[k].id.clone(), a) } }
+        if e.bonds[k].link.over { e.fell(k) }
+    }
+}
+
+fn Engine.learn(mut e: Engine, k: u64, a: mcplink.Answer) needs { World } {
+    e.bonds[k].list = 0
+    e.bonds[k].answered = true
+    let was = e.bonds[k].up
+    match try servers.learn(e.opts.servers, e.bonds[k].id, a.tools) {
+        .Ok(s) => {
+            e.bonds[k].server = s.clone()
+            e.bonds[k].tools = a.tools.clone()
+            e.bonds[k].up = true
+            e.bonds[k].problem = ""
+        },
+        .Err(x) => { e.bonds[k].up = false; e.bonds[k].problem = x.why.clone() },
+    }
+    if !was { e.emit(Event {}) }
+}
+
+/// A connection is over. The next use connects again.
+fn Engine.fell(mut e: Engine, k: u64) needs { World } {
+    let why = e.bonds[k].link.problem.clone()
+    let id = e.bonds[k].id.clone()
+    e.bonds[k].problem = if e.bonds[k].list == 0 && why == mcplink.CLOSED { "it ended the connection" } else { why.clone() }
+    e.bonds[k].answered = e.bonds[k].list != 0
+    e.bonds[k].list = 0
+    e.bonds[k].up = false
+    for j in e.working() { if e.at(j) is .Some(i) { if e.jobs[i].running && e.jobs[i].goes_to(id) { e.call_broke(i, why) } } }
+    e.emit(Event {})
+}
+
+/// Ends the connections to all servers.
+fn Engine.hang_up(mut e: Engine) needs { World } {
+    for k in 0..e.bonds.len() { e.bonds[k].link.close() }
+    e.bonds.clear()
+}

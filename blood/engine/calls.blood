@@ -1,0 +1,240 @@
+namespace engine
+
+const CALL_LIMIT: i64 = 300_000 // milliseconds
+const MOST_INPUT: u64 = 64 << 10
+
+/// A request to use a tool of an MCP server.
+pub struct Call {
+    /// Its ID.
+    pub server: str
+    pub tool: str
+    /// A JSON object. Empty means one without fields.
+    pub input: str = ""
+}
+
+/// A call as the operator sees it before they decide.
+pub struct CallShown {
+    pub server: str
+    pub tool: str
+    pub title: str
+    /// Exactly what is sent.
+    pub input: str
+}
+
+/// A call that was read and compared with what its server has now.
+struct ReadCall {
+    server: servers.Server
+    tool: servers.Tool
+    input: str
+    /// Every text in the input, as it is after decoding.
+    text: str
+    /// The input with secrets hidden.
+    saved: str
+    target: Option<scope.Target> = .None
+    effects: cmdscan.Effects = cmdscan.Effects {}
+    /// Why it can never run.
+    odd: str = ""
+}
+
+/// Finds the tool of a call and reads what it would reach. The server must be on and the
+/// tool allowed, and neither may have changed.
+fn Engine.read_call(mut e: Engine, call: Call) -> ReadCall needs { World } fails { words.Problem } {
+    let (input, text) = normal(call.input)?
+    let (s, now) = e.listing(call.server)?
+    let found: Vec<mcplink.Tool> = [t.clone() for t in now if t.name == call.tool]
+    if found.is_empty() { fail words.problem("${s.name} has no tool ${words.quote(call.tool)}") }
+    if s.refuses(found[0]) is .Some(why) { fail words.problem(why) }
+    let out = ReadCall { server: s.clone(), tool: s.tool(call.tool) ?? servers.Tool { name: call.tool.clone() }, input, text, saved: "" }
+    let shape = s.known(call.tool).shape
+    if shape != .None {
+        let fields = std.json.Value.parse(out.input) ?? .Null
+        match try { if shape == .Http1 { burp.http1(fields)? } else { burp.http2(fields)? } } {
+            .Ok(r) => {
+                out.target = .Some(r.target.clone())
+                out.effects = r.effects
+                // What was checked is what is sent.
+                if shape == .Http1 { out.input = with_content(fields, r.content) }
+            },
+            .Err(x) => out.odd = x.why.clone(),
+        }
+    }
+    out.saved = hide_input(out.input, redact.Hider.new(e.credentials()?))?
+    out
+}
+
+/// Writes the input in the one way that is checked, shown and sent, and gathers its texts.
+fn normal(input: str) -> (str, str) fails { words.Problem } {
+    let v = std.json.Value.parse(if input.is_empty() { "{}" } else { input }) catch { _ => fail words.problem("the input of a call must be a JSON object") }
+    if !v.is_object() { fail words.problem("the input of a call must be a JSON object") }
+    let out = words.each_text(v, |s| s.clone(), words.json_plain)
+    if out.len() > MOST_INPUT { fail words.problem("the input of a call can have up to ${MOST_INPUT >> 10} KB") }
+    let texts: Vec<str> = []
+    gather(std.json.Value.parse(out) ?? .Null, mut texts)
+    let text = std.text.join(texts, "\n")
+    if std.text.ascii_lower_str(text).contains("{{cred") { fail words.problem("a call to a server takes no credentials. Ask the operator to do this step") }
+    (out, text)
+}
+
+fn gather(v: std.json.Value, mut out: Vec<str>) {
+    match v {
+        .Str { value } => out.push(value.clone()),
+        .List { items } => for i in 0..items.len() { gather(items[i], mut out) },
+        .Object { keys, values } => for i in 0..keys.len() {
+            out.push(keys[i].clone())
+            gather(values[i], mut out)
+        },
+        _ => {},
+    }
+}
+
+fn with_content(fields: std.json.Value, content: str) -> str {
+    let .Object { keys, values } = fields else { return "{}" }
+    let parts = ["${words.json_plain(keys[i])}:${if keys[i] == "content" { words.json_plain(content) } else { words.each_text(values[i], |s| s.clone(), words.json_plain) }}" for i in 0..keys.len()]
+    "{${std.text.join(parts, ",")}}"
+}
+
+/// The copy of an input that may be written down.
+fn hide_input(input: str, h: redact.Hider) -> str fails { words.Problem } {
+    let secrets = redact.Secrets.new()?
+    let v = std.json.Value.parse(input) ?? .Null
+    secrets.hide(h.hide(words.each_text(v, |s| secrets.hide(h.hide(s).0), words.json_plain)).0)
+}
+
+/// Adds what a call would reach to the request that is decided about.
+fn check_call(sc: scope.Context, c: ReadCall, mut out: Checked, mut r: action.Request) {
+    let k = c.server.known(c.tool.name)
+    r.label = c.tool.risk()
+    r.web = k.shape != .None
+    r.text = c.text.clone()
+    r.effects = c.effects
+    r.fields = [("server", c.server.name.clone()), ("tool", c.tool.name.clone())]
+    let name = "${c.server.name}: ${c.tool.name}"
+    out.shown.command = "$name ${c.input}"
+    out.saved = "$name ${c.saved}"
+    out.shown.call = .Some(CallShown { server: c.server.name.clone(), tool: c.tool.name.clone(), title: c.server.title(c.tool.name), input: c.input.clone() })
+    if !c.odd.is_empty() {
+        raise(mut out, mut r, .Refused, c.odd)
+    } else if c.target is .Some(t) {
+        let d = sc.check(t)
+        for w in d.warnings { out.shown.warnings.push(w.clone()) }
+        out.shown.not_tested = d.not_tested.clone()
+        raise(mut out, mut r, d.verdict, d.reason)
+        out.shown.targets.push(cmdscan.Reached { target: t.clone(), decision: d })
+    } else if r.risk() == action.PASSIVE {
+        return
+    } else {
+        raise(mut out, mut r, .Unclear, "Rogue cannot tell what this tool of ${c.server.name} would reach")
+    }
+    for text in [c.text.clone(), unescaped(c.text)] { if cmdscan.excluded(text, sc) is .Some(why) { raise(mut out, mut r, .Refused, why) } }
+    out.shown.warnings.push("${c.server.name} is outside Rogue's firewall. Nothing stops what it sends, so only your answer counts")
+}
+
+fn raise(mut out: Checked, mut r: action.Request, v: scope.Verdict, why: str) {
+    if v <= r.verdict { return }
+    r.verdict = v
+    out.shown.reasons.insert(0, why.clone()) ?? ()
+}
+
+/// Undoes the encoding of web addresses, as far as it can.
+fn unescaped(s: str) -> str {
+    let parts = std.text.split(s, "%")
+    let out = words.to_bytes(parts[0])
+    for p in parts[1..] {
+        let b: [u8] = p
+        if b.len() >= 2 && std.text.is_ascii_hexdigit(b[0]) && std.text.is_ascii_hexdigit(b[1]) {
+            out.push(digit(b[0]) * 16 + digit(b[1]))
+            out.push_bytes(b[2..])
+        } else {
+            out.push('%')
+            out.push_bytes(b)
+        }
+    }
+    words.lossy(out)
+}
+
+fn digit(c: u8) -> u8 { if c <= '9' { c - '0' } else { (c | 32) - 'a' + 10 } }
+
+/// Starts the queued calls whose server has nothing else to do. They need no runner. Each
+/// waits for a fresh list of tools first, and nobody waits for that.
+fn Engine.start_calls(mut e: Engine) needs { World } {
+    for id in e.queue.clone() {
+        let .Some(i) = e.at(id) else { continue }
+        let .Some(c) = e.jobs[i].ask.call.clone() else { continue }
+        if e.works_for(c.server) { continue }
+        if !e.jobs[i].looked {
+            e.jobs[i].looked = true
+            e.look(c.server)
+        }
+        if !e.looked(c.server) { continue }
+        e.queue = [q for q in e.queue if q != id]
+        let (state, why) = match try e.begin_call(i) { .Ok(r) => r, .Err(x) => (casefile.State.Failed, x.why.clone()) }
+        if !(state is .Running) { e.end(id, state, why) }
+    }
+}
+
+/// Takes a call through its last check and sends it.
+fn Engine.begin_call(mut e: Engine, i: u64) -> (casefile.State, str) needs { World } fails { words.Problem } {
+    let job = e.jobs[i].clone()
+    let c = e.check(job.ask)?
+    if job.stands(c) is .Some(why) { return (.Refused, why) }
+    if !job.reading && e.cut_off() { return (.Refused, "the connection to the tools host was lost, so nothing was sent") }
+    let .Some(call) = job.ask.call else { return (.Failed, "the call is missing") }
+    let .Some(k) = e.bond(call.server) else { return (.Failed, mcplink.CLOSED) }
+    let .Some(shown) = c.shown.call else { return (.Failed, "the call is missing") }
+    e.c.move_action("rogue", job.id, .Running)?
+    e.emit(Event { action: job.id, state: .Some(.Running) })
+    e.jobs[i].request = c.request.clone()
+    e.jobs[i].running = true
+    e.jobs[i].order = e.bonds[k].link.call(call.tool, shown.input, c.shown.time_limit.to_u64())
+    (.Running, "")
+}
+
+/// Ends a call that runs. Nobody can take back what it asked for, so the connection ends
+/// with it.
+fn Engine.stop_call(mut e: Engine, i: u64, why: str) needs { World } {
+    let id = e.jobs[i].id
+    if e.jobs[i].ask.call is .Some(c) { if e.bond(c.server) is .Some(k) { e.bonds[k].link.close(); e.bonds[k].up = false } }
+    e.end(id, if why == CLOSING { .Interrupted } else { .Cancelled }, why)
+}
+
+fn Engine.call_answered(mut e: Engine, server: str, a: mcplink.Answer) needs { World } {
+    for i in 0..e.jobs.len() {
+        if !e.jobs[i].running || !e.jobs[i].goes_to(server) || e.jobs[i].order != a.id { continue }
+        let id = e.jobs[i].id
+        let r = a.result.clone()
+        // What a server says when it refuses is a result too.
+        if a.refused is .Some(text) { r.text = text.clone() }
+        if (try e.save_result(id, r)) is .Err(x) { e.end(id, .Failed, "the result could not be saved as evidence: ${x.why}"); return }
+        if a.refused is .Some(_) { e.end(id, .Failed, "the server refused it") }
+        else if r.failed { e.end(id, .Failed, "the server says that it did not work") }
+        else { e.end(id, .Done, "") }
+        return
+    }
+}
+
+/// The connection is over while a call runs. It may have done its work or not.
+fn Engine.call_broke(mut e: Engine, i: u64, why: str) needs { World } {
+    let id = e.jobs[i].id
+    if why == mcplink.NOT_IN_TIME { e.end(id, .Failed, "the server did not answer before the time limit") }
+    else { e.end(id, .Interrupted, "the connection to the server broke, so nobody can tell what it did") }
+}
+
+/// Keeps what a server sent, before anything reads it: its text, and each file by itself.
+fn Engine.save_result(mut e: Engine, id: i64, r: mcplink.Result) needs { World } fails { words.Problem } {
+    let h = redact.Hider.new(e.credentials()?)
+    let all: Vec<(str, Vec<u8>)> = [("", words.to_bytes(r.text))]
+    for f in r.files { all.push((if f.type.is_empty() { "unknown" } else { f.type.clone() }, runner.from_base64(f.data) ?? [])) }
+    for (media, b) in all {
+        let (_, sensitive) = h.hide(words.lossy(b))
+        let ev = evidence.save(mut e.c, "rogue", casefile.Evidence { kind: "output", action: id, media: media.clone(), incomplete: r.cut, sensitive }, b)?
+        e.emit(Event { action: id, saved: ev.id() })
+    }
+    e.emit(Event { action: id, stream: runner.STDOUT, text: h.hide(r.text).0 })
+}
+
+/// A call that was suggested or skipped since Rogue opened this workspace. What is saved
+/// of it has its secrets hidden, so it is not enough to run it.
+pub fn Engine.asked_call(e: Engine, id: i64) -> Option<Ask> {
+    for (n, a) in e.calls_asked { if n == id { return .Some(a.clone()) } }
+    .None
+}

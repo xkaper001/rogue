@@ -86,3 +86,6 @@ pub fn Link.close(mut l: Link) needs { helper.Helpers } {
     l.over = true
     l.problem = CLOSED.clone()
 }
+
+/// A connection that did not even begin.
+pub fn failed(why: str) -> Link { Link { helper: 0, waiting: [], since: 0, over: true, problem: why.clone() } }

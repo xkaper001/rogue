@@ -144,3 +144,31 @@ pub fn Server.set_label(mut s: Server, name: str, to: str, sure: bool) fails { w
     if rank(to) < rank(s.tools[i].risk()) && !sure { fail words.Problem { why: "a lower label lets the agent use this with fewer questions", code: LOWER } }
     s.tools[i].label = to.clone()
 }
+
+// The file with the list. Whoever has it open changes one server at a time, so that two
+// windows of Rogue do not undo each other's work.
+
+pub fn load(path: str) -> Vec<Server> needs { std.sys.Fs } fails { words.Problem } {
+    if path.is_empty() || !files.exists(path) { return [] }
+    json.decode<Vec<Server>>(files.read(path)?) catch { _ => fail words.problem("$path cannot be read") }
+}
+
+pub fn save(path: str, list: Vec<Server>) needs { std.sys.Fs } fails { words.Problem } { files.replace(path, words.to_bytes("${std.json.encode_pretty(list)}\n"))? }
+
+pub fn gone() -> words.Problem { words.problem("this server is not in your list any more") }
+
+pub fn find(path: str, id: str) -> Server needs { std.sys.Fs } fails { words.Problem } {
+    for s in load(path)? { if s.id == id { return s.clone() } }
+    fail gone()
+}
+
+/// Saves which tools a server has now. New and changed ones are off.
+pub fn learn(path: str, id: str, now: [mcplink.Tool]) -> Server needs { std.sys.Fs } fails { words.Problem } {
+    let list = load(path)?
+    for i in 0..list.len() {
+        if list[i].id != id { continue }
+        if list[i].learn(now) { save(path, list)? } // the usual case writes nothing
+        return list[i].clone()
+    }
+    fail gone()
+}

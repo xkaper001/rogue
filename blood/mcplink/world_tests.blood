@@ -1,0 +1,58 @@
+namespace fake
+
+/// A made-up MCP server. Every server a test adds is this one.
+pub struct Party {
+    pub tools: Vec<mcplink.Tool> = []
+    /// What each call answers.
+    pub result: mcplink.Result = mcplink.Result { text: "said by the server" }
+    pub refuses: Option<str> = .None
+    /// "hang" never answers a call, and "break" ends the connection instead.
+    pub how: str = ""
+    /// Why nobody can connect, or "".
+    pub away: str = ""
+    /// Each call it got, as its tool and the input.
+    pub calls: Vec<str> = []
+    pub dials: u64 = 0
+    /// How each connection was asked for.
+    pub orders: Vec<str> = []
+    talks: Vec<Talk> = []
+}
+
+/// One connection.
+struct Talk { id: i64, says: Vec<helper.Piece> = [], stuck: bool = false }
+
+/// A tool with this name, as the server would describe it.
+pub fn tool(name: str, description: str = "", hash: str = "") -> mcplink.Tool {
+    mcplink.Tool { name: name.clone(), title: "", description: if description.is_empty() { "Made-up tool $name" } else { description.clone() }, schema: "{\"properties\":{\"to\":{\"type\":\"string\"}},\"type\":\"object\"}", hash: if hash.is_empty() { "h-$name" } else { hash.clone() } }
+}
+
+fn said_by(a: mcplink.Answer) -> helper.Piece { .Data { bytes: words.to_bytes(std.json.encode(a)) } }
+
+fn Party.begin(mut p: Party, id: i64, order: str) {
+    p.dials += 1
+    p.orders.push(order.clone())
+    p.talks.push(Talk { id, says: [if p.away.is_empty() { said_by(mcplink.Answer { id: 0 }) } else { .Failed { why: p.away.clone() } }] })
+}
+
+fn Party.hear(mut p: Party, id: i64, text: str) {
+    let o = std.json.decode<mcplink.Order>(text) ?? mcplink.Order { id: 0 }
+    for i in 0..p.talks.len() {
+        if p.talks[i].id != id || p.talks[i].stuck { continue }
+        if o.tool.is_empty() { p.talks[i].says.push(said_by(mcplink.Answer { id: o.id, tools: p.tools.clone() })); return }
+        p.calls.push("${o.tool} ${o.input}")
+        if p.how == "hang" { p.talks[i].stuck = true; return }
+        p.talks[i].says.push(if p.how == "break" { .Failed { why: "odd words" } } else { said_by(mcplink.Answer { id: o.id, result: p.result.clone(), refused: p.refuses.clone() }) })
+    }
+}
+
+pub shareable service Parties {
+    fn party() -> Party
+    fn set_party(p: Party)
+}
+
+/// Changes the made-up server.
+pub fn invite(change: (mut Party) -> () from { change }) needs { Parties } {
+    let p = Parties.party()
+    change(mut p)
+    Parties.set_party(p)
+}

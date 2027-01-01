@@ -1,0 +1,269 @@
+namespace engine
+
+/// Gives the workspace a server with the tools read (passive) and send, both allowed.
+fn Engine.serves(mut e: Engine, t: std.r#test.TempDir, preset: str) needs { fake.World } fails { words.Problem } {
+    let names = ["read", "send", "off", "get_proxy_http_history", "send_http1_request", "create_repeater_tab", "send_to_intruder", "set_user_options"]
+    fake.invite(|mut p: fake.Party| { p.tools = [fake.tool(n) for n in names] })
+    let s = servers.Server { id: "s1", name: if preset == servers.BURP { "Burp Suite" } else { "Helper" }, preset: preset.clone(), address: "http://127.0.0.1:9876/mcp" }
+    let _ = s.learn([fake.tool(n) for n in names])
+    s.set_label("read", action.PASSIVE, true)?
+    for n in ["read", "send", "send_to_intruder"] { s.allow(n, true)? }
+    e.opts.servers = "${t.path()}/servers.json"
+    servers.save(e.opts.servers, [s])?
+    e.use_server("s1", true)?
+}
+
+fn to_server(tool: str, input: str = "", mode: str = action.PLAN) -> Ask { agents(Ask { kind: action.CALL, call: .Some(Call { server: "s1", tool: tool.clone(), input: input.clone() }) }, mode) }
+
+fn to(host: str) -> str { words.json_object([("to", words.json_string(host))]) }
+
+/// Says yes to a proposal.
+fn Engine.agrees(mut e: Engine, p: Proposal) needs { fake.World } fails { words.Problem } { e.approve(p.id, std.text.join(p.names, " "), true)? }
+
+test "a call takes the whole path" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        let done = try {
+            e.serves(t, servers.OTHER)?
+            fake.invite(|mut p: fake.Party| { p.result = mcplink.Result { text: "hello", files: [mcplink.File { type: "image/png", data: runner.to_base64(words.to_bytes("PNG")) }, mcplink.File { data: "eA==" }] } })
+            let p = e.wants(to_server("send", "{\"b\":\"<1>\", \"a\": 2}"), .Ask)?
+            assert !p.always && p.call is .Some(c) && c.input == "{\"a\":2,\"b\":\"<1>\"}" && std.text.join(p.warnings, " ").contains("outside Rogue's firewall")
+            e.pump(1)
+            assert fake.Parties.party().calls.is_empty() // not before the answer
+            e.agrees(p)?
+            let a = e.ends(p.id, "done")?
+            assert a.kind == action.CALL && a.command == "Helper: send {\"a\":2,\"b\":\"<1>\"}" && a.tools_host == casefile.THIS_COMPUTER
+            assert fake.Parties.party().calls == ["send {\"a\":2,\"b\":\"<1>\"}"]
+            for (n, want) in [(1i64, ""), (2, "image/png"), (3, "unknown")] { assert e.c.evidence(n)?.media == want && e.c.evidence(n)?.action == p.id }
+            assert e.content(1)?.text == "hello" && !e.content(2)?.text.contains("PNG")
+            assert fake.Control.log().begun == 0 && started() == 0 // nobody asked the runner
+        }
+        let closed = try e.close()
+        done?
+        closed?
+    }
+}
+
+// No answer but a yes lets a call reach the server.
+test "no other call reaches the server" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        let done = try {
+            e.serves(t, servers.OTHER)?
+            for bad in ["10.0.0.10", "http://10.0.0.10:80/x", "0x0a00000a", "http%3A%2F%2F10%2E0%2E0%2E10", "see 10.0.0.10, please"] { let _ = e.wants(to_server("send", to(bad)), .Refuse)? }
+            let p = e.wants(to_server("send", "{\"x\":[{\"10.0.0.10\":1}]}"), .Refuse)?
+            let _ = e.ends(p.id, "refused")?
+            let p = e.wants(to_server("send", to("10.0.0.5"), action.LEARN), .Suggest)?
+            assert e.asked_call(p.id) is .Some(a) && a.call is .Some(c) && c.tool == "send"
+            // Auto never starts here.
+            let p = e.wants(to_server("send", to("10.0.0.5"), action.AUTO), .Hold)?
+            let _ = e.ends(p.id, "refused")?
+
+            let p = e.wants(to_server("send", to("10.0.0.5")), .Ask)?
+            e.decline(p.id)?
+            let _ = e.wants(to_server("send", to("10.0.0.5")), .Refuse)?
+
+            let other = to_server("send")
+            other.call = .Some(Call { server: "s2", tool: "send" })
+            let none = to_server("send")
+            none.call = .None
+            for a in [to_server("off"), to_server("nothing"), other, none, to_server("read", to("{{cred:x}}")), to_server("read", "[]"), to_server("read", to("a".repeat(MOST_INPUT)))] { assert (try e.propose(a)) is .Err(_) }
+            e.pump(1)
+            assert fake.Parties.party().calls.is_empty()
+        }
+        let closed = try e.close()
+        done?
+        closed?
+    }
+}
+
+test "a changed tool of a server is off" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        let done = try {
+            e.serves(t, servers.OTHER)?
+            let p = e.wants(to_server("send"), .Ask)?
+            fake.invite(|mut p: fake.Party| { p.tools[1].hash = "other" })
+            e.agrees(p)?
+            assert e.ends(p.id, "failed")?.reason.contains("changed since")
+            assert (try e.propose(to_server("send"))) is .Err(_)
+            assert fake.Parties.party().calls.is_empty()
+            let list = e.server_tools()?
+            assert list.len() == 1 && list[0].problem == "" && [x.name.clone() for x in list[0].allowed] == ["read", "send_to_intruder"]
+        }
+        let closed = try e.close()
+        done?
+        closed?
+    }
+}
+
+test "a server is off until the workspace uses it" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        let done = try {
+            e.serves(t, servers.OTHER)?
+            fake.invite(|mut p: fake.Party| { p.how = "hang" })
+            let running = e.wants(to_server("read"), .Run)?
+            e.pump(1)
+            let waiting = e.wants(to_server("send"), .Ask)?
+            assert fake.Parties.party().calls == ["read {}"]
+            e.use_server("s1", false)?
+            let _ = e.ends(running.id, "cancelled")?
+            let _ = e.ends(waiting.id, "cancelled")?
+            let dials = fake.Parties.party().dials
+            assert (try e.propose(to_server("read"))) is .Err(x) && x.why.contains("off in this workspace")
+            assert e.server_tools()?.is_empty() && fake.Parties.party().dials == dials
+            assert (try e.use_server("s2", true)) is .Err(_)
+        }
+        let closed = try e.close()
+        done?
+        closed?
+    }
+}
+
+test "how a call ends" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        let done = try {
+            e.serves(t, servers.OTHER)?
+            for (how, failed, refuses, want, text) in [("", true, "", "failed", "no"), ("", false, "go away", "failed", "go away"), ("break", false, "", "interrupted", "")] {
+                fake.invite(|mut p: fake.Party| { p.how = how.clone(); p.result = mcplink.Result { failed, text: "no" }; p.refuses = if refuses.is_empty() { .None } else { .Some(refuses.clone()) } })
+                let _ = e.take()
+                let p = e.wants(to_server("read"), .Run)?
+                let a = e.ends(p.id, want)?
+                assert !a.reason.contains("odd words") && !a.reason.contains("go away") // the server's words
+                assert told(e.take(), p.id).0 == text
+            }
+            let st = e.server_state("s1")?
+            assert st.on && !st.connected && st.problem == "odd words"
+            // The next use connects again.
+            fake.invite(|mut p: fake.Party| { p.how = "hang"; p.refuses = .None })
+            let slow = to_server("read")
+            slow.time_limit = 20
+            let p = e.wants(slow, .Run)?
+            let begin = std.sys.Clock.now()
+            while e.at(p.id) is .Some(_) && std.sys.Clock.now() - begin < 5_000_000_000 { e.pump(1) }
+            assert e.ends(p.id, "failed")?.reason.contains("before the time limit")
+            // Nobody waits for a server when Rogue closes.
+            let p = e.wants(to_server("read"), .Run)?
+            e.pump(1)
+            e.cancel(p.id)?
+            let _ = e.ends(p.id, "cancelled")?
+        }
+        let closed = try e.close()
+        done?
+        closed?
+    }
+}
+
+test "secrets in a call are not saved" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        let done = try {
+            e.serves(t, servers.OTHER)?
+            let word = "hunter${"2222"}"
+            let header = "Authorization: Bearer ${"abc123".repeat(5)}"
+            let p = e.wants(to_server("read", words.json_fields([("line", header), ("form", "pass${"word="}$word")])), .Run)?
+            let a = e.ends(p.id, "done")?
+            assert !a.command.contains(word) && !a.command.contains("abc123")
+            assert fake.Parties.party().calls[0].contains(word)
+        }
+        let closed = try e.close()
+        done?
+        closed?
+    }
+}
+
+test "a changed scope ends calls" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        let done = try {
+            e.serves(t, servers.OTHER)?
+            fake.invite(|mut p: fake.Party| { p.how = "hang" })
+            let p = e.wants(to_server("send"), .Ask)?
+            e.agrees(p)?
+            e.pump(1)
+            assert e.save_scope(lab(["10.0.0.0/25"])?)? == [p.id]
+            let _ = e.ends(p.id, "cancelled")?
+            // What only reads goes on.
+            let p = e.wants(to_server("read"), .Run)?
+            e.pump(1)
+            assert e.save_scope(lab(["10.0.0.0/26"])?)?.is_empty() && e.c.action(p.id)?.state is .Running
+        }
+        let closed = try e.close()
+        done?
+        closed?
+    }
+}
+
+// Two calls take turns, and nobody waits for that.
+test "one call at a time for each server" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        let done = try {
+            e.serves(t, servers.OTHER)?
+            fake.invite(|mut p: fake.Party| { p.how = "hang" })
+            let first = e.wants(to_server("read"), .Run)?
+            e.pump(1)
+            let second = e.wants(to_server("read", "{\"n\":2}"), .Run)?
+            let tool = e.wants(scan_of("10.0.0.5"), .Run)? // tools do not wait for a server
+            let _ = e.ends(tool.id, "done")?
+            assert fake.Parties.party().calls == ["read {}"]
+            fake.invite(|mut p: fake.Party| { p.how = "" })
+            e.cancel(first.id)?
+            let _ = e.ends(second.id, "done")?
+            assert fake.Parties.party().calls == ["read {}", "read {\"n\":2}"]
+        }
+        let closed = try e.close()
+        done?
+        closed?
+    }
+}
+
+/// A web request as Burp takes it.
+fn request_to(host: str, page: str) -> str {
+    words.json_object([("content", words.json_string("GET $page HTTP/1.1\r\nHost: $host\r\n\r\n")), ("targetHostname", words.json_string(host)), ("targetPort", "80"), ("usesHttps", "false")])
+}
+
+// Tools may run without the gateway here, and Burp still may not.
+test "without the gateway Burp only reads" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        let done = try {
+            e.serves(t, servers.BURP)?
+            let _ = e.ends(e.wants(to_server("get_proxy_http_history"), .Run)?.id, "done")?
+            for tool in ["send_http1_request", "create_repeater_tab", "send_to_intruder"] {
+                let p = e.wants(to_server(tool, request_to("app.acme.test", "/")), .Refuse)?
+                assert p.reason.contains("needs the network gateway") && p.targets[0].target.text() == "app.acme.test"
+                // The scope comes first.
+                assert !e.wants(to_server(tool, request_to("10.0.0.10", "/")), .Refuse)?.reason.contains("gateway")
+                let own = Ask { kind: action.CALL, call: to_server(tool, request_to("app.acme.test", "/")).call }
+                let _ = e.wants(own, .Refuse)?
+            }
+            assert fake.Parties.party().calls == ["get_proxy_http_history {}"]
+            let st = e.server_state("s1")?
+            assert st.connected && !st.read_only.is_empty()
+        }
+        let closed = try e.close()
+        done?
+        closed?
+    }
+}

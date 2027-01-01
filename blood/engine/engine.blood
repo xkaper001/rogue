@@ -5,7 +5,7 @@
 namespace engine
 
 /// What the engine needs of the world.
-pub layer World = { casefile.System, dns.System, vault.None, ThisComputer }
+pub layer World = { casefile.System, dns.System, vault.None, ThisComputer, helper.Processes }
 
 const AT_ONCE: u64 = 3 // actions running on one tools host
 const ALL_RATES: i64 = 300 // packets or requests a second, for the whole workspace
@@ -130,6 +130,8 @@ pub struct Options {
     pub remote: Option<Remote> = .None
     /// Nothing starts before `prepare`, so that someone can say first why sudo asks.
     pub wait_for_prepare: bool = false
+    /// The file with the operator's list of MCP servers.
+    pub servers: str = ""
     /// Milliseconds to add to the clock. Only tests do that.
     later: i64 = 0
 }
@@ -171,6 +173,10 @@ pub linear struct Engine {
     priv addresses: Vec<scope.Addr>
     /// Someone stopped everything on the tools host.
     priv emptied: bool = false
+    /// The connections to MCP servers.
+    priv bonds: Vec<Bond> = []
+    /// Calls that were suggested or skipped.
+    priv calls_asked: Vec<(i64, Ask)> = []
 
     // The rest is for a remote tools host.
     priv place: runner.Place = .Off
@@ -209,6 +215,11 @@ struct Job {
     unclear: bool = false
     /// The scope it started with.
     revision: i64 = 0
+    /// A call that reaches no target.
+    reading: bool = false
+    /// For a call: it asked what the server has now, and the number of its order there.
+    looked: bool = false
+    order: i64 = 0
 }
 
 /// Opens a workspace and finishes what a crash interrupted.
@@ -268,6 +279,7 @@ pub fn Engine.close(move e: Engine) needs { World } fails { words.Problem } {
         e.jobs = [j.clone() for j in e.jobs if !left.contains(j.id)]
     }
     for id in e.working() { e.stop(id, CLOSING) }
+    e.hang_up()
     while !e.runs.is_empty() { e.listen(1000) }
     let problem: Option<words.Problem> = .None
     for id in e.working() {
@@ -365,8 +377,9 @@ pub fn Engine.save_scope(mut e: Engine, r: casefile.Revision) -> Vec<i64> needs 
     let stopped: Vec<i64> = []
     for i in 0..e.jobs.len() {
         // What has not started yet is checked again before it does.
-        if !e.jobs[i].running { continue }
-        let worse = closed || e.jobs[i].unclear
+        if !e.jobs[i].running || e.jobs[i].reading { continue }
+        // Nobody can say what an unclear call reaches, so it ends with any change.
+        let worse = closed || e.jobs[i].unclear || e.jobs[i].ask.call is .Some(_) && e.jobs[i].request.verdict == .Unclear
         for t in e.jobs[i].request.targets { if now.check(t).verdict > e.jobs[i].request.verdict { worse = true } }
         if worse { stopped.push(e.jobs[i].id) }
     }
