@@ -1,0 +1,248 @@
+/// The screens. They talk only to `app`.
+namespace screens
+
+/// No colour of its own.
+const NONE: u32 = 0x1000000
+
+/// How a piece of text looks. Colours are 0xRRGGBB.
+@derive(Copy, Eq, Show)
+struct Ink { fg: u32 = NONE, bg: u32 = NONE, bold: bool = false }
+
+/// A piece of text in one look.
+@derive(Eq, Show)
+struct Span { text: str, ink: Ink = Ink {} }
+
+/// One row of the screen. Its text is safe to show.
+@derive(Eq, Show)
+struct Line { spans: Vec<Span> = [] }
+
+fn span(text: str, ink: Ink) -> Span { Span { text: text.clone(), ink } }
+
+fn cell_width(s: str) -> u64 { ui.tokens.str_width_with(s, .Unicode) }
+
+fn Line.width(l: Line) -> u64 {
+    let n: u64 = 0
+    for s in l.spans { n += cell_width(s.text) }
+    n
+}
+
+/// The text without its looks.
+fn Line.text(l: Line) -> str {
+    let out = ""
+    for s in l.spans { out.push(s.text) }
+    out
+}
+
+fn line(text: str, ink: Ink) -> Line { Line { spans: [Span { text: app.escape(text), ink }] } }
+
+fn blank() -> Line { Line {} }
+
+fn spaces(n: u64) -> str { " ".repeat(n) }
+
+fn less(a: u64, b: u64) -> u64 { if a > b { a - b } else { 0 } }
+
+/// The longest start of a text that fits in n cells.
+fn starts(s: str, n: u64) -> str {
+    let (at, used) = (0u64, 0u64)
+    while at < s.len() {
+        let next = std.text.next_grapheme(s, at)
+        let w = cell_width(s[at..next])
+        if used + w > n { break }
+        used += w
+        at = next
+    }
+    s[0..at].clone()
+}
+
+/// Shortens text to at most n cells, ending in "…" if anything was lost.
+fn cut(s: str, n: u64) -> str {
+    if cell_width(s) <= n { return s.clone() }
+    if n <= 1 { return "" }
+    "${starts(s, n - 1)}…"
+}
+
+/// Shortens text to n cells and keeps its end, which is what tells two long paths
+/// apart.
+fn cut_front(s: str, n: u64) -> str {
+    if cell_width(s) <= n { return s.clone() }
+    let at: u64 = 0
+    while at < s.len() && cell_width(s[at..]) + 1 > n { at = std.text.next_grapheme(s, at) }
+    "…${s[at..]}"
+}
+
+/// The cells of a line from one place up to another. Half of a wide letter becomes a space.
+fn Line.cells(l: Line, from: u64, to: u64) -> Line {
+    let out: Vec<Span> = []
+    let col: u64 = 0
+    for s in l.spans {
+        let part = ""
+        let at: u64 = 0
+        while at < s.text.len() {
+            let next = std.text.next_grapheme(s.text, at)
+            let w = cell_width(s.text[at..next])
+            if col >= from && col + w <= to { part.push(s.text[at..next]) } else {
+                for c in col..col + w { if c >= from && c < to { part.push(" ") } }
+            }
+            col += w
+            at = next
+        }
+        if !part.is_empty() { out.push(Span { text: part, ink: s.ink }) }
+    }
+    Line { spans: out }
+}
+
+fn width(spans: [Span]) -> u64 {
+    let n: u64 = 0
+    for s in spans { n += cell_width(app.escape(s.text)) }
+    n
+}
+
+/// Draws spans in exactly w cells. Text that does not fit ends in "…". A background
+/// other than NONE goes under everything.
+fn paint(w: u64, bg: u32, spans: [Span]) -> Line {
+    let out: Vec<Span> = []
+    let left = w
+    for i in 0..spans.len() {
+        if left == 0 { break }
+        let t = app.escape(spans[i].text)
+        let n = cell_width(t)
+        if n > left || n == left && width(spans[i + 1..]) > 0 {
+            t = cut("$t ", left)
+            n = cell_width(t)
+        }
+        let ink = spans[i].ink
+        if bg != NONE { ink.bg = bg }
+        if !t.is_empty() { out.push(Span { text: t, ink }) }
+        left = less(left, n)
+    }
+    if left > 0 { out.push(Span { text: spaces(left), ink: Ink { bg } }) }
+    Line { spans: out }
+}
+
+/// Draws one line with text on the left and on the right. The left gives way first.
+fn ends(w: u64, bg: u32, left: [Span], right: [Span]) -> Line {
+    let r = std.num.min(width(right), w)
+    if r == 0 { return paint(w, bg, left) }
+    let l = less(w, r + 1)
+    let out = paint(l, bg, left)
+    let rest: Vec<Span> = [Span { text: spaces(w - l - r) }]
+    rest.append_cloned(right.to_vec())
+    let end = paint(w - l, bg, rest)
+    out.spans.append_cloned(end.spans)
+    out
+}
+
+/// One column of a table for each width. A width of 0 takes what is left.
+fn cells(w: u64, cols: [u64], texts: [Span]) -> Vec<Span> {
+    let rest = w
+    for c in cols { rest = less(rest, c) }
+    let out: Vec<Span> = []
+    for i in 0..cols.len() {
+        let n = if cols[i] == 0 { rest } else { cols[i] }
+        let s = if i < texts.len() { texts[i].clone() } else { Span { text: "" } }
+        let t = app.escape(s.text)
+        if cell_width(t) + 1 > n { t = cut(t, less(n, 1)) }
+        out.push(Span { text: "$t${spaces(less(n, cell_width(t)))}", ink: s.ink })
+    }
+    out
+}
+
+/// Makes lines exactly w wide and h high.
+fn block(move rows: Vec<Line>, w: u64, h: u64) -> Vec<Line> {
+    let out: Vec<Line> = []
+    for r in rows {
+        if out.len() == h { break }
+        let n = r.width()
+        let l = if n > w { r.cells(0, less(w, 1)) } else { r.clone() }
+        if n > w { l.spans.push(Span { text: "…${spaces(less(w, l.width() + 1))}" }) } else if n < w { l.spans.push(Span { text: spaces(w - n) }) }
+        out.push(l)
+    }
+    while out.len() < h { out.push(Line { spans: [Span { text: spaces(w) }] }) }
+    out
+}
+
+/// Adds empty cells left and right.
+fn inset(move rows: Vec<Line>, n: u64) -> Vec<Line> {
+    let out: Vec<Line> = []
+    for r in rows {
+        let spans: Vec<Span> = [Span { text: spaces(n) }]
+        spans.append_cloned(r.spans)
+        spans.push(Span { text: spaces(n) })
+        out.push(Line { spans })
+    }
+    out
+}
+
+fn center(move rows: Vec<Line>, w: u64) -> Vec<Line> {
+    let out: Vec<Line> = []
+    for r in rows {
+        let spans: Vec<Span> = [Span { text: spaces(less(w, r.width()) / 2) }]
+        spans.append_cloned(r.spans)
+        out.push(Line { spans })
+    }
+    out
+}
+
+fn blank_lines(n: u64) -> Vec<Line> { [blank() for _ in 0..n] }
+
+/// Breaks text over several lines: at spaces, after a hyphen, and inside a word only
+/// if that is longer than a line.
+fn wrap(s: str, w: u64, ink: Ink) -> Vec<Line> {
+    let out: Vec<Line> = []
+    for l in std.text.split(s, "\n") { for t in wrapped(app.escape(l), std.num.max(1, w)) { out.push(Line { spans: [Span { text: t.clone(), ink }] }) } }
+    out
+}
+
+fn wrapped(s: str, limit: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    // What is written of the line, the spaces after it, and the word after those.
+    let (line, gap, word) = ("", "", "")
+    let (lw, gw, ww) = (0u64, 0u64, 0u64)
+    let at: u64 = 0
+    while at < s.len() {
+        let next = std.text.next_grapheme(s, at)
+        let c = s[at..next]
+        let n = cell_width(c)
+        at = next
+        if c == " " {
+            if ww > 0 { line.push(gap); line.push(word); lw += gw + ww; gap = ""; word = ""; gw = 0; ww = 0 }
+            gap.push(" ")
+            gw += 1
+            continue
+        }
+        if c == "-" {
+            line.push(gap); lw += gw; gap = ""; gw = 0
+            if lw + ww >= limit { word.push(c); ww += 1 } else {
+                line.push(word); line.push(c); lw += ww + 1; word = ""; ww = 0
+            }
+            continue
+        }
+        if n > 1 && ww + n > limit && ww > 0 { line.push(gap); line.push(word); lw += gw + ww; gap = ""; word = ""; gw = 0; ww = 0 }
+        if n == 1 && lw == limit { out.push(line.clone()); line = ""; lw = 0; gap = ""; gw = 0 }
+        word.push(c)
+        ww += n
+        if n == 1 && ww == limit { line.push(gap); line.push(word); lw += gw + ww; gap = ""; word = ""; gw = 0; ww = 0 }
+        if lw + gw + ww > limit { out.push(line.clone()); line = ""; lw = 0; gap = ""; gw = 0 }
+        if n > 1 && ww == limit { line.push(gap); line.push(word); lw += gw + ww; gap = ""; word = ""; gw = 0; ww = 0 }
+    }
+    if ww == 0 { if lw + gw <= limit { line.push(gap) } } else { line.push(gap); line.push(word) }
+    out.push(line)
+    out
+}
+
+/// Breaks a command only at spaces, so that an option stays whole. A word longer
+/// than a line continues on the next one.
+fn wrap_command(command: str, w: u64, ink: Ink) -> Vec<Line> {
+    let out: Vec<Line> = []
+    let now = ""
+    let words_ = std.text.split(codes(command), " ")
+    for i in 0..words_.len() {
+        if !now.is_empty() && now.len() + words_[i].len() > w { out.push(line(now.trim_end(), ink)); now = "" }
+        now.push(words_[i])
+        // It is plain ASCII, so a byte is a cell.
+        while now.len() > w { out.push(line(now[0..w], ink)); now = now[w..].clone() }
+        if i + 1 < words_.len() { now.push(" ") }
+    }
+    out.push(line(now.trim_end(), ink))
+    out
+}

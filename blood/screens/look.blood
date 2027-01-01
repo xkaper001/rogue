@@ -1,0 +1,268 @@
+namespace screens
+
+/// The colours that change with the chosen theme.
+struct Theme { name: str, primary: u32, bright: u32, soft: u32, deep: u32, on_top: u32 }
+
+/// Every theme. The first is the default.
+const THEMES: [Theme; 8] = [
+    Theme { name: "Rose", primary: 0xe11d48, bright: 0xfb7185, soft: 0xfda4af, deep: 0x9f1239, on_top: 0xfff1f2 },
+    Theme { name: "Zinc", primary: 0xd4d4d8, bright: 0xfafafa, soft: 0xa1a1aa, deep: 0x3f3f46, on_top: 0x18181b },
+    Theme { name: "Blue", primary: 0x3b82f6, bright: 0x60a5fa, soft: 0x93c5fd, deep: 0x1e40af, on_top: 0xeff6ff },
+    Theme { name: "Green", primary: 0x22c55e, bright: 0x4ade80, soft: 0x86efac, deep: 0x166534, on_top: 0x052e16 },
+    Theme { name: "Orange", primary: 0xf97316, bright: 0xfb923c, soft: 0xfdba74, deep: 0x9a3412, on_top: 0xfff7ed },
+    Theme { name: "Violet", primary: 0x8b5cf6, bright: 0xa78bfa, soft: 0xc4b5fd, deep: 0x5b21b6, on_top: 0xf5f3ff },
+    Theme { name: "Yellow", primary: 0xfacc15, bright: 0xfde047, soft: 0xfef08a, deep: 0xa16207, on_top: 0x422006 },
+    Theme { name: "Red", primary: 0xef4444, bright: 0xf87171, soft: 0xfca5a5, deep: 0x991b1b, on_top: 0xfef2f2 },
+]
+
+// The colours every theme shares.
+const BACKGROUND: u32 = 0x0b0b0e
+const TEXT: u32 = 0xf4f4f5
+const SECONDARY: u32 = 0xa1a1aa
+const LINES: u32 = 0x2e2e35
+const FRAME: u32 = 0x71717a
+const BEHIND: u32 = 0x52525b // what lies under a popup
+
+/// The ready-made looks of a theme.
+@derive(Copy)
+struct Look {
+    bright: u32
+    plain: Ink
+    dim: Ink
+    bold: Ink
+    line: Ink
+    good: Ink
+    attention: Ink
+    danger: Ink
+    info: Ink
+    mark: Ink
+    key: Ink
+    skull: Ink
+    ring: Ink
+    button: Ink
+    active: Ink
+    /// Behind the chosen line.
+    selected: u32
+}
+
+fn look(name: str) -> Look {
+    let at: u64 = 0
+    for i in 0..THEMES.len() { if THEMES[i].name == name { at = i } }
+    let t = THEMES[at]
+    // Half as bright as the deep colour. Rose has its own.
+    let half = (t.deep >> 1) & 0x7f7f7f
+    let (selected, chosen) = if t.name == "Rose" { (0x3a1320u32, 0xffe4e6u32) } else { (half, TEXT) }
+    Look {
+        bright: t.bright
+        plain: Ink { fg: TEXT }, dim: Ink { fg: SECONDARY }, bold: Ink { fg: TEXT, bold: true }, line: Ink { fg: LINES }
+        good: Ink { fg: 0x4ade80 }, attention: Ink { fg: 0xfbbf24 }, danger: Ink { fg: 0xf87171 }, info: Ink { fg: 0x38bdf8 }
+        mark: Ink { fg: t.bright, bold: true }, key: Ink { fg: t.soft, bold: true }, skull: Ink { fg: 0xece6da }, ring: Ink { fg: t.primary }
+        button: Ink { fg: t.on_top, bg: t.primary, bold: true }
+        active: Ink { fg: chosen, bg: selected, bold: true }
+        selected
+    }
+}
+
+// Copied from docs/07-interface.md, and a test compares them. Never change them by hand.
+const EMBLEM: [str; 7] = [
+    "      ⢀⡠⠤⢾⡷⠤⢄⡀      ",
+    "    ⢀⡔⠉ ⣠⣤⣤⣄ ⠉⢢⡀    ",
+    "    ⡎ ⢀⣾⠿⢿⡿⠿⣷⡀ ⢱    ",
+    "━━ ⢾⡷⠶⠘⣇⡀⣸⣇⢀⣸⠃⠶⢾⡷ ━━",
+    "    ⢇  ⠈⠻⠷⠾⠟⠁  ⡸    ",
+    "    ⠈⠣⣀ ⠈⠒⠒⠁ ⣀⠜⠁    ",
+    "      ⠈⠑⠒⢾⡷⠒⠊⠁      ",
+]
+const MASK: [str; 7] = [
+    "      rrrrrrrr      ",
+    "    rrr ssss rrr    ",
+    "    r ssssssss r    ",
+    "rr rrrssssssssrrr rr",
+    "    r  ssssss  r    ",
+    "    rrr ssss rrr    ",
+    "      rrrrrrrr      ",
+]
+const WORD: [str; 2] = ["█▀█ █▀█ █▀▀ █ █ █▀▀", "█▀▄ █▄█ █▄█ █▄█ ██▄"]
+
+/// Draws the emblem and the wordmark, each line as wide as the widest. Beside each
+/// other they need 7 rows, and the wordmark alone needs 2.
+fn Look.brand(l: Look, emblem: bool) -> Vec<Line> {
+    if !emblem { return [line(WORD[0], l.ring), line(WORD[1], l.ring)] }
+    let out: Vec<Line> = []
+    for y in 0u64..7 {
+        let spans: Vec<Span> = []
+        let (at, x) = (0u64, 0u64)
+        while at < EMBLEM[y].len() {
+            let next = std.text.next_grapheme(EMBLEM[y], at)
+            let skull = x < MASK[y].len() && MASK[y].byte(x) == 's'
+            spans.push(Span { text: EMBLEM[y][at..next].clone(), ink: if skull { l.skull } else { l.ring } })
+            at = next
+            x += 1
+        }
+        spans.push(Span { text: spaces(5) })
+        spans.push(if y == 3 || y == 4 { span(WORD[y - 3], l.ring) } else { Span { text: spaces(19) } })
+        out.push(Line { spans })
+    }
+    out
+}
+
+fn Look.rule(l: Look, w: u64) -> Line { Line { spans: [Span { text: "─".repeat(w), ink: l.line }] } }
+
+/// One line of a list. The chosen one has a tint and a mark, so that it never depends
+/// on colour alone.
+fn Look.row(l: Look, w: u64, chosen: bool, left: [Span], right: [Span]) -> Line {
+    let a: Vec<Span> = [span(" ", l.plain), if chosen { span("› ", l.active) } else { span("  ", l.plain) }]
+    let b: Vec<Span> = []
+    for s in left { a.push(l.on(chosen, s)) }
+    for s in right { b.push(l.on(chosen, s)) }
+    b.push(span(" ", l.plain))
+    ends(w, if chosen { l.selected } else { NONE }, a, b)
+}
+
+/// The quiet colours are hard to read on the tint.
+fn Look.on(l: Look, chosen: bool, s: Span) -> Span {
+    let out = s.clone()
+    if chosen && (out.ink.fg == TEXT || out.ink.fg == SECONDARY) { out.ink.fg = l.active.fg }
+    out
+}
+
+/// A second line that belongs to a row.
+fn Look.under(l: Look, w: u64, chosen: bool, text: str) -> Line {
+    if !chosen { return paint(w, NONE, [span("   $text", l.dim)]) }
+    let ink = l.active
+    ink.bold = false
+    paint(w, l.selected, [span("   $text", ink)])
+}
+
+/// A key and what it does.
+struct Hint { key: str, does: str }
+
+fn hint(key: str, does: str) -> Hint { Hint { key: key.clone(), does: does.clone() } }
+
+fn Look.keys(l: Look, hs: [Hint]) -> Vec<Span> {
+    let out: Vec<Span> = []
+    for h in hs {
+        if !out.is_empty() { out.push(span("   ", l.dim)) }
+        out.push(span(h.key, l.key))
+        out.push(span(" ${h.does}", l.dim))
+    }
+    out
+}
+
+/// Draws keys along a line. Keys that do not fit are left out, last first, but the
+/// right side always stays.
+fn Look.hints(l: Look, w: u64, left: [Hint], right: [Hint]) -> Line {
+    let (a, b) = (left.len(), 0u64)
+    while a > 1 && width(l.keys(left[0..a])) + width(l.keys(right)) + 3 > w { a -= 1 }
+    while right.len() - b > 1 && width(l.keys(left[0..a])) + width(l.keys(right[b..])) + 3 > w { b += 1 }
+    ends(w, NONE, l.keys(left[0..a]), l.keys(right[b..]))
+}
+
+/// The top line, with a rule under it.
+fn Look.header(l: Look, w: u64, emoji: bool, left: [Span], right: [Span]) -> Vec<Line> {
+    let all: Vec<Span> = [span(if emoji { "💀 ROGUE" } else { "◉ ROGUE" }, l.mark), span("  ", l.plain)]
+    all.append_cloned(left.to_vec())
+    let out = inset([ends(w - 4, NONE, all, right)], 2)
+    out.push(l.rule(w))
+    out
+}
+
+fn Look.footer(l: Look, w: u64, left: [Hint], right: [Hint]) -> Vec<Line> {
+    let out: Vec<Line> = [l.rule(w)]
+    out.append_cloned(inset([l.hints(w - 4, left, right)], 2))
+    out
+}
+
+/// Draws lines in a box.
+fn framed(move rows: Vec<Line>, colour: u32) -> Vec<Line> {
+    let ink = Ink { fg: colour }
+    let w = if rows.is_empty() { 0 } else { rows[0].width() }
+    let out: Vec<Line> = [Line { spans: [Span { text: "╭${"─".repeat(w)}╮", ink }] }]
+    for r in rows {
+        let spans: Vec<Span> = [span("│", ink)]
+        spans.append_cloned(r.spans)
+        spans.push(span("│", ink))
+        out.push(Line { spans })
+    }
+    out.push(Line { spans: [Span { text: "╰${"─".repeat(w)}╯", ink }] })
+    out
+}
+
+/// Draws a box over a dimmed screen.
+fn popup(base: [Line], w: u64, h: u64, box_width: u64, move rows: Vec<Line>) -> Vec<Line> {
+    let inner = std.num.min(box_width, w - 2) - 6
+    let high = std.num.min(rows.len(), h - 4)
+    let box_ = framed(inset(block(rows, inner, high), 2), FRAME)
+    let at = middle(w, h, inner + 6, high + 2)
+    let out: Vec<Line> = []
+    for y in 0..base.len() {
+        let behind = Line { spans: [Span { text: base[y].text(), ink: Ink { fg: BEHIND } }] }
+        if y < at.y || y >= at.y + box_.len() { out.push(behind); continue }
+        let l = behind.cells(0, at.x)
+        l.spans.append_cloned(box_[y - at.y].spans)
+        l.spans.append_cloned(behind.cells(at.x + inner + 6, w).spans)
+        out.push(l)
+    }
+    out
+}
+
+// The sizes from docs/07-interface.md.
+const MIN_WIDTH: u64 = 60
+const MIN_HEIGHT: u64 = 20
+const TWO_PANES: u64 = 80
+const THREE_PANES: u64 = 110
+
+/// A part of the window, in cells.
+@derive(Copy)
+struct Rect { x: u64 = 0, y: u64 = 0, w: u64 = 0, h: u64 = 0 }
+
+/// Where each part of a workspace goes. A part that is not shown has no width.
+@derive(Copy)
+struct Layout {
+    too_small: bool = false
+    header: Rect = Rect {}
+    footer: Rect = Rect {}
+    left: Rect = Rect {}
+    centre: Rect = Rect {}
+    right: Rect = Rect {}
+    one_pane: bool = false
+    right_is_over: bool = false
+}
+
+/// Splits the window. The header and the footer each have a line under or over them.
+fn lay_out(w: u64, h: u64, right: bool) -> Layout {
+    if w < MIN_WIDTH || h < MIN_HEIGHT { return Layout { too_small: true } }
+    let body = Rect { x: 0, y: 2, w, h: h - 4 }
+    let l = Layout { header: Rect { w, h: 2 }, footer: Rect { y: h - 2, w, h: 2 }, left: body, centre: body }
+    if w < TWO_PANES { l.one_pane = true } else {
+        l.left.w = if w < THREE_PANES { 22 } else { 30 }
+        // A line stands between them.
+        l.centre.x = l.left.w + 1
+        l.centre.w = w - l.left.w - 1
+    }
+    if !right { return l }
+    l.right = body
+    if w >= THREE_PANES {
+        l.right.w = std.num.max(38, w / 4)
+        l.centre.w = less(l.centre.w, l.right.w + 1)
+    } else {
+        l.right_is_over = true
+        l.right.w = if l.one_pane { w } else { 50 }
+    }
+    l.right.x = w - l.right.w
+    l
+}
+
+/// Places a box in the window, a little above the centre.
+fn middle(w: u64, h: u64, box_w: u64, box_h: u64) -> Rect {
+    let (bw, bh) = (std.num.min(box_w, w), std.num.min(box_h, h))
+    Rect { x: (w - bw) / 2, y: (h - bh) * 2 / 5, w: bw, h: bh }
+}
+
+/// Which row of a list to begin with, so that the chosen one is visible. It moves the
+/// list no more than it has to.
+fn window(top: u64, chosen: u64, count: u64, height: u64) -> u64 {
+    let t = std.num.min(top, chosen)
+    if chosen >= t + height { t = chosen + 1 - height }
+    std.num.min(t, less(count, height))
+}

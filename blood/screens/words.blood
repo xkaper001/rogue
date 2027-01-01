@@ -1,0 +1,55 @@
+namespace screens
+
+const SECOND: i64 = 1000
+const MINUTE: i64 = 60 * SECOND
+const HOUR: i64 = 60 * MINUTE
+const DAY: i64 = 24 * HOUR
+
+fn plural(n: u64, one: str, many: str) -> str { app.count(n.to_i64(), one, many) }
+
+/// Roughly how long ago something was. Times are in milliseconds since 1970.
+fn ago(t: i64, now: i64) -> str needs { std.sys.Clock } {
+    let d = now - t
+    if t == 0 { "" } else if d < MINUTE { "just now" } else if d < HOUR { "${app.count(d / MINUTE, "minute", "minutes")} ago" } else if d < DAY { "${app.count(d / HOUR, "hour", "hours")} ago" } else if d < 2 * DAY { "yesterday" } else if d < 14 * DAY { "${d / DAY} days ago" } else { app.day_text(app.wall(t)) }
+}
+
+/// A short date or, for today, a time.
+fn moment(t: i64, now: i64) -> str needs { std.sys.Clock } {
+    if t == 0 { return "" }
+    let (a, b) = (app.wall(t), app.wall(now))
+    if a.days == b.days { return "${app.two(a.hour)}:${app.two(a.minute)}" }
+    if a.days + 1 == b.days { return "yesterday" }
+    let day = app.day_text(a)
+    if a.year == b.year { day[0..day.len() - 5].clone() } else { day }
+}
+
+/// A length of time, such as 1m 12s.
+fn clock(ms: i64) -> str {
+    let s = (std.num.max(0, ms) + 500) / 1000
+    if s < 60 { "${s}s" } else if s < 3600 { "${s / 60}m ${app.two(s % 60)}s" } else { "${s / 3600}h ${app.two(s / 60 % 60)}m" }
+}
+
+/// A round length of time in words.
+fn long(ms: i64) -> str {
+    if ms >= HOUR && ms % HOUR == 0 { app.count(ms / HOUR, "hour", "hours") } else { app.count(ms / MINUTE, "minute", "minutes") }
+}
+
+/// Writes every character of a command that is not plain ASCII as a code, so that
+/// lookalike or reordered text cannot hide anything.
+fn codes(s: str) -> str {
+    let out = ""
+    for c in s.chars() {
+        if c == '\n' { out.push("⏎ ") } else if c < 32 || c > 126 { out.push("<U+${hex(c, 4)}>") } else { out.push_char(c) }
+    }
+    out
+}
+
+/// A number in base 16, with at least so many digits.
+fn hex(n: u32, digits: u64) -> str {
+    let (out, left) = ("", n.to_u64())
+    while left > 0 || out.len() < digits {
+        out = "${"0123456789ABCDEF"[left & 15..(left & 15) + 1]}$out"
+        left = left >> 4
+    }
+    out
+}

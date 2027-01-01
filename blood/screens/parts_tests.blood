@@ -1,0 +1,104 @@
+namespace screens
+
+test "the layout fills the window" {
+    for w in 40u64..201 { for h in [10u64, 20, 24, 45] { for right in [false, true] {
+        let l = lay_out(w, h, right)
+        assert l.too_small == (w < 60 || h < 20)
+        if l.too_small { continue }
+        assert l.header.h + l.centre.h + l.footer.h == h && l.footer.y == h - 2
+        let sum = l.centre.w
+        if !l.one_pane { sum += l.left.w + 1 }
+        if right && !l.right_is_over { sum += l.right.w + 1 }
+        assert sum == w && l.one_pane == (w < 80) && (!right || l.right_is_over == (w < 110))
+        assert (!right || l.right.x + l.right.w == w) && l.centre.w >= 40
+    } } }
+}
+
+test "the window keeps the chosen row visible" {
+    let top: u64 = 0
+    for (chosen, want) in [(0u64, 0u64), (4, 0), (5, 1), (9, 5), (5, 5), (4, 4), (0, 0)] {
+        top = window(top, chosen, 10, 5)
+        assert top == want
+    }
+    assert window(3, 1, 2, 5) == 0
+}
+
+test "lines have the exact width" {
+    let l = look("Rose")
+    let long_ = "wide 日本語 text ".repeat(20)
+    let all: Vec<Vec<Span>> = [[], [span("a", l.plain)], [span(long_, l.plain)], [span("one", l.bold), span(long_, l.dim), span("x", l.dim)]]
+    for w in 1u64..120 { for texts in all {
+        assert paint(w, NONE, texts).width() == w
+        assert ends(w, NONE, texts, [span("right", l.dim)]).width() == w
+        assert l.row(w, true, texts, [span("3", l.dim)]).width() == w
+    } }
+    assert paint(8, NONE, [span("abcdefghij", l.plain)]).text() == "abcdefg…"
+    assert paint(3, NONE, [span("abc", l.plain)]).text() == "abc"
+    assert l.row(20, true, [span("10.0.0.5", l.plain)], [span("3", l.dim)]).text() == " › 10.0.0.5       3 "
+    let t = cells(20, [8, 0, 5], [span("22/tcp", l.plain), span("OpenSSH 8.2p1", l.plain), span("open", l.dim)])
+    assert paint(20, NONE, t).text() == "22/tcp  OpenS… open "
+}
+
+test "text from a target cannot change the screen" {
+    let l = look("Rose")
+    let bad = "a\x1b[2J\x1b]0;x\x07\u{202e}b\nc"
+    let all: Vec<Line> = [paint(80, NONE, [span(bad, l.plain)]), paint(80, NONE, cells(80, [0], [span(bad, l.plain)]))]
+    all.append_move(wrap(bad, 80, l.plain))
+    for x in all { for c in x.text().chars() { assert !app.hidden(c) } }
+    assert !codes("rm \u{202e}x\u{0430}").contains("\u{0430}") && codes("\u{0430}") == "<U+0430>"
+}
+
+test "hints leave out what does not fit" {
+    let l = look("Rose")
+    let left = [hint("r", "run"), hint("f", "new finding"), hint("tab", "next pane")]
+    let right = [hint("^K", "search"), hint("?", "explain")]
+    assert l.hints(70, left, right).text() == "r run   f new finding   tab next pane            ^K search   ? explain"
+    assert l.hints(34, left, right).text() == "r run        ^K search   ? explain"
+    assert l.hints(20, left, right).text() == "r run      ? explain"
+}
+
+test "a popup keeps the size" {
+    let base = block([], 80, 24)
+    let l = look("Rose")
+    let got = popup(base, 80, 24, 60, [line("hello", l.plain), line("x".repeat(100), l.plain)])
+    assert got.len() == 24 && got.all(|x| x.width() == 80) && got.any(|x| x.text().contains("│  hello "))
+    assert popup(base, 80, 24, 60, blank_lines(100)).len() == 24
+}
+
+fn all_of(s: str, w: u64) -> str {
+    let out = ""
+    for t in wrapped(s, w) { out.push(t); out.push("|") }
+    out
+}
+
+test "words break like in the other app" {
+    // What the other app makes of the same texts.
+    assert all_of("one two three", 7) == "one two|three|"
+    assert all_of("a-long-word here", 6) == "a-long-w|ord|here|"
+    assert all_of("abcdefghij", 4) == "abcd|efgh|ij|"
+    assert all_of("", 4) == "|"
+    assert all_of("日本語 text-日本 wide", 5) == "日本|語|text-|日本|wide|"
+    assert all_of("a  b   cc-d", 4) == "a  b|cc-d|"
+}
+
+test "a command breaks at spaces" {
+    let got = wrap_command("nmap -sV --version-light 10.0.0.5", 16, Ink {})
+    assert [x.text() for x in got] == ["nmap -sV", "--version-light", "10.0.0.5"]
+}
+
+// The brand is settled, so it must match the docs cell for cell.
+test "the brand matches the docs" {
+    provide { std.sys.Host } {
+        let docs = words.lossy(files.read("../docs/07-interface.md")?)
+        for rows in [EMBLEM, MASK] {
+            let art = ""
+            for r in rows { art.push("\n"); art.push(r) }
+            assert docs.contains("```text$art\n```")
+        }
+        assert docs.contains("```text\n${WORD[0]}\n${WORD[1]}\n```")
+        for r in EMBLEM { assert cell_width(r) == 20 }
+        for t in THEMES { assert docs.contains(six(t.primary)) && docs.contains(six(t.bright)) && docs.contains(six(t.soft)) && docs.contains(six(t.deep)) && docs.contains(six(t.on_top)) }
+    }
+}
+
+fn six(c: u32) -> str { "#${std.text.lower(hex(c, 6))}" }
