@@ -340,3 +340,21 @@ func TestAutoStopsWhenNothingNewComes(t *testing.T) {
 		})
 	}
 }
+
+// A word from the operator is something new, so the count starts again.
+func TestAWordFromTheOperatorStartsTheCountAgain(t *testing.T) {
+	o := away(t)
+	for i := range 20 {
+		o.model.add(func(Request) (Reply, error) {
+			if i == mostWithout-1 {
+				ok(t, o.Say(t.Context(), "", "look at the other hosts as well"))
+			}
+			return Reply{Calls: []Call{{ID: fmt.Sprint("n", i), Tool: "next_step", Input: fmt.Sprintf(`{"what":"Look %d","why":"x"}`, i)}}}, nil
+		}).does("finish_step", fmt.Sprintf(`{"state":"skipped","reason":"no %d"}`, i))
+	}
+	o.starts(t, o.brief(t), hour)
+	o.idle(t)
+	if j := o.goal(t); len(j.Plan) != 2*mostWithout-1 || !strings.Contains(j.Reason, "nothing new") {
+		t.Errorf("%d steps: %s", len(j.Plan), j.Reason)
+	}
+}

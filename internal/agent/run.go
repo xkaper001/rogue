@@ -178,6 +178,9 @@ func (r *run) loop(ctx context.Context) error {
 			return err
 		}
 		r.a.mu.Lock()
+		if r.news { // somebody steers, so the next steps have something to go on
+			r.box.progress.without = 0
+		}
 		r.news = false
 		r.a.mu.Unlock()
 		messages, summary, turns, err := r.messages(ctx, nudge)
