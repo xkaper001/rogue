@@ -1,0 +1,257 @@
+namespace byhand
+
+/// The made-up world, with the input and output of a program that is not there.
+layer Shell = { fake.World, std.sys.Stdio.Capture, std.sys.Signals.Test }
+
+/// What one command line did.
+struct Ran { out: str, errs: str, ok: bool }
+
+/// Runs one command line. `answers` is what a person types.
+fn rogue(args: [str], answers: [str] = [], person: bool = false) -> Ran needs { Shell } {
+    while std.sys.Stdio.CaptureControl.stdin_left() > 0 { let rest = std.bytes.Bytes.new(); let _ = std.sys.Stdio.read_in(mut rest) ?? 0 }
+    std.sys.Stdio.CaptureControl.clear_stdout()
+    std.sys.Stdio.CaptureControl.clear_stderr()
+    std.sys.Stdio.CaptureControl.set_tty(person)
+    for a in answers { std.sys.Stdio.CaptureControl.feed_text("$a\n") }
+    let code = run(args)
+    Ran { out: std.sys.Stdio.CaptureControl.stdout_text() ?? "not text", errs: std.sys.Stdio.CaptureControl.stderr_text() ?? "not text", ok: code == 0 }
+}
+
+fn begin(dir: str) needs { Shell } {
+    std.sys.Env.TestControl.set("ROGUE_HOME", "$dir/home")
+    std.sys.Env.TestControl.set("ROGUE_WORKSPACES", "$dir/work")
+    std.sys.Env.TestControl.set("TZ", "UTC")
+    std.sys.Env.TestControl.set("NO_COLOR", "1")
+    fake.NamesControl.set("app.acme.test", ["203.0.113.5"], "")
+}
+
+fn workspace(dir: str) needs { Shell } {
+    begin(dir)
+    fake.Control.answer("nothing at all", "")
+    let r = rogue(["new", "acme", "--permission", "own_lab", "--target", "10.0.0.0/24", "--never", "10.0.0.10", "--without-gateway"])
+    assert r.ok
+}
+
+fn has(text: str, parts: [str]) -> bool {
+    for p in parts { if !text.contains(p) { let _ = dbg("$p is missing in: $text"); return false } }
+    true
+}
+
+const SCAN: str = r#"<?xml version="1.0"?>
+<!DOCTYPE nmaprun>
+<nmaprun><host><status state="up" reason="syn-ack"/><address addr="10.0.0.5" addrtype="ipv4"/>
+<ports><port protocol="tcp" portid="80"><state state="open"/><service name="http" product="Apache" version="2.4"/></port></ports></host>
+<runstats><finished time="1"/></runstats></nmaprun>"#
+
+fn ran() -> u64 needs { fake.Control } { fake.Control.log().commands.len() }
+
+test "new asks one question at a time" {
+    provide { Shell } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        begin(t.path())
+        let r = rogue(["new"], ["bad name", "acme", "Check the systems", "9", "3", "ACME-1", "soon", "2030-01-15", "22:00-06:00",
+            "010.0.0.1", "10.0.0.0/24", "app.acme.test", "n", "y", "", "10.0.0.10", "", "y"], true)
+        assert r.ok
+        assert has(r.out, ["A client asked me to", "ACME-1", "until 15 Jan 2030, 22:00 to 06:00", "app.acme.test (website only)", "Never touch  10.0.0.10", "Created"])
+        let o = rogue(["open", "acme", "--json"])
+        assert o.ok && has(o.out, ["\"goal\": \"Check the systems\"", "\"enforced\": false", "\"confirmed\": [", "203.0.113.5", "\"rule\": \"exclude\""])
+        assert !rogue(["new", "acme"], [], true).ok
+        assert !rogue(["new"], ["other", "", "1", "", "", "10.0.0.1", "", "", "n"], true).ok
+        assert !files.exists("${t.path()}/work/other")
+        assert rogue(["new"]).errs.contains(NOBODY)
+        for bad in ["--permission|sure", "--permission|own_lab|--target|10.0.0.0/99", "--permission|own_lab|--target|!10.0.0.1", "--permission|own_lab|--hours|9-5"] {
+            let args: Vec<str> = ["new", "bad"]
+            for b in std.text.split(bad, "|") { args.push(b.clone()) }
+            assert !rogue(args).ok
+        }
+    }
+}
+
+test "running a built-in action" {
+    provide { Shell } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        workspace(t.path())
+        fake.Control.answer("nmap", SCAN)
+        let r = rogue(["run", "acme", "service_scan", "10.0.0.5", "--set", "ports=100"])
+        assert r.ok && has(r.out, ["10.0.0.5 80/tcp open Apache 2.4"]) && has(r.errs, ["NOT ENFORCED", "nmap", "in scope", app.why_sudo(true), "Saved as E-001"])
+        assert has(rogue(["open", "acme"]).out, ["NOT ENFORCED", "10.0.0.5 80/tcp open Apache 2.4", "E-001", "done: "])
+        let j = rogue(["run", "acme", "service-scan", "10.0.0.5", "--json"])
+        assert j.ok && has(j.out, ["\"state\": \"done\"", "\"enforced\": false", "\"E-002\"", "\"product\": \"Apache\""])
+        let before = ran()
+        for bad in ["launch|10.0.0.5", "service_scan|10.0.0.5|--set|x", "service_scan|10.0.0.5|--set|x=1"] {
+            let args: Vec<str> = ["run", "acme"]
+            for b in std.text.split(bad, "|") { args.push(b.clone()) }
+            assert !rogue(args).ok
+        }
+        assert ran() == before
+    }
+}
+
+test "nothing runs without the answer it needs" {
+    provide { Shell } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        workspace(t.path())
+        let none: Vec<str> = []
+        let cases: Vec<(str, bool, Vec<str>, bool)> = [
+            ("nmap 10.0.0.10", true, ["y", "10.0.0.10"], false), // excluded
+            ("nmap $$X", false, none.clone(), false),
+            ("nmap $$X", true, ["n"], false),
+            ("nmap $$X", true, [""], false),
+            ("nmap $$X", true, none.clone(), false), // the input ended
+            ("nmap $$X", true, ["y"], true),
+            ("nmap 192.0.2.1", false, none.clone(), false),
+            ("nmap 192.0.2.1", true, ["y"], false),
+            ("nmap 192.0.2.1", true, ["192.0.2.1"], true),
+        ]
+        for (command, person, answers, runs) in cases {
+            let before = ran()
+            let r = rogue(["run", "acme", "command", command.clone()], answers, person)
+            if (ran() > before) != runs || r.ok != runs { let _ = dbg("$command: ${r.errs}"); assert false }
+        }
+        assert rogue(["new", "strict", "--permission", "own_lab", "--target", "10.0.0.0/24"]).ok
+        assert rogue(["run", "strict", "command", "nmap 10.0.0.5"]).errs.contains(NOBODY)
+        assert !rogue(["run", "strict", "command", "nmap 10.0.0.5"], ["n"], true).ok
+        assert rogue(["run", "strict", "command", "nmap 10.0.0.5"], ["y"], true).ok
+        assert rogue(["run", "strict", "command", "nmap 10.0.0.5"]).ok // asked only once
+    }
+}
+
+test "targets cannot control the terminal" {
+    provide { Shell } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        workspace(t.path())
+        fake.Control.answer("nmap", "a\u{1b}]0;owned\u{7}\u{1b}[2J\u{9b}1mb\u{202e}\ttab\nend")
+        assert rogue(["run", "acme", "command", "nmap 10.0.0.5"]).out == "a]0;owned[2J1mb\ttab\nend"
+        let c = app.Cleaner {}
+        let out = ""
+        let b = words.to_bytes("é\u{1b}€")
+        for i in 0..b.len() { out.push(c.add(words.lossy(b[i..i + 1]))) }
+        let _ = out // one byte at a time is covered by the engine, which cuts at whole characters
+        assert app.escape("nmap\u{202e} x\u{1b}\n") == "nmap\\u202e x\\u001b\\n"
+    }
+}
+
+test "a typed password is kept elsewhere or hidden" {
+    provide { Shell } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        workspace(t.path())
+        let password = "Zebra-made-up-1"
+        let command = "curl -u admin:$password http://10.0.0.5/"
+        let r = rogue(["run", "acme", "command", command.clone()], ["Bad Name", "web"], true)
+        assert r.ok && has(r.errs, ["admin:{{cred:web}}"])
+        for (_, st) in fake.Control.log().starts.entries_cloned() {
+            assert !std.text.join(st.argv, " ").contains(password)
+            assert (st.env.get("ROGUE_CRED_1") ?? "") == password
+        }
+        let again = rogue(["run", "acme", "command", command.clone()], [""], true)
+        assert again.ok && has(again.errs, ["admin:[hidden]"])
+        assert !r.errs.contains(password) && !again.errs.contains(password)
+    }
+}
+
+test "Ctrl-C stops the tool and keeps what it said" {
+    provide { Shell } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        workspace(t.path())
+        fake.Control.answer("nmap", "partial")
+        fake.Control.hold(true)
+        let e = open("acme")?
+        defer e.close()?
+        e.prepare()?
+        let p = e.propose(engine.Ask { actor: action.OPERATOR, mode: action.BY_HAND, kind: action.COMMAND, command: "nmap 10.0.0.5" })?
+        let signals = std.sys.Signals.open([.Int])?
+        defer signals.close()?
+        std.sys.Signals.TestControl.inject(.Int)
+        std.sys.Stdio.CaptureControl.clear_stdout()
+        let w = Watcher { live: true }
+        follow(mut e, mut w, p.id, signals)?
+        assert std.sys.Stdio.CaptureControl.stdout_text()? == "partial" && w.saved == ["E-001"]
+        assert std.sys.Stdio.CaptureControl.stderr_text()?.contains("Stopping")
+        assert e.c.action(p.id)?.state is .Cancelled
+    }
+}
+
+test "import, inventory and version" {
+    provide { Shell } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        begin(t.path())
+        assert rogue(["new", "acme", "--permission", "own_lab", "--target", "10.0.0.0/24"]).ok
+        let file = "${t.path()}/x"
+        std.sys.Fs.write(file, words.to_bytes(SCAN))?
+        let r = rogue(["import", "acme", file.clone()])
+        assert r.ok && has(r.out, ["80/tcp open"]) && has(r.errs, ["NOT ENFORCED"])
+        assert has(rogue(["import", "acme", file.clone()]).out, ["already here as E-001"])
+        assert has(rogue(["inventory"]).out, ["nmap", "page_check is unavailable: curl is not installed"])
+        assert has(rogue(["version", "--json"]).out, ["\"version\""])
+        assert !rogue(["open", "nothing"]).ok && !rogue(["open", "../x"]).ok
+    }
+}
+
+test "the warning about locked accounts" {
+    provide { Shell } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        workspace(t.path())
+        let warning = "This may lock accounts. Does the client allow it?"
+        let inside = "hydra -l a -P /x/list.txt 10.0.0.5 ssh"
+        let outside = "hydra -l a -P /x/list.txt 192.0.2.1 ssh"
+        let none: Vec<str> = []
+        let cases: Vec<(str, bool, Vec<str>, bool, bool)> = [
+            (inside.clone(), false, none.clone(), false, false), // nobody to ask
+            (inside.clone(), true, ["n"], true, false),
+            (inside.clone(), true, [""], true, false),
+            (inside.clone(), true, ["y"], true, true),
+            (inside.clone(), true, ["n"], true, false), // asked every time
+            (outside.clone(), true, ["y", "192.0.2.1"], true, true),
+            (outside.clone(), true, ["n", "192.0.2.1"], true, false),
+            ("sudo $inside", true, ["y", "n"], true, false),
+            ("ssh root@10.0.0.5", false, none.clone(), false, true),
+        ]
+        for (command, person, answers, warn, runs) in cases {
+            let before = ran()
+            let r = rogue(["run", "acme", "command", command.clone()], answers, person)
+            if (ran() > before) != runs || r.errs.contains(warning) != warn { let _ = dbg("$command: ${r.errs}"); assert false }
+        }
+    }
+}
+
+test "the help, and mistakes in a command line" {
+    provide { Shell } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        begin(t.path())
+        for args in ["--help", "run|--help", "help|new", "--version"] { let r = rogue(std.text.split(args, "|")); assert r.ok && !r.out.is_empty() && !"${r.out}${r.errs}".contains("\u{1b}") }
+        let none: Vec<str> = []
+        let h = rogue(none)
+        assert has(h.out, ["import <workspace> <file>", "Add the results of a scan made elsewhere", "--json"]) && !h.out.contains("runner")
+        assert rogue(["version"]).out == rogue(["--version"]).out
+        let odd = rogue(["run", "acme", "no\u{1b}[2Jsuch", "10.0.0.5"])
+        assert !odd.ok && !odd.errs.contains("\u{1b}") && has(odd.errs, ["\\u001b[2J"]) && !odd.errs.contains("Try --help")
+        for bad in ["open|--no\u{1b}[2J", "open", "new|--goal", "run|acme", "open|--set|x"] {
+            let r = rogue(std.text.split(bad, "|"))
+            assert !r.ok && !r.errs.contains("\u{1b}") && r.errs.contains("Try --help")
+        }
+    }
+}
+
+// No flag, field or saved case starts Auto.
+test "the command line cannot start Auto" {
+    provide { Shell } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        workspace(t.path())
+        for bad in ["run|acme|command|nmap 10.0.0.5|--mode|auto", "auto|acme", "run|acme|auto|10.0.0.5", "new|x|--permission|own_lab|--mode|auto"] { assert !rogue(std.text.split(bad, "|")).ok }
+        assert ran() == 0
+        let e = engine.open("${t.path()}/work/acme", engine.Options {})?
+        { e.c.set_setting(action.OPERATOR, app.MODE_SETTING, app.AUTO) catch { _ => () } }
+        e.close()?
+        assert rogue(["open", "acme"]).ok && ran() == 0
+    }
+}

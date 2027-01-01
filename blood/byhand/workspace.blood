@@ -1,0 +1,205 @@
+namespace byhand
+
+/// `own` are the addresses of this computer.
+fn open(name: str, own: [scope.Addr] = []) -> engine.Engine needs { World } fails { words.Problem } {
+    let dir = app.folder(name)?
+    engine.open(dir, engine.Options { addresses: [a for a in own], wait_for_prepare: true }) catch { x => fail if x.code == casefile.NOT_WORKSPACE { words.problem("there is no workspace at $dir. Make one with: rogue new") } else { x } }
+}
+
+@derive(std.Json)
+struct Created { name: str, folder: str }
+
+fn create(l: Line) needs { World } fails { words.Problem } {
+    let d = app.new_draft()?
+    if l.words.len() > 0 { d.name = l.words[0].clone() }
+    d.permission = l.flag("permission")
+    d.goal = l.flag("goal")
+    d.reference = l.flag("reference")
+    d.last_day = l.flag("last-day")
+    d.hours = l.flag("hours")
+    if d.permission.is_empty() { questions(mut d, l)? } else { from_flags(mut d, l)? }
+    let dir = app.create(d)?
+    if l.has("without-gateway") {
+        let e = open(dir)?
+        let allowed = try e.allow_unprotected()
+        e.close()?
+        if allowed is .Err(x) { fail x.clone() }
+    }
+    if l.json { put_json(Created { name: app.base(dir), folder: dir }); return }
+    put_line("Created ${app.escape(dir)}")
+    say("Next: rogue run ${app.escape(app.base(dir))} service_scan <target>")
+}
+
+fn from_flags(mut d: app.Draft, l: Line) needs { World } fails { words.Problem } {
+    if d.name.is_empty() { fail words.problem("the workspace needs a name") }
+    for s in l.every("target") {
+        let e = app.parse_rule(s, false) catch { x => fail words.problem("$s: ${x.why}") }
+        if !e.name().is_empty() { say("Only the website may be tested at ${app.escape(e.value)}, and Rogue asks before it uses an address of that name.") }
+        d.targets.push(app.Rule { value: e.value.clone() })
+    }
+    for s in l.every("never") {
+        let e = app.parse_rule(s, true) catch { x => fail words.problem("$s: ${x.why}") }
+        d.excludes.push(app.Rule { value: e.value.clone() })
+    }
+    let _ = d.revision()?
+}
+
+/// Asks for everything, one thing at a time.
+fn questions(mut d: app.Draft, l: Line) needs { World } fails { words.Problem } {
+    if d.name.is_empty() {
+        loop {
+            d.name = ask("What should we call this?")?
+            let fine = try app.check_name(d.name)
+            if fine is .Err(x) { say(app.escape(x.why)) } else { break }
+        }
+    } else { app.check_name(d.name)? }
+    d.goal = ask("What do you want to find out? (enter to skip)")?
+    say("Who said you can test this? Testing without permission can be illegal.")
+    let list = app.permissions()
+    for i in 0..list.len() { say("  ${i + 1}  ${list[i].label}${if list[i].value == "none" { " (nothing will run)" } else { "" }}") }
+    while d.permission.is_empty() {
+        let s = ask("Choose 1 to 4:")?
+        for i in 0..list.len() { if s == "${i + 1}" { d.permission = list[i].value.clone() } }
+        if d.permission.is_empty() { say("type a number from 1 to 4") }
+    }
+    if d.permission == "client" { d.reference = ask("What's the client's reference? (enter to skip)")? }
+    loop {
+        d.last_day = ask("What is the last day of testing, such as 2027-01-15? (enter for no end date)")?
+        let fine = try app.last_day(d.last_day)
+        if fine is .Err(x) { say(x.why) } else { break }
+    }
+    loop {
+        d.hours = ask("At which hours, such as 22:00-06:00, ${app.zone_name()} time? (enter for any time)")?
+        let fine = try app.read_hours(d.hours)
+        if fine is .Err(x) { say(x.why) } else { break }
+    }
+    d.targets = entries(false, "What may you test? An address, a range or a name:", "Anything else? (enter when done)")?
+    d.excludes = entries(true, "Is anything off limits? An address, a name or a page (enter if nothing):", "Anything else, such as another address of the same machine? (enter when done)")?
+    say("")
+    show_scope(d.name, d.goal, d.revision()?)
+    if !yes("Create this workspace?")? { fail words.problem("nothing was created") }
+}
+
+fn entries(exclude: bool, question: str, more: str) -> Vec<app.Rule> needs { World } fails { words.Problem } {
+    let out: Vec<app.Rule> = []
+    loop {
+        let s = ask(if out.is_empty() { question } else { more })?
+        if s.is_empty() { return out }
+        let got = try app.parse_rule(s, exclude)
+        match got {
+            .Err(x) => say(app.escape(x.why)),
+            .Ok(e) => {
+                let r = app.Rule { value: e.value.clone() }
+                if !exclude && !e.name().is_empty() { name_details(e, mut r)? }
+                out.push(r)
+            },
+        }
+    }
+}
+
+/// Asks what a name covers, and which addresses are the right ones.
+fn name_details(e: scope.Entry, mut r: app.Rule) needs { World } fails { words.Problem } {
+    if e.kind is .Wildcard {
+        say("Only websites may be tested at ${e.value}. Rogue asks about each name the first time.")
+        return
+    }
+    if e.kind is .Domain && yes("Other companies' websites may share the server of ${e.value}. Does your permission cover the whole server?")? { r.whole_server = .Some(true) }
+    let l = app.look_up(e.name()) ?? scope.Lookup {}
+    if l.addrs.is_empty() {
+        say("${e.name()} could not be looked up now, so Rogue asks before the first run.")
+        return
+    }
+    let texts = [a.text() for a in l.addrs]
+    if !l.alias.is_empty() { say("${e.name()} is another name for ${app.escape(l.alias)}, which may belong to another company.") }
+    if yes("${e.name()} is at ${std.text.join(texts, ", ")}. Is that right?")? { r.confirmed = texts }
+}
+
+fn line(label: str, text: str) needs { std.sys.Stdio } { if !text.is_empty() { put_line("${wide(label, 12)} ${app.escape(text)}") } }
+
+fn show_scope(name: str, goal: str, r: casefile.Revision) needs { World } {
+    line("Name", name)
+    line("Goal", goal)
+    for p in app.permissions() { if p.value == r.terms.permission.text() { line("Permission", p.label) } }
+    line("Reference", r.reference)
+    line("When", app.when_text(r.terms))
+    for e in r.entries {
+        if e.rule is .Exclude { line("Never touch", e.value); continue }
+        line("May test", if e.name().is_empty() { e.value.clone() } else { "${e.value}${if e.covers is .Server { " (whole server)" } else { " (website only)" }}" })
+    }
+}
+
+fn ports(list: [casefile.Service]) needs { std.sys.Stdio } {
+    for s in list { put_line("  ${s.host} ${s.port}/${s.protocol} ${s.state.text()} ${words.trim(app.escape("${s.product} ${s.version}"))}  ${s.evidence}") }
+}
+
+fn show(name: str, json: bool) needs { World } fails { words.Problem } {
+    let e = open(name)?
+    let done = try print_case(mut e, json)
+    e.close()?
+    if done is .Err(x) { fail x.clone() }
+}
+
+fn print_case(mut e: engine.Engine, json: bool) needs { World } fails { words.Problem } {
+    let rev = e.c.current_scope()?
+    let goal = e.c.setting(app.GOAL_SETTING)?
+    let services = e.c.services()?
+    let actions = e.c.last_actions(10)?
+    if json {
+        put_json(Overview {
+            name: e.c.name(), goal, scope: [scope_line(x) for x in rev.entries], ports: [port_line(s) for s in services],
+            actions: [ActionLine { id: a.id, command: a.command.clone(), state: a.state.text(), reason: a.reason.clone() } for a in actions],
+        })
+        return
+    }
+    put_line("${enforcement()}\n")
+    show_scope(e.c.name(), goal, rev)
+    if !services.is_empty() { put_line("\nPorts"); ports(services) }
+    if !actions.is_empty() { put_line("\nLast actions") }
+    for a in actions {
+        put_line("  ${a.state.text()}: ${app.escape(a.command)}")
+        if !a.reason.is_empty() { put_line("    ${app.escape(a.reason)}") }
+    }
+}
+
+@derive(std.Json)
+struct ImportLine { already_there: bool, evidence: str, format: str, found: Found }
+
+fn import_file(l: Line) needs { World } fails { words.Problem } {
+    let e = open(l.words[0])?
+    let done = try {
+        say("${app.escape(e.c.name())} · ${enforcement()}")
+        let got = e.import_file(l.words[1])?
+        if l.json { put_json(ImportLine { already_there: got.before, evidence: got.evidence.clone(), format: app.format_name(got.format), found: found(got.facts) }) }
+        else if got.before { put_line("This file is already here as ${got.evidence}. Nothing changed.") }
+        else {
+            show_facts(got.facts)
+            say("Saved as ${got.evidence}.")
+        }
+    }
+    e.close()?
+    if done is .Err(x) { fail x.clone() }
+}
+
+@derive(std.Json)
+struct ToolLine { name: str, path: str, version: str, sha256: str }
+
+@derive(std.Json)
+struct Inventory { tools: Vec<ToolLine>, unavailable: Map<str, str> }
+
+fn inventory(json: bool) needs { World } fails { words.Problem } {
+    let free = engine.Tools.free()
+    if !free && !terminal() { fail words.problem("sudo needs your password to start the runner, so run this in a terminal") }
+    say(app.why_sudo(free))
+    let tools = engine.inventory()?
+    let out = Inventory { tools: [ToolLine { name: t.tool.name.clone(), path: t.tool.path.clone(), version: t.version.clone(), sha256: t.tool.sha256.clone() } for t in tools], unavailable: Map.new() }
+    for k in action.KINDS {
+        let why = action.unavailable(k, action.Setup { os: if std.os.linux() { "linux" } else { "darwin" }, raw_sockets: std.os.linux() }, .Some([t.tool.name.clone() for t in tools]))
+        if !why.is_empty() { out.unavailable.insert(k.clone(), why) }
+    }
+    if json { put_json(out); return }
+    for t in tools { put_line("${wide(t.tool.name, 12)} ${app.escape(t.tool.path)}  ${app.escape(t.version)}") }
+    for k in action.KINDS {
+        let why = out.unavailable.get(k) ?? ""
+        if !why.is_empty() { put_line("$k is unavailable: $why") }
+    }
+}

@@ -1,0 +1,178 @@
+namespace byhand
+
+/// One option. Every one but a switch takes the word after it.
+struct Flag { name: str, help: str, switch: bool = false }
+
+struct Command { name: str, use: str, help: str, long: str = "", most: u64, least: u64, flags: Vec<Flag> = [] }
+
+fn json_flag() -> Flag { Flag { name: "json", help: "Write the result as JSON", switch: true } }
+
+fn commands() -> Vec<Command> {
+    [
+        Command { name: "import", use: "import <workspace> <file>", help: "Add the results of a scan made elsewhere", least: 2, most: 2 },
+        Command { name: "inventory", use: "inventory", help: "List the tools on this computer", least: 0, most: 0 },
+        Command {
+            name: "new", use: "new [name]", help: "Make a workspace", least: 0, most: 1,
+            long: "Make a workspace. Rogue asks one question at a time.\n\nWith --permission it asks nothing and takes every answer from the flags.",
+            flags: [
+                Flag { name: "goal", help: "What you want to find out" },
+                Flag { name: "hours", help: "When testing is allowed each day, such as 22:00-06:00" },
+                Flag { name: "last-day", help: "The last day of testing, such as 2027-01-15" },
+                Flag { name: "never", help: "An address, range, name or page that must never be touched" },
+                Flag { name: "permission", help: "Who allowed this: own_lab, training, client or none" },
+                Flag { name: "reference", help: "The client's contract or ticket number" },
+                Flag { name: "target", help: "An address, range, name or web address you may test" },
+                Flag { name: "without-gateway", help: "Allow tools to run, although this app has no network gateway", switch: true },
+            ],
+        },
+        Command { name: "open", use: "open <workspace>", help: "Open a workspace, or print what it holds if there is no terminal", least: 1, most: 1 },
+        Command { name: "run", use: "run <workspace> <action> <target>", help: "Run one action", least: 3, most: 3, long: about_actions(), flags: [Flag { name: "set", help: "Set a field of a built-in action" }] },
+        Command { name: "version", use: "version", help: "Show the version", least: 0, most: 0 },
+    ]
+}
+
+fn about_actions() -> str {
+    let s = "Run a built-in action:\n\n"
+    for k in action.KINDS {
+        if !action.is_built_in(k) { continue }
+        let all = action.fields(k)
+        let names = [all[i].name.clone() for i in 1..all.len()]
+        s.push("  ${wide(k, 18)} ${all[0].label}${if names.is_empty() { "" } else { " (--set ${std.text.join(names, "=..., ")}=...)" }}\n")
+    }
+    s.push("\nOr your own command, in quotes:\n\n  rogue run <workspace> command \"nmap -sV 10.0.0.5\"")
+    s
+}
+
+fn wide(s: str, n: u64) -> str { "$s${" ".repeat(n - std.num.min(n, s.len()))}" }
+
+fn table(rows: [(str, str)]) -> str {
+    let most: u64 = 0
+    for (a, _) in rows { most = std.num.max(most, a.len()) }
+    let out = ""
+    for (a, b) in rows { out.push("  ${wide(a, most)}  $b\n") }
+    out
+}
+
+fn flag_rows(flags: [Flag], name: str) -> Vec<(str, str)> {
+    let all = [f.clone() for f in flags]
+    all.push(json_flag())
+    let rows = [("--${f.name}", f.help.clone()) for f in all]
+    rows.push(("--help", "Help for $name"))
+    rows
+}
+
+fn help_text() -> str {
+    "A terminal app for authorised penetration testing\n\nUSAGE\n\n  rogue [command] [workspace] [--flags]\n\nCOMMANDS\n\n${table([(c.use.clone(), c.help.clone()) for c in commands()])}\nFLAGS\n\n${table(flag_rows([], "rogue"))}"
+}
+
+fn help_of(c: Command) -> str {
+    "${if c.long.is_empty() { c.help } else { c.long }}\n\nUSAGE\n\n  rogue ${c.use} [--flags]\n\nFLAGS\n\n${table(flag_rows(c.flags, c.name))}"
+}
+
+/// A command line, taken apart.
+struct Line { command: str = "", words: Vec<str> = [], flags: Vec<(str, str)> = [], json: bool = false, help: bool = false }
+
+fn Line.flag(l: Line, name: str) -> str { words.value_of(l.flags, name) }
+fn Line.has(l: Line, name: str) -> bool { l.flags.any(|f| f.0 == name) }
+fn Line.every(l: Line, name: str) -> Vec<str> { [v.clone() for (k, v) in l.flags if k == name] }
+
+/// Only for a mistake in the command line itself.
+const MISUSE: str = "misuse"
+
+fn misuse(why: str) -> words.Problem { casefile.coded(MISUSE, why) }
+
+fn command_called(name: str) -> Option<Command> {
+    for c in commands() { if c.name == name { return .Some(c.clone()) } }
+    .None
+}
+
+fn read_line(args: [str]) -> Line fails { words.Problem } {
+    let l = Line {}
+    let known: Vec<Flag> = [json_flag(), Flag { name: "help", help: "", switch: true }]
+    let i: u64 = 0
+    let only_words = false
+    while i < args.len() {
+        let a = args[i].clone()
+        i += 1
+        if !only_words && a == "--" { only_words = true; continue }
+        if only_words || !a.starts_with("-") || a == "-" {
+            if l.command.is_empty() && l.words.is_empty() {
+                if command_called(a) is .Some(c) { l.command = a.clone(); for f in c.flags { known.push(f.clone()) }; continue }
+                if a == "help" { l.help = true; continue }
+            }
+            l.words.push(a)
+            continue
+        }
+        let text = if a == "-h" { "help" } else { words.without_start(a, "--") }
+        if text == "version" || a == "-v" { l.command = "version"; continue }
+        let (name, value) = words.cut(text, "=") ?? (text.clone(), "")
+        let flag: Option<Flag> = .None
+        if a.starts_with("--") || a == "-h" { for f in known { if f.name == name { flag = .Some(f.clone()) } } }
+        let .Some(f) = flag else { fail misuse("unknown flag: $a") }
+        if f.switch {
+            if text.contains("=") && value != "true" && value != "false" { fail misuse("--$name is on or off") }
+            let on = value != "false"
+            if name == "json" { l.json = on } else if name == "help" { l.help = on } else if on { l.flags.push((name.clone(), "yes")) }
+            continue
+        }
+        if !text.contains("=") {
+            if i == args.len() { fail misuse("flag needs an argument: --$name") }
+            value = args[i].clone()
+            i += 1
+        }
+        l.flags.push((name.clone(), value.clone()))
+    }
+    if l.help { return l }
+    if l.command.is_empty() {
+        if l.words.len() > 1 { fail misuse("unknown command \"${l.words[0]}\" for \"rogue\"") }
+        return l
+    }
+    let .Some(c) = command_called(l.command) else { return l }
+    if l.words.len() < c.least || l.words.len() > c.most {
+        fail misuse(if c.least == c.most { "accepts ${c.most} arg(s), received ${l.words.len()}" } else { "accepts at most ${c.most} arg(s), received ${l.words.len()}" })
+    }
+    l
+}
+
+/// Runs one command line, shows what went wrong, and says how the program ends.
+/// `own` are the addresses of this computer.
+pub fn run(args: [str], own: [scope.Addr] = []) -> u8 needs { World } {
+    let done = try act(args, own)
+    let .Err(x) = done else { return 0 }
+    let text = app.escape(x.why) // it may hold text from a target
+    let tip = if x.code == MISUSE { "Try --help to see how it is used." } else { "" }
+    if std.sys.Stdio.is_tty(2) && std.sys.Env.var_non_empty("NO_COLOR") is .None && (std.sys.Env.var_non_empty("TERM") ?? "") != "dumb" {
+        say("\n  \u{1b}[1;38;2;69;10;10;48;2;248;113;113m ERROR \u{1b}[m\n\n  $text\n${if tip.is_empty() { "" } else { "\n  $tip\n" }}")
+    } else {
+        say("rogue: $text")
+        if !tip.is_empty() { say(tip) }
+    }
+    1
+}
+
+fn act(args: [str], own: [scope.Addr]) needs { World } fails { words.Problem } {
+    let l = read_line(args)?
+    if l.help {
+        // "rogue help new" and "rogue new --help" say the same.
+        put(if command_called(l.command) is .Some(c) { help_of(c) } else { help_text() })
+        return
+    }
+    match l.command {
+        "new" => create(l)?,
+        "open" => show(l.words[0], l.json)?,
+        "run" => run_action(l, own)?,
+        "import" => import_file(l)?,
+        "inventory" => inventory(l.json)?,
+        "version" => version(l.json),
+        _ => if l.words.is_empty() { put(help_text()) } else { show(l.words[0], l.json)? },
+    }
+}
+
+@derive(std.Json)
+struct Version { version: str, os: str, arch: str, runner: str }
+
+fn version(json: bool) needs { std.sys.Stdio } {
+    let os = if std.os.linux() { "linux" } else { "darwin" }
+    let arch = if std.os.linux() { "amd64" } else { "arm64" }
+    if json { put_json(Version { version: "development", os, arch, runner: "${runner.VERSION}" }) } else { put_line("rogue development $os/$arch") }
+}

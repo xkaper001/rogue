@@ -1,0 +1,56 @@
+/// The command line, which does by hand what the screens do.
+namespace byhand
+
+/// What the command line needs of the world.
+pub layer World = { engine.World, std.sys.SystemStdio, std.sys.Signals.Live }
+
+/// Writes a result.
+fn put(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(words.to_bytes(text)) catch { _ => () } }
+
+fn put_line(text: str) needs { std.sys.Stdio } { put("$text\n") }
+
+/// Writes a line for the person. Results go through `put`.
+fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_err_bytes(words.to_bytes("$text\n")) catch { _ => () } }
+
+/// Writes a result as JSON. A terminal may show it.
+fn put_json<T: std.Json>(v: T) needs { std.sys.Stdio } { put_line(app.visible_json(std.json.encode_pretty(v))) }
+
+/// Someone is there to answer.
+fn terminal() -> bool needs { std.sys.Stdio } { std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(2) }
+
+const NOBODY: str = "this needs an answer from you, so run it in a terminal"
+
+/// Reads one answer. It never takes one from a pipe.
+fn ask(question: str) -> str needs { std.sys.Stdio } fails { words.Problem } {
+    if !terminal() { fail words.problem(NOBODY) }
+    std.sys.Stdio.write_err_bytes(words.to_bytes("$question ")) catch { _ => () }
+    let line = std.bytes.Bytes.new()
+    // One byte at a time, so that what comes after the line is left for sudo.
+    loop {
+        let one = std.bytes.Bytes.new()
+        let n = std.sys.Stdio.read_in_max(mut one, 1) catch { _ => 0 }
+        if n == 0 { fail words.problem("there is no answer") }
+        if one.view_of()[0] == 10 { break }
+        line.push_bytes(one.view_of())
+    }
+    words.trim(words.lossy(line.view_of()))
+}
+
+fn yes(question: str) -> bool needs { std.sys.Stdio } fails { words.Problem } {
+    let s = std.text.ascii_lower_str(ask("$question [y/N]")?)
+    s == "y" || s == "yes"
+}
+
+/// What holds tools to the scope.
+fn enforcement() -> str {
+    "NOT ENFORCED: Rogue checks each command, but nothing on the network stops a tool that goes elsewhere. The gateway is not running: ${engine.NO_GATEWAY}."
+}
+
+/// Starts the runner, after saying why it needs sudo.
+fn prepare(mut e: engine.Engine) needs { World } fails { words.Problem } {
+    if e.ready() { return }
+    let free = engine.Tools.free()
+    if !free && !terminal() { fail words.problem("sudo needs your password to start the runner, so run this in a terminal") }
+    say(app.why_sudo(free))
+    e.prepare()?
+}

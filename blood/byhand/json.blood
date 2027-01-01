@@ -1,0 +1,122 @@
+namespace byhand
+
+// What --json writes. The names are those of the Go app, so that a script can read
+// either.
+
+@derive(std.Json)
+struct Overview {
+    name: str
+    @std.Json(omit_empty) goal: str = ""
+    enforced: bool = false
+    scope: Vec<ScopeLine>
+    ports: Vec<PortLine>
+    actions: Vec<ActionLine>
+}
+
+@derive(std.Json)
+struct ScopeLine {
+    rule: str
+    value: str
+    @std.Json(omit_empty) covers: str = ""
+    @std.Json(omit_empty) confirmed: Vec<str> = []
+}
+
+fn scope_line(e: scope.Entry) -> ScopeLine {
+    ScopeLine {
+        rule: if e.rule is .Exclude { "exclude" } else { "include" }, value: e.value.clone(), confirmed: [a.text() for a in e.confirmed],
+        covers: if e.rule is .Exclude || e.name().is_empty() { "" } else if e.covers is .Server { "server" } else { "website" },
+    }
+}
+
+@derive(std.Json)
+struct PortLine {
+    host: str
+    port: i64
+    protocol: str
+    state: str
+    @std.Json(omit_empty) product: str = ""
+    @std.Json(omit_empty) version: str = ""
+    seen_at: str
+    evidence: str
+}
+
+fn port_line(s: casefile.Service) -> PortLine {
+    PortLine { host: s.host.clone(), port: s.port, protocol: s.protocol.clone(), state: s.state.text(), product: s.product.clone(), version: s.version.clone(), seen_at: app.write_time(s.seen_at), evidence: s.evidence.clone() }
+}
+
+@derive(std.Json)
+struct ActionLine {
+    id: i64
+    command: str
+    state: str
+    @std.Json(omit_empty) reason: str = ""
+}
+
+@derive(std.Json)
+struct Done {
+    action: i64
+    command: str
+    state: str
+    @std.Json(omit_empty) reason: str = ""
+    enforced: bool = false
+    evidence: Vec<str>
+    @std.Json(omit_empty) notes: Vec<str> = []
+    @std.Json(omit_empty) found: Option<Found> = .None
+}
+
+@derive(std.Json)
+struct Found {
+    @std.Json(omit_empty) seen_at: str = ""
+    @std.Json(omit_empty) assets: Vec<FoundAsset> = []
+    @std.Json(omit_empty) services: Vec<FoundPort> = []
+    @std.Json(omit_empty) pages: Vec<FoundPage> = []
+    @std.Json(omit_empty) leads: Vec<FoundLead> = []
+    @std.Json(omit_empty) addresses: Vec<FoundAddress> = []
+    incomplete: bool = false
+    @std.Json(omit_empty) problem: str = ""
+}
+
+@derive(std.Json)
+struct FoundAsset { kind: str, value: str }
+
+@derive(std.Json)
+struct FoundPort {
+    host: str
+    port: i64
+    protocol: str
+    state: str
+    @std.Json(omit_empty) product: str = ""
+    @std.Json(omit_empty) version: str = ""
+}
+
+@derive(std.Json)
+struct FoundPage {
+    site: str
+    url: str
+    status: i64
+    size: i64
+    @std.Json(omit_empty) title: str = ""
+    @std.Json(omit_empty) redirect: str = ""
+    @std.Json(omit_empty) technologies: Vec<str> = []
+}
+
+@derive(std.Json)
+struct FoundLead {
+    @std.Json(omit_empty) site: str = ""
+    title: str
+    severity: str
+}
+
+@derive(std.Json)
+struct FoundAddress { name: str, address: str }
+
+fn found(f: casefile.Facts) -> Found {
+    Found {
+        seen_at: if f.seen_at is .Some(s) { app.write_time(s * 1000) } else { "" }, incomplete: !f.problem.is_empty(), problem: f.problem.clone(),
+        assets: [FoundAsset { kind: a.kind.text(), value: a.value.clone() } for a in f.assets],
+        services: [FoundPort { host: s.host.clone(), port: s.port.to_i64(), protocol: s.protocol.clone(), state: s.state.text(), product: s.product.clone(), version: s.version.clone() } for s in f.services],
+        pages: [FoundPage { site: p.site.clone(), url: p.url.clone(), status: p.status, size: p.size, title: p.title.clone(), redirect: p.redirect.clone(), technologies: p.technologies.clone() } for p in f.pages],
+        leads: [FoundLead { site: l.site.clone(), title: l.title.clone(), severity: l.severity.clone() } for l in f.leads],
+        addresses: [FoundAddress { name: a.name.clone(), address: a.address.clone() } for a in f.addresses],
+    }
+}

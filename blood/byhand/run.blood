@@ -1,0 +1,161 @@
+namespace byhand
+
+fn run_action(l: Line, own: [scope.Addr]) needs { World } fails { words.Problem } {
+    let ask = engine.Ask { actor: action.OPERATOR, mode: action.BY_HAND, kind: l.words[1].replace("-", "_") }
+    let sets = l.every("set")
+    ask.folder = std.sys.Fs.resolve(".") catch { e => fail files.fault(e) }
+    if ask.kind == action.COMMAND {
+        if !sets.is_empty() { fail words.problem("--set is only for built-in actions") }
+        ask.command = l.words[2].clone()
+    } else if action.is_built_in(ask.kind) {
+        ask.fields.push((action.fields(ask.kind)[0].name.clone(), l.words[2].clone()))
+        for s in sets {
+            let .Some((name, value)) = words.cut(s, "=") else { fail words.problem("write --set as name=value") }
+            ask.fields = [(k.clone(), v.clone()) for (k, v) in ask.fields if k != name]
+            ask.fields.push((name.clone(), value.clone()))
+        }
+    } else { fail words.problem("there is no action called ${l.words[1]}. See: rogue run --help") }
+    let e = open(l.words[0], own)?
+    let done = try act_once(mut e, ask, l.json)
+    e.close()?
+    if done is .Err(x) { fail x.clone() }
+}
+
+/// Follows one action.
+struct Watcher { live: bool, out: app.Cleaner = app.Cleaner {}, err: app.Cleaner = app.Cleaner {}, saved: Vec<str> = [], notes: Vec<str> = [], facts: Option<casefile.Facts> = .None }
+
+fn Watcher.take(mut w: Watcher, ev: engine.Event) needs { std.sys.Stdio } {
+    if !ev.text.is_empty() {
+        if !w.live { return }
+        if ev.stream == runner.STDOUT { put(w.out.add(ev.text)) } else { std.sys.Stdio.write_err_bytes(words.to_bytes(w.err.add(ev.text))) catch { _ => () } }
+    } else if !ev.saved.is_empty() { w.saved.push(ev.saved.clone()) }
+    else if ev.facts is .Some(f) { w.facts = .Some(f.clone()) }
+    else if !ev.note.is_empty() {
+        w.notes.push(ev.note.clone())
+        say("Note: ${app.escape(ev.note)}")
+    } else if ev.state is .Some(s) && s is .Running { say("Running. Press Ctrl-C to stop it.") }
+}
+
+fn act_once(mut e: engine.Engine, first: engine.Ask, json: bool) needs { World } fails { words.Problem } {
+    say("${app.escape(e.c.name())} · ${enforcement()}")
+    allow_unprotected(mut e)?
+    let ask = first.clone()
+    let shown = e.preview(ask)?
+    if !(shown.answer is .Refuse) && !shown.passwords.is_empty() { ask.command = keep_passwords(mut e, ask.command, shown.passwords)? }
+    let p = e.propose(ask)?
+    describe(e.c.action(p.id)?.command, p)
+    decide(mut e, p)?
+    let w = Watcher { live: ask.kind == action.COMMAND && !json }
+    watch(mut e, mut w, p.id)?
+    let done = e.c.action(p.id)?
+    if json {
+        put_json(Done { action: done.id, command: done.command.clone(), state: done.state.text(), reason: done.reason.clone(), evidence: w.saved.clone(), notes: w.notes.clone(), found: if w.facts is .Some(f) { .Some(found(f)) } else { .None } })
+    } else if w.facts is .Some(f) { show_facts(f) }
+    if !w.saved.is_empty() { say("Saved as ${std.text.join(w.saved, " and ")}.") }
+    if !(done.state is .Done) { fail words.problem(if done.reason.is_empty() { done.state.text() } else { "${done.state.text()}: ${done.reason}" }) }
+}
+
+/// Waits for the end of an action. Ctrl-C stops the tool, and Rogue then saves what
+/// it has.
+fn watch(mut e: engine.Engine, mut w: Watcher, id: i64) needs { World } fails { words.Problem } {
+    if e.working().contains(id) { prepare(mut e)? }
+    let signals = std.sys.Signals.open([.Int, .Term, .Hup]) catch { _ => fail words.problem("Rogue cannot hear Ctrl-C here, so it did not start anything") }
+    defer signals.close() catch { _ => () }
+    follow(mut e, mut w, id, signals)?
+}
+
+fn follow(mut e: engine.Engine, mut w: Watcher, id: i64, signals: std.sys.SignalWatcher) needs { World } fails { words.Problem } {
+    let stopping = false
+    loop {
+        e.pump(50)
+        for ev in e.take() { w.take(ev) }
+        if !e.working().contains(id) { break }
+        let heard: Option<std.sys.Signal> = (std.sys.Signals.try_recv(signals) ?? .None)
+        if heard is .Some(_) && !stopping {
+            stopping = true
+            say("Stopping...")
+            e.cancel(id) catch { x => if x.code != casefile.WRONG_STATE { fail x } }
+        }
+    }
+    for ev in e.take() { w.take(ev) }
+}
+
+/// Asks, once for each workspace, whether tools may run without the gateway.
+fn allow_unprotected(mut e: engine.Engine) needs { World } fails { words.Problem } {
+    if e.unprotected()? { return }
+    if !terminal() { fail words.problem("nobody has allowed tools to run without the gateway in this workspace. $NOBODY") }
+    say("The gateway that blocks everything outside your scope is not running: ${engine.NO_GATEWAY}.")
+    say("Without it Rogue only checks commands before they run, and it can misread one.")
+    if !yes("Run tools in this workspace anyway?")? { fail words.problem("nothing was run") }
+    e.allow_unprotected()?
+}
+
+fn describe(command: str, p: engine.Proposal) needs { std.sys.Stdio } {
+    say("\n  ${app.escape(command)}\n")
+    for i in 0..p.targets.len() {
+        if i == 10 { say("  and ${p.targets.len() - i} more"); break }
+        let t = p.targets[i]
+        say("  ${app.escape(t.target.text())}: ${t.decision.verdict.text()}${if t.decision.verdict is .InScope { "" } else { ", ${app.escape(t.decision.reason)}" }}")
+    }
+    if !p.not_tested.is_empty() { say("  not tested: ${p.not_tested.len()} addresses the scope leaves out") }
+    for s in app.without_repeats(p.warnings) { say("  note: ${app.escape(s)}") }
+}
+
+/// Gets the answer an action waits for.
+fn decide(mut e: engine.Engine, p: engine.Proposal) needs { World } fails { words.Problem } {
+    let names = p.answer is .TypeHost
+    if !names && !(p.answer is .Ask) { return }
+    for s in p.reasons { say("  ${app.escape(s)}") }
+    if !terminal() { e.refuse(p.id, "it needs an answer, and there is no terminal to ask in")?; return }
+    let questions: Vec<str> = []
+    if !names && (!p.reasons.is_empty() || p.confirm.is_empty()) { questions.push("Run it anyway?") }
+    if !p.confirm.is_empty() { questions.push(p.confirm.clone()) }
+    for q in questions {
+        let fine = yes(q) catch { x => { e.cancel(p.id)?; fail x } }
+        if !fine { e.decline(p.id)?; return }
+    }
+    if !names { e.approve(p.id, "", !questions.is_empty())?; return }
+    let typed = ask("This is outside your scope. To run it once, type ${app.escape(std.text.join(p.names, " "))}:") catch { x => { e.cancel(p.id)?; fail x } }
+    let done = try e.approve(p.id, typed, !p.confirm.is_empty())
+    if done is .Err(x) { if x.code == engine.WRONG_HOST { e.decline(p.id)? } else { fail x.clone() } }
+}
+
+/// Offers to move typed passwords out of the command.
+fn keep_passwords(mut e: engine.Engine, command: str, passwords: [str]) -> str needs { World } fails { words.Problem } {
+    let out = command.clone()
+    if !terminal() { return out } // it runs, and the saved copy says [hidden]
+    say("This command has a password written in it. Your shell may have saved it in its history.")
+    for p in passwords {
+        if !out.contains(p) { continue } // propose refuses this and says what to do
+        loop {
+            let name = ask("Name it to keep it in your keychain, or press enter to leave it:")?
+            if name.is_empty() { break }
+            let kept = try e.add_keychain_credential(name, p)
+            if kept is .Err(x) { say(app.escape(x.why)); continue }
+            out = out.replace(p, redact.placeholder(name))
+            say("Next time, write ${redact.placeholder(name)} instead.")
+            break
+        }
+    }
+    out
+}
+
+/// Shows what was found.
+fn show_facts(f: casefile.Facts) needs { std.sys.Stdio } {
+    let n: u64 = f.services.len() + f.pages.len() + f.leads.len() + f.addresses.len()
+    for s in f.services { put_line("${s.host} ${s.port}/${s.protocol} ${s.state.text()} ${words.trim(app.escape("${s.product} ${s.version}"))}") }
+    for p in f.pages {
+        let text = "${p.status} ${p.url}"
+        if !p.redirect.is_empty() { text.push(" -> ${p.redirect}") }
+        if !p.title.is_empty() { text.push(" · ${p.title}") }
+        for t in p.technologies { if !t.is_empty() { text.push(" · $t") } }
+        put_line(app.escape(text))
+    }
+    for l in f.leads { put_line("${l.severity}, not confirmed: ${app.escape(l.title)}") }
+    for a in f.addresses { put_line("${app.escape(a.name)} is at ${a.address}") }
+    if f.services.is_empty() && f.pages.is_empty() {
+        n += f.assets.len()
+        for a in f.assets { put_line("${app.escape(a.value)} answered") }
+    }
+    if n == 0 { put_line("Nothing was found.") }
+}
