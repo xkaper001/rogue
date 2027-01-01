@@ -34,6 +34,14 @@ pub struct Hours {
     pub start: i64 = 0
     pub end: i64 = 0
     pub zone: Option<time.TimeZone> = .None
+    /// The name of the zone, such as Europe/Paris.
+    pub zone_name: str = ""
+}
+
+/// Finds the rules of a time zone on this computer.
+pub fn load_zone(name: str) -> time.TimeZone needs { std.sys.Fs } fails { words.Problem } {
+    if name.is_empty() || name == "UTC" { return time.TimeZone.utc() }
+    time.load_system(name) catch { _ => fail words.problem("unknown time zone $name") }
 }
 
 /// Reports hours that make no sense.

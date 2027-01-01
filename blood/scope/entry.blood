@@ -17,6 +17,7 @@ pub enum Rule { Include, Exclude }
 pub enum Covers { Website, Server }
 
 /// One line of a scope revision.
+@derive(Eq)
 pub struct Entry {
     pub kind: Kind
     pub rule: Rule = .Include
