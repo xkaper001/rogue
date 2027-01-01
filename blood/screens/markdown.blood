@@ -1,0 +1,373 @@
+namespace screens
+
+// Markdown gives these a meaning that would hide what somebody wrote, or turn it into
+// something else: tags, entities, and links whose address is not shown. They are
+// replaced by characters without a meaning, and put back at the end.
+const AS_LESS: str = "\u{E000}"
+const AS_AND: str = "\u{E001}"
+const AS_BRACKET: str = "\u{E002}"
+
+/// Draws text that somebody wrote, at most w cells wide. The text may hold anything a
+/// target sent, so nothing of it is left out, and hidden characters become visible. It
+/// loads nothing.
+fn markdown(l: Look, text: str, w: u64) -> Vec<Line> {
+    let given = text.replace("\r\n", "\n")
+    if too_deep(given) { return trimmed(wrap(given, std.num.max(1, w), l.plain)) }
+    let d = Drawing { l, w: std.num.max(1, w) }
+    for b in read_markdown(set_aside(given)) { d.block(b) }
+    trimmed(d.out)
+}
+
+/// Leaves out empty lines at both ends.
+fn trimmed(rows: [Line]) -> Vec<Line> {
+    let (from, to) = (0u64, rows.len())
+    while from < to && words.trim(rows[from].text()).is_empty() { from += 1 }
+    while to > from && words.trim(rows[to - 1].text()).is_empty() { to -= 1 }
+    rows[from..to].to_vec()
+}
+
+fn set_aside(text: str) -> str {
+    let clean = text.replace("\t", "    ")
+    for (sign, as_) in [(AS_LESS, "\\ue000"), (AS_AND, "\\ue001"), (AS_BRACKET, "\\ue002"), ("<", AS_LESS), ("&", AS_AND)] { clean = clean.replace(sign, as_) }
+    // The address of a named link, one inside the page, and one with a title are never
+    // seen, so those are no links.
+    let b = std.bytes.of_str(clean)
+    let n = b.len()
+    // What ends the address further right.
+    let stop: u8 = ')'
+    let unseen: Vec<u64> = []
+    for back in 0..n {
+        let i = n - 1 - back
+        if b[i] == ']' && i + 1 < n && (b[i + 1] == ':' || b[i + 1] == '(' && (i + 2 < n && b[i + 2] == '#' || stop == ' ')) { unseen.push(i) }
+        if b[i] == ')' { stop = ')' } else if b[i] == ' ' || b[i] == '\n' { stop = ' ' }
+    }
+    let (out, from) = ("", 0u64)
+    for back in 0..unseen.len() {
+        let i = unseen[unseen.len() - 1 - back]
+        out.push(clean[from..i])
+        out.push(AS_BRACKET)
+        from = i + 1
+    }
+    out.push(clean[from..])
+    out
+}
+
+fn put_back(s: str) -> str { s.replace(AS_LESS, "<").replace(AS_AND, "&").replace(AS_BRACKET, "]") }
+
+/// Nobody writes a list in a list this deep, and it would leave no room for words.
+fn too_deep(text: str) -> bool {
+    for l in std.text.split(text, "\n") {
+        let (b, at, n) = (std.bytes.of_str(l), 0u64, 0u64)
+        loop {
+            let from = at
+            while at < b.len() && b[at] == ' ' { at += 1 }
+            let spaces_ = at - from
+            let digits: u64 = 0
+            while at + digits < b.len() && digits < 9 && b[at + digits] >= '0' && b[at + digits] <= '9' { digits += 1 }
+            let sign = at + digits
+            if sign >= b.len() { break }
+            let item = if digits > 0 { b[sign] == '.' || b[sign] == ')' } else { b[sign] == '-' || b[sign] == '+' || b[sign] == '*' }
+            if !(digits == 0 && b[at] == '>') && !(item && sign + 1 < b.len() && b[sign + 1] == ' ') { break }
+            n += 1
+            at = sign + 1
+            if n == 9 || spaces_ >= 40 { return true }
+        }
+    }
+    false
+}
+
+@derive(Copy, Eq)
+enum Part { Quote, EndQuote, Item, EndItem, EndList, Heading, Para, Rule, Code, Table }
+
+/// A block of Markdown, with its own copy of the words.
+struct Written {
+    part: Part
+    /// How many quotes or lists end, or the number of an item, or 0 for a bullet.
+    n: u64 = 0
+    /// The sign before a task.
+    task: str = ""
+    spans: Vec<Styled> = []
+    rows: Vec<Vec<Vec<Styled>>> = []
+}
+
+/// Words with a meaning.
+struct Styled { text: str, strong: bool = false, slanted: bool = false, struck: bool = false, code: bool = false, link: bool = false }
+
+fn read_markdown(text: str) -> Vec<Written> {
+    let out: Vec<Written> = []
+    md.parse_events(text, .Gfm, |batch, mut inlines| {
+        for ev in batch.events {
+            match ev {
+                .Quote { count } => out.push(Written { part: .Quote, n: count }),
+                .EndQuote { count } => out.push(Written { part: .EndQuote, n: count }),
+                .Item { kind, task, .. } => out.push(Written {
+                    part: .Item
+                    // A list that starts at 0 begins with 1 here.
+                    n: if kind is .Ordered { start } { std.num.max(1, start) } else { 0 }
+                    task: match task { .None => "", .Unchecked => "[ ] ", .Checked => "[✓] " }
+                }),
+                .EndItem => out.push(Written { part: .EndItem }),
+                .EndList { count, .. } => out.push(Written { part: .EndList, n: count }),
+                .Heading { level, text: t } => { let s = Inside {}; inlines.parse(t.slice(batch.text), |x| s.add(x)); out.push(Written { part: .Heading, n: level, spans: s.out.clone() }) },
+                .Para { text: t, .. } => { let s = Inside {}; inlines.parse(t.slice(batch.text), |x| s.add(x)); out.push(Written { part: .Para, spans: s.out.clone() }) },
+                .Rule => out.push(Written { part: .Rule }),
+                .Code { info, text: t } => {
+                    let name = words.trim(words.lossy(info.slice(batch.text)))
+                    out.push(Written { part: .Code, spans: [Styled { text: "${if name.is_empty() { "" } else { "$name\n" }}${words.without_end(words.lossy(t.slice(batch.text)), "\n")}", code: true }] })
+                },
+                .Raw { text: t } => out.push(Written { part: .Para, spans: [Styled { text: words.lossy(t.slice(batch.text)) }] }),
+                .Table { text: t, layout } => {
+                    let all = t.slice(batch.text)
+                    let (head, rows) = (Vec.new<Vec<Styled>>(), Vec.new<Vec<Vec<Styled>>>())
+                    for c in layout.start..layout.end { let s = Inside {}; inlines.parse_cell(batch.columns[c].cell.slice(all), |x| s.add(x)); head.push(s.out.clone()) }
+                    let wide = head.len()
+                    rows.push(head)
+                    let (at, cells_) = (layout.body, Vec.new<md.Span>())
+                    while at < all.len {
+                        let end = std.bytes.find_byte(all, at, all.len, '\n')
+                        let row = all[at..end]
+                        md.split_table_row(row, mut cells_)
+                        let line_: Vec<Vec<Styled>> = []
+                        for c in cells_ { let s = Inside {}; inlines.parse_cell(c.slice(row), |x| s.add(x)); line_.push(s.out.clone()) }
+                        line_.append_move([[] for _ in 0..less(wide, line_.len())])
+                        rows.push(line_)
+                        at = end + 1
+                    }
+                    out.push(Written { part: .Table, rows })
+                },
+            }
+        }
+    })
+    out
+}
+
+/// Gathers the words of one block.
+struct Inside {
+    out: Vec<Styled> = []
+    strong: u64 = 0
+    slanted: u64 = 0
+    struck: u64 = 0
+    /// Where the words of a link began, and its address.
+    links: Vec<(u64, str)> = []
+}
+
+fn Inside.say(mut s: Inside, text: str, code: bool, link: bool) { s.out.push(Styled { text: put_back(text), strong: s.strong > 0, slanted: s.slanted > 0, struck: s.struck > 0, code, link }) }
+
+fn Inside.add(mut s: Inside, x: md.Inline) {
+    match x {
+        .Text { text } | .Html { text } => s.say(words.lossy(text), false, false),
+        .Code { text } => s.say(words.lossy(text), true, false),
+        .Autolink { text, .. } => s.say(words.lossy(text), false, true),
+        .Open { tag } => match tag { .Em => s.slanted += 1, .Strong => s.strong += 1, .Del => s.struck += 1 },
+        .Close { tag } => match tag { .Em => s.slanted = less(s.slanted, 1), .Strong => s.strong = less(s.strong, 1), .Del => s.struck = less(s.struck, 1) },
+        .Link { dest, title, .. } | .Image { dest, title, .. } => s.links.push((s.out.len(), "${words.lossy(dest)}${if title is .Some(t) { " \"${words.lossy(t)}\"" } else { "" }}")),
+        .EndLink | .EndImage => if s.links.len() > 0 {
+            let (from, dest) = s.links[s.links.len() - 1].clone()
+            s.links.truncate(s.links.len() - 1)
+            let named = ""
+            for i in from..s.out.len() { named.push(s.out[i].text) }
+            if named != put_back(dest) {
+                if !named.is_empty() { s.say(" ", false, false) }
+                s.say(dest, false, true)
+            }
+        },
+        .Break { .. } => s.say("\n", false, false),
+    }
+}
+
+/// Draws one block below the other.
+struct Drawing {
+    l: Look
+    w: u64
+    out: Vec<Line> = []
+    /// What stands before each line, for every quote and item around it.
+    before: Vec<Margin> = []
+    /// Something was drawn that the next block keeps away from.
+    gap: bool = false
+}
+
+struct Margin {
+    /// For the first line, and for the others.
+    first: str
+    rest: str
+    used: bool = false
+}
+
+/// How many cells are left. Deep inside quotes and lists the margins are left out.
+fn Drawing.room(d: Drawing) -> u64 {
+    let n: u64 = 0
+    for m in d.before { n += cell_width(m.rest) }
+    if n * 2 > d.w { d.w } else { d.w - n }
+}
+
+fn Drawing.put(mut d: Drawing, rows: [Line]) {
+    d.leave_gap()
+    // Where the margins left no room, the signs get a line of their own.
+    if d.room() == d.w && d.before.any(|m| !m.used) {
+        for t in wrapped(std.text.join([m.first.clone() for m in d.before if !m.used], ""), d.w) { d.out.push(line(t, d.l.dim)) }
+        for i in 0..d.before.len() { d.before[i].used = true }
+    }
+    for r in rows {
+        let spans = d.lead(false)
+        spans.append_cloned(r.spans)
+        d.out.push(Line { spans })
+    }
+}
+
+fn Drawing.leave_gap(mut d: Drawing) {
+    if d.gap { let lead = d.lead(true); d.out.push(Line { spans: lead }) }
+    d.gap = false
+}
+
+/// What stands before the next line.
+fn Drawing.lead(mut d: Drawing, empty: bool) -> Vec<Span> {
+    let out: Vec<Span> = []
+    if d.room() == d.w { return out }
+    for i in 0..d.before.len() {
+        let first = !d.before[i].used && !empty
+        if first { d.before[i].used = true }
+        out.push(span(if first { d.before[i].first } else { d.before[i].rest }, d.l.dim))
+    }
+    out
+}
+
+fn Drawing.words(d: Drawing, list: [Styled], usual: Ink) -> Vec<Span> {
+    let out: Vec<Span> = []
+    for s in list {
+        let ink = usual
+        if s.code || s.link { ink.fg = d.l.key.fg }
+        if s.strong { ink.bold = true }
+        ink.slanted = s.slanted
+        ink.struck = s.struck
+        ink.under = s.link
+        out.push(span(s.text, ink))
+    }
+    out
+}
+
+fn Drawing.block(mut d: Drawing, b: Written) {
+    let l = d.l
+    match b.part {
+        .Quote => { d.leave_gap(); for _ in 0..b.n { d.before.push(Margin { first: "│ ", rest: "│ " }) } },
+        .EndQuote => { d.before.truncate(less(d.before.len(), b.n)); d.gap = true },
+        .Item => {
+            let sign = if !b.task.is_empty() { b.task.clone() } else if b.n == 0 { "• " } else { "${b.n}. " }
+            d.before.push(Margin { first: sign, rest: spaces(cell_width(sign)) })
+        },
+        .EndItem => d.end_item(),
+        .EndList => {
+            for _ in 0..b.n { d.end_item() }
+            // A list in a list ends without an empty line.
+            d.gap = !d.before.any(|m| !m.first.starts_with("│"))
+        },
+        .Heading => { d.put(wrap_spans(d.words(b.spans, l.bold), d.room())); d.gap = true },
+        .Para => { d.put(wrap_spans(d.words(b.spans, l.plain), d.room())); d.gap = true },
+        .Rule => { d.put([line("────────", l.line)]); d.gap = true },
+        .Code => {
+            let (rows, n) = (Vec.new<Line>(), std.num.max(1, less(d.room(), 2)))
+            for t in std.text.split(b.spans[0].text, "\n") { for part in chopped(app.escape(put_back(t)), n) { rows.push(line("  $part", l.dim)) } }
+            d.put(rows)
+            d.gap = true
+        },
+        .Table => { d.put(d.table(b.rows)); d.gap = true },
+    }
+}
+
+/// An item that held nothing still shows its sign.
+fn Drawing.end_item(mut d: Drawing) {
+    if d.before.is_empty() { return }
+    if !d.before[d.before.len() - 1].used { d.put([blank()]) }
+    d.before.truncate(d.before.len() - 1)
+    d.gap = false
+}
+
+/// Gives each column what it needs, then the rest to the narrowest, or takes from the
+/// widest.
+fn Drawing.table(d: Drawing, rows: [Vec<Vec<Styled>>]) -> Vec<Line> {
+    let (l, room, n) = (d.l, d.room(), rows[0].len())
+    let size: Vec<u64> = [2u64 for _ in 0..n]
+    for r in rows { for i in 0..n { size[i] = std.num.max(size[i], width(d.words(r[i], l.plain)) + 2) } }
+    let out: Vec<Line> = []
+    if n * 5 > room + 1 { // too many columns to stand beside each other
+        for r in rows {
+            let all: Vec<Span> = []
+            for i in 0..n { if i > 0 { all.push(span(" │ ", l.plain)) }; all.append_move(d.words(r[i], l.plain)) }
+            out.append_move(wrap_spans(all, room))
+        }
+        return out
+    }
+    let all = n - 1
+    for s in size { all += s }
+    while all != room {
+        let at: u64 = 0
+        for i in 0..n { if all < room && size[i] < size[at] || all > room && size[i] > size[at] { at = i } }
+        if all < room { size[at] += 1; all += 1 } else { size[at] -= 1; all -= 1 }
+    }
+    for y in 0..rows.len() {
+        let parts = [wrap_spans(d.words(rows[y][i], l.plain), size[i] - 2) for i in 0..n]
+        let high: u64 = 1
+        for p in parts { high = std.num.max(high, p.len()) }
+        for h in 0..high {
+            let spans: Vec<Span> = []
+            for i in 0..n {
+                if i > 0 { spans.push(span("│", l.plain)) }
+                spans.push(span(" ", l.plain))
+                spans.append_cloned(block(if h < parts[i].len() { [parts[i][h].clone()] } else { [] }, size[i] - 1, 1)[0].spans)
+            }
+            out.push(Line { spans })
+        }
+        if y == 0 { out.push(line(std.text.join(["─".repeat(s) for s in size], "┼"), l.plain)) }
+    }
+    out
+}
+
+/// Cuts text every w cells.
+fn chopped(s: str, w: u64) -> Vec<str> {
+    let (out, from, n, at) = (Vec.new<str>(), 0u64, 0u64, 0u64)
+    while at < s.len() {
+        let next = std.text.next_grapheme(s, at)
+        let c = cell_width(s[at..next])
+        if n + c > w && at > from { out.push(s[from..at].clone()); from = at; n = 0 }
+        n += c
+        at = next
+    }
+    out.push(s[from..].clone())
+    out
+}
+
+/// Breaks words in several looks over lines.
+fn wrap_spans(spans: [Span], w: u64) -> Vec<Line> {
+    let out: Vec<Line> = []
+    // The text of the line so far, and where each look ends in it.
+    let (text, looks) = ("", Vec.new<(u64, Ink)>())
+    for s in spans {
+        let parts = std.text.split(s.text, "\n")
+        for i in 0..parts.len() {
+            if i > 0 { out.append_move(in_looks(text, looks, w)); text = ""; looks = [] }
+            text.push(app.escape(parts[i]))
+            looks.push((text.len(), s.ink))
+        }
+    }
+    out.append_move(in_looks(text, looks, w))
+    out
+}
+
+fn in_looks(text: str, looks: [(u64, Ink)], w: u64) -> Vec<Line> {
+    let (out, at, look_) = (Vec.new<Line>(), 0u64, 0u64)
+    for row in wrapped(text, std.num.max(1, w)) {
+        let (spans, from) = (Vec.new<Span>(), 0u64)
+        while from < row.len() {
+            let next = std.text.next_grapheme(row, from)
+            let c = row[from..next].clone()
+            // Spaces at the end of a line are gone.
+            while at < text.len() && text[at..std.text.next_grapheme(text, at)] != c { at = std.text.next_grapheme(text, at) }
+            while look_ + 1 < looks.len() && at >= looks[look_].0 { look_ += 1 }
+            let (ink, n) = (looks[look_].1, spans.len())
+            if n > 0 && spans[n - 1].ink == ink { spans[n - 1].text.push(c) } else { spans.push(span(c, ink)) }
+            if at < text.len() { at = std.text.next_grapheme(text, at) }
+            from = next
+        }
+        out.push(Line { spans })
+    }
+    out
+}

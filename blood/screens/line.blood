@@ -6,7 +6,7 @@ pub const NONE: u32 = 0x1000000
 
 /// How a piece of text looks. Colours are 0xRRGGBB.
 @derive(Copy, Eq, Show)
-pub struct Ink { pub fg: u32 = NONE, pub bg: u32 = NONE, pub bold: bool = false }
+pub struct Ink { pub fg: u32 = NONE, pub bg: u32 = NONE, pub bold: bool = false, pub slanted: bool = false, pub under: bool = false, pub struck: bool = false }
 
 /// A piece of text in one look.
 @derive(Eq, Show)
@@ -211,19 +211,19 @@ fn wrapped(s: str, limit: u64) -> Vec<str> {
             continue
         }
         if c == "-" {
-            line.push(gap); lw += gw; gap = ""; gw = 0
-            if lw + ww >= limit { word.push(c); ww += 1 } else {
-                line.push(word); line.push(c); lw += ww + 1; word = ""; ww = 0
-            }
+            // The Go app lets a dash at the end stand one cell outside the line.
+            if lw + gw + ww >= limit { if lw > 0 { out.push(line.clone()) }; line = ""; lw = 0 } else { line.push(gap); lw += gw }
+            line.push(word); line.push(c)
+            lw += ww + 1
+            gap = ""; gw = 0; word = ""; ww = 0
             continue
         }
         if n > 1 && ww + n > limit && ww > 0 { line.push(gap); line.push(word); lw += gw + ww; gap = ""; word = ""; gw = 0; ww = 0 }
         if n == 1 && lw == limit { out.push(line.clone()); line = ""; lw = 0; gap = ""; gw = 0 }
         word.push(c)
         ww += n
-        if n == 1 && ww == limit { line.push(gap); line.push(word); lw += gw + ww; gap = ""; word = ""; gw = 0; ww = 0 }
         if lw + gw + ww > limit { out.push(line.clone()); line = ""; lw = 0; gap = ""; gw = 0 }
-        if n > 1 && ww == limit { line.push(gap); line.push(word); lw += gw + ww; gap = ""; word = ""; gw = 0; ww = 0 }
+        if ww == limit { line.push(gap); line.push(word); lw += gw + ww; gap = ""; word = ""; gw = 0; ww = 0 }
     }
     if ww == 0 { if lw + gw <= limit { line.push(gap) } } else { line.push(gap); line.push(word) }
     out.push(line)

@@ -74,11 +74,17 @@ fn all_of(s: str, w: u64) -> str {
 test "words break like in the other app" {
     // What the other app makes of the same texts.
     assert all_of("one two three", 7) == "one two|three|"
-    assert all_of("a-long-word here", 6) == "a-long-w|ord|here|"
     assert all_of("abcdefghij", 4) == "abcd|efgh|ij|"
     assert all_of("", 4) == "|"
     assert all_of("日本語 text-日本 wide", 5) == "日本|語|text-|日本|wide|"
     assert all_of("a  b   cc-d", 4) == "a  b|cc-d|"
+}
+
+// The other app makes "a-long-w|ord|here|" of this, and what stands outside the line is
+// never seen.
+test "no line is longer than it may be" {
+    assert all_of("a-long-word here", 6) == "a-|long-|word|here|"
+    for w in 2u64..9 { for s in ["a-long-word here", " -- --- - -", "http://a-b.test/  ---", "日-本-語 a"] { assert wrapped(s, w).all(|t| cell_width(t) <= w) } }
 }
 
 test "a command breaks at spaces" {

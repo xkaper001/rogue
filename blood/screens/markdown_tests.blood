@@ -1,0 +1,111 @@
+namespace screens
+
+/// The text of the lines, after looking that only visible text is left and that every
+/// line fits.
+fn drawn(name: str, text: str, w: u64) -> str {
+    let out = ""
+    for r in markdown(look("Rose"), text, w) {
+        let t = r.text()
+        if r.width() > w { let _ = dbg("$name: ${r.width()} cells, not $w: $t"); assert false }
+        if app.escape(t) != t { let _ = dbg("$name holds a hidden character: $t"); assert false }
+        out.push("$t\n")
+    }
+    out
+}
+
+/// What a target sent may be in the text of a report.
+fn hostile() -> Vec<(str, str)> {
+    [(a.clone(), b.clone()) for (a, b) in [
+        ("escapes", "a \x1b[2J\x1b[H\x1b]0;owned\x07\x1b]52;c;eA==\x1b\\ \x1bP1$$qm\x1b\\ \x1b_G;AAAA\x1b\\ b"),
+        ("C1", "a \u{9B}2J \u{9D}0;owned\u{9C} \u{90}q\u{9C} b"),
+        ("colours", "\x1b[31mred\x1b[0m \x1b[8mhidden\x1b[28m"),
+        ("entities", "&#27;[2J &#x1b;]0;owned&#7; &#x9b;2J &#155; &Tab; &NewLine; &#8238;abc &#x202e; &ZeroWidthSpace; &#0;"),
+        ("in a code span", "`&#27;[2J \x1b[2J`"),
+        ("in a block", "```sh\n\x1b[2J&#27;[2J\n\u{202E}abc\n```\n\n    \x1b]0;x\x07"),
+        ("in a language", "```\x1b]0;x\x07&#27;[2J\nx\n```"),
+        ("in a table", "| a&#27;[2J | \x1b[2J |\n|---|---|\n| &#8238;x | [l](http://evil.test/&#27;[2J) |"),
+        ("in a heading", "# &#27;[2J\n\n&#27;]0;x&#7;\n==="),
+        ("links", "[a](http://evil.test) <http://evil.test/b> http://evil.test/c [d](http://evil.test/&#7;&#27;[2J) [e](javascript:x) mail@evil.test www.evil.test"),
+        ("link by name", "[a][b] [b]\n\n[b]: http://evil.test/%1b%07 \"title\x1b[2J\""),
+        ("images", "![i](http://evil.test/i.png) ![j](/etc/passwd) ![k](file:///etc/hosts) ![l](data:image/png;base64,iVBORw0KGgo=) [![m](http://evil.test/m.svg)](http://evil.test)"),
+        ("html", "<b>x</b> <img src=http://evil.test/i.png> <a href='http://evil.test'>y</a>\n\n<script>\nalert(1)\n</script>\n\n<!-- hidden -->"),
+        ("direction", "\u{202E}gnp.exe\u{2066} a\u{200B}b \u{2028} \u{2029} \u{FEFF} \u{AD}"),
+        ("task", "- [x] \x1b[2J\n- [ ] &#27;[2J"),
+        ("footnote", "a[^1]\n\n[^1]: &#27;[2J"),
+        ("reserved", "\u{E000} \u{E001} \u{E002} \u{10FFFD}"),
+        ("wide", "${"中".repeat(300)} ${"W".repeat(400)}\n\n```\n${"x".repeat(300)}\n```\n\n| ${"y".repeat(300)} | b |\n|---|---|\n| c | ${"👩‍💻".repeat(90)} |"),
+        ("nothing", " \n\t\n"),
+    ]]
+}
+
+test "hostile Markdown stays text" {
+    for (name, text) in hostile() { for w in [8u64, 21, 56, 110] { let _ = drawn(name, text, w) } }
+}
+
+// Rogue shows text as the exports print it, and nothing that somebody wrote is missing.
+test "Markdown hides nothing" {
+    for (text, want) in [
+        ("a <b>x</b> &lt; &#27; &amp; y", "a <b>x</b> &lt; &#27; &amp; y"),
+        ("<!-- secret -->", "<!-- secret -->"),
+        ("<script>\nalert(1)\n</script>", "<script> alert(1) </script>"),
+        ("[a](http://b.test/?c=1&d=2)", "a http://b.test/?c=1&d=2"),
+        ("[a](http://b.test \"a title\")", "[a](http://b.test \"a title\")"),
+        ("[a](#somewhere)", "[a](#somewhere)"),
+        ("a\n\n[b]: http://c.test", "a [b]: http://c.test"),
+        ("![pic](http://b.test/i.png)", "pic http://b.test/i.png"),
+        ("a \x1b[2J\u{202E}b", "a \\u001b[2J\\u202eb"),
+        ("\u{E000}<", "\\ue000<"),
+        ("one\ntwo", "one two"),
+        ("`<b>&amp;`", "<b>&amp;"),
+        ("```secret words\nx\n```", "secret words x"),
+    ] {
+        let got = one_line(drawn(text, text, 100))
+        if !got.contains(want) { let _ = dbg("$text became $got"); assert false }
+    }
+}
+
+test "Markdown is drawn" {
+    let got = drawn("all", "# Big\n\nSome **bold** and *slanted* text with `code`.\nThe next line.\n\n1. one\n2. two\n   - inner\n\n> quoted\n\n| a | b |\n|---|---|\n| c | d |\n\n```\n  kept   as it is\n```\n- [x] done", 60)
+    for want in ["Big\n", "Some bold and slanted text with code.", "\nThe next line.", "1. one", "2. two", "• inner", "│ quoted", "  kept   as it is", "[✓] done"] { if !got.contains(want) { let _ = dbg("$want is missing:\n$got"); assert false } }
+    for no in ["**", "*slanted", "`", "# ", "```", "|---"] { assert !got.contains(no) }
+    assert !got.starts_with("\n") && !got.ends_with("\n\n")
+    let looks = markdown(look("Rose"), "a **b** *c* ~~d~~ `e` http://f.test", 60)[0].clone()
+    assert ink_of(looks, "b").bold && ink_of(looks, "c").slanted && ink_of(looks, "d").struck && ink_of(looks, "http://f.test").under
+    assert ink_of(looks, "e").fg == look("Rose").key.fg
+}
+
+fn ink_of(l: Line, text: str) -> Ink {
+    for s in l.spans { if s.text == text { return s.ink } }
+    Ink {}
+}
+
+// Text that is made to be slow is drawn in time all the same.
+test "Markdown is never slow" {
+    provide { std.sys.Clock.Live } {
+        let deep = ""
+        for i in 0u64..300 { deep.push("${"  ".repeat(i)}- a\n") }
+        let parts: Vec<str> = ["[", "![", "*a ", "_a", ">", "> ", "- ", "`a", "|a", "\\", "[a](", "~a ", "&#27;", "a\n", "# a\n\n", "| a | b |\n|---|---|\n", "word ", "W", "http://a.test ", "1. ", "<a ", "- a\n  ", "* > ", "[^a]:a\n", "\x1b]", "a  \n", "a\n: b\n\n", "- [ ] a\n", "**a", "](", "a@b.c ", "[a]: b\n\n"]
+        let texts = [p.repeat(65536 / p.len()) for p in parts]
+        texts.push(deep)
+        for t in texts {
+            let from = std.sys.Clock.now()
+            let _ = drawn(t[0..std.num.min(6, t.len())], t, 80)
+            let took = (std.sys.Clock.now() - from) / 1_000_000
+            if took > 400 { let _ = dbg("$took ms for ${app.escape(t[0..6])}") }
+            assert took < 10_000
+        }
+    }
+}
+
+// Whatever comes in, only visible text comes out, and nothing stops.
+test "random Markdown" {
+    let bits: Vec<str> = ["a", " ", "\n", "\n\n", "word", "*", "**", "_", "`", "```\n", "~~~\n", "#", "# ", ">", "- ", "1. ", "  ", "    ", "\t", "|", "|---|\n", "[", "]", "(", ")", "!", ":", "[^1]", "<", ">", "<b>", "&#27;", "&", ";", "\\", "\x1b", "\x1b[2J", "\x1b]8;;x\x07", "\u{9B}", "\u{202E}", "中", "👩‍💻", "http://a.test/", "~~", "- [x] ", "---\n", "===\n", "\u{E000}", "\r"]
+    let r: u64 = 88172645463325252
+    for _ in 0u64..3000 {
+        let text = ""
+        r = r ^ (r << 13); r = r ^ (r >> 7); r = r ^ (r << 17)
+        let (n, w) = (r % 40, 8 + (r >> 20) % 80)
+        for _ in 0..n { r = r ^ (r << 13); r = r ^ (r >> 7); r = r ^ (r << 17); text.push(bits[(r >> 8) % bits.len()]) }
+        let _ = drawn(text, text, w)
+    }
+}
