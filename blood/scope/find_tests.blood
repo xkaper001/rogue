@@ -1,0 +1,112 @@
+namespace scope_find_tests
+
+fn finder(texts: [str], lookups: [(str, str)]) -> scope.Finder fails { words.Problem, scope.AddrError } {
+    let c = scope.Context {}
+    for t in texts { c.entries.push(scope.parse_entry(t)?) }
+    for l in lookups { c.lookups.insert(l.0.clone(), scope.Lookup { addrs: [scope.parse_addr(l.1)?] }) }
+    c.finder()
+}
+
+/// The text with every find replaced by "#".
+fn hidden(f: scope.Finder, text: str) -> str {
+    let out = ""
+    let last: u64 = 0
+    for s in f.find(text) {
+        out.push(text[last..s.from])
+        out.push("#")
+        last = s.to
+    }
+    out.push(text[last..text.len()])
+    out
+}
+
+test "what is excluded is found" {
+    let f = finder(["10.0.0.0/24", "!10.0.0.10", "!10.0.0.64/28", "!2001:db8::10", "acme.test", "app.acme.test", "sub.db.acme.test",
+        "!db.acme.test", "!*.dev.acme.test", "!https://app.acme.test/admin"],
+        [("old.acme.test", "10.0.0.10"), ("app.acme.test", "10.0.0.10"), ("db.acme.test", "192.0.2.7")])?
+    let cases = [
+        ("host 10.0.0.10 is up", "host # is up"),
+        ("10.0.0.10:445 and 10.0.0.100, 10.0.0.1", "#:445 and 10.0.0.100, 10.0.0.1"),
+        ("110.0.0.10 10.0.0.101", "110.0.0.10 10.0.0.101"),
+        ("http://10.0.0.10/index", "http://#/index"),
+        ("http://10.0.0.10/24", "http://#"),
+        ("scope 10.0.0.0/24", "scope 10.0.0.0/24"),
+        ("left out 10.0.0.64/28, 10.0.0.70", "left out #, #"),
+        ("10.0.0.1-10.0.0.20", "10.0.0.1-10.0.0.20"),
+        ("10.0.0.10-20", "#-20"),
+        ("scan_10.0.0.10.xml", "scan_#.xml"),
+        ("010.0.0.10 is read in two ways", "# is read in two ways"),
+        ("167772170 0x0a00000a 0x0a.0.0.10", "# # #"),
+        ("10.0.0.10.in-addr.arpa", "#"),
+        ("70.0.0.10.in-addr.arpa", "#"),
+        ("ip-10-0-0-10.ec2.internal", "ip-#.ec2.internal"),
+        ("[2001:db8::10]:443 2001:DB8:0:0::10", "[#]:443 #"),
+        ("from 2001:db8::10.", "from #."),
+        ("addr:2001:db8::10", "addr:#"),
+        ("2001:db8::11", "2001:db8::11"),
+        ("::ffff:10.0.0.10", "#"),
+        ("at 192.0.2.7", "at #"),
+        ("DB.acme.test, old.acme.test.", "#, #."),
+        ("app.acme.test acme.test", "app.acme.test acme.test"),
+        ("mydb.acme.test db.acme.testing", "mydb.acme.test db.acme.testing"),
+        ("www.db.acme.test sub.db.acme.test", "# sub.db.acme.test"),
+        ("a.b.dev.acme.test dev.acme.test", "# dev.acme.test"),
+        ("https://app.acme.test/admin/users?x=1 a", "https://# a"),
+        ("https://app.acme.test/%61dmin", "https://#"),
+        ("https://app.acme.test/administrator", "https://app.acme.test/administrator"),
+        ("GET /admin/x HTTP/1.1", "GET # HTTP/1.1"),
+        ("/home/admin", "/home/admin"),
+        ("port 80, version 10.10, 1.2.3", "port 80, version 10.10, 1.2.3"),
+        ("0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa", "#"),
+    ]
+    for c in cases { assert hidden(f, c.0) == c.1 }
+    assert finder(["10.0.0.0/24"], [])?.find("10.0.0.10").is_empty()
+}
+
+test "an excluded address is found whatever stands around it" (seed: u64, mut t: std.Tape) {
+    let f = finder(["10.0.0.0/24", "!10.0.0.10", "!db.acme.test", "!2001:db8::10"], [])?
+    let (before, after) = (t.bytes(20), t.bytes(20))
+    for word in ["10.0.0.10", "db.acme.test"] {
+        let text = before.clone()
+        text.append_copy(std.bytes.of_str(" $word "))
+        text.append_copy(after)
+        let found = false
+        let last: u64 = 0
+        for s in f.find(text) {
+            assert s.from >= last && s.to <= text.len() && s.from < s.to
+            last = s.to
+            if s.from <= before.len() + 1 && s.to >= before.len() + 1 + word.len() { found = true }
+        }
+        assert found
+    }
+}
+
+test "no text takes long" {
+    let f = finder(["10.0.0.0/24", "!10.0.0.10", "!db.acme.test", "!*.dev.acme.test", "!2001:db8::10", "!https://app.acme.test/a"], [])?
+    provide { std.sys.Clock.Live } {
+        for part in [":", "1.", "1:", "10.0.0.10", ".dev.acme.test", "a.", "db.acme.test/", "/a", "app.acme.test/", "::", "0-", "f:"] {
+            let timer = std.time.Timer.start()
+            let _ = f.find(std.text.repeat(part, 32768 / part.len()))
+            assert timer.elapsed_ms() < 3000
+        }
+    }
+}
+
+test "names and addresses in a text" {
+    let text = "App.acme.test at 10.0.0.5:80 and http://acme.test/x, xacme.test, 127.0.0.1 255.255.255.0 fe80::1 a.b.acme.test. 10.0.0.0/24 1.2"
+    let got = [ "${text[n.at.from..n.at.to]}=${n.value}" for n in scope.names(text, ["acme.test", "app.acme.test"]) ]
+    assert std.text.join(got, " ") ==
+        "App.acme.test=app.acme.test 10.0.0.5=10.0.0.5 acme.test=acme.test fe80::1=fe80::1 a.b.acme.test=a.b.acme.test 10.0.0.0=10.0.0.0"
+}
+
+test "whether a text names a target" {
+    let cases = [
+        ("bash -c 'nmap 10.0.0.5'", true), ("bash -c 'nmap 10.0.0.0/24'", true), ("bash -c 'nmap 10.0.0.1-9'", true),
+        ("bash -c 'nmap 10.0.0.1-10.0.0.20'", true), ("python3 -c 'go(\"http://10.0.0.5:80\")'", true),
+        ("bash -c 'nmap 167772165'", true), ("bash -c 'nmap 10.0.0.50'", false), ("bash -c 'nmap 10.0.1.0/24'", false), ("", false),
+    ]
+    for c in cases { assert scope.mentions(c.0, "10.0.0.5") == c.1 }
+    assert scope.mentions("sh -c 'curl APP.acme.test/x'", "app.acme.test")
+    assert !scope.mentions("sh -c 'curl other.test'", "app.acme.test")
+    assert !scope.mentions("x", "")
+}
