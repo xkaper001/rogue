@@ -10,7 +10,7 @@ const SERVER_DRAFT: str = "new-server.json"
 pub const LABELS: [str; 3] = [action.PASSIVE, action.ACTIVE, action.INTRUSIVE]
 
 /// A server that is on in a workspace.
-pub struct ServerUse { pub id: str, pub name: str, pub state: engine.ServerState }
+pub struct ServerUse { pub id: str, pub name: str, pub preset: str, pub state: engine.ServerState }
 
 fn servers_file() -> str needs { std.sys.Env, std.sys.Fs } fails { words.Problem } { "${home()?}/$SERVERS" }
 
@@ -232,7 +232,7 @@ pub fn Workspace.use_server(mut w: Workspace, id: str, on: bool) needs { World }
 }
 
 /// The servers that are on here. It contacts nobody.
-pub fn Workspace.server_uses(mut w: Workspace) -> Vec<ServerUse> needs { World } fails { words.Problem } { [ServerUse { id: s.id.clone(), name: s.name.clone(), state: w.e.server_state(s.id)? } for s in w.e.servers_in_use()?] }
+pub fn Workspace.server_uses(mut w: Workspace) -> Vec<ServerUse> needs { World } fails { words.Problem } { [ServerUse { id: s.id.clone(), name: s.name.clone(), preset: s.preset.clone(), state: w.e.server_state(s.id)? } for s in w.e.servers_in_use()?] }
 
 /// Begins to connect to a server that is on. `server_answered` says when that is over.
 pub fn Workspace.begin_connect(mut w: Workspace, id: str) needs { World } { w.e.look(id) }

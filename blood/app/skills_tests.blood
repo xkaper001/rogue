@@ -1,0 +1,19 @@
+namespace app
+
+test "the guides about a server" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        fresh(t.path())
+        let _ = helper_server()?
+        assert server_skills()? is .None // there are none about this one
+        fake.invite(|mut p: fake.Party| { p.tools = [fake.tool("get_proxy_http_history")] })
+        let d = new_server()?
+        set_server_kind(mut d.server, servers.BURP)?
+        checked(mut d.server)?
+        add_server(d.server)?
+        assert server_kinds()? == ["burp"]
+        // It asks for them. Nobody answers in this made-up world.
+        assert !((try server_skills()) is .Ok(x) && x is .None)
+    }
+}

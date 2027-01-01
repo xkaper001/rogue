@@ -10,8 +10,18 @@ fn skill_store() -> skills.Store needs { std.sys.Env, std.sys.Fs } fails { words
 pub fn skill_list() -> (Vec<skills.Listed>, i64, str) needs { World } fails { words.Problem } { skill_store()?.all()? }
 
 fn skill_order(does: str, tools: [str], id: str) -> Asking needs { World } fails { words.Problem } {
-    Asking { skills: [skills.start(skills.Order { dir: skill_store()?.dir, does: does.clone(), tools: tools.to_vec(), id: id.clone() })?] }
+    Asking { skills: [skills.start(skills.Order { dir: skill_store()?.dir, does: does.clone(), tools: tools.to_vec(), servers: server_kinds()?, id: id.clone() })?] }
 }
+
+/// Gets the guides about the servers that were added, if there is one that guides exist for.
+pub fn server_skills() -> Option<Asking> needs { World } fails { words.Problem } {
+    if server_kinds()?.is_empty() { return .None }
+    let (_, checked, _) = skill_list()?
+    .Some(skill_order(if checked == 0 { "update" } else { "fit" }, [], "")?)
+}
+
+/// The kinds of servers in the list that guides can be about.
+fn server_kinds() -> Vec<str> needs { World } fails { words.Problem } { [s.preset.clone() for s in server_list()? if s.preset != servers.OTHER] }
 
 /// Gets the newest signed list without a workspace.
 pub fn update_skills() -> Asking needs { World } fails { words.Problem } { skill_order("update", [], "")? }
