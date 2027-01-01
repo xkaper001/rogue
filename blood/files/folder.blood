@@ -1,0 +1,107 @@
+namespace files
+
+/// A folder that cannot be left, whatever a path says: every part of a path is opened
+/// by itself, and links are never followed.
+pub struct Folder { path: str, own: (u64, u64) }
+
+/// A file or folder in it.
+pub struct Found { pub path: str, pub folder: bool, pub size: u64 }
+
+/// The code of a path that leads to nothing in the folder.
+pub const NOT_THERE: str = "no_such_file"
+fn not_there() -> words.Problem { words.Problem { code: NOT_THERE, why: "there is no such file or folder in the workspace" } }
+
+const MOST_FILES: u64 = 5000 // that a search looks at
+
+/// Looks into the folder. What is called `hidden` in it does not exist here.
+pub fn folder(path: str, hidden: str) -> Folder needs { std.os.Libc } fails { words.Problem } {
+    let top = std.os.DirFd.open_dir(path) catch { e => fail words.problem("$path: ${e.message()}") }
+    defer top.close_quiet()
+    let (own, _) = look(top, hidden)?
+    Folder { path: path.clone(), own }
+}
+
+/// Which file this is, and what kind.
+fn look(dir: std.os.DirFd, name: str) -> ((u64, u64), std.sys.Stat) needs { std.os.Libc } fails { words.Problem } {
+    let st = dir.fstatat_bytes(name, std.os.AT_SYMLINK_NOFOLLOW) catch { _ => fail not_there() }
+    let s = std.sys.stat_meta(st)
+    ((s.dev, s.inode), s)
+}
+
+/// The parts of a path, tidied. One that starts with a slash starts at the folder.
+fn parts(name: str) -> Vec<str> fails { words.Problem } {
+    let out: Vec<str> = []
+    for p in std.text.split(words.trim(name), "/") {
+        if p.is_empty() || p == "." { continue }
+        if p == ".." { if out.is_empty() { fail not_there() }; out.truncate(out.len() - 1); continue }
+        if words.has(p, 0) { fail not_there() }
+        out.push(p.clone())
+    }
+    out
+}
+
+/// Goes to a path part by part, and hands the folder that holds its last part to `then`.
+fn Folder.at<T>(f: Folder, dir: std.os.DirFd, names: [str], then: (std.os.DirFd, str) -> Result<T, words.Problem>) -> T needs { std.os.Libc } fails { words.Problem } {
+    if names.is_empty() { return then(dir, ".")? }
+    let (id, s) = look(dir, names[0])?
+    // Comparing the files themselves also covers any other spelling that the system
+    // takes for the same name.
+    if id == f.own || !(s.kind is .Dir || s.kind is .File) { fail not_there() }
+    if names.len() == 1 { return then(dir, names[0])? }
+    let next = dir.open_dir_at_nofollow(names[0]) catch { _ => fail not_there() }
+    defer next.close_quiet()
+    f.at(next, names[1..], then)?
+}
+
+fn Folder.go<T>(f: Folder, names: [str], then: (std.os.DirFd, str) -> Result<T, words.Problem>) -> T needs { std.os.Libc } fails { words.Problem } {
+    let top = std.os.DirFd.open_dir(f.path) catch { _ => fail not_there() }
+    defer top.close_quiet()
+    f.at(top, names, then)?
+}
+
+/// What is at a path, and its tidied name.
+pub fn Folder.find(f: Folder, name: str) -> Found needs { std.os.Libc } fails { words.Problem } {
+    let names = parts(name)?
+    let s = f.go(names, |dir, last| try { look(dir, last)?.1 })?
+    Found { path: if names.is_empty() { "." } else { std.text.join(names, "/") }, folder: s.kind is .Dir, size: s.len }
+}
+
+/// The start of a file, up to this many bytes.
+pub fn Folder.read(f: Folder, name: str, most: u64) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } fails { words.Problem } {
+    f.go(parts(name)?, |dir, last| try {
+        let flags = std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC | std.os.o_nofollow()
+        let fd = dir.open_at_bytes(last, flags, 0) catch { _ => fail not_there() }
+        defer std.os.close_quiet(move fd)
+        let s = std.sys.Fs.stat_fd(fd) catch { _ => fail not_there() }
+        if !(s.kind is .File) { fail not_there() }
+        std.sys.Fs.read_exact_at(fd, 0, std.num.min(s.len, most)) catch { e => fail fault(e) }
+    })?
+}
+
+/// Everything below a folder in order, or only what is right in it.
+pub fn Folder.below(f: Folder, name: str, deep: bool) -> Vec<Found> needs { std.os.Libc } fails { words.Problem } {
+    let out: Vec<Found> = []
+    let count: u64 = 0
+    f.walk(parts(name)?, deep, mut out, mut count)?
+    out
+}
+
+fn Folder.walk(f: Folder, names: [str], deep: bool, mut out: Vec<Found>, mut count: u64) needs { std.os.Libc } fails { words.Problem } {
+    let list = f.go(names, |dir, last| try {
+        let here = dir.open_dir_at_nofollow(last) catch { _ => fail not_there() }
+        defer here.close_quiet()
+        here.list_dir() catch { _ => fail not_there() }
+    })?
+    let found = [e.name.clone() for e in list if e.name != "." && e.name != ".."]
+    found.sort()
+    for n in found {
+        count += 1
+        if count > MOST_FILES { return }
+        let path = names.to_vec()
+        path.push(n.clone())
+        let .Ok(x) = (try f.find(std.text.join(path, "/"))) else { continue }
+        let folder = x.folder
+        out.push(x)
+        if folder && deep { f.walk(path, deep, mut out, mut count)? }
+    }
+}
