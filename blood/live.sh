@@ -19,6 +19,8 @@ if [ "$(id -u)" = 0 ]; then
 else
   echo "runner_live: skipped, because it needs root"
 fi
+# It leaves the runner in /opt/rogue-blood.
+ROGUE_BINARY=$rogue blood test hosts_live
 
 export ROGUE_HOME=$work/home ROGUE_WORKSPACES=$work/workspaces
 me=$(hostname -I | awk '{print $1}')

@@ -1,5 +1,5 @@
 /// Second copies of Rogue that do one thing and end: they talk to an AI service, fetch
-/// guides or look after the practice lab. The screens never wait for any of it that way,
+/// guides, look after the practice lab or run ssh and sudo. The screens never wait for any of it that way,
 /// and stopping one is ending a process. It knows nothing but its order, which comes through its input
 /// because everyone can read arguments.
 namespace helper
@@ -9,6 +9,10 @@ pub enum Piece {
     /// The service answered with this code.
     Status { code: i64 }
     Data { bytes: Vec<u8> }
+    /// ssh or sudo wants to know something, as an `askpass.Question`.
+    Question { json: str }
+    /// It does not need an answer any more.
+    Gone
     /// It could not do its work, in plain words. Nothing follows.
     Failed { why: str }
     /// Nothing follows.
@@ -18,18 +22,27 @@ pub enum Piece {
 pub shareable service Helpers {
     /// Starts a part of Rogue, such as "web", with its order.
     fn begin(part: str, order: str) -> i64 fails { words.Problem }
+    /// The same for a part that may ask something. It also gets these files, as 3, 4 and so
+    /// on, and they are closed here.
+    fn ask(part: str, order: str, files: [i32]) -> i64 fails { words.Problem }
+    /// Answers its question: `TYPED` with the answer, or `CLOSED`.
+    fn reply(id: i64, kind: u8, typed: [u8])
     /// What it said, after waiting up to this many milliseconds for something.
     fn next(id: i64, wait: i32) -> Vec<Piece>
     /// Ends it. Nothing happens if it has ended.
     fn stop(id: i64)
 }
 
+pub const TYPED: u8 = '+'
+pub const CLOSED: u8 = '-'
+
 const CUT_OFF: str = "the connection was cut off"
 const HEAD: u64 = 5
+const PATIENCE: u64 = 2_000_000_000 // nanoseconds
 const MOST: u64 = 1 << 26
 
 /// A process that was started and is not over.
-struct Child { id: i64, pid: i32, from: i32, have: std.bytes.Bytes = std.bytes.Bytes.new() }
+struct Child { id: i64, pid: i32, to: i32 = -1, from: i32, have: std.bytes.Bytes = std.bytes.Bytes.new() }
 
 struct Open { last: i64 = 0, all: Vec<Child> = [] }
 
@@ -38,12 +51,20 @@ fn nothing_open() -> std.sync.Shared<std.sync.Mutex<Open>> { std.sync.Shared.new
 pub layer Processes(): Helpers needs { runner.Root } {
     let open: std.sync.Shared<std.sync.Mutex<Open>> = nothing_open()
     fn begin(part: str, order: str) -> i64 fails { words.Problem } {
-        let (pid, from) = start(part, order)?
-        std.sync.Shared.with_mutex<Open, i64>(open, |mut o: Open| {
-            o.last += 1
-            o.all.push(Child { id: o.last, pid, from })
-            o.last
+        let c = start(part, order, .None)?
+        std.sync.Shared.with_mutex<Open, i64>(open, |mut o: Open| o.add(c.clone()))
+    }
+    fn ask(part: str, order: str, files: [i32]) -> i64 fails { words.Problem } {
+        let c = start(part, order, .Some(files.to_vec()))?
+        std.sync.Shared.with_mutex<Open, i64>(open, |mut o: Open| o.add(c.clone()))
+    }
+    fn reply(id: i64, kind: u8, typed: [u8]) {
+        let to = std.sync.Shared.with_mutex<Open, i32>(open, |mut o: Open| {
+            for c in o.all { if c.id == id { return c.to } }
+            -1
         })
+        // If it has ended, `next` says so.
+        if to >= 0 { runner.write_all(to, frame(kind, typed.len())) ?? (); runner.write_all(to, typed) ?? () }
     }
     fn next(id: i64, wait: i32) -> Vec<Piece> {
         std.sync.Shared.with_mutex<Open, Vec<Piece>>(open, |mut o: Open| {
@@ -63,15 +84,36 @@ pub layer Processes(): Helpers needs { runner.Root } {
     }
 }
 
-fn start(part: str, order: str) -> (i32, i32) needs { runner.Root } fails { words.Problem } {
+fn Open.add(mut o: Open, move c: Child) -> i64 {
+    o.last += 1
+    c.id = o.last
+    o.all.push(c)
+    o.last
+}
+
+/// With `files` its input stays open for answers.
+fn start(part: str, order: str, files: Option<Vec<i32>>) -> Child needs { runner.Root } fails { words.Problem } {
     std.sys.Process.ignore_sigpipe()
+    defer { if files is .Some(list) { runner.close_all(list) } }
     let give = runner.pipe()?
     let said = runner.pipe()?
-    defer { runner.closed(mut give.read); runner.closed(mut said.write); runner.closed(mut give.write) }
-    let pid = runner.spawn_self(["helper", part.clone()], [give.read, said.write]) catch { e => { runner.closed(mut said.read); fail e } }
+    defer { runner.closed(mut give.read); runner.closed(mut said.write) }
+    let all: Vec<i32> = [give.read, said.write]
+    if files is .Some(list) { all.push(2); for f in list { all.push(f) } }
+    let pid = runner.spawn_self(["helper", part.clone()], all) catch { e => { runner.closed(mut said.read); runner.closed(mut give.write); fail e } }
+    let text = words.to_bytes(order)
     // It may end before it has read everything, and then says why.
-    runner.write_all(give.write, words.to_bytes(order)) catch { _ => () }
-    (pid, said.read)
+    if files is .Some(_) { runner.write_all(give.write, frame('o', text.len())) catch { _ => () } }
+    runner.write_all(give.write, text) catch { _ => () }
+    if files is .None { runner.closed(mut give.write) }
+    Child { id: 0, pid, to: give.write, from: said.read }
+}
+
+/// What stands before every piece: a letter, and the length in four bytes.
+fn frame(kind: u8, size: u64) -> Vec<u8> {
+    let out: Vec<u8> = [kind]
+    for shift in [24u64, 16, 8, 0] { out.push(((size >> shift) & 255).to_u8()) }
+    out
 }
 
 fn Child.read(mut c: Child, wait: i32) -> Vec<Piece> needs { runner.Root } {
@@ -103,12 +145,25 @@ fn Child.piece(mut c: Child) -> Option<Piece> {
     .Some(match kind {
         's' => .Status { code: std.num.parse_i64(words.lossy(data)) ?? 0 },
         'd' => .Data { bytes: data },
+        'q' => .Question { json: words.lossy(data) },
+        'g' => .Gone,
         'z' => .Done,
         _ => .Failed { why: words.lossy(data) },
     })
 }
 
 fn Child.end(mut c: Child) needs { runner.Root } {
+    // One that runs ssh or sudo tidies up first, once it notices that Rogue has left.
+    if c.to >= 0 {
+        runner.closed(mut c.to)
+        let begin = std.sys.Clock.now()
+        while std.sys.Clock.now() - begin < PATIENCE {
+            let fds = runner.Fds.one(c.from)
+            let _ = runner.Own.poll(mut fds, 1, 100)
+            let buf = Vec.filled(1 << 12, 0u8)
+            if fds.ready() && (std.os.Libc.read(c.from, mut buf[..]) ?? 0) <= 0 { break }
+        }
+    }
     runner.closed(mut c.from)
     let _ = std.sys.ProcSys.kill(-c.pid, runner.SIGKILL) // with what it started, such as docker
     let status = std.sys.SpawnStatus { value: 0 }
@@ -124,11 +179,11 @@ pub layer Output(): Says needs { std.os.Libc } {
             .Status { code } => ('s', words.to_bytes("$code")),
             .Data { bytes } => ('d', bytes.clone()),
             .Failed { why } => ('e', words.to_bytes(why)),
+            .Question { json } => ('q', words.to_bytes(json)),
+            .Gone => ('g', []),
             .Done => ('z', []),
         }
-        let out: Vec<u8> = [kind]
-        let size = data.len()
-        for shift in [24u64, 16, 8, 0] { out.push(((size >> shift) & 255).to_u8()) }
+        let out = frame(kind, data.len())
         for b in data { out.push(b) }
         // Nobody listens any more, so there is nothing left to do.
         runner.write_all(1, out) catch { _ => () }
@@ -137,3 +192,28 @@ pub layer Output(): Says needs { std.os.Libc } {
 
 /// The order of a helper, from its input.
 pub fn order() -> str needs { std.os.Libc } fails { words.Problem } { words.lossy(runner.read_all(0, MOST)?) }
+
+/// The same for a part whose input stays open for answers.
+pub fn first_order() -> str needs { std.os.Libc } fails { words.Problem } {
+    let .Some((_, size)) = head() else { fail words.problem(CUT_OFF) }
+    let out: Vec<u8> = []
+    while out.len() < size {
+        let buf = Vec.filled(std.num.min(size - out.len(), 1 << 16), 0u8)
+        let n = std.os.Libc.read(0, mut buf[..]) ?? 0
+        if n <= 0 { fail words.problem(CUT_OFF) }
+        for b in buf.view_of()[0..n.to_u64()] { out.push(b) }
+    }
+    words.lossy(out)
+}
+
+/// The kind and the length of what comes next in the input, or None at its end.
+pub fn head() -> Option<(u8, u64)> needs { std.os.Libc } {
+    let kind: u8 = 0
+    let size: u64 = 0
+    for i in 0..HEAD {
+        let b: [u8; 1] = [0]
+        if (std.os.Libc.read(0, mut b) ?? 0) != 1 { return .None }
+        if i == 0 { kind = b[0] } else { size = size * 256 + b[0].to_u64() }
+    }
+    if size > MOST { .None } else { .Some((kind, size)) }
+}

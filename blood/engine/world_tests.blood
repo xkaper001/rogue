@@ -24,7 +24,7 @@ pub struct Log {
     pub commands: Vec<str> = []
 }
 
-struct State { log: Log = Log {}, answers: Vec<(str, str)> = [], hold: bool = false, held: std.BTreeMap<str, str> = std.BTreeMap.new(), failing: str = "", does: str = "", says: Vec<runner.Message> = [], open: Vec<str> = [], gone: bool = false, cloud: Cloud = Cloud {} }
+struct State { log: Log = Log {}, answers: Vec<(str, str)> = [], hold: bool = false, held: std.BTreeMap<str, str> = std.BTreeMap.new(), failing: str = "", does: str = "", says: Vec<runner.Message> = [], open: Vec<str> = [], gone: bool = false, greets: bool = false, cloud: Cloud = Cloud {} }
 
 fn new_state() -> std.sync.Shared<std.sync.Mutex<State>> { std.sync.Shared.new_mutex<State>(State {}) }
 
@@ -40,6 +40,8 @@ pub shareable service Control {
     fn hold(on: bool)
     /// What starting the runner answers, or "".
     fn failing(why: str)
+    /// The runner that somebody else started answers.
+    fn greet()
     /// Changes the made-up tools host, or looks at it.
     fn set_cloud(c: Cloud)
     fn cloud() -> Cloud
@@ -121,6 +123,9 @@ pub layer Runner(): engine.Tools, Control needs { digest.Sys } {
         let why = std.sync.Shared.with_mutex<State, str>(st, |mut s: State| { s.log.begun += 1; s.gone = false; s.failing.clone() })
         if !why.is_empty() { fail words.problem(why) }
     }
+    fn offer() -> (i32, i32) fails { words.Problem } { std.sync.Shared.with_mutex<State, ()>(st, |mut s: State| { s.greets = false; s.gone = false }); (-1, -1) }
+    fn greeted() -> bool fails { words.Problem } { std.sync.Shared.with_mutex<State, bool>(st, |mut s: State| s.greets) }
+    fn greet() { std.sync.Shared.with_mutex<State, ()>(st, |mut s: State| { s.greets = true; s.log.begun += 1 }) }
     fn send(m: runner.Message) fails { words.Problem } { std.sync.Shared.with_mutex<State, ()>(st, |mut s: State| { if s.cloud.used { s.cloud.take(m) } else { take(mut s, m) } }) }
     fn join(wire: Vec<str>, workspace: str) { std.sync.Shared.with_mutex<State, ()>(st, |mut s: State| { s.cloud.join() }) }
     fn hurry() { std.sync.Shared.with_mutex<State, ()>(st, |mut s: State| { s.cloud.hurried += 1 }) }

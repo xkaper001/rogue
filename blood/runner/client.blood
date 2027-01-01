@@ -37,6 +37,28 @@ pub fn connect(command: Vec<str>) -> Client needs { Root } fails { words.Problem
     Client { pid, to: give.write, from: out.read, err: err.read }
 }
 
+/// Makes the input and the output of a runner that somebody else starts, and says hello
+/// already. The runner gets the two files.
+pub fn offer() -> (Client, i32, i32) needs { Root } fails { words.Problem } {
+    std.sys.Process.ignore_sigpipe()
+    let give = pipe()?
+    let out = pipe() catch { e => { close_all([give.read, give.write]); fail e } }
+    let c = Client { pid: 0, to: give.write, from: out.read, err: -1 }
+    c.send(Message { type: "hello", version: .Some(VERSION) })?
+    (c, give.read, out.write)
+}
+
+/// Whether such a runner has answered, without waiting for it.
+pub fn Client.greeted(mut c: Client) -> bool needs { Root } fails { words.Problem } {
+    if c.met { return true }
+    let got = c.next(0)?
+    if got.is_empty() { return false }
+    let m = got[0].clone()
+    if m.type != "hello" || m.version != .Some(VERSION) { fail words.problem("the runner did not start, so no tool can run: ${if m.text.is_empty() { "the runner is another version" } else { m.text.clone() }}") }
+    c.met = true
+    true
+}
+
 /// Says hello. What the runner and sudo write before that goes to the terminal, and
 /// nothing after it, because that would land in the middle of the screens.
 pub fn Client.greet(mut c: Client) needs { Root } fails { words.Problem } {

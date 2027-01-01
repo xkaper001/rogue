@@ -16,6 +16,8 @@ pub struct Remote {
     pub away: i64 = 0
     /// Why it cannot be used at all, for example because it is not in the list any more.
     pub missing: str = ""
+    /// The connection `wire` goes through. Whoever made it closes it.
+    pub conn: Option<hosts.Conn> = .None
 }
 
 /// Names the host the operator agreed to run this workspace on.
@@ -24,7 +26,8 @@ const AGREED_SETTING: str = "tools_host_agreed"
 /// Nobody answered `host_question` with yes.
 pub const HOST_NOT_AGREED: str = "host_not_agreed"
 
-const USUAL_AWAY: i64 = 30
+/// In minutes.
+pub const USUAL_AWAY: i64 = 30
 
 /// What the operator must know before the first tool runs on a remote host, or nothing
 /// if they know it already.
@@ -85,7 +88,19 @@ pub fn Engine.join(mut e: Engine) needs { World } fails { words.Problem } {
 }
 
 /// The name the runner knows this workspace by.
-pub fn Engine.workspace(e: Engine) -> str { std.text.ascii_lower_str(e.c.id()) }
+pub fn Engine.workspace(e: Engine) -> str { runner_name(e.c.id()) }
+
+fn runner_name(id: str) -> str { std.text.ascii_lower_str(id) }
+
+/// The same for a case that is not open, and the name of its tools host, which is empty
+/// for this computer.
+pub fn host_of(dir: str) -> (str, str) needs { World } fails { words.Problem } {
+    let c = casefile.open(dir)?
+    let got = try c.setting(HOST_SETTING)
+    let id = runner_name(c.id())
+    c.close()?
+    (got?, id)
+}
 
 /// Tries a lost connection at once.
 pub fn Engine.hurry(e: Engine) needs { World } { Tools.hurry() }

@@ -1,0 +1,222 @@
+namespace hosts
+
+// ssh and sudo take a while and may ask something, so a second copy of Rogue does the
+// work. On the command line, and when the operator goes on in the terminal, Rogue does
+// it itself.
+
+/// What should be done with a host.
+@derive(std.Json, Show)
+pub struct Order {
+    /// "key", "sign_in", "reach", "install" or "start". Or "here", which starts the
+    /// runner on this computer.
+    pub does: str
+    pub conn: Option<Conn> = .None
+    /// For "start".
+    pub workspace: str = ""
+    /// For "install".
+    pub program: Program = Program {}
+}
+
+/// What came of it.
+@derive(std.Json, Show)
+pub struct Answer {
+    pub key: Key = Key {}
+    pub report: Report = Report {}
+    /// Why the host cannot be used.
+    pub problem: str = ""
+    /// The runner that belongs on it.
+    pub program: Program = Program {}
+    /// The runner has to be put there first.
+    pub install: bool = false
+    /// It is not the one that came with this Rogue.
+    pub update: bool = false
+    /// And it cannot be used.
+    pub must: bool = false
+    pub code: str = ""
+    pub why: str = ""
+}
+
+/// Does what was asked. `way` says where ssh and sudo may ask for a password.
+fn carry_out(o: Order, way: Way) -> Answer needs { World, askpass.Operator } {
+    let a = Answer {}
+    let done = try {
+        let .Some(c) = o.conn.clone() else { fail words.problem("the order cannot be read") }
+        match o.does {
+            "key" => { a.key = c.read_key(way)? },
+            "reach" => c.sign_in(way)?,
+            "sign_in" => { c.sign_in(way)?; c.inspect(mut a)? },
+            "install" => { c.install(way, o.program)?; c.sign_in(way)?; c.inspect(mut a)? },
+            "start" => { c.fit()?; c.start(way, o.workspace)? },
+            _ => fail words.problem("the order cannot be read"),
+        }
+    }
+    if done is .Err(x) { a.code = x.code.clone(); a.why = x.why.clone() }
+    a
+}
+
+/// Looks at a host, and says what it still needs. It changes nothing there.
+fn Conn.inspect(c: Conn, mut a: Answer) needs { World, askpass.Operator } fails { words.Problem } {
+    a.report = c.look()?
+    a.problem = a.report.problem()
+    if !a.problem.is_empty() { return }
+    match try find_program(a.report.arch) {
+        .Ok(p) => { a.program = p.clone() },
+        // The one that is there works.
+        .Err(x) => { if a.report.messages == runner.VERSION { return }; fail x.clone() },
+    }
+    let need = a.report.needs_(a.program)
+    a.install = need is .Install
+    a.must = need is .MustUpdate
+    a.update = a.must || need is .MayUpdate
+}
+
+/// Says why the runner of a host cannot be started as it is.
+fn Conn.fit(c: Conn) needs { World, askpass.Operator } fails { words.Problem } {
+    let r = c.look()?
+    let p = r.problem()
+    if !p.is_empty() { fail words.problem(words.without_end(p, ".")) }
+    if r.installed.is_empty() { fail words.problem("the runner is not on it any more. Test the host in Settings, Tools hosts, to install it") }
+    if r.messages != runner.VERSION { fail words.problem("its runner is from another version of Rogue. Test the host in Settings, Tools hosts, to update it") }
+}
+
+/// Starts the runner on this computer, and lets sudo ask in Rogue's own box. The input
+/// of sudo is the one of the runner, so the password never goes there: sudo gets it from
+/// its helper, which it starts only if it needs one. The runner's input and output were
+/// made by whoever talks to it.
+fn start_here(input: i32, output: i32) needs { World, askpass.Operator } fails { words.Problem } {
+    let d = askpass.open(askpass.Question { program: "sudo", why: "Rogue starts each tool as its own user" })?
+    d.own = "Rogue: "
+    let made = try {
+        let err = runner.pipe()?
+        defer { let _ = runner.Own.close(err.write) }
+        // -k is for this command alone: sudo then neither uses a password from a moment
+        // ago nor remembers this one. Without the terminal, or sudo would write in the
+        // middle of the screens.
+        let argv = ["sudo", "-k", "-A", "-p", d.own.clone(), "--", runner.itself()?, "runner"].to_vec()
+        let pid = runner.spawn(argv, with_env(joined(d.env("SUDO_ASKPASS"), ["LC_ALL=C"])), [input, output, err.write], std.sys.SPAWN_SETSID) catch { e => { let _ = runner.Own.close(err.read); fail e } }
+        Child { pid, to: -1, from: -1, err: err.read, out: std.bytes.Bytes.new(), said: std.bytes.Bytes.new(), exit: .None, ended: 0 }
+    }
+    runner.close_all([input, output])
+    let c = match made { .Ok(c) => c.clone(), .Err(e) => { let _ = d.close(); fail e.clone() } }
+    let t = askpass.Talk {}
+    // Once the runner answers, nobody needs this process any more, and it is told so by
+    // the end of its own input. Without an answer sudo gives up.
+    let going = true
+    while going && !c.over() { c.turn(); going = t.turn(mut d) }
+    t.end()
+    let said = words.lossy(c.said.view_of())
+    let clean = d.given.clean(said)
+    let closed = d.close()
+    if closed is .Some(p) { fail p.clone() }
+    if !going { return }
+    c.close()
+    if askpass.wants_terminal(said) { fail askpass.needs_terminal("sudo on this computer can ask for a password only in a terminal") }
+    let text = askpass.last(clean)
+    fail words.problem("the runner did not start, so no tool can run${if text.is_empty() { "" } else { ". It said: $text" }}")
+}
+
+/// The part of Rogue that runs in the helper.
+pub fn helper_part() needs { World, askpass.Operator, helper.Says } {
+    let done = try {
+        let o = std.json.decode<Order>(helper.first_order()?) catch { _ => fail words.problem("the order cannot be read") }
+        if o.does == "here" {
+            let a = Answer {}
+            if (try start_here(3, 4)) is .Err(x) { a.code = x.code.clone(); a.why = x.why.clone() }
+            a
+        } else { carry_out(o, .Box) }
+    }
+    match done {
+        .Ok(a) => { helper.Says.say(.Data { bytes: words.to_bytes(std.json.encode(a)) }); helper.Says.say(.Done) },
+        .Err(x) => helper.Says.say(.Failed { why: x.why.clone() }),
+    }
+}
+
+/// Inside the helper: takes questions to the Rogue that started it.
+pub layer Asks(): askpass.Operator needs { helper.Says, std.os.Libc, runner.Own } {
+    fn show(q: askpass.Question) { helper.Says.say(.Question { json: std.json.encode(q) }) }
+    fn hide() { helper.Says.say(.Gone) }
+    fn heard(mut typed: askpass.Secret) -> askpass.Heard {
+        let fds = runner.Fds.one(0)
+        let _ = runner.Own.poll(mut fds, 1, 0)
+        if !fds.ready() { return .Nothing }
+        let .Some((kind, size)) = helper.head() else { return .Left }
+        let b: [u8; 1] = [0]
+        for _ in 0..size {
+            if (std.os.Libc.read(0, mut b) ?? 0) != 1 { return .Left }
+            typed.add(b)
+        }
+        b[0] = 0
+        if kind == helper.TYPED { .Typed } else { .Closed }
+    }
+}
+
+/// Work on a host that is going on.
+pub struct Work {
+    priv id: i64 = 0
+    priv said: Vec<u8> = []
+    /// What ssh or sudo wants to know just now.
+    pub question: Option<askpass.Question> = .None
+    /// Set once it has ended.
+    pub answer: Option<Answer> = .None
+}
+
+/// Starts a helper for it. `files` are for the runner on this computer, and are closed
+/// here.
+pub fn begin(o: Order, files: [i32]) -> Work needs { helper.Helpers } fails { words.Problem } { Work { id: helper.Helpers.ask("host", std.json.encode(o), files)? } }
+
+/// Work that is over already.
+pub fn finished(a: Answer) -> Work { Work { answer: .Some(a.clone()) } }
+
+/// Takes what the helper said, after waiting up to this many milliseconds for it.
+pub fn Work.turn(mut w: Work, wait: i32) needs { helper.Helpers } {
+    if w.answer is .Some(_) { return }
+    for p in helper.Helpers.next(w.id, wait) {
+        match p {
+            .Question { json } => { w.question = if (try std.json.decode<askpass.Question>(json)) is .Ok(q) { .Some(q.clone()) } else { .None } },
+            .Gone => { w.question = .None },
+            .Data { bytes } => for b in bytes { w.said.push(b) },
+            .Failed { why } => w.over(Answer { why: why.clone() }),
+            .Done => w.over(std.json.decode<Answer>(words.lossy(w.said)) ?? Answer { why: "the helper said something that cannot be read" }),
+            _ => (),
+        }
+    }
+}
+
+fn Work.over(mut w: Work, a: Answer) { w.question = .None; w.answer = .Some(a.clone()) }
+
+/// Passes on what was typed.
+pub fn Work.reply(mut w: Work, typed: [u8]) needs { helper.Helpers } { if w.question is .Some(_) { helper.Helpers.reply(w.id, helper.TYPED, typed); w.question = .None } }
+
+/// The operator closed the question, and the waiting ssh or sudo ends.
+pub fn Work.cancel(mut w: Work) needs { helper.Helpers } { if w.question is .Some(_) { helper.Helpers.reply(w.id, helper.CLOSED, []); w.question = .None } }
+
+/// Ends it. Nothing happens if it has ended.
+pub fn Work.stop(mut w: Work) needs { helper.Helpers } {
+    if w.answer is .None { helper.Helpers.stop(w.id); w.over(Answer { code: LEFT, why: "this was stopped" }) }
+}
+
+pub fn Answer.check(a: Answer) fails { words.Problem } { if !a.why.is_empty() { fail words.Problem { why: a.why.clone(), code: a.code.clone() } } }
+
+/// The computer's own ssh and its settings. Tests have a made-up one.
+pub service Ssh {
+    /// The names in the operator's SSH settings.
+    fn names() -> Vec<str>
+    /// Who ssh would sign in as.
+    fn user_of(h: Host) -> str
+    fn open(h: Host, pins: str) -> Conn fails { words.Problem }
+    fn close(c: Conn)
+    fn confirm(c: Conn, k: Key) fails { words.Problem }
+    fn forget(c: Conn) fails { words.Problem }
+    /// Does it right here, where ssh and sudo have the terminal.
+    fn at_terminal(o: Order) -> Answer
+}
+
+pub layer Computer(): Ssh needs { World, std.sys.Env, askpass.Operator } {
+    fn names() -> Vec<str> { from_settings() }
+    fn user_of(h: Host) -> str { user_of(h) }
+    fn open(h: Host, pins: str) -> Conn fails { words.Problem } { new(h, pins)? }
+    fn close(c: Conn) { c.close() }
+    fn confirm(c: Conn, k: Key) fails { words.Problem } { c.confirm(k)? }
+    fn forget(c: Conn) fails { words.Problem } { c.forget()? }
+    fn at_terminal(o: Order) -> Answer { carry_out(o, .Terminal) }
+}

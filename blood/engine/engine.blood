@@ -34,6 +34,10 @@ pub shareable service Tools {
     fn free() -> bool
     /// Starts the runner. It may ask for a password, and then waits for it.
     fn begin() fails { words.Problem }
+    /// Prepares for a runner that somebody else starts, and returns its input and output.
+    fn offer() -> (i32, i32) fails { words.Problem }
+    /// Whether that one answers by now.
+    fn greeted() -> bool fails { words.Problem }
     fn send(m: runner.Message) fails { words.Problem }
     /// What the runner said, after waiting up to this many milliseconds for it.
     fn next(wait: i32) -> Vec<runner.Message> fails { words.Problem }
@@ -58,6 +62,19 @@ pub layer ThisComputer(): Tools needs { runner.Root } {
         let c = runner.connect(runner.sudo_command()?)?
         c.greet()?
         std.sync.Shared.with_mutex<Line, ()>(line, |mut l: Line| { l.near = .Some(c.clone()) })
+    }
+    fn offer() -> (i32, i32) fails { words.Problem } {
+        let (c, input, output) = runner.offer()?
+        std.sync.Shared.with_mutex<Line, ()>(line, |mut l: Line| { l.near = .Some(c.clone()) })
+        (input, output)
+    }
+    fn greeted() -> bool fails { words.Problem } {
+        std.sync.Shared.with_mutex<Line, Result<bool, words.Problem>>(line, |mut l: Line| {
+            let .Some(c) = l.near.clone() else { return .Err(words.problem(runner.GONE)) }
+            let got = try c.greeted()
+            l.near = .Some(c)
+            got
+        })?
     }
     fn send(m: runner.Message) fails { words.Problem } {
         std.sync.Shared.with_mutex<Line, Result<(), words.Problem>>(line, |mut l: Line| {
@@ -281,6 +298,22 @@ pub fn Engine.prepare(mut e: Engine) needs { World } fails { words.Problem } {
     e.up = true
     e.installed = .None
 }
+
+/// Prepares for a runner that somebody else starts, for example with sudo asking in the
+/// screens. It returns the input and the output for it.
+pub fn Engine.offer(e: Engine) -> (i32, i32) needs { World } fails { words.Problem } {
+    if e.opts.remote is .Some(_) { fail words.problem("the tools run on another computer") }
+    Tools.offer()?
+}
+
+/// Whether that runner answers by now.
+pub fn Engine.greeted(mut e: Engine) -> bool needs { World } fails { words.Problem } {
+    if !e.up && Tools.greeted()? { e.up = true; e.installed = .None }
+    e.up
+}
+
+/// Nobody starts one after all.
+pub fn Engine.withdraw(e: Engine) needs { World } { if !e.up { Tools.finish() } }
 
 /// The programs on the tools host. Before the runner has started, it knows of none.
 pub fn Engine.tools(mut e: Engine) -> Vec<runner.Tool> needs { World } fails { words.Problem } {

@@ -1,6 +1,6 @@
 namespace agent
 
-layer Line = { fake.Ai }
+layer Line = { digest.Sys, fake.Runner, fake.Ai }
 
 const PRICES: str = "{\"id\":\"1\",\"choices\":[],\"usage\":{\"prompt_tokens\":120,\"completion_tokens\":8}}"
 

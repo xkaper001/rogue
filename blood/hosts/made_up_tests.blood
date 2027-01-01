@@ -1,0 +1,9 @@
+namespace hosts
+
+fn made_up(h: Host, pins: str) -> Conn { Conn { host: h.clone(), pins: pins.clone(), dir: "/none" } }
+
+fn fingerprint(text: str) -> Key { Key { fingerprint: text.clone(), kind: "ED25519" } }
+
+fn with_ssh(c: Conn, ssh: str) -> Conn { Conn { ssh: ssh.clone(), ..c.clone() } }
+
+fn said(c: Conn, script: str) -> str needs { World, askpass.Operator } fails { words.Problem } { c.script(.Nothing, script, [])? }

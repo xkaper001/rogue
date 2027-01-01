@@ -3,7 +3,7 @@ namespace fake
 /// What a made-up AI service does with one request: a code, and the events of its answer.
 struct Script { status: i64, events: Vec<str>, half: bool = false, plain: bool = false }
 
-struct Room { scripts: Vec<Script> = [], sent: Vec<str> = [], open: Vec<(i64, Script)> = [], stopped: u64 = 0, hold: bool = false, count: i64 = 0, service: Service = Service {}, tests: i64 = 0, errands: Vec<(i64, str)> = [], labs: Vec<(i64, str)> = [] }
+struct Room { scripts: Vec<Script> = [], sent: Vec<str> = [], open: Vec<(i64, Script)> = [], stopped: u64 = 0, hold: bool = false, count: i64 = 0, service: Service = Service {}, tests: i64 = 0, errands: Vec<(i64, str)> = [], labs: Vec<(i64, str)> = [], far: Station = Station {}, plays: Vec<Play> = [] }
 
 /// How the service answers what no script is for.
 pub struct Service {
@@ -46,7 +46,7 @@ pub shareable service Model {
 
 const USAGE: str = "{\"choices\":[],\"usage\":{\"prompt_tokens\":1000,\"completion_tokens\":100}}"
 
-pub layer Ai(): helper.Helpers, Model {
+pub layer Ai(): helper.Helpers, Model, hosts.Ssh, Far needs { Control } {
     let st: std.sync.Shared<std.sync.Mutex<Room>> = new_room()
     fn begin(part: str, order: str) -> i64 fails { words.Problem } {
         std.sync.Shared.with_mutex<Room, i64>(st, |mut r: Room| {
@@ -64,8 +64,48 @@ pub layer Ai(): helper.Helpers, Model {
             r.count
         })
     }
+    fn ask(part: str, order: str, files: [i32]) -> i64 fails { words.Problem } {
+        let (id, effect) = std.sync.Shared.with_mutex<Room, (i64, str)>(st, |mut r: Room| {
+            r.count += 1
+            let p = Play { id: r.count, order: std.json.decode<hosts.Order>(order) ?? hosts.Order { does: "" } }
+            let effect = p.begin(mut r.far)
+            r.plays.push(p)
+            (r.count, effect)
+        })
+        take_effect(effect)
+        id
+    }
+    fn reply(id: i64, kind: u8, typed: [u8]) {
+        let effect = std.sync.Shared.with_mutex<Room, str>(st, |mut r: Room| {
+            for i in 0..r.plays.len() {
+                if r.plays[i].id != id { continue }
+                return if kind == helper.TYPED { r.plays[i].hear(words.lossy(typed), mut r.far) } else { r.plays[i].over(hosts.Answer { code: askpass.CANCELLED, why: askpass.cancelled().why }) }
+            }
+            ""
+        })
+        take_effect(effect)
+    }
+    fn names() -> Vec<str> { std.sync.Shared.with_mutex<Room, Vec<str>>(st, |mut r: Room| r.far.names.clone()) }
+    fn user_of(h: hosts.Host) -> str { if h.user.is_empty() { "kali" } else { h.user.clone() } }
+    fn open(h: hosts.Host, pins: str) -> hosts.Conn fails { words.Problem } { h.check()?; hosts.made_up(h, pins) }
+    fn close(c: hosts.Conn) { std.sync.Shared.with_mutex<Room, ()>(st, |mut r: Room| { r.far.closed += 1 }) }
+    fn confirm(c: hosts.Conn, k: hosts.Key) fails { words.Problem } { std.sync.Shared.with_mutex<Room, ()>(st, |mut r: Room| { r.far.confirmed.push(k.fingerprint.clone()); r.far.key.known = true; r.far.key.changed = false }) }
+    fn forget(c: hosts.Conn) fails { words.Problem } {}
+    fn at_terminal(o: hosts.Order) -> hosts.Answer {
+        let (a, effect) = std.sync.Shared.with_mutex<Room, (hosts.Answer, str)>(st, |mut r: Room| {
+            let p = Play { id: 0, order: o.clone(), terminal: true }
+            let effect = p.begin(mut r.far)
+            (p.answer ?? hosts.Answer {}, effect)
+        })
+        take_effect(effect)
+        a
+    }
+    fn station() -> Station { std.sync.Shared.with_mutex<Room, Station>(st, |mut r: Room| r.far.clone()) }
+    fn set_station(s: Station) { std.sync.Shared.with_mutex<Room, ()>(st, |mut r: Room| { r.far = s.clone() }) }
+    fn hang_up(why: str) { std.sync.Shared.with_mutex<Room, ()>(st, |mut r: Room| { for i in 0..r.plays.len() { if r.plays[i].answer is .None { let _ = r.plays[i].over(hosts.Answer { why: why.clone() }) } } }) }
     fn next(id: i64, wait: i32) -> Vec<helper.Piece> {
         std.sync.Shared.with_mutex<Room, Vec<helper.Piece>>(st, |mut r: Room| {
+            for i in 0..r.plays.len() { if r.plays[i].id == id { return std.mem.replace(mut r.plays[i].says, []) } }
             if r.hold { return [] }
             for (n, s) in r.open {
                 if n != id { continue }
@@ -78,7 +118,7 @@ pub layer Ai(): helper.Helpers, Model {
             []
         })
     }
-    fn stop(id: i64) { std.sync.Shared.with_mutex<Room, ()>(st, |mut r: Room| { r.stopped += 1; r.labs = [(n, o.clone()) for (n, o) in r.labs if n != id] }) }
+    fn stop(id: i64) { std.sync.Shared.with_mutex<Room, ()>(st, |mut r: Room| { r.stopped += 1; r.plays = [p.clone() for p in r.plays if p.id != id]; r.labs = [(n, o.clone()) for (n, o) in r.labs if n != id] }) }
     fn says(text: str) { add(st, Script { status: 200, events: [chunk("\"content\":${words.json_string(text)}", "stop"), USAGE, "[DONE]"] }) }
     fn does(what: [str]) {
         let calls: Vec<str> = []

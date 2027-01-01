@@ -1,0 +1,198 @@
+/// These use a real SSH server that listens only on the machine they run on, and put a
+/// real runner there, where it stays. They run only on the throwaway machines that check
+/// every push:
+/// ROGUE_LIVE_TESTS=1 CI=true ROGUE_BINARY=/path/to/rogue blood test hosts_live
+namespace hosts_live
+
+layer World = { hosts.World, std.sys.SystemEnv, operator.Made }
+
+/// A tools host on this machine, whose keys were made for this one test.
+struct Server { dir: str, conn: hosts.Conn }
+
+// It gets a new key under a new name each time. Going down also cuts everyone who is
+// signed in.
+const PLAY: str = r#"
+set -eu
+dir=$2
+port=$(cat "$dir/port")
+case $1 in
+me) ssh-keygen -q -t ed25519 -N '' -f "$dir/me" ;;
+key)
+  key=$(mktemp -u "$dir/host-XXXXXX")
+  ssh-keygen -q -t ed25519 -N '' -f "$key"
+  printf '%s' "$key" >"$dir/key" ;;
+up)
+  mkdir -p /run/sshd
+  printf '%s\n' "ListenAddress 127.0.0.1:$port" "HostKey $(cat "$dir/key")" "AuthorizedKeysFile $dir/me.pub" "PidFile $dir/pid" \
+    'UsePAM no' 'StrictModes no' 'PasswordAuthentication no' 'AllowAgentForwarding yes' 'AllowTcpForwarding yes' >"$dir/sshd_config"
+  /usr/sbin/sshd -E "$dir/log" -f "$dir/sshd_config"
+  for i in $(seq 200); do
+    (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null && exit 0
+    sleep 0.02
+  done
+  exit 1 ;;
+down)
+  all=$(cat "$dir/pid")
+  next=$all
+  while [ -n "$next" ]; do
+    next=$(for p in $next; do pgrep -P "$p" || true; done)
+    all="$all $next"
+  done
+  kill -KILL $all 2>/dev/null || true ;;
+esac
+"#
+
+fn shell(args: [str]) -> str needs { hosts.World } fails { words.Problem } {
+    let all: Vec<str> = ["-c"]
+    for a in args { all.push(a.clone()) }
+    let got = std.sys.Process.run_status(std.sys.Command { program: "bash", args: all, cwd: "", stdout: .Capture, stderr: .Capture, timeout_ns: 60_000_000_000 }) catch { _ => fail words.problem("bash does not run") }
+    if !(got.status is .Code(0)) { fail words.problem("${args[args.len() - 1]}: ${got.stdout}${got.stderr}") }
+    got.stdout
+}
+
+fn Server.play(s: Server, what: str) needs { hosts.World } fails { words.Problem } { let _ = shell([PLAY, "play", what.clone(), s.dir.clone()])? }
+
+fn binary() -> Option<str> needs { std.sys.Env } {
+    if std.sys.Env.var("ROGUE_LIVE_TESTS") != .Some("1") || std.sys.Env.var("CI") != .Some("true") || !std.os.linux() { return .None }
+    std.sys.Env.var("ROGUE_BINARY")
+}
+
+fn serve(dir: str) -> Server needs { hosts.World } fails { words.Problem } {
+    let port = words.trim(shell(["python3 -c 'import socket; s=socket.socket(); s.bind((\"127.0.0.1\",0)); print(s.getsockname()[1])'"])?)
+    put("$dir/port", port)?
+    // The settings ask for everything that Rogue must refuse.
+    put("$dir/config", "Host rogue-test\n HostName 127.0.0.1\n Port $port\n IdentityFile $dir/me\n IdentitiesOnly yes\n ForwardAgent yes\n ForwardX11 yes\n RemoteForward 127.0.0.1:0 127.0.0.1:$port\n PermitLocalCommand yes\n LocalCommand touch $dir/local-command\n")?
+    put("$dir/ssh", "#!/bin/sh\n[ \"$$1\" = -V ] && exec ssh -V\nexec ssh -F $dir/config \"$$@\"\n")?
+    let _ = shell(["chmod 755 $dir/ssh"])?
+    let c = hosts.new(hosts.Host { name: "rogue-test" }, "$dir/pins")?
+    let s = Server { dir: dir.clone(), conn: hosts.with_ssh(c, "$dir/ssh") }
+    s.play("me")?
+    s.play("key")?
+    s.play("up")?
+    s
+}
+
+fn put(path: str, text: str) needs { hosts.World } fails { words.Problem } { std.sys.Fs.write(path, words.to_bytes(text)) catch { e => fail files.fault(e) } }
+
+fn code(r: Result<(), words.Problem>) -> str { if r is .Err(x) { "${x.code}: ${x.why}" } else { "" } }
+
+test "signing in to a real server" {
+    provide { World } {
+        if binary() is .None { return }
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let s = serve(t.path())?
+        let c = s.conn.clone()
+        let done = try {
+            let k = c.read_key(.Silent)?
+            assert !k.known && !k.changed
+            assert shell(["ssh-keygen -l -f \"$$(cat ${s.dir}/key).pub\""])?.contains(k.fingerprint)
+            c.confirm(k)?
+            c.sign_in(.Silent)?
+            assert c.alive()
+            assert hosts.said(c, "echo \"agent=$$SSH_AUTH_SOCK display=$$DISPLAY\"")? == "agent= display=\n"
+            assert files.about("${s.dir}/local-command") is .None
+            let r = c.look()?
+            assert r.problem() == "" && r.system == "Linux" && r.address != "" && (r.root || r.no_pass)
+            // The host is set up again.
+            c.close()
+            s.play("down")?
+            s.play("key")?
+            s.play("up")?
+            files.make_dirs(c.dir)?
+            assert code(try c.sign_in(.Silent)).starts_with(hosts.CHANGED_KEY)
+            assert c.read_key(.Silent)?.changed
+            s.play("down")?
+            assert code(try c.sign_in(.Silent)).starts_with(hosts.UNREACHABLE)
+        }
+        c.close()
+        s.play("down") ?? ()
+        done?
+    }
+}
+
+/// Waits until the connection says this, and returns what came before it.
+fn until(mut f: runner.Far, kind: str, seconds: u64) -> Vec<runner.Message> needs { runner.Root } fails { words.Problem } {
+    let begin = std.sys.Clock.now()
+    let all: Vec<runner.Message> = []
+    while std.sys.Clock.now() - begin < seconds * 1_000_000_000 {
+        for m in f.next(100) { all.push(m.clone()) }
+        if all.any(|m| m.type == kind) { return all }
+    }
+    fail words.problem("it never said $kind, only ${std.text.join([m.type.clone() for m in all], " ")}")
+}
+
+fn ask(mut f: runner.Far, from: u64) needs { runner.Root } { f.send(runner.Message { type: "fetch", action: "a-1", stream: runner.STDOUT, position: .Some(from) }) }
+
+const WS: str = "abcdefghijklmnop0123456789"
+
+test "a real runner on a host" {
+    provide { World } {
+        let .Some(built) = binary() else { return }
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let s = serve(t.path())?
+        let c = s.conn.clone()
+        let mode = words.trim(shell(["stat -c %a /opt"])?)
+        let done = try {
+            c.confirm(c.read_key(.Silent)?)?
+            c.sign_in(.Silent)?
+            let p = hosts.Program { path: built.clone(), sha256: words.trim(shell(["sha256sum <$built | cut -c1-64"])?) }
+            // It may be there from an earlier run.
+            let before = c.look()?.installed
+            assert (try c.install(.Box, hosts.Program { path: built, sha256: "0".repeat(64) })) is .Err(_)
+            // Anyone who may change /opt could swap the runner, which starts as root.
+            let _ = shell(["sudo chmod 777 /opt"])?
+            assert (try c.install(.Box, p)) is .Err(_)
+            assert c.look()?.installed == before
+            let _ = shell(["sudo chmod 755 /opt"])?
+            c.install(.Box, p)?
+            assert c.look()?.needs_(p) is .Nothing
+            assert words.trim(shell(["stat -c '%u %g %a' ${hosts.RUNNER_PATH}"])?) == "0 0 755"
+            assert operator.Plays.asked().is_empty() // nobody needs a password here
+
+            let first = runner.reach(c.wire(WS), WS)
+            let none = try until(mut first, runner.ENDED, 20)
+            first.close()
+            none?
+            c.start(.Box, WS)?
+            let f = runner.reach(c.wire(WS), WS)
+            let _ = until(mut f, runner.BACK, 20)?
+            // The network drops in the middle of a scan that keeps writing.
+            let script = "for i in $$(seq 1 200); do echo line $$i; sleep 0.05; done"
+            f.send(runner.Message { type: "start", action: "a-1", start: .Some(runner.Start { argv: ["bash", "--norc", "-c", script], unprotected: true, time_limit: 60_000_000_000 }) })
+            let _ = until(mut f, "started", 20)?
+            s.play("down")?
+            let _ = until(mut f, runner.LOST, 60)?
+            s.play("up")?
+            f.hurry()
+            let _ = until(mut f, runner.BACK, 60)?
+            f.send(runner.Message { type: "follow", action: "a-1" })
+            let all = until(mut f, "ended", 60)?
+            let .Some(end) = all[all.len() - 1].end.clone() else { fail words.problem("no end") }
+            let text = ""
+            let size = (end.output.get(runner.STDOUT) ?? runner.Sums { size: 0, sha256: "" }).size
+            while text.len() < size {
+                ask(mut f, text.len())
+                for m in until(mut f, "fetched", 20)? { if m.type == "fetched" { text.push(words.lossy(runner.from_base64(m.data)?)) } }
+            }
+            assert end.reason == runner.EXITED && text.ends_with("line 200\n") && std.text.split(text, "\n").len() == 201
+            f.send(runner.Message { type: "delete", action: "a-1" })
+            f.close()
+            // With nothing left to do, it ends by itself.
+            let gone = false
+            for _ in 0..50u64 {
+                let again = runner.reach(c.wire(WS), WS)
+                gone = (try until(mut again, runner.ENDED, 1)) is .Ok(_)
+                again.close()
+                if gone { break }
+            }
+            assert gone
+            assert hosts.said(c, "${hosts.RUNNER_PATH} runner stop --all")?.contains("Nothing is running")
+        }
+        c.close()
+        s.play("down") ?? ()
+        let _ = shell(["sudo chmod $mode /opt"])?
+        done?
+    }
+}

@@ -1,0 +1,129 @@
+/// Made-up hosts that can be reached with a made-up ssh, and how they let somebody in.
+namespace fake
+
+/// How ssh or sudo lets somebody in. Without a password it asks nothing.
+pub struct Login {
+    pub password: str = ""
+    /// What it says when it asks.
+    pub prompt: str = ""
+    /// Why it asks only in the terminal, if it does.
+    pub terminal: str = ""
+    /// What it says first, without a question.
+    pub notice: str = ""
+    /// The questions that went to Rogue's own box.
+    pub asked: Vec<askpass.Question> = []
+    /// How often it asked in the terminal.
+    pub typed: u64 = 0
+}
+
+/// A host that can be reached by any name, and sudo on this computer.
+pub struct Station {
+    pub names: Vec<str> = []
+    pub key: hosts.Key = hosts.fingerprint("SHA256:7hQ2mZbXw1nTq0Vt5sLkE8rYpGd3uJcFo6iNaBvX9kT")
+    pub report: hosts.Report = hosts.Report { system: "Linux", kernel: "6.8.0", arch: "amd64", user: "kali", sudo: true, tools: ["nmap", "ffuf", "nuclei", "whatweb"], address: "203.0.113.24" }
+    pub login: Login = Login {}
+    pub sudo: Login = Login {}
+    pub here: Login = Login {}
+    /// What every step answers, if anything.
+    pub trouble: hosts.Answer = hosts.Answer {}
+    pub confirmed: Vec<str> = []
+    pub installed: u64 = 0
+    pub closed: u64 = 0
+    /// How often somebody began to sign in.
+    pub visits: u64 = 0
+}
+
+/// The runner that came with this made-up Rogue.
+const THEIRS: str = "aaaa"
+
+/// Says that the runner is installed already.
+pub fn Station.is_ready(mut s: Station) { s.report.installed = THEIRS; s.report.messages = runner.VERSION }
+
+pub shareable service Far {
+    fn station() -> Station
+    fn set_station(s: Station)
+    /// Ends whatever goes on, as if the connection broke.
+    fn hang_up(why: str)
+}
+
+/// Changes the made-up host.
+pub fn arrange(change: fn(mut Station) -> ()) needs { Far } {
+    let s = Far.station()
+    change(mut s)
+    Far.set_station(s)
+}
+
+/// One piece of work for the helper that runs ssh and sudo.
+struct Play { id: i64, order: hosts.Order, terminal: bool = false, tries: u64 = 0, says: Vec<helper.Piece> = [], answer: Option<hosts.Answer> = .None }
+
+fn Play.login(p: Play, s: Station) -> Login { match p.order.does { "here" => s.here.clone(), "reach" | "sign_in" => s.login.clone(), "install" | "start" => s.sudo.clone(), _ => Login {} } }
+
+fn Play.set_login(p: Play, mut s: Station, l: Login) { match p.order.does { "here" => { s.here = l.clone() }, "reach" | "sign_in" => { s.login = l.clone() }, _ => { s.sudo = l.clone() } } }
+
+fn Play.begin(mut p: Play, mut s: Station) -> str {
+    if p.order.does == "reach" || p.order.does == "sign_in" { s.visits += 1 }
+    if !s.trouble.why.is_empty() { return p.over(s.trouble) }
+    let l = p.login(s)
+    if l.password.is_empty() { return p.fine(mut s) }
+    if p.terminal { l.typed += 1; p.set_login(mut s, l); return p.fine(mut s) }
+    if !l.terminal.is_empty() { return p.over(hosts.Answer { code: askpass.TERMINAL, why: l.terminal }) }
+    p.question(mut s)
+    ""
+}
+
+fn Play.question(mut p: Play, mut s: Station) {
+    let l = p.login(s)
+    let name = if p.order.conn is .Some(c) { c.host.name.clone() } else { "" }
+    let (program, why) = match p.order.does {
+        "here" | "start" => ("sudo", "Rogue starts each tool as its own user"),
+        "install" => ("sudo", "Rogue puts its runner in /opt/rogue-blood"),
+        _ => ("ssh", "Rogue signs in to $name"),
+    }
+    let q = askpass.Question { program, host: name, why, said: l.prompt.clone(), again: p.tries > 0 }
+    if !l.notice.is_empty() && p.tries == 0 { q.said = l.notice.clone(); q.notice = true }
+    p.says.push(.Question { json: std.json.encode(q) })
+    l.asked.push(q)
+    p.set_login(mut s, l)
+}
+
+fn Play.hear(mut p: Play, typed: str, mut s: Station) -> str {
+    if p.answer is .Some(_) { return "" }
+    if typed == p.login(s).password { return p.fine(mut s) }
+    p.tries += 1
+    if p.tries < 3 { p.question(mut s); return "" }
+    p.over(match p.order.does {
+        "here" => hosts.Answer { why: "the runner did not start, so no tool can run. It said: sudo: 3 incorrect password attempts" },
+        "reach" | "sign_in" => hosts.Answer { code: hosts.SIGN_IN, why: "the host did not let you in" },
+        _ => hosts.Answer { why: "the tools host could not do that. It said: sudo: 3 incorrect password attempts" },
+    })
+}
+
+fn Play.fine(mut p: Play, mut s: Station) -> str {
+    let a = hosts.Answer {}
+    let does = p.order.does.clone()
+    if does == "key" { a.key = s.key.clone() }
+    if does == "install" { s.installed += 1; s.is_ready() }
+    if does == "install" || does == "sign_in" {
+        a.report = s.report.clone()
+        a.problem = s.report.problem()
+        a.program = hosts.Program { path: "/none", sha256: THEIRS }
+        let need = s.report.needs_(a.program)
+        if a.problem.is_empty() { a.install = need is .Install; a.must = need is .MustUpdate; a.update = a.must || need is .MayUpdate }
+    }
+    let _ = p.over(a)
+    does
+}
+
+/// Ends it, and returns what the world has to do about that.
+fn Play.over(mut p: Play, a: hosts.Answer) -> str {
+    p.says.push(.Gone)
+    // The runner on this computer never says that it is fine: it answers Rogue itself.
+    if p.order.does != "here" || !a.why.is_empty() { p.says.push(.Data { bytes: words.to_bytes(std.json.encode(a)) }); p.says.push(.Done) }
+    p.answer = .Some(a.clone())
+    ""
+}
+
+fn take_effect(what: str) needs { Control } {
+    if what == "here" { Control.greet() }
+    if what == "start" { let c = Control.cloud(); c.up = true; Control.set_cloud(c) }
+}

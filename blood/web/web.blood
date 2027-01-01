@@ -110,6 +110,7 @@ pub fn Call.listen(mut c: Call, wait: i32) -> bool needs { helper.Helpers } {
             .Data { bytes } => { for b in bytes { c.body.push(b) } },
             .Failed { why } => { c.problem = why.clone(); c.over = true },
             .Done => { c.over = true },
+            _ => {}, // it asks nothing
         }
     }
     !got.is_empty()
