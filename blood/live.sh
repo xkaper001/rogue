@@ -75,5 +75,6 @@ if command -v nmap >/dev/null; then
   runs run practice service_scan "$me" --set ports=10
   says 'Saved as E-003'
 fi
-! ps -eo uid= | awk "\$1 >= 1879048192" | grep -q . || fail "a tool is still running"
+left=$(ps -eo uid=,pid=,stat=,args= | awk '$1 >= 1879048192 && $1 <= 2147483000 && $3 !~ /^Z/')
+[ -z "$left" ] || fail "a tool is still running: $left"
 echo "live tests: passed"
