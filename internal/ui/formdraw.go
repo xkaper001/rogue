@@ -74,7 +74,16 @@ func (f *form) draw(m *Model, w, h int) []string {
 			left = append(left, hint{"e", "change the address"})
 		}
 	case p.review != nil:
-		body = append(body, f.rows(l, p.review(), bw, room-2, true, nil)...)
+		lines := p.review()
+		body = append(body, f.rows(l, lines, bw, room-2, true, nil)...)
+		if lines[len(lines)-1].value == begins {
+			body = append(body, "", l.dim.Render(" "+p.note))
+			left = []hint{{"enter", "change"}, {"↑↓", "choose"}}
+			if lines[f.sel].value == begins {
+				left[0].does = strings.ToLower(p.finish)
+			}
+			break
+		}
 		body = append(body, "", paint(bw, nil, span{" ^S ", l.button}, span{" " + p.finish, l.bold}, span{"   " + p.note, l.dim}))
 		left = []hint{{"^S", strings.ToLower(p.finish)}, {"enter", "change"}, {"↑↓", "choose"}}
 	default:

@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -60,6 +61,9 @@ type option struct {
 	fixed                     string // why this line of a review cannot be changed
 }
 
+// begins is the value of a review's last line, if enter on it finishes the form.
+const begins = "begin"
+
 // form asks one question at a time. Every answer is saved, so closing loses
 // nothing.
 type form struct {
@@ -71,7 +75,8 @@ type form struct {
 	typed   map[string]string // text that was not entered yet
 	sel     int
 	top     int
-	inList  bool // the arrows went from the field to the list
+	inList  bool      // the arrows went from the field to the list
+	since   time.Time // the question is on the screen
 	err     string
 	saved   bool
 	unsaved bool                                          // the answers count only at the end
@@ -106,9 +111,15 @@ func (f *form) typing() bool { return f.page().text() && !f.inList }
 
 // show goes to a page.
 func (f *form) show(m *Model, id string) {
-	f.at, f.sel, f.top, f.inList, f.err = id, 0, 0, false, ""
+	f.at, f.sel, f.top, f.inList, f.err, f.since = id, 0, 0, false, "", m.opts.Now()
 	p := f.page()
 	switch {
+	case p.review != nil:
+		// Starting is chosen only if every line above it is on the screen.
+		lines := p.review()
+		if room := m.h - 11 - len(wrap(p.tip, min(76, m.w-4), m.look.dim)); lines[len(lines)-1].value == begins && len(lines) <= room {
+			f.sel = len(lines) - 1
+		}
 	case p.line():
 		f.field = f.fieldOf(m.look, p)
 	case p.add != nil:
@@ -274,6 +285,11 @@ func (f *form) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 			f.sel = at
 		} else if why := lines[f.sel].fixed; key == "enter" && why != "" {
 			f.err = why
+		} else if key == "enter" && lines[f.sel].value == begins {
+			if tooEarly(m, f.since) { // it was typed for the question before
+				return nil
+			}
+			return f.finish(m)
 		} else if key == "enter" {
 			f.editing, f.err = true, ""
 			f.show(m, lines[f.sel].value)
