@@ -1,0 +1,168 @@
+/// Answers the questions that the Go program beside this file makes, in the same
+/// plain form, so that both apps can be compared.
+namespace compare
+
+fn main() needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError, words.Problem, std.Malformed } {
+    let args = std.os.args()
+    let questions = std.sys.Fs.read_text(args[0])?
+    let t = Tools { secrets: redact.Secrets.new()? }
+    let out: Vec<u8> = []
+    for line in std.text.split(questions, "\n") {
+        if line.is_empty() { continue }
+        let f = std.text.split(line, "\t")
+        let fields: Vec<Vec<u8>> = []
+        for i in 1..f.len() { fields.push(std.enc.base64_decode_vec(f[i], .Standard)?) }
+        out.push_bytes(answer(mut t, f[0], fields)?)
+        out.push('\n')
+    }
+    std.sys.Fs.write(args[1], out)?
+}
+
+/// What is slow to make and is used many times.
+struct Tools { secrets: redact.Secrets, zones: std.BTreeMap<str, time.TimeZone> = std.BTreeMap.new() }
+
+/// The fields of an answer on one line.
+fn row(fields: [str]) -> str {
+    let out = ""
+    let first = true
+    for f in fields {
+        if !first { out.push("\t") }
+        first = false
+        for c in f.chars() {
+            if c < 32 || c == '\\' { out.push("\\x"); words.add_hex(mut out, c.to_u8(), "0123456789abcdef") } else { out.push_char(c) }
+        }
+    }
+    out
+}
+
+fn yes(b: bool) -> str { if b { "true" } else { "false" } }
+
+/// How Go prints a list.
+fn list(items: Vec<str>) -> str { "[${std.text.join(items, " ")}]" }
+
+fn answer(mut t: Tools, task: str, raw: [Vec<u8>]) -> str needs { std.sys.Fs } fails { words.Problem } {
+    let in = [words.lossy(x) for x in raw]
+    if task == "addr" { return match try scope.parse_addr(in[0]) { .Ok(a) => a.text(), .Err(e) => row(["error", e.why()]) } }
+    if task == "bounds" { return bounds(in[0]) }
+    if task == "entry" { return entry(in[0]) }
+    if task == "check" { return check(in) }
+    if task == "find" {
+        let c = world(in[0], in[1], "")
+        let out = ["${s.from}-${s.to}" for s in c.finder().find(raw[2])]
+        out.push(yes(scope.mentions(in[2], in[3])))
+        return row(out)
+    }
+    if task == "names" { return row(["${n.at.from}-${n.at.to} ${n.value} ${yes(n.address)}" for n in scope.names(raw[0], std.text.split(in[1], "\n"))]) }
+    if task == "when" { return when(mut t, in)? }
+    if task == "secrets" { return row([t.secrets.hide(in[0])]) }
+    if task == "hide" {
+        let (text, found) = redact.Hider.new([("x", in[0].clone()), ("y", in[2].clone())]).hide(in[1])
+        return row([text, yes(found), yes(redact.good_name(in[0]))])
+    }
+    if task == "sift" {
+        let (text, cut) = sift.shorten(in[0], std.num.parse_u64(in[1]) ?? 0, "E-001")?
+        return row([text, yes(cut)])
+    }
+    if task == "parse" {
+        for f in [parse.Format.Nmap, .Ffuf, .Nuclei, .Gobuster, .Dig, .Page, .Whatweb] {
+            if f.text() == in[0] { return facts(parse.read(f, raw[1], parse.Hint { name: "app.test", url: "http://app.test/x" })) }
+        }
+    }
+    if task == "sniff" {
+        let (f, b) = try { parse.sniff(raw[0])? } catch { _ => return "error" }
+        if b == raw[0] { return row([f.text(), "the same"]) }
+        return row([f.text(), facts(parse.read(f, b, parse.Hint {}))])
+    }
+    fail words.problem("there is no task $task")
+}
+
+fn bounds(s: str) -> str {
+    let out: Vec<str> = []
+    if scope.bounds(s) is .Some(r) { out = ["true", r.first.text(), r.last.text()] } else { out = ["false"] }
+    match try scope.parse_cidr(s) {
+        .Ok(r) => { out.push(r.text()); out.push("${scope.size(.Range(r))}") }
+        .Err(e) => out.push(e.why())
+    }
+    match try scope.parse_pattern(s) {
+        .Ok(p) => { out.push(p.text.clone()); out.push("${scope.size(.Pattern(p.clone()))}") }
+        .Err(e) => out.push(e.why())
+    }
+    row(out)
+}
+
+fn entry(s: str) -> str {
+    let (host, why) = match try scope.parse_host(s) { .Ok(h) => (h.clone(), "<nil>"), .Err(e) => ("", e.why.clone()) }
+    match try scope.parse_entry(s) {
+        .Ok(e) => row([host, why, e.kind.text(), if e.rule is .Include { "include" } else { "exclude" }, e.value, e.name()]),
+        .Err(e) => row([host, why, "error", e.why]),
+    }
+}
+
+fn addrs(s: str) -> Vec<scope.Addr> {
+    let out: Vec<scope.Addr> = []
+    for x in words.fields(s.replace(",", " ")) { if (try scope.parse_plain(x)) is .Ok(a) { out.push(a) } }
+    out
+}
+
+/// The scope of a question: entries, lookups such as "name=addr,addr;alias;old",
+/// and the addresses of the tools host.
+fn world(entries: str, lookups: str, host: str) -> scope.Context {
+    let c = scope.Context { tools_host: addrs(host) }
+    for s in std.text.split(entries, "\n") {
+        let (text, agreed) = words.cut(s, " = ") ?? (s.clone(), "")
+        let e = scope.parse_entry(text) catch { _ => continue }
+        e.confirmed = addrs(agreed)
+        if s.ends_with(" server") { e.covers = .Server }
+        c.entries.push(e)
+    }
+    for s in std.text.split(lookups, "\n") {
+        let .Some((name, rest)) = words.cut(s, "=") else { continue }
+        let f = std.text.split("$rest;;", ";")
+        c.lookups.insert(name.clone(), scope.Lookup { addrs: addrs(f[0]), alias: f[1].clone(), stale: !f[2].is_empty() })
+    }
+    c
+}
+
+fn check(in: [str]) -> str {
+    let c = world(in[0], in[1], in[2])
+    let t = scope.Target { web: in[4].contains("w"), avoids_pages: in[4].contains("a"), name_only: in[4].contains("n"), path: in[6].clone() }
+    for p in std.text.split(in[5], ",") { let n = std.num.parse_u16(p) ?? 0; if n > 0 { t.ports.push(n) } }
+    if (try scope.parse_cidr(in[3])) is .Ok(r) { t.addrs = .Range(r) }
+    else if (try scope.parse_addr(in[3])) is .Ok(a) { t.addrs = .Range(scope.single(a)) }
+    else if (try scope.parse_pattern(in[3])) is .Ok(p) { t.addrs = .Pattern(p.clone()) }
+    else { t.host = in[3].clone() }
+    if in[4].contains("s") { t.except = [scope.single(scope.Addr.v4(0x0a00000a))] }
+    let d = c.check(t)
+    let left = if t.addrs.is_none() { [] } else { c.leave_out(t.addrs) }
+    row([d.verdict.text(), d.reason, list(d.warnings), list([a.text() for a in d.not_tested]), list(left), c.mentions(in[3]) ?? ""])
+}
+
+fn show(x: Option<i64>) -> str { if x is .Some(v) { "$v" } else { "never" } }
+
+fn when(mut t: Tools, in: [str]) -> str needs { std.sys.Fs } fails { words.Problem } {
+    if !t.zones.contains(in[5]) {
+        t.zones.insert(in[5].clone(), time.load_system(in[5]) catch { _ => fail words.problem("no zone ${in[5]}") })
+    }
+    let n = [std.num.parse_i64(x) ?? 0 for x in in]
+    let terms = scope.Terms {
+        permission: scope.read_permission(in[0]),
+        hours: .Some(scope.Hours { days: n[2].to_u8(), start: n[3], end: n[4], zone: t.zones.get_cloned(in[5]) }),
+    }
+    if !in[1].is_empty() { terms.expires = .Some(n[1]) }
+    let at = show(terms.opens(n[6]))
+    match try terms.allowed(n[6]) { .Ok(until) => row([show(until), at]), .Err(e) => row(["no", e.why, at]) }
+}
+
+fn facts(f: casefile.Facts) -> str {
+    let out: Vec<str> = []
+    if f.seen_at is .Some(t) { out.push("$t") }
+    for a in f.assets { out.push(a.kind.text()); out.push(a.value.clone()) }
+    for s in f.services { for x in [s.host.clone(), "${s.port}", s.protocol.clone(), s.state.text(), s.product.clone(), s.version.clone()] { out.push(x.clone()) } }
+    for p in f.pages {
+        for x in [p.site.clone(), p.url.clone(), "${p.status}", "${p.size}", p.title.clone(), p.redirect.clone(), std.text.join(p.technologies, ",")] { out.push(x.clone()) }
+    }
+    for l in f.leads { for x in [l.site.clone(), l.title.clone(), l.severity.clone()] { out.push(x.clone()) } }
+    for a in f.addresses { out.push(a.name.clone()); out.push(a.address.clone()) }
+    out.push(yes(!f.problem.is_empty()))
+    row(out)
+}
