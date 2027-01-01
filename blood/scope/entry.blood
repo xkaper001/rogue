@@ -38,11 +38,11 @@ pub struct Entry {
 
 /// Reads what an operator types. A leading "!" excludes.
 pub fn parse_entry(text: str) -> Entry fails { words.Problem } {
-    let s = text.trim()
+    let s = words.trim(text)
     let rule = Rule.Include
     if s.starts_with("!") {
         rule = .Exclude
-        s = s[1..s.len()].clone().trim()
+        s = words.trim(s[1..s.len()].clone())
     }
     if s.contains("://") { return parse_app(rule, s)? }
     match try parse_addr(s) {

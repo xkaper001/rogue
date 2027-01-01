@@ -108,6 +108,8 @@ pub fn parse(text: str) -> Url fails { words.Problem } {
     let host = body[0..slash].clone()
     if words.last(host, "@") is .Some(at) {
         u.user = true
+        let login: [u8] = host[0..at]
+        for c in login { if !std.text.is_ascii_alnum(c) && !words.has("-._:~!$$&'()*+,;=%@", c) { fail bad } }
         host = host[at + 1..host.len()].clone()
     }
     check_host(host)?
@@ -137,7 +139,8 @@ pub fn Url.port(u: Url) -> str {
 
 /// The whole address, without a name or a password.
 pub fn Url.text(u: Url) -> str {
-    let out = "${u.scheme}://${u.host}${u.path}"
+    // Letters outside ASCII are written out in a name, as in a path.
+    let out = "${u.scheme}://${escape(u.host, "!$$&'()*+,;=:[]<>\"%", "")}${u.path}"
     if u.bare_query || !u.query.is_empty() {
         out.push("?")
         out.push(u.query)

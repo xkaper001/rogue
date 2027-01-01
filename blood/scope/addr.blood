@@ -9,14 +9,14 @@ pub enum AddrError {
     /// 10.0.0.10 to curl and 12.0.0.10 to nmap.
     Ambiguous
     /// What is after the slash is not a size.
-    BadSize
+    BadSize { text: str }
 }
 
 pub fn AddrError.why(e: AddrError) -> str {
     match e {
         .NotAddress => "not an address",
         .Ambiguous => "tools read this address differently",
-        .BadSize => "that is not a range size",
+        .BadSize { text } => "${words.quote(text)} is not a range size",
     }
 }
 
@@ -302,17 +302,17 @@ pub fn parse_cidr(s: str) -> Range fails { AddrError } {
     let .Some((base, size)) = words.cut(s, "/") else { fail .NotAddress }
     let a = parse_addr(base)?
     let t: [u8] = size
-    if t.is_empty() || t.len() > 3 || t.len() > 1 && t[0] == '0' { fail .BadSize }
+    if t.is_empty() || t.len() > 3 || t.len() > 1 && t[0] == '0' { fail .BadSize { text: words.lossy(t) } }
     let bits: u64 = 0
     for c in t {
-        if c < '0' || c > '9' { fail .BadSize }
+        if c < '0' || c > '9' { fail .BadSize { text: words.lossy(t) } }
         bits = bits * 10 + (c - '0').to_u64()
     }
     if a.is4() && base.contains(":") {
-        if bits < 96 { fail .BadSize }
+        if bits < 96 { fail .BadSize { text: words.lossy(t) } }
         bits -= 96
     }
-    if bits > (if a.is4() { 32u64 } else { 128u64 }) { fail .BadSize }
+    if bits > (if a.is4() { 32u64 } else { 128u64 }) { fail .BadSize { text: words.lossy(t) } }
     block(a, bits)
 }
 
