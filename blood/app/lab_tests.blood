@@ -1,0 +1,154 @@
+namespace app
+
+/// Lets the lab do what it was asked, and says what went wrong.
+fn Lab.settle(mut l: Lab) -> str needs { fake.Whole } {
+    fake.sail()
+    match l.listen(0) { .Nothing => "nothing came", .Done => "", .Failed { why } => why.why.clone() }
+}
+
+fn looked(mut l: Lab) needs { fake.Whole } fails { words.Problem } { l.look()?; must(l.settle().is_empty(), "looking failed")? }
+
+fn started(mut l: Lab) needs { fake.Whole } fails { words.Problem } {
+    l.start()?
+    let why = l.settle()
+    must(why.is_empty(), why)?
+}
+
+/// Opens the workspace of a lab, and begins a lesson in it.
+fn practises(folder: str, name: str) needs { fake.Whole } fails { words.Problem } {
+    let w = open(folder, [])?
+    let done = try {
+        let s = w.load()?
+        must(s.mode == LEARN && s.no_lessons.is_empty() && s.scope.entries.len() == 1 && s.scope.entries[0].value == name, "the workspace is wrong: ${s.mode} ${s.no_lessons}")?
+        w.start_lesson("first-scan", Target { name: name.clone(), kind: HOST, state: IN_SCOPE }, false)?
+    }
+    w.close()?
+    done?
+}
+
+test "the lab gets its own workspace" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        fresh(t.path())
+        let l = lab_here(false)?
+        looked(mut l)?
+        assert !fake.Dock.did("pull") && !fake.Dock.did("container create") && l.now.folder.is_empty() && l.now.ready && !has_lab()?
+        started(mut l)?
+        let folder = l.now.folder.clone()
+        assert l.now.running && l.now.alone && l.now.address == "172.18.0.2" && base(folder) == "practice-lab" && has_lab()?
+        practises(folder, "172.18.0.2")?
+        // The same lab keeps its workspace, and another address never joins its scope.
+        l.stop()?
+        assert l.settle() == "" && !l.now.running && l.now.there && l.now.folder == folder
+        started(mut l)?
+        assert l.now.folder == folder
+        l.remove()?
+        assert l.settle() == "" && !l.now.there && !fake.Dock.has().2 && !has_lab()?
+        fake.Dock.address("172.18.0.9")
+        started(mut l)?
+        assert base(l.now.folder) == "practice-lab-2"
+    }
+}
+
+test "the download of somebody else stays" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        fresh(t.path())
+        fake.Dock.downloaded()
+        let l = lab_here(false)?
+        looked(mut l)?
+        started(mut l)?
+        l.remove()?
+        assert l.settle() == "" && fake.Dock.has() == (false, false, true)
+    }
+}
+
+test "a lab that failed is not set up" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        fresh(t.path())
+        fake.Dock.busy(true)
+        let l = lab_here(true)?
+        looked(mut l)?
+        l.start()?
+        assert l.settle().contains("port 3000") && !has_lab()?
+        l.remove()?
+        assert l.settle() == "" && !fake.Dock.has().2
+    }
+}
+
+test "giving up on a start" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        fresh(t.path())
+        let l = lab_here(false)?
+        looked(mut l)?
+        l.start()?
+        fake.Dock.dies_at("container start")
+        fake.sail()
+        fake.Dock.lives()
+        assert fake.Dock.has().0
+        l.give_up()?
+        assert l.settle() == "" && !l.now.there && !has_lab()? && !fake.Dock.has().0
+        // The download is there, and Rogue made it.
+        l.remove()?
+        assert l.settle() == "" && !fake.Dock.has().2
+    }
+}
+
+test "the lab on a Mac" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        fresh(t.path())
+        fake.Dock.leads("unix:///var/run/docker.sock", "Docker Desktop []")
+        let l = lab_here(true)?
+        looked(mut l)?
+        started(mut l)?
+        assert !l.now.alone && l.now.address == "127.0.0.1"
+    }
+}
+
+test "a lab of the operator" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        fresh(t.path())
+        for bad in ["", "10.0.0.0/24", "*.example.com", "http://10.0.0.5:3000", "10.0.0.5:3000", "[fd00::5]:3000", "!10.0.0.5"] { assert (try practice_at(bad)) is .Err(_) }
+        for (typed, name) in [(" 10.0.0.5 ", "10.0.0.5"), ("lab.example.com", "lab.example.com"), ("127.0.0.1", "127.0.0.1")] { practises(practice_at(typed)?, name)? }
+        assert fake.Dock.calls().is_empty() && fake.Model.labs().is_empty()
+    }
+}
+
+test "the lab says what is missing" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        fresh(t.path())
+        let l = lab_here(false)?
+        l.found(LabRecord {}, lab.Answer { code: "no_docker", why: "docker is not installed here" })
+        assert !l.now.ready && l.now.problem.contains("not installed") && l.now.command.contains("docker.io")
+        fake.Dock.off("docker: permission denied while trying to connect to the Docker daemon socket")
+        looked(mut l)?
+        assert !l.now.ready && l.now.fix.contains("root")
+        fake.Dock.off("")
+        looked(mut l)?
+        assert l.now.ready && l.now.problem.is_empty()
+    }
+}
+
+// The Go app can set the lab up on a tools host. Two would make Rogue forget one.
+test "a lab on another machine stays there" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        fresh(t.path())
+        write_file(LAB_FILE, LabRecord { set: true, host: "kali-cloud" })?
+        assert (try open_lab()) is .Err(_)
+        assert has_lab()?
+    }
+}

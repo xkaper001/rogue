@@ -1,0 +1,230 @@
+namespace app
+
+// The practice lab runs on this computer. Other machines come with the tools hosts.
+
+pub const LAB_NAME: str = "rogue-lab"
+/// Where it answers.
+pub const LAB_PORT: str = "3000"
+
+const LAB_FILE: str = "lab.json"
+
+/// What Rogue remembers about the practice lab, in the file of the Go app.
+@derive(std.Json)
+struct LabRecord {
+    /// It is there, as far as Rogue knows.
+    set: bool = false
+    /// Empty means this computer.
+    @std.Json(omit_empty)
+    host: str = ""
+    @std.Json(omit_empty)
+    folder: str = ""
+    @std.Json(omit_empty)
+    address: str = ""
+    /// Rogue downloaded it, so Rogue may delete it.
+    pulled: bool = false
+}
+
+/// The practice lab as it was found.
+pub struct LabNow {
+    /// On a network of its own, which leads nowhere.
+    pub alone: bool = false
+    /// Docker can run it.
+    pub ready: bool = false
+    /// Why not, or what is wrong with the lab.
+    pub problem: str = ""
+    /// What helps.
+    pub fix: str = ""
+    /// And how to do it.
+    pub command: str = ""
+    /// Downloaded already.
+    pub image: bool = false
+    pub there: bool = false
+    pub running: bool = false
+    pub address: str = ""
+    /// Its workspace, once there is one.
+    pub folder: str = ""
+}
+
+/// A way to the practice lab. What it does goes on while the screen is drawn.
+pub struct Lab {
+    pub now: LabNow = LabNow {}
+    priv local: bool = false
+    priv does: str = ""
+    priv work: Vec<lab.Work> = []
+    /// Whether the download was there before the start, and what was remembered then.
+    priv had: bool = false
+    priv was: LabRecord = LabRecord {}
+}
+
+/// What came of something the lab was asked to do.
+pub enum Heard { Nothing, Done, Failed { why: words.Problem } }
+
+fn lab_record() -> LabRecord needs { std.sys.Env, std.sys.Fs } fails { words.Problem } { read_file<LabRecord>(LAB_FILE)? ?? LabRecord {} }
+
+/// Reports whether the practice lab was set up, without looking.
+pub fn has_lab() -> bool needs { std.sys.Env, std.sys.Fs } fails { words.Problem } { lab_record()?.set }
+
+/// The way to the practice lab. It contacts nobody.
+pub fn open_lab() -> Lab needs { std.sys.Env, std.sys.Fs } fails { words.Problem } { lab_here(!std.os.linux())? }
+
+fn lab_here(local: bool) -> Lab needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    let r = lab_record()?
+    if r.set && !r.host.is_empty() { fail words.problem("the practice lab is already set up on ${r.host}. Remove it there first") }
+    Lab { local, now: LabNow { alone: !local } }
+}
+
+/// The variables that docker needs. None is a secret.
+const DOCKER_ENV: [str; 7] = ["PATH", "HOME", "USER", "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "XDG_RUNTIME_DIR"]
+
+fn Lab.ask(mut l: Lab, does: str, image: bool) needs { World } fails { words.Problem } {
+    for i in 0..l.work.len() { l.work[i].stop() }
+    let env = ["$k=${std.sys.Env.var(k) ?? ""}" for k in DOCKER_ENV if std.sys.Env.var_non_empty(k) is .Some(_)]
+    l.work = [lab.begin(lab.Order { does: does.clone(), program: find_program("docker") ?? "", env, local: l.local, image })?]
+    l.does = does.clone()
+}
+
+/// Finds out how things are, and changes nothing.
+pub fn Lab.look(mut l: Lab) needs { World } fails { words.Problem } { l.ask("look", false)? }
+
+/// Downloads and starts the lab, and makes a workspace for it. The operator must have
+/// said yes.
+pub fn Lab.start(mut l: Lab) needs { World } fails { words.Problem } {
+    let r = lab_record()?
+    l.had = l.now.image
+    l.was = r.clone()
+    // Written first, so that a lab that Rogue made is never forgotten.
+    let now = if r.host.is_empty() { r } else { LabRecord {} }
+    now.set = true
+    now.pulled = now.pulled || !l.had
+    write_file(LAB_FILE, now)?
+    l.ask("start", false)?
+}
+
+/// Stops the lab. It can start again.
+pub fn Lab.stop(mut l: Lab) needs { World } fails { words.Problem } { l.ask("stop", false)? }
+
+/// Deletes the lab, and the download if it was Rogue's. The workspace stays.
+pub fn Lab.remove(mut l: Lab) needs { World } fails { words.Problem } {
+    let r = lab_record()?
+    l.ask("remove", r.pulled && r.host.is_empty())?
+}
+
+/// Gives up on what goes on, and looks at what is left. Half of a lab never stays.
+pub fn Lab.give_up(mut l: Lab) needs { World } fails { words.Problem } {
+    let starting = l.does == "start"
+    l.ask(if starting { "tidy" } else { "look" }, false)?
+}
+
+/// Ends the way to the lab. The lab goes on.
+pub fn Lab.close(mut l: Lab) needs { World } {
+    for i in 0..l.work.len() { l.work[i].stop() }
+    l.work = []
+}
+
+/// Looks for what came, after waiting up to so many milliseconds.
+pub fn Lab.listen(mut l: Lab, wait: i32) -> Heard needs { World } {
+    if l.work.is_empty() { return .Nothing }
+    let .Some(a) = l.work[0].listen(wait) else { return .Nothing }
+    l.work = []
+    match try l.heard(a) { .Ok(_) => .Done, .Err(x) => .Failed { why: x.clone() } }
+}
+
+fn Lab.heard(mut l: Lab, a: lab.Answer) needs { World } fails { words.Problem } {
+    let bad = !a.why.is_empty()
+    let r = lab_record()?
+    match l.does {
+        // What is left is remembered, and nothing else.
+        "start" | "tidy" => if bad || l.does == "tidy" {
+            r.set = a.state.there
+            if !l.had && !a.state.image { r.pulled = l.was.pulled && l.was.host == r.host }
+            write_file(LAB_FILE, r)?
+        } else if r.address != a.state.address || !is_workspace(r.folder) {
+            // Another address needs another workspace: Rogue never widens a scope.
+            r.folder = practice_workspace(Rule { value: a.state.address.clone() })?
+            r.address = a.state.address.clone()
+            write_file(LAB_FILE, r)?
+        },
+        "remove" => if !bad && r.host.is_empty() { r.set = false; r.pulled = false; write_file(LAB_FILE, r)? },
+        _ => (),
+    }
+    l.found(r, a)
+    if bad && l.does != "look" && l.does != "tidy" { fail words.Problem { code: a.code.clone(), why: a.why.clone() } }
+}
+
+/// Keeps what was seen, and explains what is wrong.
+fn Lab.found(mut l: Lab, r: LabRecord, a: lab.Answer) needs { std.sys.Fs } {
+    let s = a.state.clone()
+    let n = LabNow { alone: !l.local, ready: true, image: s.image, there: s.there, running: s.running, address: s.address.clone() }
+    if r.host.is_empty() && is_workspace(r.folder) && (!s.running || r.address == s.address) { n.folder = r.folder.clone() }
+    if !a.why.is_empty() { n.problem = sentence(a.why) }
+    match a.code {
+        "no_docker" => {
+            n.ready = false
+            n.problem = "Docker is not installed on this computer."
+            n.fix = if l.local { "Rogue never installs it by itself. Get Docker Desktop, open it once, then look again:" } else { "Rogue never installs it by itself. On Kali, Debian and Ubuntu, this does:" }
+            n.command = if l.local { "https://docs.docker.com/desktop/" } else { "sudo apt install docker.io" }
+        },
+        "docker_off" => {
+            n.ready = false
+            n.problem = "Docker is installed on this computer, but it is not running."
+            n.fix = if l.local { "Open the app that brings Docker, such as Docker Desktop, then look again." } else { "Start it, then look again:" }
+            n.command = if l.local { "" } else { "sudo systemctl start docker" }
+        },
+        "docker_rights" => {
+            n.ready = false
+            n.problem = "Your user may not use Docker on this computer."
+            n.fix = "This allows it from the next time you sign in there. Whoever may use Docker can do everything that root can."
+            n.command = "sudo usermod -aG docker $$USER"
+        },
+        "docker_elsewhere" | "docker_hidden" => n.ready = false,
+        _ => (),
+    }
+    l.now = move n
+}
+
+/// The commands that stop and remove the lab without Rogue.
+pub fn lab_by_hand() -> (str, str) { ("docker stop $LAB_NAME", "docker rm -f $LAB_NAME && docker network rm $LAB_NAME") }
+
+fn is_workspace(dir: str) -> bool needs { std.sys.Fs } { !dir.is_empty() && files.exists("$dir/.rogue") }
+
+fn practice_workspace(rule: Rule) -> str needs { World } fails { words.Problem } {
+    let d = new_draft()?
+    d.name = free_name("practice-lab")
+    d.permission = "own_lab"
+    d.targets = [rule.clone()]
+    create_in(d, LEARN)?
+}
+
+fn free_name(name: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    let it = name.clone()
+    for i in 2..1000i64 {
+        if (try check_name(it)) is .Ok(_) { break }
+        it = "$name-$i"
+    }
+    it
+}
+
+/// Makes a workspace for a lab that the operator runs, and returns its folder. Rogue
+/// contacts nobody, and never starts, stops or checks that lab.
+pub fn practice_at(address: str) -> str needs { World } fails { words.Problem } { practice_workspace(practice_rule(address)?)? }
+
+/// Says why an address cannot be that of a lab.
+pub fn check_practice(address: str) fails { words.Problem } { let _ = practice_rule(address)? }
+
+/// Reads the address of a lab. Lessons are about a whole machine, so a page, a port or a
+/// range does not fit.
+fn practice_rule(typed: str) -> Rule fails { words.Problem } {
+    let t = words.trim(typed)
+    if t.contains("://") { fail words.problem("give only the address or name of the machine, without http:// or a port") }
+    let (host, port) = host_and_port(t)
+    if !host.is_empty() && !port.is_empty() { fail words.problem("give only $host, without the port") }
+    let e = parse_rule(t, false)?
+    if !single_address(e) && !single_name(e) { fail words.problem("a practice lab is one machine, not a range") }
+    Rule { value: e.value.clone(), whole_server: flag(single_name(e)) }
+}
+
+/// Splits `host:port` and `[address]:port`.
+fn host_and_port(t: str) -> (str, str) {
+    let parts = std.text.split(t, if t.starts_with("[") { "]:" } else { ":" })
+    if parts.len() == 2 { (words.without_start(parts[0], "["), parts[1].clone()) } else { ("", "") }
+}
