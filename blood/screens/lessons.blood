@@ -1,0 +1,160 @@
+namespace screens
+
+/// The list of lessons, and beside it anything else to learn about.
+struct Lessons {
+    list: Vec<app.Lesson> = []
+    /// It shows what can be learned about without a lesson.
+    explore: bool = false
+    at: u64 = 0
+    top: u64 = 0
+    /// In what can be explored.
+    free: u64 = 0
+    /// A small window shows the details.
+    open: bool = false
+}
+
+/// Something to explore without a lesson.
+struct Topic { target: str, label: str, right: str, text: str }
+
+const NO_TARGET: str = "A lesson needs a target. Open or create a workspace first."
+
+fn Model.open_lessons(mut m: Model) needs { app.World } {
+    if m.ws.is_empty() { m.say(NO_TARGET); return }
+    m.lessons = Lessons {}
+    m.place = .Lessons
+    m.lessons.list = app.lessons() catch { x => { m.problem(x); return } }
+    for i in 0..m.lessons.list.len() { if !m.lessons.list[i].soon { m.lessons.at = i; break } }
+}
+
+/// Asks the coach to begin with a question, not with a lecture.
+fn explore(what: str) -> str { "I want to learn on $what. Tell me in a sentence what the case shows about it, then ask me what I would do here, and why." }
+
+fn Model.topics(m: Model) -> Vec<Topic> {
+    let out: Vec<Topic> = []
+    for t in m.snap.targets {
+        if t.state != app.IN_SCOPE { continue }
+        out.push(Topic { target: t.name.clone(), label: t.name.clone(), right: t.kind.clone(), text: explore(t.name) })
+        for p in m.snap.ports {
+            if p.host == t.name && p.is_open() { out.push(Topic { target: t.name.clone(), label: "  ${p.name()} ${p.service()} ${p.product}", right: "port", text: explore("${p.place()}, which runs ${p.service()}") }) }
+        }
+    }
+    out
+}
+
+fn Model.lessons_key(mut m: Model, k: Key) needs { app.World } {
+    match k.name {
+        "esc" => { if m.lessons.open { m.lessons.open = false } else { m.place = .Work }; return },
+        "tab" | "shift+tab" => { m.lessons.explore = !m.lessons.explore; m.lessons.open = false; m.lessons.top = 0; return },
+        "p" => { m.open_lab(); return },
+        "v" => { m.choose_level(m.snap.level); return },
+        _ => (),
+    }
+    if m.lessons.explore {
+        let list = m.topics()
+        if step(k, m.lessons.free, list.len()) is .Some(at) { m.lessons.free = at } else if k.name == "enter" && !list.is_empty() {
+            let t = list[std.num.min(m.lessons.free, list.len() - 1)].clone()
+            if m.with_ai() { m.in_learn(.Explore { target: t.target, text: t.text }) }
+        }
+        return
+    }
+    if step(k, m.lessons.at, m.lessons.list.len()) is .Some(at) { m.lessons.at = at; return }
+    if m.lessons.at >= m.lessons.list.len() || k.name != "enter" && k.name != "r" { return }
+    if k.name == "enter" && m.w < TWO_PANES && !m.lessons.open { m.lessons.open = true; return }
+    m.start_lesson(m.lessons.list[m.lessons.at].clone(), k.name == "r")
+}
+
+/// Where the learner is in this lesson, unless it is over.
+fn Model.lesson_now(m: Model, id: str) -> Option<app.LessonNow> { if m.snap.lesson is .Some(x) && x.id == id && !x.look.over { .Some(x.clone()) } else { .None } }
+
+fn Model.start_lesson(mut m: Model, x: app.Lesson, again: bool) needs { app.World } {
+    if m.ws.is_empty() { m.say(NO_TARGET); return }
+    if x.soon { m.say("This lesson is still being written."); return }
+    if !m.snap.no_lessons.is_empty() { m.tell("${app.sentence(m.snap.no_lessons)}.", true); return }
+    if !again && m.lesson_now(x.id) is .Some(now) { m.in_learn(.Continue { target: now.target.clone() }); return }
+    let can = [t.clone() for t in m.snap.targets if app.can_learn(t)]
+    if can.is_empty() { m.tell("This lesson is about one machine. Add its address in Scope first, or find live hosts in your range.", true); return }
+    let chosen = if m.target() is .Some(t) && app.can_learn(t) { t.name.clone() } else if can.len() == 1 { can[0].name.clone() } else { "" }
+    if !chosen.is_empty() { m.in_learn(.Begin { id: x.id.clone(), target: chosen }); return }
+    m.ask(menu("Which machine is this lesson about?", "", [MenuItem { label: can[i].name.clone(), then: .Learn { what: .Begin { id: x.id.clone(), target: can[i].name.clone() } } } for i in 0..std.num.min(8, can.len())]))
+}
+
+fn Model.draw_lessons(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World } {
+    let (l, rows) = (m.look, m.work_header(w))
+    rows.append_move(l.tabs(w, "Learn", ["Lessons", "Free exploration"], if m.lessons.explore { 1 } else { 0 }, app.level_name(m.snap.level)))
+    let body = h - rows.len() - 2
+    let keys: Vec<Hint> = []
+    if m.lessons.explore {
+        keys = [hint("enter", "teach me this"), hint("↑↓", "choose"), hint("v", "level"), hint("tab", "lessons")]
+        let s = split(w, w / 2, false)
+        let right: Vec<Line> = [blank()]
+        if s.right > 0 { right.append_move(wrap("Choose anything you may test, and the agent explains it from what your case shows. It asks questions as well, and you start every step yourself. This needs an AI.", s.right, l.dim)) }
+        rows.append_move(l.join(body, s, m.draw_topics(s.left, body), right))
+    } else {
+        let id = if m.lessons.at < m.lessons.list.len() { m.lessons.list[m.lessons.at].id.clone() } else { "" }
+        let goes_on = m.lesson_now(id) is .Some(_)
+        keys.push(hint("enter", if w < TWO_PANES && !m.lessons.open { "details" } else if goes_on { "continue" } else { "start" }))
+        if goes_on { keys.push(hint("r", "start again")) }
+        for (k, does) in [("↑↓", "choose"), ("v", "level"), ("p", "practice lab"), ("tab", "explore freely")] { keys.push(hint(k, does)) }
+        let s = split(w, w * 2 / 5, m.lessons.open)
+        let left = if s.left > 0 { m.draw_lesson_list(s.left, body) } else { [] }
+        rows.append_move(l.join(body, s, left, if s.right > 0 { m.draw_lesson(s.right) } else { [] }))
+    }
+    rows.append_move(l.footer(w, keys, [hint("^K", "search"), hint("?", "explain"), hint("esc", "back")]))
+    rows
+}
+
+fn Model.draw_topics(mut m: Model, w: u64, h: u64) -> Vec<Line> {
+    let (l, list, out) = (m.look, m.topics(), [blank()].to_vec())
+    if list.is_empty() { out.push(line(" Nothing is in scope yet.", l.dim)); return out }
+    let at = std.num.min(m.lessons.free, list.len() - 1)
+    m.lessons.top = window(m.lessons.top, at, list.len(), h - 1)
+    for i in m.lessons.top..std.num.min(list.len(), m.lessons.top + h - 1) { out.push(l.row(w, i == at, [span(list[i].label, l.plain)], [span(list[i].right, l.dim)])) }
+    out
+}
+
+fn Model.lesson_state(m: Model, x: app.Lesson) -> Span {
+    let l = m.look
+    if x.soon { return span("coming later", l.dim) }
+    if m.lesson_now(x.id) is .Some(now) { return span("step ${now.look.step} of ${now.look.of}", l.info) }
+    if x.state.is_empty() { span("${x.minutes} min", l.dim) } else { span(x.state, l.good) }
+}
+
+fn Model.draw_lesson_list(mut m: Model, w: u64, h: u64) -> Vec<Line> {
+    let (l, n, out) = (m.look, m.lessons.list.len(), [blank()].to_vec())
+    let each: u64 = if h < 2 * n + 1 { 1 } else { 2 }
+    let room = std.num.max(1, (h - 1) / each)
+    m.lessons.top = window(m.lessons.top, m.lessons.at, n, room)
+    for i in m.lessons.top..std.num.min(n, m.lessons.top + room) {
+        let x = m.lessons.list[i].clone()
+        let chosen = i == m.lessons.at
+        out.push(l.row(w, chosen, [span("${if i < 9 { " " } else { "" }}${i + 1}  ", l.dim), span(x.title, if x.soon { l.dim } else { l.plain })], [m.lesson_state(x)]))
+        if each == 2 { out.push(l.under(w, chosen, "    ${x.about}")) }
+    }
+    out
+}
+
+fn Model.draw_lesson(m: Model, w: u64) -> Vec<Line> {
+    if m.lessons.at >= m.lessons.list.len() { return [] }
+    let (l, x) = (m.look, m.lessons.list[m.lessons.at].clone())
+    let out: Vec<Line> = [blank(), line(x.title, l.bold)]
+    if x.soon {
+        out.append_move(wrap("${app.sentence(x.about)}.", w, l.plain))
+        out.push(blank())
+        out.append_move(wrap("This lesson is still being written.", w, l.dim))
+        return out
+    }
+    out.append_move(wrap(x.summary, w, l.plain))
+    out.append_move([blank(), line("You’ll practise", l.dim)])
+    for k in x.skills { out.push(line("  $k", l.plain)) }
+    out.append_move([blank(), l.fact(w, "Time", [span("about ${x.minutes} minutes", l.plain)])])
+    let where = m.snap.name.clone()
+    if m.lesson_now(x.id) is .Some(now) { where.push(", ${now.target}") } else if m.target() is .Some(t) && app.can_learn(t) { where.push(", ${t.name}") }
+    out.push(l.fact(w, "Where", [span(where, l.plain)]))
+    if !m.snap.no_lessons.is_empty() { out.push(blank()); out.append_move(wrap("${app.sentence(m.snap.no_lessons)}.", w, l.attention)) }
+    out
+}
+
+fn explain_lessons() -> Explanation {
+    explanation("Lessons", "Learn", "A lesson uses a real target that you may test. It asks one question at a time, and goes on when your case shows that a step is done.",
+        "A lesson never loosens a safety rule", "Choose one and press enter. You can stop at any time and go on later.")
+}

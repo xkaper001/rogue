@@ -1,0 +1,96 @@
+namespace screens
+
+/// The settings page about the learner.
+struct Learning {
+    now: app.Learner = app.Learner {}
+    /// The practice lab was set up.
+    lab: bool = false
+}
+
+/// The lines that can always be changed.
+const LEARNING_LINES: u64 = 3
+
+fn Model.load_learning(mut m: Model) needs { app.World } {
+    m.set.learn = Learning {}
+    let done = try { m.set.learn.now = app.learner()?; m.set.learn.lab = app.has_lab()? }
+    if done is .Err(x) { m.problem(x) }
+}
+
+fn Model.learning_key(mut m: Model, k: Key) needs { app.World } {
+    let now = m.set.learn.now.clone()
+    if step(k, m.set.at, if now.lesson.is_empty() { LEARNING_LINES } else { LEARNING_LINES + 1 }) is .Some(at) { m.set.at = at; return }
+    match k.name {
+        "enter" | "space" => match m.set.at {
+            0 => m.choose_level(now.level),
+            1 => { let r = try app.offer_levels(!now.offer); m.learner_changed(r) },
+            2 => m.open_lab(),
+            _ => m.practise_again(now.lesson),
+        },
+        "e" => {
+            let f = field("", "~/learner.json")
+            f.kind = .File
+            m.ask(prompt("Where should the copy go?", "It holds your level and what you practised, and nothing about a target.", "export", f, .ExportLearner))
+        },
+        "x" => m.ask(question("Delete everything Rogue remembers about your learning?", "Your workspaces, notes and findings stay. This cannot be undone.", "Delete", "Keep", .ForgetLearner)),
+        _ => (),
+    }
+}
+
+fn Model.learner_changed(mut m: Model, r: Result<(), words.Problem>) needs { app.World } {
+    if r is .Err(x) { m.problem(x) }
+    m.load_learning()
+    m.set.at = std.num.min(m.set.at, LEARNING_LINES - 1)
+    let _ = m.reload()
+}
+
+fn Model.export_learner(mut m: Model) needs { app.World } {
+    let file = app.export_learner(m.typed_text()) catch { x => { m.wrong(x); return } }
+    m.pop()
+    m.say("Saved in $file.")
+}
+
+fn Model.practise_again(mut m: Model, id: str) needs { app.World } {
+    let list = app.lessons() catch { x => { m.problem(x); return } }
+    for x in list { if x.id == id { m.start_lesson(x, true); return } }
+}
+
+fn Model.draw_learning(m: Model, w: u64) -> Vec<Line> {
+    let (l, p, at) = (m.look, m.set.learn.now.clone(), m.set.at)
+    let out: Vec<Line> = [
+        blank(), line("How I want to learn", l.bold),
+        l.row(w, at == 0, [span("Level", l.plain)], [span(app.level_name(p.level), l.good)]), l.under(w, at == 0, app.level_help(p.level)),
+        l.row(w, at == 1, [span("Suggest another level when it fits", l.plain)], [span(on_off(p.offer), l.good)]), l.under(w, at == 1, "It never changes without asking"),
+    ]
+    // The smallest window has no room for it.
+    if m.w >= TWO_PANES { out.append_move([blank(), line("Hints come only when you ask for one.", l.dim)]) }
+    out.append_move([
+        blank(), line("Practice lab", l.bold),
+        l.row(w, at == 2, [span("Lab", l.plain)], [span(if m.set.learn.lab { "set up" } else { "not set up" }, l.dim)]), l.under(w, at == 2, "A safe app to practise on, on your own machine"),
+    ])
+    out
+}
+
+fn Model.draw_learned(m: Model, w: u64) -> Vec<Line> {
+    let (l, p) = (m.look, m.set.learn.now.clone())
+    let out: Vec<Line> = [blank(), line("What I’ve learned", l.bold)]
+    for (title, state) in p.skills { out.push(ends(w, NONE, [span(title, l.plain)], [span(state, l.dim)])) }
+    if p.skills.is_empty() { out.push(line("Nothing yet. Press l in a workspace to choose a lesson.", l.dim)) }
+    if !p.again.is_empty() {
+        out.append_move([blank(), line("Worth another look", l.bold)])
+        out.append_move(wrap(p.again, w, l.plain))
+        if !p.lesson.is_empty() { out.push(l.row(w, m.set.at == LEARNING_LINES, [span("Practise now", l.plain)], [])) }
+    }
+    out.push(blank())
+    out.append_move(wrap("Kept on this computer only, with no target names.", w, l.dim))
+    out
+}
+
+/// The whole page. A small window shows one part below the other.
+fn Model.draw_learning_page(m: Model, w: u64, h: u64) -> Vec<Line> {
+    if w >= TWO_PANES { let s = split(w, w / 2, false); return m.look.join(h, s, m.draw_learning(s.left), m.draw_learned(s.right)) }
+    let rows = m.draw_learning(w - 4)
+    rows.append_move(m.draw_learned(w - 4))
+    // The end has the chosen line.
+    if m.set.at == LEARNING_LINES { rows = rows[less(rows.len(), h)..].to_vec() }
+    inset(block(rows, w - 4, h), 2)
+}

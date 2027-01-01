@@ -1,0 +1,345 @@
+namespace screens
+
+/// Makes a workspace with one machine. Permission is a line of the list.
+fn Model.home_lab(mut m: Model, permission: u64) needs { World } {
+    m.keys("n")
+    m.answer("home-lab")
+    m.keys("enter") // no goal
+    for _ in 0..permission { m.keys("down") }
+    m.keys("enter")
+    if permission > 1 { m.answer("LAB-1") }
+    m.keys("enter") // no limits
+    m.answer("10.0.0.5")
+    m.keys("enter enter enter ctrl+s")
+    assert m.sees(["home-lab", "10.0.0.5"])
+}
+
+fn Model.begin_learning(mut m: Model) needs { World } {
+    m.home_lab(0)
+    m.keys("m down enter")
+    assert m.sees(["This workspace is in Learn mode now.", "Learn · Guided", "choose a lesson"])
+}
+
+fn Model.first_scan(mut m: Model) needs { World } {
+    m.keys("l")
+    assert m.sees(["Your first scan", "15 min", "coming later", "You’ll practise"])
+    m.keys("enter")
+    assert m.sees(["Some exams and competitions ban help from an AI"])
+    m.keys("esc")
+}
+
+test "the first lesson on the screen" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.begin_learning()
+        assert m.picture("learn-start")
+        m.keys("l")
+        assert m.picture("lessons")
+        m.keys("esc")
+        m.first_scan()
+        assert m.sees(["step 1 of 7", "What should you be sure of before you scan it?"]) && m.picture("coach")
+        m.keys("down enter")
+        assert m.sees(["You That the machine is switched on", "First you need permission to scan at all.", "step 1 of 7"])
+        m.keys("ctrl+g")
+        assert m.sees(["Hint 1 of 4: Think about who owns the machine.", "hint 2 of 4"])
+        m.keys("up enter")
+        assert m.sees(["step 2 of 7", "Yes. Permission comes first,"])
+        m.keys("enter")
+        assert m.sees(["step 3 of 7", "nmap", "What would happen if one digit"])
+        m.keys("enter")
+        assert m.sees(["Run a service scan of 10.0.0.5.", "look at the command"])
+        fake.Control.answer("nmap", fake.nmap_xml("10.0.0.5", ["8080 http Apache Tomcat"]))
+        m.keys("enter")
+        assert m.sees(["without the gateway?"])
+        m.keys("y")
+        assert m.sees(["Run on 10.0.0.5", "Service scan"])
+        m.keys("enter")
+        assert m.sees(["Before you use this for the first time: service scan", "What could go wrong:", "How to undo it:"]) && m.picture("first-time")
+        m.keys("n")
+        assert started().is_empty() // it ran after a no
+        m.keys("enter y")
+        m.work_on()
+        assert m.sees(["step 5 of 7", "the full result as E-001.", "The coach is asking about the highlighted line."]) && m.picture("coach-reads")
+        m.keys("enter")
+        assert m.sees(["step 6 of 7", "\"Apache Tomcat\""])
+        m.keys("enter")
+        assert m.sees(["step 7 of 7", "Write one sentence"])
+        m.keys("enter")
+        assert m.sees(["The scan of 10.0.0.5 found 8080/tcp open. It is saved as E-001.", "save the note"])
+        // After a window gets narrower, the Go app leaves room at the end of the box.
+        assert m.picture("coach-note", ["│ 0/tcp open. It is saved as E-001.            │|│  found 8080/tcp open. It is saved as E-001.  │", "│ 0/tcp open. It is saved as E-001.                      │|│ f 10.0.0.5 found 8080/tcp open. It is saved as E-001.  │"])
+        m.write(" lab?")
+        m.keys("enter")
+        assert m.sees(["finished", "You practised: finding open ports,", "Saved in this case: E-001, E-002."]) && m.picture("coach-done")
+        m.keys("l")
+        assert m.sees(["done with help"]) && started().len() == 1
+        m.stop()
+    }
+}
+
+test "coached in own words" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.begin_learning()
+        m.keys("l v down enter")
+        assert m.sees(["The level is Coached now."])
+        m.keys("enter esc")
+        assert m.sees(["Learn · Coached", "What should you be sure of before you scan it?"])
+        // Keys are words now, and never commands.
+        m.write("ratm?")
+        assert m.sees(["ratm?"])
+        m.keys("enter")
+        assert m.sees(["Without an AI I can't judge your own words.", "That I'm allowed to test this machine"])
+        m.keys("enter ctrl+n")
+        assert m.sees(["step 3 of 7"])
+        m.keys("esc r")
+        assert m.sees(["without the gateway?"])
+        m.keys("n tab ctrl+o")
+        assert m.sees(["Hint 4 of 4", "without permission"])
+        // The lesson waits while the mode changes, and while Rogue is closed.
+        m.keys("esc m up enter")
+        assert m.hides(["Your first scan"])
+        m.keys("m down enter")
+        assert m.sees(["Your first scan", "step 3 of 7"])
+        m = again(move m, t.path())
+        m.keys("enter")
+        assert m.sees(["Your first scan", "step 3 of 7", "use the app"])
+        m.stop()
+    }
+}
+
+test "the coach asks an AI" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.fill_in_ai()
+        m.keys("enter esc")
+        m.begin_learning()
+        m.keys("l v down enter enter esc")
+        fake.Model.does(["judge", "{\"right\":true,\"reply\":\"Yes, that is what counts.\"}"])
+        m.answer("the boss signed a paper")
+        m.work_on()
+        assert m.sees(["step 2 of 7", "Yes, that is what counts."])
+        // Anything else can be explored with the agent.
+        fake.Model.says("The case holds nothing about this machine yet. What would you do here first, and why?")
+        m.keys("esc l tab")
+        assert m.sees(["Free exploration", "10.0.0.5"]) && m.picture("explore")
+        m.keys("enter")
+        m.work_on()
+        assert m.sees(["What would you do here first, and why?"]) && m.picture("learn-question")
+        assert told().contains("ask me what I would do here, and why")
+        // A result that arrives meanwhile goes to the AI only if the learner says so.
+        assert m.hides(["talk about"])
+        let before = fake.Model.sent().len()
+        fake.Control.answer("nmap", fake.nmap_xml("10.0.0.5", ["22 ssh OpenSSH"]))
+        m.keys("r")
+        assert m.sees(["without the gateway?"])
+        m.keys("y enter")
+        assert m.sees(["Before you use this for the first time"])
+        m.keys("y")
+        m.work_on()
+        assert reached("10.0.0.5") && m.sees(["New result", "talk about it"])
+        assert fake.Model.sent().len() == before // the result did not go to the AI by itself
+        assert m.picture("learn-result")
+        fake.Model.says("What do you notice in it?")
+        m.keys("t")
+        m.work_on()
+        assert m.sees(["What do you notice in it?"]) && m.hides(["New result"])
+        assert told().contains("The result is E-001. Ask me what I notice.")
+        m.keys("tab")
+        if !m.work.to_right { m.keys("tab") }
+        assert m.sees(["back to the coach"])
+        m.keys("esc")
+        assert m.sees(["step 2 of 7"])
+        m.stop()
+    }
+}
+
+test "a learner is told why something is refused" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.begin_learning()
+        m.command("write my own")
+        m.keys("y")
+        m.answer("nmap -sV 192.0.2.7")
+        assert m.sees(["Blocked:", "you may only test what somebody with the right to decide has allowed"]) && m.picture("learn-refused")
+        m.keys("enter")
+        assert started().is_empty()
+        m.stop()
+    }
+}
+
+test "the learning settings" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.begin_learning()
+        m.first_scan()
+        m.keys("ctrl+o ctrl+n ctrl+n ctrl+n ctrl+n ctrl+n ctrl+n ctrl+n")
+        assert m.sees(["finished"])
+        m.command("learning")
+        assert m.sees(["What I’ve learned", "Finding open ports", "introduced", "needed help with 1 of its steps"]) && m.picture("set-learning")
+        m.keys("down enter")
+        assert m.sees(["off"])
+        m.keys("e")
+        m.answer("${t.path()}/learner.json")
+        assert m.sees(["Saved in"]) && files.exists("${t.path()}/learner.json")
+        m.keys("x y")
+        assert m.sees(["Nothing yet."])
+        m.stop()
+    }
+}
+
+test "no lessons on client work" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.home_lab(2)
+        m.keys("m down enter")
+        assert m.sees(["No lessons here", "belongs to a client"]) && m.picture("learn-client")
+        m.keys("l enter")
+        assert m.sees(["a client's systems are not for practising"]) && m.hides(["step 1"])
+        m.stop()
+    }
+}
+
+test "the practice lab on the screen" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        assert m.sees(["start the practice lab"])
+        m.keys("p")
+        assert m.sees(["Where should the practice lab run?", "This computer", "I already have one running"]) && m.picture("lab-where")
+        m.keys("enter")
+        assert m.sees(["Start the practice lab?", "OWASP Juice Shop", "about 115 MB", "only programs on this computer"])
+        assert !fake.Dock.did("pull") && !fake.Dock.did("container create") // nothing starts without a yes
+        assert m.picture("lab-ask")
+        m.keys("esc") // nothing is set up, so it may still go elsewhere
+        assert m.sees(["Where should the practice lab run?"])
+        m.keys("esc")
+        assert m.sees(["No workspaces yet"])
+        m.keys("p enter enter")
+        assert m.sees(["The practice lab is running", "172.18.0.2, port 3000", "docker rm -f rogue-lab"]) && m.picture("lab-running")
+        m.keys("enter")
+        assert m.sees(["practice-lab", "Learn", "172.18.0.2"])
+        m.keys("l")
+        assert m.sees(["Your first scan", "practice lab"])
+        m.keys("p s")
+        assert m.sees(["The practice lab is not running"])
+        m.keys("enter")
+        assert m.sees(["The practice lab is running"])
+        m.keys("x y")
+        assert m.sees(["Start the practice lab?"]) && !fake.Dock.has().0 && !fake.Dock.has().1
+        m.keys("esc")
+        assert m.sees(["Your first scan"])
+        m.stop()
+    }
+}
+
+test "the practice lab without Docker" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        fake.Dock.off("docker: Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?")
+        m.keys("p enter")
+        assert m.sees(["The practice lab needs Docker", "not running", "sudo systemctl start docker"]) && m.picture("lab-docker")
+        fake.Dock.off("")
+        m.keys("enter")
+        assert m.sees(["Start the practice lab?"])
+        fake.Dock.waits(true)
+        m.keys("enter")
+        assert m.sees(["Downloading and starting", "give up"])
+        // It is up, and only did not answer yet.
+        fake.Dock.waits(false)
+        fake.Dock.dies_at("container exec")
+        fake.sail()
+        fake.Dock.lives()
+        m.press(key_of("esc"))
+        m.settle()
+        assert m.sees(["it is not finished"])
+        m.keys("enter")
+        assert m.sees(["The practice lab is running"])
+        m.stop()
+    }
+}
+
+test "the practice lab from the first launch and the settings" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.stop()
+        app.set_setup("")?
+        m = launch(t.path())
+        m.keys("enter enter enter down down enter down enter")
+        assert m.sees(["Where should the practice lab run?"])
+        m.keys("enter")
+        assert m.sees(["Start the practice lab?"])
+        m.keys("esc esc")
+        assert m.sees(["What do you want to work on first?"])
+        m.keys("down enter enter enter")
+        assert m.sees(["The practice lab is running"])
+        m.keys("enter")
+        assert m.sees(["practice-lab", "Learn"]) && (app.setup() catch { _ => "unknown" }) == ""
+        m = again(move m, t.path())
+        assert m.sees(["practice-lab"])
+        m.command("Learning")
+        assert m.sees(["Practice lab", "set up"])
+        m.keys("down down enter")
+        assert m.sees(["The practice lab is running"])
+        m.stop()
+    }
+}
+
+test "a hostile practice lab" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        fake.Dock.bend("every port")
+        m.keys("p enter enter")
+        assert m.sees(["That did not work", "Other computers could reach the practice lab"]) && m.home.list.is_empty() && !files.exists("${t.path()}/work/practice-lab")
+        m.stop()
+    }
+}
+
+test "a practice lab of the operator" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.keys("p down enter")
+        assert m.sees(["What is the address of your lab?", "Everything on that machine may then be tested"]) && m.picture("lab-own")
+        m.answer("10.0.0.5:3000")
+        assert m.sees(["Give only 10.0.0.5, without the port"])
+        m.keys("backspace backspace backspace backspace backspace enter")
+        assert m.sees(["practice-lab", "Learn", "10.0.0.5"]) && fake.Dock.calls().is_empty() && started().is_empty()
+        m.stop()
+    }
+}
+
+test "a practice lab of the operator at the start" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.stop()
+        app.set_setup("")?
+        m = launch(t.path())
+        m.keys("enter enter enter down down enter down enter down enter")
+        m.answer("lab.example.com")
+        assert m.sees(["practice-lab", "Learn", "lab.example.com"]) && (app.setup() catch { _ => "unknown" }) == ""
+        m.stop()
+    }
+}

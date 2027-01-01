@@ -9,8 +9,9 @@ const OFF_LIMITS: str = "Rogue refuses any command it sees would touch this."
 /// The top of every screen of a workspace.
 fn Model.work_header(m: Model, w: u64) -> Vec<Line> {
     let l = m.look
-    let right: Vec<Span> = [l.firewall(), span("   ", l.dim), span(m.snap.mode, l.mark)]
-    if w >= TWO_PANES { right = [span("● ", l.good), span("this computer", l.dim), span("   ", l.dim), l.firewall(), span("   ", l.dim), span(m.snap.mode, l.mark)] }
+    let mode = if m.learns() { "${m.snap.mode} · ${app.level_name(m.snap.level)}" } else { m.snap.mode.clone() }
+    let right: Vec<Span> = [l.firewall(), span("   ", l.dim), span(mode, l.mark)]
+    if w >= TWO_PANES { right = [span("● ", l.good), span("this computer", l.dim), span("   ", l.dim), l.firewall(), span("   ", l.dim), span(mode, l.mark)] }
     let left: Vec<Span> = [span(m.snap.name, l.bold)]
     if m.work.needs_you() {
         let badge = span("? waits for you", l.attention)
@@ -38,8 +39,9 @@ fn Model.draw_work(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World 
             }
         }
     }
+    if m.work.to_right && m.coaches() { rows.append_move(l.footer(w, m.coach_keys(), [hint("^K", "search")])); return rows }
     if m.work.to_right {
-        let keys = m.right_keys()
+        let keys = m.agent_keys()
         keys.push(hint("tab", "next pane"))
         keys.push(hint("m", "mode"))
         rows.append_move(l.footer(w, keys, [hint("^K", "search"), hint("?", "explain")]))
@@ -52,7 +54,8 @@ fn Model.draw_work(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World 
     if at.one_pane && !m.work.in_centre { keys.push(hint("enter", "open")) }
     if !off { keys.push(hint("r", "run")) }
     keys.push(hint("a", "ask"))
-    if m.snap.mode == app.LEARN { keys.push(hint("l", "lessons")) }
+    if m.learns() { keys.insert(2, hint("l", "lessons")) catch { _ => () } }
+    if !m.result().is_empty() { let first: Vec<Hint> = [hint("t", "talk about the result")]; first.append_move(keys); keys = first }
     keys.push(hint("f", "new finding"))
     if !at.one_pane { keys.push(hint("tab", "next pane")); keys.push(hint("enter", "open")) } else if m.work.in_centre { keys.push(hint("enter", "open")); keys.push(hint("esc", "targets")) }
     if !at.one_pane && running { keys.push(hint("x", "stop")) }
@@ -208,7 +211,8 @@ fn Model.port_details(m: Model, p: app.Port, w: u64, h: u64) -> Vec<Line> needs 
     let pages = [x.clone() for x in m.snap.pages if app.on_port(x.site, p)]
     for i in 0..std.num.min(5, pages.len()) { out.push(l.fact(w, "Page", [span("${pages[i].status} ", l.dim), span("${pages[i].url}  ", l.plain), span(pages[i].title, l.dim)])) }
     if pages.len() > 5 { out.push(l.fact(w, "", [span("and ${pages.len() - 5} more", l.dim)])) }
-    let room = less(h, out.len() + 3)
+    let noted = m.noted(p)
+    let room = less(h, out.len() + if noted { 4 } else { 3 })
     if room < 2 { return out }
     for (n, d) in m.work.docs {
         if n != number_of(p.evidence) || d.reader.is_empty() { continue }
@@ -219,7 +223,8 @@ fn Model.port_details(m: Model, p: app.Port, w: u64, h: u64) -> Vec<Line> needs 
         out.push(blank())
         out.push(l.rule(w))
         out.push(ends(w, NONE, [span("${p.evidence} ${m.evidence_title(p.evidence)}", l.bold)], [span("lines ${from + 1}–$to of ${d.reader.len()}", l.dim)]))
-        for i in from..to { out.push(paint(w, NONE, [span(d.reader[i], l.plain)])) }
+        for i in from..to { out.push(if noted && d.reader[i].starts_with(p.name()) { paint(w, l.selected, [span(d.reader[i], l.active)]) } else { paint(w, NONE, [span(d.reader[i], l.plain)]) }) }
+        if noted { out.push(line("The coach is asking about the highlighted line.", l.dim)) }
     }
     out
 }

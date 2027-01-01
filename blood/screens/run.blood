@@ -6,6 +6,8 @@ enum What {
     /// An action on what is selected.
     Selection
     Own { command: str }
+    /// What a step of a lesson offers.
+    Offer { target: str, kind: str, fields: Vec<(str, str)> }
     Nothing
     /// The agent gets something to do.
     Order { o: Order }
@@ -60,7 +62,7 @@ fn Model.before_run(mut m: Model, what: What) needs { std.sys.Clock } {
 /// Goes on once it is known whether tools may run.
 fn Model.follow(mut m: Model, what: What) needs { app.World } {
     match what {
-        .Selection | .Own { .. } | .Instead { .. } => m.open_run(what),
+        .Selection | .Own { .. } | .Instead { .. } | .Offer { .. } => m.open_run(what),
         .Nothing => (),
         .Order { o } => if o is .Say { .. } { m.send(o) } else { m.get_ready(.Send { o: o.clone() }, "The agent did not start.") },
         .Step { id, typed, agreed } => m.get_ready(.ApproveStep { id, typed: typed.clone(), agreed }, NOTHING_RUN),
@@ -79,6 +81,13 @@ fn Model.open_run(mut m: Model, what: What) needs { app.World } {
             r.actions = m.ws[0].actions(t, a.port) catch { x => { m.problem(x); return } }
             r.title = "Run on ${if a.port.number == 0 { t.name.clone() } else { a.port.place() }}"
             if a.port.number != 0 { r.about = words.trim("${a.port.service()} ${a.port.product}") }
+        },
+        .Offer { target, kind, fields } => {
+            let about = [t.clone() for t in m.snap.targets if t.name == target]
+            if about.is_empty() { return }
+            r.actions = m.ws[0].actions(about[0], app.Port {}) catch { x => { m.problem(x); return } }
+            r.title = "Run on $target"
+            for i in 0..r.actions.len() { if r.actions[i].kind == kind { r.at = i; r.actions[i].fields = fields.clone() } }
         },
         .Own { command } | .Instead { command, .. } => {
             r.title = "Run a command"
@@ -196,7 +205,7 @@ fn Model.add_to_scope(mut m: Model, name: str) needs { app.World } {
 }
 
 /// Asks what is left to ask, then starts exactly what was shown.
-fn Model.run_it(mut m: Model) needs { std.sys.Clock } {
+fn Model.run_it(mut m: Model) needs { app.World } {
     let .Some(c) = m.run.check else { return }
     if m.run.more { m.run.scroll += std.num.max(1, less(m.run.page, 1)); return }
     if c.answer is .Refuse {
@@ -204,6 +213,20 @@ fn Model.run_it(mut m: Model) needs { std.sys.Clock } {
         if !c.instead.is_empty() { let fields = c.instead.clone(); m.run.actions[m.run.at].fields = fields; m.look_again() }
         return
     }
+    if m.learns() {
+        let (a, kind) = (m.run.actions[m.run.at].clone(), if m.run.own { action_own() } else { m.run.actions[m.run.at].kind.clone() })
+        let about = app.first_time(kind) catch { x => { m.problem(x); return } }
+        if about is .Some(x) {
+            m.ask(question("Before you use this for the first time: ${if m.run.own { "your own command" } else { std.text.lower(a.title) }}", "What it sends: ${x.sends}\n\nWhat could go wrong: ${x.wrong}\n\nHow to undo it: ${x.undo}", "Run it", "Not yet", .Told { kind }))
+            return
+        }
+    }
+    m.ask_run()
+}
+
+/// Asks what belongs to this command.
+fn Model.ask_run(mut m: Model) needs { std.sys.Clock } {
+    let .Some(c) = m.run.check else { return }
     if c.passwords > 0 {
         m.ask(prompt("This command has a password in it. Name it to keep it in your keychain.", "Or leave this empty to run it as it is. Every saved copy then says [hidden].", "go on", field("", "web-admin"), .KeepPassword))
         return

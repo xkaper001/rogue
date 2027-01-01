@@ -4,7 +4,8 @@ namespace screens
 @derive(Eq, Show)
 enum Order {
     /// Words in the chat about a target. They come from the chat itself, from the box
-    /// that asks about a selection, or they answer a question of the agent.
+    /// that asks about a selection, or they answer a question of the agent. In Learn mode
+    /// Rogue also writes some for the learner.
     Say { target: str, text: str, from: From }
     Goal { goal: str }
     /// Goes on with the goal, with as much again if it used all it may.
@@ -12,7 +13,7 @@ enum Order {
 }
 
 @derive(Copy, Eq, Show)
-enum From { Chat, Ask, Answer }
+enum From { Chat, Ask, Answer, Coach }
 
 /// The chat it is for.
 fn Order.target(o: Order) -> str { if o is .Say { target, .. } { target.clone() } else { "" } }
@@ -73,6 +74,13 @@ fn Model.send(mut m: Model, o: Order) needs { app.World } {
             if from is .Chat {
                 m.talk.up = 0
                 if m.talk.field.value() == text { m.talk.field = new_message() }
+                m.read_chat(target)
+            } else if from is .Coach {
+                m.place = .Work
+                if !target.is_empty() { m.work.left = "target $target" }
+                m.work.asked = true
+                m.work.to_right = m.w < THREE_PANES
+                m.work.news = 0
                 m.read_chat(target)
             } else {
                 m.pop()

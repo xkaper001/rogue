@@ -1,0 +1,315 @@
+namespace screens
+
+/// The pane on the right in Learn mode.
+struct Coach {
+    /// The step that the rest belongs to.
+    step_: str = ""
+    /// The learner is to write a note.
+    noting: bool = false
+    /// In the choices.
+    at: u64 = 0
+    field: Field = Field {}
+    scroll: u64 = 0
+    /// It shows the end, whatever `scroll` says.
+    end: bool = false
+    page: u64 = 0
+    /// Of the action that the step offers.
+    command: str = ""
+}
+
+/// How a learner goes on, once the workspace is in Learn mode.
+@derive(Eq, Show)
+enum Study {
+    /// Goes on with the lesson there is.
+    Continue { target: str }
+    Begin { id: str, target: str }
+    /// Learns about something without a lesson.
+    Explore { target: str, text: str }
+}
+
+fn Model.learns(m: Model) -> bool { m.ws.len() > 0 && m.snap.mode == app.LEARN }
+
+/// Whether the pane shows the lesson, and not the agent.
+fn Model.coaches(m: Model) -> bool { m.learns() && !m.work.asked }
+
+fn Model.judging(m: Model) -> bool { m.ws.len() > 0 && m.ws[0].judging() }
+
+/// Whether the learner can write an answer now.
+fn Model.can_write(m: Model) -> bool {
+    let .Some(x) = m.snap.lesson else { return false }
+    m.work.to_right && m.coaches() && !x.look.over && x.look.choices.is_empty() && (x.look.waits.is_empty() || x.look.need_note)
+}
+
+fn Model.in_lesson(m: Model) -> bool { m.learns() && m.snap.lesson is .Some(x) && !x.look.over }
+
+/// Keeps the pane and the selection with the lesson.
+fn Model.with_lesson(mut m: Model) needs { app.World } {
+    let .Some(x) = m.snap.lesson else { m.work.coach = Coach {}; return }
+    let step_ = "${x.id}/${x.step_id}"
+    let noting = x.look.need_note && x.look.choices.is_empty()
+    let same = m.work.coach.step_ == step_
+    if same && m.work.coach.noting == noting {
+        m.work.coach.at = std.num.min(m.work.coach.at, less(x.look.choices.len(), 1))
+        return
+    }
+    m.work.coach = Coach { step_, noting, field: field(if noting && !x.look.waits.is_empty() { x.draft } else { "" }, "Your own words") }
+    if same || !m.learns() { return }
+    if !x.port.is_empty() {
+        m.work.left = "target ${x.target}"
+        m.work.in_centre = true
+        m.work.choose_row(x.port)
+    }
+    let (kind, fields) = x.offer()
+    // The menu says why if there is no command.
+    if !kind.is_empty() && (try m.ws[0].check(kind, fields, "")) is .Ok(c) { m.work.coach.command = c.command.clone() }
+}
+
+/// Shows what came of something in the lesson.
+fn Model.studied(mut m: Model, r: Result<(), words.Problem>) needs { app.World } {
+    m.work.coach.end = true
+    let _ = m.changed(r)
+}
+
+/// Takes the keys of the coach's pane. It says whether it used this one.
+fn Model.coach_key(mut m: Model, k: Key) -> bool needs { app.World } {
+    if k.name == "esc" { m.work.to_right = false; return true }
+    if k.name == "pgup" || k.name == "pgdown" { m.work.coach.end = false; m.work.coach.scroll = scroll_by(k, m.work.coach.scroll); return true }
+    let (moves, lesson) = (step(k, 0, 1) is .Some(_), m.snap.lesson.clone())
+    let .Some(x) = lesson else { if k.name == "enter" { m.open_lessons(); return true }; return moves }
+    if x.look.over {
+        if k.name != "enter" { return moves }
+        if x.harder.is_empty() { m.open_lessons() } else { m.offer_level(x.harder) }
+        return true
+    }
+    if m.judging() { return true }
+    match k.name {
+        "ctrl+g" => { let r = try m.ws[0].hint(); m.studied(r); return true },
+        "ctrl+o" => { let r = try m.ws[0].show_me(); m.studied(r); return true },
+        "ctrl+n" => { let r = try m.ws[0].skip_step(); m.studied(r); return true },
+        _ => (),
+    }
+    let n = x.look.choices.len()
+    if n > 0 && step(k, m.work.coach.at, n) is .Some(at) { m.work.coach.at = at; return true }
+    if k.name == "enter" {
+        if n > 0 { let r = try m.ws[0].choose(x.step_id, m.work.coach.at); m.studied(r) }
+        else if m.can_write() { m.write_answer(x.look.need_note) }
+        else if x.look.action is .Some(_) { m.run_offer(x) }
+        else { m.say("Go to the target and press r to choose an action.") }
+        return true
+    }
+    if m.can_write() { m.work.coach.field.key(k); return true }
+    moves
+}
+
+/// Sends what the learner wrote, as an answer or as a note.
+fn Model.write_answer(mut m: Model, note: bool) needs { app.World } {
+    let text = m.work.coach.field.value()
+    if text.is_empty() { return }
+    if note { let r = try { let _ = m.ws[0].save_note(text)? }; m.studied(r); return }
+    let asked = try m.ws[0].answer_coach(text)
+    m.work.coach.end = true
+    match asked {
+        .Ok(true) => (), // the AI reads it
+        .Ok(false) => m.answer_read(""),
+        .Err(x) => m.answer_read(x.why),
+    }
+}
+
+/// An answer in own words was judged, or could not be.
+fn Model.answer_read(mut m: Model, problem: str) needs { app.World } {
+    if problem.is_empty() { m.work.coach.field.set("") } else { m.problem(words.problem(problem)) }
+    let _ = m.reload()
+}
+
+/// Opens the menu at the action of the step. The learner starts it there.
+fn Model.run_offer(mut m: Model, x: app.LessonNow) needs { std.sys.Clock } {
+    let (kind, fields) = x.offer()
+    if m.snap.targets.any(|t| t.name == x.target) { m.before_run(.Offer { target: x.target.clone(), kind, fields }) } else { m.tell("The target of this lesson is not in the list any more.", true) }
+}
+
+fn Model.coach_keys(m: Model) -> Vec<Hint> {
+    let .Some(x) = m.snap.lesson else { return [hint("enter", "choose a lesson"), hint("a", "ask"), hint("esc", "use the app")] }
+    if x.look.over { return [hint("enter", if x.harder.is_empty() { "choose a lesson" } else { "change the level" }), hint("l", "lessons"), hint("a", "ask"), hint("esc", "use the app")] }
+    let does = if !x.look.choices.is_empty() { "answer" } else if x.look.need_note { "save the note" } else if x.look.waits.is_empty() { "send" } else if x.look.action is .Some(_) { "look at the command" } else { "go on" }
+    [hint("enter", does), hint("^G", "hint ${std.num.min(app.HINTS, x.look.hints + 1)} of ${app.HINTS}"), hint("^O", "show me"), hint("^N", "skip"), hint("esc", "use the app")]
+}
+
+/// Draws the lesson. The question stays at the bottom, and what comes before it
+/// scrolls.
+fn Model.draw_coach(mut m: Model, w: u64, h: u64) -> Vec<Line> {
+    let (l, n) = (m.look, w - 2)
+    let lesson = m.snap.lesson.clone()
+    let .Some(x) = lesson else {
+        let out: Vec<Line> = [blank(), line("Learn", l.bold), blank()]
+        if !m.snap.no_lessons.is_empty() {
+            out.append_move(wrap("No lessons here", n, l.bold))
+            out.append_move(wrap("${app.sentence(m.snap.no_lessons)}.", n, l.plain))
+            out.push(blank())
+            out.append_move(wrap("You can still ask about everything you see. Press a.", n, l.dim))
+        } else {
+            out.append_move(wrap("A lesson guides you through a real target, one question at a time. You start every step yourself.", n, l.plain))
+            out.append_move([blank(), l.hints(n, [hint("l", "choose a lesson")], []), l.hints(n, [hint("a", "ask about anything")], [])])
+        }
+        return inset(block(out, n, h), 1)
+    }
+    let where = if x.look.over { "finished" } else { "step ${x.look.step} of ${x.look.of}" }
+    let out: Vec<Line> = [blank(), ends(n, NONE, [span(x.look.title, if m.work.to_right { l.key } else { l.bold })], [span(where, l.dim)]), blank()]
+    let foot = m.coach_foot(x, n)
+    let room = std.num.max(1, less(h, out.len() + foot.len()))
+    let body = m.coach_body(x, n)
+    if body.len() > room {
+        m.work.coach.page = std.num.max(1, room - 1)
+        let most = body.len() - m.work.coach.page
+        if m.work.coach.end || m.work.coach.scroll > most { m.work.coach.scroll = most }
+        m.work.coach.end = false
+        let from = m.work.coach.scroll
+        body = body[from..from + m.work.coach.page].to_vec()
+        body.push(line(if from < most { "pgdn to read on" } else { "pgup for the start" }, l.attention))
+    } else { m.work.coach.end = false }
+    out.append_move(body)
+    out.append_move(foot)
+    inset(block(out, n, h), 1)
+}
+
+fn Look.talk(l: Look, said: [learn.Line], n: u64) -> Vec<Line> {
+    let out: Vec<Line> = []
+    for s in said {
+        let (who, ink) = if s.who == "you" { ("You    ", l.dim) } else { ("Coach  ", l.plain) }
+        let rows = wrap(s.text, n - 7, ink)
+        for i in 0..rows.len() {
+            let row = Line { spans: [span(if i == 0 { who } else { spaces(7) }, l.dim)] }
+            row.spans.append_cloned(rows[i].spans)
+            out.push(row)
+        }
+    }
+    out
+}
+
+fn Model.coach_body(m: Model, x: app.LessonNow, n: u64) -> Vec<Line> {
+    let (l, out, k) = (m.look, Vec.new<Line>(), x.look.said.len())
+    if x.look.over {
+        out.append_move(wrap(x.look.recap, n, l.plain))
+        out.push(blank())
+        out.append_move(wrap("You practised: ${std.text.lower(std.text.join(x.skills, ", "))}.", n, l.plain))
+        if !x.saved.is_empty() { out.append_move(wrap("Saved in this case: ${std.text.join(x.saved, ", ")}.", n, l.plain)) }
+        if !x.look.ideas.is_empty() { out.append_move([blank(), line("What each step was about", l.bold)]) }
+        for s in x.look.ideas { out.append_move(wrap("· $s", n, l.plain)) }
+        return out
+    }
+    // How the last step ended.
+    if x.look.talk == 0 && k > 1 { out.append_move(l.talk(x.look.said[k - 2..], n)); out.push(blank()) }
+    out.append_move(wrap(x.look.say, n, l.plain))
+    if !m.work.coach.command.is_empty() && x.look.action is .Some(_) { out.push(blank()); out.append_move(wrap_command(m.work.coach.command, n, l.bold)) }
+    if x.look.talk > 0 { out.push(blank()); out.append_move(l.talk(x.look.said[k - x.look.talk.to_u64()..], n)) }
+    if !x.look.hint.is_empty() { out.push(blank()); out.append_move(wrap("Hint ${x.look.hints} of ${app.HINTS}: ${x.look.hint}", n, l.attention)) }
+    out
+}
+
+/// The question, and where to answer it.
+fn Model.coach_foot(mut m: Model, x: app.LessonNow, n: u64) -> Vec<Line> {
+    let (l, out) = (m.look, [blank()].to_vec())
+    let (at, here) = (m.work.coach.at, m.work.to_right)
+    let enter = l.hints(n, m.coach_keys()[..1], [])
+    if x.look.over {
+        if !x.harder.is_empty() { out.append_move(wrap(level_offer(x.harder), n, l.bold)) }
+        out.push(enter)
+        return out
+    }
+    if m.judging() { out.push(paint(n, NONE, [span("${m.spinner()} ", l.info), span("The coach reads your answer…", l.plain)])) } else if !x.look.choices.is_empty() {
+        out.append_move(wrap(x.look.ask, n, l.bold))
+        for i in 0..x.look.choices.len() {
+            let rows = wrapped(x.look.choices[i], n - 6)
+            for j in 0..rows.len() { out.push(if j == 0 { l.row(n, here && i == at, [span(rows[j], l.plain)], []) } else { l.under(n, here && i == at, rows[j]) }) }
+        }
+    } else if !x.look.waits.is_empty() && !x.look.need_note {
+        out.append_move(wrap(x.look.waits, n, l.bold))
+        if x.look.action is .None { out.append_move(wrap("Press esc, choose the target and press r.", n, l.dim)) }
+    } else {
+        out.append_move(wrap(x.look.ask, n, l.bold))
+        // The box shows only its end.
+        let text = m.work.coach.field.value()
+        if cell_width(text) > n - 5 { out.append_move(wrap(text, n, l.plain)) }
+        out.append_move(m.work.coach.field.boxed(l, n, here))
+        if x.look.need_note { out.push(line("It is saved as evidence.", l.dim)) }
+    }
+    out.push(if here { enter } else { l.hints(n, [hint("tab", "to answer")], []) })
+    out
+}
+
+/// Which line of the evidence the coach is asking about.
+fn Model.noted(m: Model, p: app.Port) -> bool { m.in_lesson() && m.snap.lesson is .Some(x) && x.port == p.name() && x.target == p.host }
+
+fn level_offer(level: str) -> str { "Try the level ${app.level_name(level)} next time?" }
+
+fn Model.offer_level(mut m: Model, level: str) needs { std.sys.Clock } {
+    m.ask(question(level_offer(level), "${app.level_help(level)}. You can change it at any time.", "Yes", "Keep ${app.level_name(m.snap.level)}", .Level { level: level.clone() }))
+}
+
+fn Model.set_level(mut m: Model, level: str) needs { app.World } {
+    let r = if m.ws.len() > 0 { try m.ws[0].set_level(level) } else { try app.set_level(level) }
+    if r is .Err(x) { m.problem(x); return }
+    m.say("The level is ${app.level_name(level)} now.")
+    let _ = m.reload()
+    if m.place is .Settings { m.load_learning() }
+}
+
+/// Asks how much help there should be.
+fn Model.choose_level(mut m: Model, now: str) needs { std.sys.Clock } {
+    let (items, at) = (Vec.new<MenuItem>(), 0u64)
+    for (level, name, help) in app.LEVELS {
+        if level == now { at = items.len() }
+        items.push(MenuItem { label: name.clone(), help: help.clone(), then: .Level { level: level.clone() } })
+    }
+    let p = menu("How much help do you want?", "", items)
+    p.at = at
+    m.ask(p)
+}
+
+/// Goes on in Learn mode, and asks before it changes the mode.
+fn Model.in_learn(mut m: Model, what: Study) needs { app.World } {
+    if m.learns() { m.study(what); return }
+    let help = "The coach guides you there, and you start every step yourself."
+    if m.work.agent.busy { help.push(" The agent stops what it does now.") }
+    m.ask(question("Switch to Learn mode?", help, "Switch", "Stay in ${m.snap.mode}", .LearnFirst { what: what.clone() }))
+}
+
+fn Model.study(mut m: Model, what: Study) needs { app.World } {
+    match what {
+        .Continue { target } => m.to_coach(target),
+        .Begin { id, target } => {
+            let about = [t.clone() for t in m.snap.targets if t.name == target]
+            if about.is_empty() { return }
+            let r = try m.ws[0].start_lesson(id, about[0], true)
+            if m.changed(r) { m.to_coach(target) }
+        },
+        .Explore { target, text } => m.send(.Say { target: target.clone(), text: text.clone(), from: .Coach }),
+    }
+}
+
+/// Shows the lesson beside its target.
+fn Model.to_coach(mut m: Model, target: str) needs { app.World } {
+    m.place = .Work
+    m.work.asked = false
+    m.work.to_right = true
+    m.work.left = "target $target"
+    m.with_lesson()
+    let first = app.exam_notice() catch { x => { m.problem(x); return } }
+    if !first { return }
+    m.explained = explanation("Before you begin", "Learn", "Some exams and competitions ban help from an AI. Check the rules before you use Rogue there.", "Breaking them can cost you the result", "Press esc, and the first question is waiting on the right.")
+    m.ask(Popup { kind: .Explain, size: 72 })
+}
+
+/// The evidence of an action that ended while the learner explored, if nobody talked
+/// about it yet.
+fn Model.result(m: Model) -> str {
+    if m.work.news == 0 || !m.learns() || !m.work.asked || m.work.agent.busy { return "" }
+    for j in m.snap.jobs { if j.id == m.work.news && !j.evidence.is_empty() { return j.evidence[j.evidence.len() - 1].clone() } }
+    ""
+}
+
+/// Tells the coach of a result. Only the learner does that, because each message costs
+/// them something.
+fn Model.talk_about(mut m: Model) needs { app.World } {
+    let text = "I ran this: ${m.job_name(m.work.news)}. The result is ${m.result()}. Ask me what I notice."
+    m.send(.Say { target: m.work.chat_of.clone(), text, from: .Coach })
+}

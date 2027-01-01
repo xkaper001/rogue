@@ -92,7 +92,7 @@ fn Model.commands(m: Model) -> Vec<Hit> {
         add(mut out, "New finding", "action", .NewFinding)
         if m.place is .Work { add(mut out, "Ask about the selection", "agent", .AskAgent) }
         add(mut out, "Give the agent a goal", "agent", .GiveGoal)
-        add(mut out, "Lessons", "learn", .Tell { text: NO_LESSONS })
+        add(mut out, "Lessons", "learn", .Lessons)
         add(mut out, "Change mode", m.snap.mode, .ChooseMode)
         add(mut out, "Chat about the whole engagement", "agent", .OpenChat { target: "" })
         if m.place is .Chat { add(mut out, "Delete this chat", "agent", .AskDeleteChat) }
@@ -106,6 +106,7 @@ fn Model.commands(m: Model) -> Vec<Hit> {
         add(mut out, "Open a folder", "action", .OpenFolder)
     }
     for t in THEMES { add(mut out, "Theme ${t.name}", "appearance", .Theme { name: t.name.clone() }) }
+    if !(m.place is .Lab) && !(m.place is .Form && (m.form.kind is .Setup || m.lab_.first)) { add(mut out, "Practice lab", "learn", .Lab) }
     for i in 0..SETTING_PAGES.len() { if i < 2 { add(mut out, SETTING_PAGES[i], "settings", .Setting { page: i, at: 0 }) } }
     for (page, at, label) in [(0u64, 0u64, "Open to"), (0, 1, "New workspaces start in"), (0, 2, "Workspaces folder"), (0, 3, "Mouse"), (0, 4, "Key hints"), (0, 5, "Editor for long text"), (1, 0, "Movement"), (1, 1, "Skull and other symbols"), (1, 2, "Spacing")] { add(mut out, label, "setting", .Setting { page, at }) }
     for i in 2..SETTING_PAGES.len() { add(mut out, SETTING_PAGES[i], "settings", .Setting { page: i, at: 0 }) }

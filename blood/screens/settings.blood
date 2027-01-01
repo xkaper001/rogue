@@ -6,6 +6,7 @@ const APPEARANCE: u64 = 1
 const AIS: u64 = 2
 const PRIVACY: u64 = 5
 const SKILLS: u64 = 6
+const LEARNING: u64 = 8
 
 /// What applies everywhere. Every change is saved by itself.
 struct Settings_ {
@@ -23,6 +24,7 @@ struct Settings_ {
     ais: AiList = AiList {}
     skills: SkillList = SkillList {}
     choices: app.AgentChoices = app.AgentChoices {}
+    learn: Learning = Learning {}
 }
 
 /// A line of a settings page that can be changed.
@@ -42,6 +44,7 @@ fn Model.load_settings(mut m: Model) needs { app.World } {
     m.set.fixed = fixed
     m.load_ais()
     m.load_skills()
+    m.load_learning()
     m.set.choices = app.agent_choices() catch { x => { m.problem(x); return } }
 }
 
@@ -68,6 +71,7 @@ fn Model.settings_key(mut m: Model, k: Key) needs { app.World } {
     let leaves = k.name == "esc" || k.name == "tab" || k.name == "shift+tab" || k.name == "/"
     if !leaves && m.set.page == AIS { m.ais_key(k); return }
     if !leaves && m.set.page == SKILLS { m.skills_key(k); return }
+    if !leaves && m.set.page == LEARNING { m.learning_key(k); return }
     let n = if m.set.page == PRIVACY { 2 } else { m.setting_lines().len() }
     if step(k, m.set.at, n) is .Some(at) { m.set.at = at; return }
     let count = SETTING_PAGES.len()
@@ -169,6 +173,9 @@ fn Model.draw_settings(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.Wo
         let left = if s.left > 0 { m.draw_skills(s.left, body) } else { [] }
         rows.append_move(l.join(body, s, left, if s.right > 0 { m.draw_skill(s.right) } else { [] }))
         keys = m.skills_keys()
+    } else if page == LEARNING {
+        rows.append_move(m.draw_learning_page(w, body))
+        keys.append_move([hint("e", "export"), hint("x", "delete")])
     } else {
         keys = []
         rows.append_move(inset(block([blank(), line(SETTING_PAGES[page], l.bold), line("This is not in this version yet.", l.dim)], w - 4, body), 2))
@@ -214,6 +221,7 @@ fn explain_settings(page: u64) -> Explanation {
     if page == AIS { return explanation("AI providers", "settings", "The service whose model plans, explains and answers your questions. It only sees what Rogue sends it, without passwords and excluded systems.", "Client data that goes to a service leaves your hands", "Press n to add one. An AI on this computer keeps everything here.") }
     if page == PRIVACY { return explanation("Privacy", "settings", "What leaves this computer when you use an AI. Passwords, keys, pictures and excluded systems never go, whatever you choose here.", "Client data that goes to a service leaves your hands", "Open a chat and press ^P to read exactly what would be sent.") }
     if page == SKILLS { return explanation("Skills", "settings", "A skill is a short guide that the agent reads when a task needs it. Rogue checks its signature first.", "", "Press enter to read one yourself.") }
+    if page == LEARNING { return explanation("Learning", "settings", "How much help the coach gives, and what you have practised so far.", "", "Press l in a workspace to choose a lesson.") }
     let (text, next) = if page == GENERAL { ("How Rogue starts and how you get around in it.", "Choose a line, then press enter to change it.") }
         else if page == APPEARANCE { ("How much moves, which symbols are drawn and how close the lines are. A change shows at once.", "Choose a line, then press enter to change it.") }
         else { ("This page is not in this version of Rogue yet.", "Use the other Rogue for it.") }

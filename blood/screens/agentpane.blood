@@ -1,7 +1,7 @@
 namespace screens
 
 /// Whether the agent has a pane now.
-fn Model.has_right(m: Model) -> bool { m.assists() || m.work.asked }
+fn Model.has_right(m: Model) -> bool { m.assists() || m.learns() || m.work.asked }
 
 /// The pane is there if it has room, or if it is asked for.
 fn Model.layout(m: Model, w: u64, h: u64) -> Layout { lay_out(w, h, m.has_right() && (w >= THREE_PANES || m.work.to_right)) }
@@ -32,7 +32,7 @@ fn Model.suggested(m: Model) -> Vec<app.Job> {
 /// Takes the keys of the agent's pane. It says whether it used this one.
 fn Model.right_key(mut m: Model, k: Key) -> bool needs { app.World } {
     if k.name == "esc" {
-        m.work.to_right = false
+        m.work.to_right = m.learns() && m.snap.lesson is .Some(_) // back to the coach
         if !m.assists() { m.work.asked = false }
         return true
     }
@@ -53,6 +53,14 @@ fn Model.right_key(mut m: Model, k: Key) -> bool needs { app.World } {
     k.name == "enter" || step(k, 0, 1) is .Some(_)
 }
 
+/// Adds the way back to the lesson.
+fn Model.agent_keys(m: Model) -> Vec<Hint> {
+    let keys: Vec<Hint> = if m.result().is_empty() { [] } else { [hint("t", "talk about the result")] }
+    keys.append_move(m.right_keys())
+    if m.learns() { keys.push(hint("esc", "back to the coach")) }
+    keys
+}
+
 fn Model.right_keys(m: Model) -> Vec<Hint> {
     if m.work.agent.asks is .Some(_) { return [hint("enter", "see the exact text"), hint("x", "stop agent")] }
     if m.work.step_waits() && m.work.agent.step is .Some(s) {
@@ -70,6 +78,7 @@ fn Model.right_keys(m: Model) -> Vec<Hint> {
 }
 
 fn Model.draw_right(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { std.sys.Clock } {
+    if m.coaches() { return m.draw_coach(w, h) }
     let (l, n) = (m.look, w - 2)
     let (top, fixed) = m.agent_top(n)
     let (card, room) = (Vec.new<Line>(), less(h, 1 + std.num.min(top.len(), std.num.max(4, h / 4))))
@@ -212,6 +221,7 @@ fn Model.last_answer(m: Model, n: u64) -> Vec<Line> needs { std.sys.Clock } {
         },
     }
     if busy { out.append_move(m.live(n)); return out }
+    if !m.result().is_empty() { out.append_move([blank(), l.fact(n, "New result", [span(m.result(), l.plain)]), l.hints(n, [hint("t", "talk about it")], [])]) }
     let list = m.suggested()
     if !list.is_empty() { out.append_move([blank(), line("It suggests", l.bold), line("Nothing runs until you start it.", l.dim)]) }
     for i in 0..list.len() { out.push(l.row(n, m.work.to_right && i == std.num.min(m.work.plan_at, list.len() - 1), [span(job_name(list[i]), l.plain)], [])) }

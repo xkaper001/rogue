@@ -34,7 +34,7 @@ fn Model.home_key(mut m: Model, k: Key) needs { app.World } {
         "n" => m.begin_workspace(),
         "o" => m.ask_folder(),
         "s" => m.open_settings(0, 0),
-        "p" => m.say("The practice lab is not in this version yet."),
+        "p" => m.open_lab(),
         "v" => { m.home.archived = !m.home.archived; m.home.at = 0; m.load_home() },
         "esc" => if m.home.archived { m.home.archived = false; m.home.at = 0; m.load_home() },
         "enter" => if n > 0 {

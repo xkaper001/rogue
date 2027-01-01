@@ -12,6 +12,7 @@ struct Hull {
     bend: str = ""
     dies_at: str = ""
     dead: bool = false
+    still: bool = false
     address: str = "172.18.0.2"
     box: Vec<Box> = []
     net: Vec<Net> = []
@@ -43,6 +44,9 @@ pub shareable service Dock {
     /// Nothing works any more once this command was given, as when Rogue is stopped.
     fn dies_at(start: str)
     fn lives()
+    /// Nobody does what the helper was asked until this ends.
+    fn waits(on: bool)
+    fn waiting() -> bool
     fn address(a: str)
     /// A container and a network that somebody else made.
     fn strangers()
@@ -138,12 +142,15 @@ pub layer Harbour(): lab.Docker, Dock {
     fn bend(how: str) { std.sync.Shared.with_mutex<Hull, ()>(st, |mut h: Hull| { h.bend = how.clone() }) }
     fn dies_at(start: str) { std.sync.Shared.with_mutex<Hull, ()>(st, |mut h: Hull| { h.dies_at = start.clone() }) }
     fn lives() { std.sync.Shared.with_mutex<Hull, ()>(st, |mut h: Hull| { h.dead = false; h.dies_at = "" }) }
+    fn waits(on: bool) { std.sync.Shared.with_mutex<Hull, ()>(st, |mut h: Hull| { h.still = on }) }
+    fn waiting() -> bool { std.sync.Shared.with_mutex<Hull, bool>(st, |mut h: Hull| h.still) }
     fn address(a: str) { std.sync.Shared.with_mutex<Hull, ()>(st, |mut h: Hull| { h.address = a.clone() }) }
     fn strangers() { std.sync.Shared.with_mutex<Hull, ()>(st, |mut h: Hull| { h.box = [Box { image: "postgres", label: "" }]; h.net = [Net {}] }) }
 }
 
 /// Does what the helper for the practice lab was asked to do.
-pub fn sail() needs { Model, lab.Docker, std.sys.Clock } {
+pub fn sail() needs { Model, lab.Docker, Dock, std.sys.Clock } {
+    if Dock.waiting() { return }
     for (id, order) in Model.labs() {
         let .Ok(o) = (try std.json.decode<lab.Order>(order)) else { continue }
         // Tests have no docker of their own.

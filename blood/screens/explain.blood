@@ -25,6 +25,8 @@ fn Model.explain(mut m: Model) needs { app.World } {
         .Evidence => explain_nav(NAV_EVIDENCE),
         .Scope => explain_nav(NAV_SCOPE),
         .Jobs => explain_nav(NAV_JOBS),
+        .Lessons => explain_lessons(),
+        .Lab => explain_lab(),
         .Settings => explain_settings(m.set.page),
         .AiCheck => explanation("AI service", "question", "The test shows that the address, the key and the model fit together, and that the model can use Rogue’s tools.", "Whatever the agent reads goes to this service. Rogue takes out passwords and excluded systems first, but it can miss unusual ones", "Check whether the service keeps what you send, and whether your client allows it."),
     }
@@ -72,6 +74,7 @@ fn Model.draw_explain(mut m: Model, w: u64) -> Vec<Line> {
 }
 
 fn Model.explain_work(m: Model) -> Explanation {
+    if m.work.to_right && m.coaches() { return explain_lessons() }
     if m.work.to_right {
         let text = if m.snap.mode == app.PLAN { "The AI plans one step at a time, from what the last one brought. It asks before each step that would reach a target, and your yes covers only the command you see." }
             else if m.snap.mode == app.LEARN { "The AI asks what you would do and why, and answers your reasoning. It never starts anything that reaches a target. You do that." }

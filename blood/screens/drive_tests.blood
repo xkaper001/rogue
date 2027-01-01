@@ -25,7 +25,8 @@ fn world(dir: str) -> Model needs { World } {
 
 /// Lets everything happen that does not wait for the clock.
 fn Model.settle(mut m: Model) needs { World } {
-    while m.go_on() || m.listen(0) { let _ = m.draw() }
+    fake.sail()
+    while m.go_on() || m.listen(0) { let _ = m.draw(); fake.sail() }
     let _ = m.draw()
 }
 

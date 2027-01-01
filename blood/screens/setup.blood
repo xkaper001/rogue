@@ -123,13 +123,13 @@ fn Model.pick_setup(mut m: Model, id: str, value: str) -> str fails { words.Prob
     if value == "here" || value == "skip" { return "" }
     if id == "host" { fail words.problem("this version cannot use another machine yet") }
     if id == "ai" { m.form.setup.picked = value.clone(); return "done" }
-    if value == "lab" { fail words.problem("this version has no practice lab yet") }
     m.form.setup.picked = value.clone()
     "done"
 }
 
 fn Model.setup_done(mut m: Model) needs { app.World } {
     if m.form.at == "ai" { m.setup_ai(m.form.setup.picked == "local"); return }
+    if m.form.setup.picked == "lab" { m.open_lab(); return }
     m.end_setup()
     if m.form.setup.picked == "own" { m.begin_workspace() } else { m.go_home() }
 }

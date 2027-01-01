@@ -156,7 +156,7 @@ fn Lab.found(mut l: Lab, r: LabRecord, a: lab.Answer) needs { std.sys.Fs } {
     let s = a.state.clone()
     let n = LabNow { alone: !l.local, ready: true, image: s.image, there: s.there, running: s.running, address: s.address.clone() }
     if r.host.is_empty() && is_workspace(r.folder) && (!s.running || r.address == s.address) { n.folder = r.folder.clone() }
-    if !a.why.is_empty() { n.problem = sentence(a.why) }
+    if !a.why.is_empty() { n.problem = "${sentence(a.why)}." }
     match a.code {
         "no_docker" => {
             n.ready = false

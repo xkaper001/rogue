@@ -54,7 +54,7 @@ const BEGINS: str = "begin"
 
 /// What a form is about.
 @derive(Copy, Eq)
-enum FormKind { Setup, Workspace, Finding, Ai }
+enum FormKind { Setup, Workspace, Finding, Ai, Lab }
 
 /// It asks one question at a time. Every answer is saved, so closing loses nothing.
 struct Form {
@@ -103,6 +103,7 @@ fn Model.pages(m: Model) -> Vec<Page> needs { app.World } {
         .Workspace => workspace_pages(m.form.draft),
         .Finding => m.finding_pages(),
         .Ai => m.ai_pages(),
+        .Lab => lab_pages(m.lab_),
     }
 }
 
@@ -112,6 +113,7 @@ fn Form.steps(f: Form) -> Vec<str> {
         .Workspace => ["Name", "Goal", "Permission", "Targets", "Never touch", "VPN", "Review"],
         .Finding => ["Title", "What you saw", "Severity", "Evidence", "Review"],
         .Ai => ["Service", "Key", "Model", "Check"],
+        .Lab => ["Where", "Practice lab"],
     }
 }
 
@@ -123,6 +125,7 @@ fn Model.form_save(mut m: Model, step_: str) needs { app.World } fails { words.P
         .Finding => { let d = m.form.finding.clone(); d.step = step_.clone(); m.ws[0].keep_finding_draft(d)? },
         // A change is saved at the end, once it was tested.
         .Ai => if m.form.is_new { let d = m.form.ai.clone(); d.step = step_.clone(); app.save_ai_draft(d)? },
+        .Lab => (), // two short answers, which nobody misses
     }
 }
 
@@ -133,6 +136,7 @@ fn Model.form_set(mut m: Model, id: str, text: str) needs { app.World } fails { 
         .Workspace => set_workspace(mut m.form.draft, id, text)?,
         .Finding => set_finding(mut m.form.finding, id, text)?,
         .Ai => set_ai(mut m.form, id, text)?,
+        .Lab => { m.lab_.address = text.clone(); app.check_practice(text)? },
     }
 }
 
@@ -143,20 +147,21 @@ fn Model.form_pick(mut m: Model, id: str, value: str) -> str needs { app.World }
         .Workspace => pick_workspace(mut m.form.draft, id, value)?,
         .Finding => { m.form.finding.severity = value.clone(); "" },
         .Ai => pick_ai(mut m.form, id, value),
+        .Lab => { m.lab_.at = value.clone(); if value == LAB_OWN { "address" } else { "done" } },
     }
 }
 
 /// Adds an item to a list. It may name the page to go to.
 fn Model.form_add(mut m: Model, id: str, text: str) -> str needs { app.World } fails { words.Problem } {
     match m.form.kind {
-        .Setup | .Finding | .Ai => "",
+        .Setup | .Finding | .Ai | .Lab => "",
         .Workspace => add_workspace(mut m.form.draft, id, text)?,
     }
 }
 
 fn Model.form_remove(mut m: Model, id: str, i: u64) {
     match m.form.kind {
-        .Setup | .Finding | .Ai => (),
+        .Setup | .Finding | .Ai | .Lab => (),
         .Workspace => if id == "targets" { m.form.draft.targets = without(m.form.draft.targets, i) } else { m.form.draft.excludes = without(m.form.draft.excludes, i) },
     }
 }
@@ -165,7 +170,7 @@ fn without(rules: [app.Rule], i: u64) -> Vec<app.Rule> { [rules[j].clone() for j
 
 fn Model.form_finish(mut m: Model) needs { app.World } {
     match m.form.kind {
-        .Setup => (),
+        .Setup | .Lab => (),
         .Workspace => m.create_workspace(),
         .Finding => m.save_finding(),
         .Ai => m.check_ai(),
@@ -177,6 +182,7 @@ fn Model.form_done(mut m: Model) needs { app.World } {
     match m.form.kind {
         .Setup => m.setup_done(),
         .Ai => m.ai_done(),
+        .Lab => m.lab_answered(),
         .Workspace | .Finding => (),
     }
 }
@@ -187,6 +193,7 @@ fn Model.form_leave(mut m: Model) needs { app.World } {
         .Workspace => m.go_home(),
         .Finding => m.place = m.form.from,
         .Ai => m.leave_ai(),
+        .Lab => m.lab_back(),
     }
 }
 
@@ -265,7 +272,7 @@ fn Model.form_on(mut m: Model, to: str) needs { app.World } {
 
 fn Model.form_store(mut m: Model, step_: str) -> bool needs { app.World } {
     m.form_save(step_) catch { x => { m.form.error = "This could not be saved: ${x.why}"; return false } }
-    m.form.saved = true
+    m.form.saved = !(m.form.kind is .Lab)
     true
 }
 

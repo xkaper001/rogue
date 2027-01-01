@@ -12,7 +12,7 @@ pub struct Options {
 
 /// Which screen fills the window.
 @derive(Copy, Eq, Show)
-enum Place { Home, Splash, Form, Work, Scope, Jobs, Evidence, Findings, Settings, AiCheck, Chat }
+enum Place { Home, Splash, Form, Work, Scope, Jobs, Evidence, Findings, Settings, AiCheck, Chat, Lessons, Lab }
 
 /// What the loop around the screens has to do, because it needs the terminal.
 @derive(Eq, Show)
@@ -105,6 +105,19 @@ enum Do {
     DeleteChat
     /// Gives a goal that used all it may as much again.
     MoreForGoal
+    // To learn.
+    Lessons
+    Learn { what: Study }
+    /// Changes the mode first.
+    LearnFirst { what: Study }
+    Level { level: str }
+    /// The learner has read what this kind of action does, and runs it.
+    Told { kind: str }
+    ForgetLearner
+    ExportLearner
+    Lab
+    RemoveLab
+    Practise { folder: str }
 }
 
 /// The whole program.
@@ -131,6 +144,8 @@ pub linear struct Model {
     priv set: Settings_ = Settings_ {}
     priv check_: AiCheck = AiCheck {}
     priv talk: Talk = Talk {}
+    priv lessons: Lessons = Lessons {}
+    priv lab_: LabScreen = LabScreen {}
     // What the boxes over the screen hold. Each of them is there only once.
     priv run: Run = Run {}
     priv search: Search = Search {}
@@ -179,6 +194,7 @@ pub fn start(move o: Options) -> Model needs { app.World } {
 pub fn Model.end(move m: Model) -> str needs { app.World } {
     for i in 0..m.asking.len() { m.asking[i].stop() }
     for i in 0..m.fresh.len() { m.fresh[i].stop() }
+    m.lab_close()
     m.close_workspace()
     let why = m.trouble.clone()
     let Model { ws, .. } = move m
@@ -295,6 +311,16 @@ fn Model.act(mut m: Model, then: Do) needs { app.World } {
         .AskDeleteChat => m.ask_delete_chat(),
         .MoreForGoal => m.before_run(.Order { o: .GoOn { more: true } }),
         .DeleteChat => { let r = try m.ws[0].delete_chat(m.talk.about()); if m.changed(r) { m.read_chat(m.talk.about()) } },
+        .Lessons => m.open_lessons(),
+        .Learn { what } => m.in_learn(what),
+        .LearnFirst { what } => if m.switch_mode(app.LEARN) { m.study(what) },
+        .Level { level } => m.set_level(level),
+        .Told { kind } => { let r = try app.told(kind); if r is .Err(x) { m.problem(x) } else { m.ask_run() } },
+        .ForgetLearner => { let r = try app.forget_learner(); m.learner_changed(r) },
+        .ExportLearner => m.export_learner(),
+        .Lab => m.open_lab(),
+        .RemoveLab => m.remove_lab(),
+        .Practise { folder } => m.practise_now(folder),
         .SaveEditor => { let r = try app.set_editor(m.typed_text()); m.saved_setting(r) },
     }
 }
@@ -311,7 +337,7 @@ fn Model.typing(m: Model) -> bool {
     if m.popups.len() > 0 { return m.popup_typing() }
     match m.place {
         .Form => m.form_typing(),
-        .Work => m.work.filter.on,
+        .Work => m.work.filter.on || m.can_write(),
         .Scope => m.scope_.adding,
         .Evidence => m.ev.filter.on || m.ev.find.on,
         .Findings => m.board.filter.on,
@@ -325,7 +351,7 @@ pub fn Model.paste(mut m: Model, text: str) needs { app.World } {
     if m.popups.len() > 0 { m.popup_paste(text); return }
     match m.place {
         .Form => m.form_paste(text),
-        .Work => m.work.filter.field.insert(text),
+        .Work => if m.can_write() { m.work.coach.field.insert(text) } else { m.work.filter.field.insert(text) },
         .Scope => m.scope_.add.insert(text),
         .Evidence => if m.ev.filter.on { m.ev.filter.field.insert(text) } else { m.ev.find.field.insert(text) },
         .Findings => m.board.filter.field.insert(text),
@@ -357,6 +383,8 @@ fn Model.key(mut m: Model, k: Key) needs { app.World } {
         .Settings => m.settings_key(k),
         .AiCheck => m.ai_check_key(k),
         .Chat => m.chat_key(k),
+        .Lessons => m.lessons_key(k),
+        .Lab => m.lab_key(k),
     }
 }
 
@@ -444,6 +472,8 @@ fn Model.opened(mut m: Model, folder: str) needs { app.World } {
         m.work = Work { agent: m.ws[0].agent() }
         if m.assists() { m.read_chat("") }
         m.show_work()
+        m.with_lesson()
+        m.work.to_right = m.in_lesson()
         m.excerpt()
     }
 }
@@ -457,7 +487,7 @@ pub fn Model.tick(mut m: Model) -> bool needs { std.sys.Clock } {
 }
 
 /// Whether something turns or arrives by itself.
-pub fn Model.working(m: Model) -> bool { !m.busy.is_empty() || !m.fresh.is_empty() || m.work.agent.busy || m.ws.len() > 0 && m.ws[0].busy() > 0 }
+pub fn Model.working(m: Model) -> bool { !m.busy.is_empty() || !m.fresh.is_empty() || m.work.agent.busy || m.judging() || m.lab_busy() || m.ws.len() > 0 && m.ws[0].busy() > 0 }
 
 const SPINNER: [str; 4] = ["◐", "◓", "◑", "◒"]
 /// For terminals that cannot draw the other one.
@@ -509,6 +539,8 @@ fn Model.draw_place(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World
         .Settings => m.draw_settings(w, h),
         .AiCheck => m.draw_ai_check(w, h),
         .Chat => m.draw_chat(w, h),
+        .Lessons => m.draw_lessons(w, h),
+        .Lab => m.draw_lab(w, h),
     }
 }
 
