@@ -32,7 +32,7 @@ fn visit(mut m: screens.Model) -> bool needs { World } {
     while !gone && !m.quit && m.wants_mouse() == mouse {
         match m.outside {
             .Nothing => (),
-            .Prepare => break,
+            .Prepare | .Edit => break,
             .Copy { text } => {
                 let out = std.bytes.Bytes.new()
                 if terminal.write_clipboard_target(mut out, .Clipboard, words.to_bytes(text), s.caps.mux) { let _ = h.write(out.view_of()) }
@@ -63,7 +63,7 @@ fn visit(mut m: screens.Model) -> bool needs { World } {
     if m.outside is .Prepare {
         std.os.write_raw_all(1, words.to_bytes("${app.why_sudo(false)}\n")) catch { _ => () }
         m.prepared()
-    }
+    } else if m.outside is .Edit { m.edit_now() }
     gone
 }
 
@@ -125,11 +125,17 @@ fn color(c: u32, usual: u32) -> terminal.Color {
     .Rgb { r: (x >> 16 & 255).to_u8(), g: (x >> 8 & 255).to_u8(), b: (x & 255).to_u8() }
 }
 
+fn attributes(i: screens.Ink) -> terminal.Attr {
+    let out = terminal.ATTR_NONE
+    for (on, a) in [(i.bold, terminal.ATTR_BOLD), (i.slanted, terminal.ATTR_ITALIC), (i.under, terminal.ATTR_UNDERLINE), (i.struck, terminal.ATTR_STRIKE)] { if on { out = terminal.Attr { bits: out.bits | a.bits } } }
+    out
+}
+
 fn draw(mut g: terminal.Grid, rows: [screens.Line]) {
     for y in 0..std.num.min(rows.len(), g.rows) {
         let x: u64 = 0
         for p in rows[y].spans {
-            let style = terminal.style_full(color(p.ink.fg, screens.TEXT), color(p.ink.bg, screens.BACKGROUND), if p.ink.bold { terminal.ATTR_BOLD } else { terminal.ATTR_NONE })
+            let style = terminal.style_full(color(p.ink.fg, screens.TEXT), color(p.ink.bg, screens.BACKGROUND), attributes(p.ink))
             x = terminal.put_str(mut g, x, y, p.text, style)
         }
     }

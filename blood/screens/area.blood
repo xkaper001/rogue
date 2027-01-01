@@ -1,0 +1,151 @@
+namespace screens
+
+/// Several lines of text that somebody writes.
+struct Area {
+    text: str = ""
+    /// The byte before which the cursor stands.
+    at: u64 = 0
+    /// The first row on the screen.
+    top: u64 = 0
+    /// The column that up and down keep to, if they were pressed.
+    column: Option<u64> = .None
+    /// How wide and high it was drawn.
+    wide: u64 = 60
+    high: u64 = 5
+}
+
+fn area(text: str) -> Area { Area { text: text.clone(), at: text.len() } }
+
+fn Area.insert(mut a: Area, s: str) {
+    a.text = "${a.text[..a.at]}$s${a.text[a.at..]}"
+    a.at += s.len()
+    a.column = .None
+}
+
+fn Area.remove(mut a: Area, from: u64, to: u64) { a.text = "${a.text[..from]}${a.text[to..]}"; a.at = from }
+
+fn Area.byte(a: Area, i: u64) -> u8 { let b = std.bytes.of_str(a.text); b[i] }
+
+/// Where the line of the cursor begins and ends.
+fn Area.line_start(a: Area) -> u64 { let i = a.at; while i > 0 && a.byte(i - 1) != '\n' { i -= 1 }; i }
+fn Area.line_end(a: Area) -> u64 { let i = a.at; while i < a.text.len() && a.byte(i) != '\n' { i += 1 }; i }
+
+fn Area.before(a: Area) -> u64 {
+    let i = a.line_start()
+    if i == a.at { return less(a.at, 1) }
+    loop {
+        let next = std.text.next_grapheme(a.text, i)
+        if next >= a.at { return i }
+        i = next
+    }
+    i
+}
+
+fn Area.after(a: Area) -> u64 { if a.at < a.text.len() { std.text.next_grapheme(a.text, a.at) } else { a.at } }
+
+fn Area.gap(a: Area, i: u64) -> bool { let b = a.byte(i); b == ' ' || b == '\n' }
+fn Area.word_before(a: Area) -> u64 {
+    let i = a.at
+    while i > 0 && a.gap(i - 1) { i -= 1 }
+    while i > 0 && !a.gap(i - 1) { i -= 1 }
+    i
+}
+fn Area.word_after(a: Area) -> u64 {
+    let i = a.at
+    while i < a.text.len() && a.gap(i) { i += 1 }
+    while i < a.text.len() && !a.gap(i) { i += 1 }
+    i
+}
+
+/// From where to where each row goes. Words stay whole if they fit, and the spaces
+/// after a word may stand outside.
+fn Area.rows(a: Area) -> Vec<(u64, u64)> {
+    let (out, from, word, n, i) = (Vec.new<(u64, u64)>(), 0u64, 0u64, 0u64, 0u64)
+    let limit = std.num.max(2, a.wide) - 1 // the last cell is for the cursor
+    while i < a.text.len() {
+        let next = std.text.next_grapheme(a.text, i)
+        let c = a.text[i..next]
+        if c == "\n" { out.push((from, i)); from = next; word = next; n = 0; i = next; continue }
+        let size = cell_width(app.escape(c))
+        if c != " " && n + size > limit && i > from {
+            let end = if word > from { word } else { i }
+            out.push((from, end))
+            from = end
+            n = cell_width(app.escape(a.text[end..i]))
+        }
+        n += size
+        i = next
+        if c == " " { word = next }
+    }
+    out.push((from, i))
+    out
+}
+
+fn Area.row(a: Area, rows: [(u64, u64)]) -> u64 {
+    let at: u64 = 0
+    for i in 0..rows.len() { if rows[i].0 <= a.at { at = i } }
+    at
+}
+
+fn Area.up_or_down(mut a: Area, by: i64) {
+    let rows = a.rows()
+    let y = a.row(rows)
+    let x = a.column ?? cell_width(app.escape(a.text[rows[y].0..a.at]))
+    let to = std.num.clamp(y.to_i64() + by, 0, rows.len().to_i64() - 1).to_u64()
+    let (i, end) = rows[to]
+    // The end of a row that goes on is the start of the next one.
+    while i < end {
+        let next = std.text.next_grapheme(a.text, i)
+        if cell_width(app.escape(a.text[rows[to].0..next])) > x || next == end && to + 1 < rows.len() && rows[to + 1].0 == end { break }
+        i = next
+    }
+    a.at = i
+    a.column = .Some(x)
+}
+
+/// It says whether the text may have changed.
+fn Area.key(mut a: Area, k: Key) {
+    let page = std.num.max(1, a.high).to_i64()
+    match k.name {
+        "up" | "ctrl+p" => { a.up_or_down(-1); return },
+        "down" | "ctrl+n" => { a.up_or_down(1); return },
+        "pgup" => { a.up_or_down(-page); return },
+        "pgdown" => { a.up_or_down(page); return },
+        _ => a.column = .None,
+    }
+    match k.name {
+        "left" | "ctrl+b" => a.at = a.before(),
+        "right" | "ctrl+f" => a.at = a.after(),
+        "home" | "ctrl+a" => a.at = a.line_start(),
+        "end" => a.at = a.line_end(),
+        "ctrl+home" | "alt+<" => a.at = 0,
+        "ctrl+end" | "alt+>" => a.at = a.text.len(),
+        "alt+left" | "ctrl+left" | "alt+b" => a.at = a.word_before(),
+        "alt+right" | "ctrl+right" | "alt+f" => a.at = a.word_after(),
+        "enter" => a.insert("\n"),
+        "backspace" | "shift+backspace" | "ctrl+h" => a.remove(a.before(), a.at),
+        "delete" | "ctrl+d" => a.remove(a.at, a.after()),
+        "alt+backspace" | "ctrl+w" | "ctrl+backspace" => a.remove(a.word_before(), a.at),
+        "alt+delete" | "alt+d" | "ctrl+delete" => a.remove(a.at, a.word_after()),
+        "ctrl+u" => a.remove(a.line_start(), a.at),
+        _ => if !k.text.is_empty() { a.insert(app.plain_text(k.text).0) },
+    }
+}
+
+/// Draws the text with a border, h lines high, and the cursor in it.
+fn Area.boxed(mut a: Area, l: Look, w: u64, h: u64) -> Vec<Line> {
+    a.wide = less(w, 4)
+    a.high = std.num.max(1, less(h, 2))
+    let (rows, out) = (a.rows(), Vec.new<Line>())
+    let y = a.row(rows)
+    a.top = window(a.top, y, rows.len(), a.high)
+    for i in a.top..std.num.min(rows.len(), a.top + a.high) {
+        let (from, to) = rows[i]
+        if i != y { out.push(line(a.text[from..to], l.plain)); continue }
+        let next = if a.at < to { std.text.next_grapheme(a.text, a.at) } else { a.at }
+        out.push(Line { spans: [
+            span(app.escape(a.text[from..a.at]), l.plain), span(if next > a.at { app.escape(a.text[a.at..next]) } else { " " }, Ink { fg: BACKGROUND, bg: 0xc0c0c0 }), span(app.escape(a.text[next..to]), l.plain),
+        ] })
+    }
+    framed(inset(block(out, a.wide, a.high), 1), l.bright)
+}

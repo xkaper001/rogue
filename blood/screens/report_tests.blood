@@ -1,0 +1,318 @@
+namespace screens
+
+/// Makes a workspace with two findings that nobody confirmed.
+fn Model.found(mut m: Model, dir: str) needs { World } {
+    m.create()
+    m.import_file(dir, fake.nmap_xml("10.0.0.5", ["22 ssh OpenSSH", "8080 http Tomcat"]))
+    m.keys("y")
+    for title in ["Tomcat out of date", "Weak SSH settings"] {
+        m.keys("esc")
+        m.choose("10.0.0.5")
+        m.keys("enter end f")
+        m.answer(title)
+        m.answer("Seen in the scan")
+        m.keys("enter enter ctrl+s")
+    }
+    m.keys("esc")
+}
+
+test "the report" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.found(t.path())
+        m.choose("Report")
+        assert m.sees(["What the client gets"])
+        m.keys("enter")
+        assert m.sees(["Not started", "Summary", "empty", "None yet.", "2 items are left out", "F-001 and F-002 still need review", "3 sections are empty"])
+        assert m.picture("report-empty")
+
+        // Writing, with characters that are commands elsewhere.
+        m.keys("enter")
+        m.write("We tested one system. No serious problems: h, l, p and v.")
+        assert m.sees(["Draft", "Kept as you type"])
+        m.paste("\nPasted \x1b[31mred\u{202e} text")
+        assert m.sees(["Pasted red text"])
+        m.later(2000)
+        assert m.sees(["Draft kept"])
+        assert m.picture("report-writing")
+        m.keys("esc n")
+        m.answer("Security test of Acme's public systems")
+        assert m.sees(["Who is it for?"])
+        m.answer("Acme")
+        assert m.sees(["Security test of Acme's public systems", "Prepared for Acme, "])
+
+        m.keys("ctrl+s")
+        assert m.sees(["Saved version 1.", "Version 1 saved just now"])
+        m.keys("ctrl+s")
+        assert m.sees(["Nothing changed since version 1."])
+        m.keys("down")
+        assert m.sees(["Who gave permission, the dates and the scope are added for you.", "must not be touched"])
+        m.keys("down")
+        assert m.sees(["No finding was confirmed.", "Left out, because nobody has confirmed them yet: F-001 and F-002."])
+        m.keys("down down enter")
+        assert m.sees([FILLS_ITSELF])
+
+        m.keys("esc")
+        m.choose("Findings")
+        m.keys("enter enter y")
+        assert m.sees(["F-002 is confirmed."])
+        m.keys("esc")
+        m.choose("Report")
+        m.keys("enter")
+        assert m.sees(["Findings changed since version 1", "F-002 new", "1 item is left out"])
+        m.keys("up up")
+        assert m.sees(["Weak SSH settings", "medium", "open"]) && m.hides(["Tomcat out of date"])
+        m.later(NOTICE_TIME)
+        assert m.picture("report")
+        m.keys("p")
+        assert m.sees(["Prepared for Acme", "Scope and method"])
+        assert m.picture("report-preview")
+        m.keys("end")
+        assert m.sees(["latest hash on"])
+        m.keys("v")
+        assert m.sees(["Version 1", "by you", "Findings since then: F-002 new."])
+        assert m.picture("report-versions")
+        m.keys("esc tab")
+        m.size(60, 20)
+        assert m.sees(["Before you send it"])
+        m.stop()
+    }
+}
+
+test "the report survives a crash" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.found(t.path())
+        m.choose("Report")
+        m.keys("enter enter")
+        m.write("Half a sentence")
+        m = again(move m, t.path())
+        m.keys("enter")
+        m.choose("Report")
+        m.keys("enter")
+        assert m.sees(["Half a sentence", "Draft kept"])
+
+        // An older version comes back only after a question.
+        m.keys("ctrl+s enter")
+        m.write(" and more")
+        m.keys("esc v u")
+        assert m.sees(["Replace what you are writing with version 1?"])
+        m.keys("esc u y")
+        assert m.sees(["This is version 1 now."]) && m.hides(["and more"])
+        m.stop()
+    }
+}
+
+test "the report in an editor" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.found(t.path())
+        put("${t.path()}/ed.sh", "printf ', then\\033 changed' >> \"$$1\"\n")
+        std.sys.Env.TestControl.set("PATH", "/usr/bin:/bin")
+        std.sys.Env.TestControl.set("VISUAL", "sh ${t.path()}/ed.sh")
+        m.choose("Report")
+        m.keys("enter enter")
+        m.write("Typed here")
+        m.keys("ctrl+o")
+        assert m.sees(["Typed here, then changed", "Hidden characters were taken out", "Draft kept"])
+        m.stop()
+    }
+}
+
+test "a path goes in the report" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.network(t.path())
+        m.choose("Graph")
+        m.keys("enter end tab +")
+        assert m.sees(["Added to the report."])
+        m.keys("+")
+        assert m.sees(["This path is in the report already"])
+        m.keys("esc")
+        m.choose("Report")
+        m.keys("enter down down")
+        assert m.sees(["How it is connected", "is an address of"])
+        m.keys("x")
+        assert m.sees(["Which path do you want to take out?"])
+        m.keys("enter")
+        assert m.sees(["Taken out."])
+        m.keys("x")
+        assert m.sees(["No path is in the report."])
+        m.stop()
+    }
+}
+
+test "the agent drafts the report" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.with_scan(t.path())
+        m.keys("ctrl+k")
+        m.write("report")
+        assert m.sees(["› Report"])
+        m.keys("enter")
+        assert m.sees(["Before you send it"])
+        m.keys("n")
+        m.answer("My title")
+        m.answer("Acme")
+        m.keys("enter")
+        m.write("My own words")
+        m.keys("esc")
+        fake.Model.does(["write_report_draft", "{\"summary\":\"Its \\u003cb\\u003ewords\",\"method\":\"It looked at two ports.\"}"])
+        m.keys("a")
+        m.work_on()
+        assert m.sees(["The agent wrote version 1.", "My own words", "Version 1, agent’s"])
+        assert !fake.Model.sent().is_empty()
+        m.keys("v")
+        assert m.sees(["by the agent", "The agent wrote this. It is not exported until you go on from it and save it as yours.", "Its <b>words"])
+        assert m.picture("report-draft")
+        m.keys("u")
+        assert m.sees(["Replace what you are writing with version 1?"])
+        m.keys("y")
+        assert m.sees(["My title", "Prepared for Acme", "Its <b>words", "Draft"]) && m.hides(["My own words"])
+
+        // A draft that fails says why, and can be asked for again.
+        fake.Model.does(["shell", "{}"])
+        fake.Model.does(["shell", "{}"])
+        m.keys("a")
+        m.work_on()
+        assert !m.rep.drafting && m.notice_bad && m.sees(["Its <b>words"])
+        m.stop()
+    }
+}
+
+test "exporting the report" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.found(t.path())
+        m.choose("Findings")
+        m.keys("enter enter y esc")
+        m.choose("Report")
+        m.keys("enter enter")
+        m.write("One problem. ${"pass"}word: hunter2")
+        m.keys("esc")
+        assert m.sees(["Export as", "(•) PDF", "( ) Web page", "( ) Markdown", "( ) Everything, as a zip", "Privacy", "[x] Hide passwords and keys", "[ ] Replace names with aliases", "^E  Export"])
+        m.keys("ctrl+e")
+        assert m.sees(["Save this as a version and export it?"])
+        m.keys("esc")
+        assert m.hides(["Exported"])
+        m.keys("ctrl+e y")
+        assert m.sees(["✓ Exported", "acme-external-report.pdf", "SHA-256", "Passwords and keys are hidden where Rogue recognised them.", "Left out: F-001, because nobody has confirmed it yet."])
+        m.keys("enter")
+
+        // Another format, with the choices on the right.
+        m.keys("tab down down space")
+        assert m.sees(["(•) Markdown"])
+        m.keys("down down down enter")
+        assert m.sees(["[x] Replace names with aliases", "Aliases are not a guarantee"])
+        assert m.picture("report-export")
+        m.keys("ctrl+e")
+        assert m.sees(["acme-external-report.md", "Names of machines and domains are replaced"])
+        m.keys("enter")
+
+        // Without hiding there is a warning, and a second question.
+        m.keys("up enter")
+        assert m.sees(["[ ] Hide passwords and keys", "Every password and key will be readable.", "^E asks once more."])
+        m.keys("ctrl+e")
+        assert m.sees(["Export with every password and key in it?", "The log keeps that you chose this."])
+        assert m.picture("report-export-secrets")
+        m.keys("n")
+        assert m.hides(["✓ Exported"])
+        m.keys("ctrl+e y")
+        assert m.sees(["acme-external-report-2.md", "Passwords and keys are NOT hidden."])
+        m.keys("enter")
+        assert m.sees(["[x] Hide passwords and keys"])
+
+        let dir = "${m.ws[0].folder}/exports"
+        assert !words.lossy(files.read("$dir/acme-external-report.md") ?? []).contains("hunter2")
+        assert words.lossy(files.read("$dir/acme-external-report-2.md") ?? []).contains("hunter2")
+        m.keys("esc esc")
+        m.choose("Timeline")
+        m.keys("enter")
+        assert m.sees(["Exported the report as a PDF as acme-external-report.pdf", "WITH passwords and keys"])
+        m.stop()
+    }
+}
+
+const SAMPLE_PROSE: str = "We looked at **one** machine:\n\n- the *web* server\n- the SSH server\n\n| Port | What |\n|---|---|\n| 22 | SSH |\n| 8080 | Tomcat |\n\n> Update Tomcat first.\n\nWe ran `nmap -sV 10.0.0.5`, see [the guide](http://guide.test/nmap)."
+
+// Only the preview is drawn as Markdown. What is written, kept and exported stays as
+// it was typed.
+test "the preview is Markdown" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.found(t.path())
+        m.choose("Report")
+        m.keys("enter enter")
+        m.paste(SAMPLE_PROSE)
+        m.keys("esc")
+        assert m.sees(["**one**", "| 22 | SSH |"])
+        m.keys("p")
+        assert m.sees(["We looked at one machine:", "• the web server", "│ Update Tomcat first.", "We ran nmap -sV 10.0.0.5, see the guide http://guide.test/nmap."])
+        assert m.hides(["**", "*web*", "`", "]("])
+        assert m.picture("report-markdown")
+        m.keys("p enter")
+        assert m.sees(["**one**", "`nmap -sV 10.0.0.5`"])
+        m.keys("esc ctrl+s")
+        assert m.rep.text.summary == SAMPLE_PROSE
+        assert if m.rep.data[0].last() is .Some(v) { v.text.summary == SAMPLE_PROSE } else { false }
+        m.keys("tab down down enter ctrl+e")
+        assert words.lossy(files.read(m.rep.out.done[0].path) ?? []).replace("\\", "").contains("**one**")
+        m.stop()
+    }
+}
+
+test "a long text is drawn once for the preview" {
+    let (s, l) = (Sections {}, look("Rose"))
+    let text = "Some **bold** words. ".repeat(3000)
+    let first = s.get(l, text, 96)
+    assert s.rows.len() == 1 && s.get(l, text, 96) == first && s.rows.len() == 1
+    let _ = s.get(l, "other", 96)
+    assert s.rows.len() == 2
+    let _ = s.get(l, text, 60)
+    assert s.rows.len() == 1 && s.wide == 60
+}
+
+fn press_area(mut a: Area, names: str) { for k in words.fields(names) { a.key(key_of(k)) } }
+
+test "writing several lines" {
+    let a = area("one two three\nfour")
+    a.wide = 9 // 8 letters and the cursor
+    assert [a.text[r.0..r.1].clone() for r in a.rows()] == ["one two ", "three", "four"]
+    press_area(mut a, "up")
+    assert a.at == 12 // as far to the right as before
+    press_area(mut a, "up home X end Y")
+    assert a.text == "Xone two threeY\nfour"
+    press_area(mut a, "backspace ctrl+w ctrl+w")
+    assert a.text == "Xone \nfour"
+    press_area(mut a, "delete down end ctrl+u enter Z")
+    assert a.text == "\nZ"
+    press_area(mut a, "ctrl+home delete right alt+right left left left left left left")
+    assert a.at == 0
+    a = area("aé👩‍💻")
+    press_area(mut a, "backspace")
+    assert a.text == "aé"
+    press_area(mut a, "left left left right b")
+    assert a.text == "abé"
+    // A word longer than a row, and letters that are two cells wide.
+    a = area("${"x".repeat(20)} ${"中".repeat(9)}")
+    a.wide = 9
+    for r in a.rows() { assert cell_width(a.text[r.0..r.1].trim_end()) <= 8 }
+    for w in [6u64, 9, 30] { for h in [3u64, 5] {
+        let rows = a.boxed(look("Rose"), w, h)
+        assert rows.len() == h && rows.all(|r| r.width() == w)
+    } }
+}

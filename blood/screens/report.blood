@@ -1,0 +1,272 @@
+namespace screens
+
+@derive(Copy, Eq)
+enum ReportTab { Write, Preview, Versions }
+
+/// How long text waits before it is kept, so at most this much is lost if Rogue is
+/// killed.
+const KEEP_AFTER: i64 = 1000
+const FILLS_ITSELF: str = "The list of evidence fills itself in."
+
+/// Where the operator writes the report. It stays as long as the workspace is open, so
+/// that nothing gets lost when another screen opens.
+struct ReportScreen {
+    tab: ReportTab = .Write
+    section: u64 = 0
+    /// The pane on the right has the keys.
+    aside: bool = false
+    scroll: u64 = 0
+    /// The one chosen under Versions.
+    version: i64 = 0
+    top: u64 = 0
+    details: bool = false
+
+    /// What was read: nothing or one.
+    data: Vec<app.Report> = []
+    error: str = ""
+    /// What is on the screen.
+    text: casefile.ReportText = casefile.ReportText {}
+    /// It is not on the disk, and since when.
+    unkept: bool = false
+    since: i64 = 0
+    writing: bool = false
+    area: Area = Area {}
+    /// The agent writes a draft.
+    drafting: bool = false
+    out: Exporting = Exporting {}
+    drawn: Sections = Sections {}
+}
+
+fn Model.show_report(mut m: Model) needs { app.World } {
+    m.rep.out.secrets = false // nobody forgets that this was left on
+    m.place = .Report
+    m.read_report()
+}
+
+/// Reads it again. What was typed and not kept yet stays.
+fn Model.read_report(mut m: Model) needs { app.World } {
+    m.rep.error = ""
+    let d = m.ws[0].report() catch { x => { m.rep.error = app.sentence(x.why); return } }
+    if !m.rep.unkept && !m.rep.writing { m.rep.text = d.text.clone() }
+    m.rep.data = [d]
+}
+
+fn ReportScreen.report(r: ReportScreen) -> Option<app.Report> { if r.data.is_empty() { .None } else { .Some(r.data[0].clone()) } }
+
+fn Model.report_changed(mut m: Model) needs { std.sys.Clock } {
+    if !m.rep.unkept { m.rep.since = app.now() }
+    m.rep.unkept = true
+}
+
+/// Writes the text down as a draft.
+fn Model.keep_report(mut m: Model) needs { app.World } {
+    if !m.rep.unkept || m.ws.is_empty() { return }
+    let r = try m.ws[0].keep_report(m.rep.text)
+    if r is .Err(x) { m.rep.since = app.now(); m.problem(x); return } // it tries again
+    m.rep.unkept = false
+    if m.place is .Report { m.read_report() }
+}
+
+/// Keeps what was typed a while ago. It says whether it did.
+fn Model.keep_soon(mut m: Model) -> bool needs { app.World } {
+    if !m.rep.unkept || app.now() - m.rep.since < KEEP_AFTER { return false }
+    m.keep_report()
+    true
+}
+
+/// Puts a way through the graph in the report.
+fn Model.add_path(mut m: Model, r: app.Route) needs { app.World } {
+    m.keep_report()
+    if m.rep.unkept { return }
+    let done = try m.ws[0].add_path(r)
+    if m.changed(done) { m.say("Added to the report.") }
+}
+
+/// Makes a new version of what is on the screen. It says whether that worked.
+fn Model.save_version(mut m: Model) -> Option<i64> needs { app.World } {
+    let n = m.ws[0].save_report(m.rep.text) catch { x => { m.problem(x); return .None } }
+    m.rep.unkept = false
+    let _ = m.reload()
+    .Some(n)
+}
+
+fn Model.save_typed(mut m: Model) needs { app.World } {
+    let .Some(d) = m.rep.report() else { return }
+    if d.last() is .Some(v) && !m.rep.unkept && !d.unsaved && v.since().is_empty() { m.say("Nothing changed since version ${v.number}."); return }
+    if m.save_version() is .Some(n) { m.say("Saved version $n.") }
+}
+
+fn Model.report_key(mut m: Model, k: Key) needs { app.World } {
+    if k.name == "ctrl+s" { m.save_typed(); return }
+    if k.name == "ctrl+o" && m.rep.tab is .Write { m.edit_outside(); return }
+    if m.rep.writing { m.write_key(k); return }
+    match k.name {
+        "ctrl+e" => { m.export_report(); return },
+        "p" => { m.rep.show(.Preview); return },
+        "v" => { m.rep.show(.Versions); return },
+        _ => (),
+    }
+    match m.rep.tab {
+        .Preview => if k.name == "esc" { m.rep.show(.Write) } else { m.rep.scroll = scroll_by(k, m.rep.scroll) },
+        .Versions => m.version_key(k),
+        .Write => m.section_key(k),
+    }
+}
+
+fn ReportScreen.show(mut r: ReportScreen, tab: ReportTab) {
+    r.tab = if r.tab == tab { .Write } else { tab }
+    r.scroll = 0
+    r.aside = false
+    r.details = false
+}
+
+fn Model.section_key(mut m: Model, k: Key) needs { app.World } {
+    if k.name == "esc" {
+        if m.rep.aside { m.rep.aside = false; m.rep.scroll = 0 } else { m.keep_report(); m.show_work() }
+        return
+    }
+    if k.name == "tab" || k.name == "shift+tab" {
+        m.rep.aside = !m.rep.aside
+        m.rep.scroll = 0
+        m.rep.out.at = m.rep.out.format
+        return
+    }
+    if m.rep.data.is_empty() { return }
+    if m.rep.aside {
+        if k.name == "enter" || k.name == "space" { m.choose_export() }
+        else if step(k, m.rep.out.at, EXPORT_ROWS) is .Some(at) { m.rep.out.at = at }
+        return
+    }
+    match k.name {
+        "enter" => if m.rep.section == 4 { m.say(FILLS_ITSELF) } else { m.rep.area = area(app.section(m.rep.text, m.rep.section)); m.rep.writing = true; m.rep.scroll = 0 },
+        "a" => m.draft_report(),
+        "n" => m.ask({ let p = prompt("What is the report called?", "It stands at the top. Empty means the name of the workspace.", "next", field(m.rep.text.title, "Security test of Acme's public systems"), .ReportTitle); p.size = 80; p }),
+        "x" => m.take_out(),
+        "pgdown" | "pgup" => m.rep.scroll = scroll_by(k, m.rep.scroll),
+        _ => if step(k, m.rep.section, 5) is .Some(at) { m.rep.section = at; m.rep.scroll = 0 },
+    }
+}
+
+fn Model.write_key(mut m: Model, k: Key) needs { app.World } {
+    if k.name == "esc" { m.rep.writing = false; m.keep_report(); return }
+    m.rep.area.key(k)
+    m.typed_in_report()
+}
+
+fn Model.paste_in_report(mut m: Model, s: str) needs { app.World } {
+    m.rep.area.insert(app.plain_text(s).0)
+    m.typed_in_report()
+}
+
+fn Model.typed_in_report(mut m: Model) needs { std.sys.Clock } {
+    if app.section(m.rep.text, m.rep.section) == m.rep.area.text { return }
+    app.set_section(mut m.rep.text, m.rep.section, m.rep.area.text)
+    m.report_changed()
+}
+
+/// Opens the section in the operator's own editor, which needs the terminal.
+fn Model.edit_outside(mut m: Model) needs { std.sys.Clock } {
+    if m.rep.section == 4 || m.rep.data.is_empty() { m.say(FILLS_ITSELF); return }
+    m.rep.writing = false
+    m.outside = .Edit
+}
+
+/// What the loop around the screens does for `.Edit`.
+pub fn Model.edit_now(mut m: Model) needs { app.World } {
+    m.outside = .Nothing
+    if m.ws.is_empty() { return }
+    let was = app.section(m.rep.text, m.rep.section)
+    let e = m.ws[0].edit(was) catch { x => { m.problem(x); return } }
+    if e.text == was { return }
+    app.set_section(mut m.rep.text, m.rep.section, e.text)
+    m.report_changed()
+    m.keep_report()
+    if e.cleaned { m.say("Hidden characters were taken out of the text.") }
+}
+
+/// Asks the agent for a version of its own. The operator can go on writing meanwhile.
+fn Model.draft_report(mut m: Model) needs { app.World } {
+    if m.rep.drafting { m.say("The agent is still writing."); return }
+    if !m.with_ai() { return }
+    let r = try m.ws[0].draft_report()
+    if r is .Err(x) { m.problem(x); return }
+    m.rep.drafting = true
+    m.say("The agent writes a draft. It sees only what you confirmed, and changes nothing of yours.")
+}
+
+/// Shows the draft once the agent is done.
+fn Model.drafted(mut m: Model) needs { app.World } {
+    let v = m.ws[0].agent()
+    if !m.rep.drafting || v.busy { return }
+    m.rep.drafting = false
+    if v.draft == 0 { m.tell(if v.problem.is_empty() { "The agent stopped without a draft." } else { app.sentence(v.problem) }, true); return }
+    m.rep.version = v.draft
+    if m.reload() { m.say("The agent wrote version ${v.draft}. Press v to read it. Your text is as you left it.") }
+}
+
+/// After the title comes who it is for.
+fn Model.report_named(mut m: Model, title: bool) needs { app.World } {
+    let typed = app.plain_text(m.typed_text()).0
+    m.pop()
+    if title {
+        m.rep.text.title = typed
+        let p = prompt("Who is it for?", "The client's name, or empty if it is for you.", "done", field(m.rep.text.for_, "Acme"), .ReportFor)
+        p.size = 80
+        m.ask(p)
+    } else { m.rep.text.for_ = typed }
+    m.report_changed()
+    m.keep_report()
+}
+
+/// Asks which path that was added from the graph goes away again.
+fn Model.take_out(mut m: Model) needs { std.sys.Clock } {
+    let all = m.rep.text.paths.clone()
+    if all.is_empty() { m.say("No path is in the report. Add one from the graph."); return }
+    m.ask(pick("Which path do you want to take out?", "part of a name", [MenuItem { label: all[i].text.clone(), then: .TakeOutPath { at: i } } for i in 0..all.len()]))
+}
+
+fn Model.taken_out(mut m: Model, at: u64) needs { app.World } {
+    m.rep.text.paths = [m.rep.text.paths[i].clone() for i in 0..m.rep.text.paths.len() if i != at]
+    m.report_changed()
+    m.keep_report()
+    if !m.rep.unkept { m.say("Taken out.") }
+}
+
+fn ReportScreen.at(r: ReportScreen, d: app.Report) -> u64 {
+    for i in 0..d.versions.len() { if d.versions[i].number == r.version { return i } }
+    0
+}
+
+fn Model.version_key(mut m: Model, k: Key) needs { app.World } {
+    if k.name == "esc" {
+        if m.rep.details { m.rep.details = false; m.rep.scroll = 0 } else { m.rep.show(.Write) }
+        return
+    }
+    let .Some(d) = m.rep.report() else { return }
+    if d.versions.is_empty() { return }
+    let at = m.rep.at(d)
+    let v = d.versions[at].clone()
+    match k.name {
+        "u" => {
+            if d.unsaved || m.rep.unkept { m.ask(question("Replace what you are writing with version ${v.number}?", "Your text is not in a saved version. Press ^S first if you want to keep it.", "Replace it", "Keep mine", .UseVersion { number: v.number })) }
+            else { m.use_version(v.number) }
+        },
+        "enter" => if m.w < TWO_PANES { m.rep.version = v.number; m.rep.details = true },
+        "pgdown" | "pgup" => m.rep.scroll = scroll_by(k, m.rep.scroll),
+        _ => if m.rep.details { m.rep.scroll = scroll_by(k, m.rep.scroll) } else if step(k, at, d.versions.len()) is .Some(to) { m.rep.version = d.versions[to].number; m.rep.scroll = 0 },
+    }
+}
+
+/// Puts an older version, or the agent's, on the screen to go on with. The version
+/// itself stays as it is.
+fn Model.use_version(mut m: Model, number: i64) needs { app.World } {
+    let .Some(d) = m.rep.report() else { return }
+    for v in d.versions {
+        if v.number != number { continue }
+        if v.by == "you" { m.rep.text = v.text.clone() } else { for i in 0..4u64 { app.set_section(mut m.rep.text, i, app.section(v.text, i)) } } // the agent writes only the sections
+    }
+    m.report_changed()
+    m.rep.show(.Write)
+    m.keep_report()
+    if !m.rep.unkept { m.say("This is version $number now. Change what you like, then save it as yours.") }
+}

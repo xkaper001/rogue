@@ -40,6 +40,7 @@ fn Model.path_key(mut m: Model, k: Key) needs { app.World } {
         "left" => m.net.way.step = less(at, 1),
         "right" => m.net.way.step = std.num.min(last, at + 1),
         "enter" => m.open_item(r.items[at + 1]),
+        "+" => m.add_path(r),
         "e" => { let n = number_of(r.steps[at].evidence); if n != 0 { m.show_evidence(n) } else { m.say("Step ${at + 1} has no saved evidence.") } },
         _ => m.net.way.scroll = scroll_by(k, m.net.way.scroll),
     }

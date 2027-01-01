@@ -83,7 +83,7 @@ fn Model.reload(mut m: Model) -> bool needs { app.World } {
     m.with_lesson()
     m.excerpt()
     if m.work.chats { m.read_chat(m.work.chat_of.clone()) }
-    if m.place is .Timeline { m.read_timeline() } else if m.place is .Checklist { m.read_checklist() } else if m.place is .Graph { m.read_graph() }
+    if m.place is .Timeline { m.read_timeline() } else if m.place is .Checklist { m.read_checklist() } else if m.place is .Graph { m.read_graph() } else if m.place is .Report { m.read_report() }
     true
 }
 
@@ -96,10 +96,11 @@ fn Model.changed(mut m: Model, r: Result<(), words.Problem>) -> bool needs { app
 /// Lets the tools go on, and shows what that changed. It says whether anything did.
 pub fn Model.listen(mut m: Model, wait: i32) -> bool needs { app.World } {
     let any = m.take_answers(if m.ws.is_empty() { wait } else { 0 })
+    any = m.keep_soon() || any
     any = m.take_lab() || any
     if m.ws.is_empty() { return any }
     let u = m.ws[0].next(wait)
-    if u.agent { m.agent_says(m.ws[0].agent()) }
+    if u.agent { m.agent_says(m.ws[0].agent()); m.drafted() }
     if u.is_empty() { return any || u.agent }
     for (id, lines) in u.tails { m.work.tails = [x.clone() for x in m.work.tails if x.0 != id]; m.work.tails.push((id, lines.clone())) }
     for n in u.notes { m.tell(if n.action != 0 { "${m.job_name(n.action)}: ${n.text}" } else { app.sentence(n.text) }, true) }
@@ -316,7 +317,7 @@ fn Model.go_to(mut m: Model, nav: str) needs { app.World } {
     else if nav == NAV_GRAPH { m.show_graph() }
     else if nav == NAV_SCOPE { m.scope_ = ScopeScreen {}; m.place = .Scope }
     else if nav == NAV_JOBS { m.jobs = Jobs {}; m.place = .Jobs }
-    else { m.say("$nav is not in this version yet.") }
+    else if nav == NAV_REPORT { m.show_report() }
 }
 
 fn Model.ask_stop(mut m: Model, busy: [app.Job]) needs { std.sys.Clock } {

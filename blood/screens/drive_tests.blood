@@ -27,6 +27,7 @@ fn world(dir: str) -> Model needs { World } {
 fn Model.settle(mut m: Model) needs { World } {
     fake.sail()
     while m.go_on() || m.listen(0) { let _ = m.draw(); fake.sail() }
+    if m.outside is .Edit { m.edit_now() }
     let _ = m.draw()
 }
 

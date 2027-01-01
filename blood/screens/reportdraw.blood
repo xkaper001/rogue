@@ -1,0 +1,225 @@
+namespace screens
+
+/// The written sections as they are drawn in the preview. Drawing a long one takes a
+/// while, so each is drawn once.
+struct Sections { rows: Vec<(str, Vec<Line>)> = [], wide: u64 = 0, theme: u32 = 0 }
+
+fn Sections.get(mut s: Sections, l: Look, text: str, w: u64) -> Vec<Line> {
+    if s.wide != w || s.theme != l.bright { s.rows = []; s.wide = w; s.theme = l.bright }
+    for r in s.rows { if r.0 == text { return r.1.clone() } }
+    let rows = markdown(l, text, w)
+    if s.rows.len() >= 8 { s.rows = [] } // older texts
+    s.rows.push((text.clone(), rows.clone()))
+    rows
+}
+
+fn Model.draw_report(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World } {
+    let (l, state) = (m.look, m.report_state())
+    if w < TWO_PANES { state = words.before(state, "  ") }
+    let rows = m.work_header(w)
+    rows.append_move(l.tabs(w, "Report", ["Write", "Preview", "Versions"], match m.rep.tab { .Write => 0, .Preview => 1, .Versions => 2 }, state))
+    let body = h - rows.len() - 2
+    let keys = [hint("tab", "next pane"), hint("enter", "edit"), hint("a", "ask for a draft"), hint("^S", "save version"), hint("^E", "export"), hint("p", "preview"), hint("v", "versions"), hint("^O", "open in editor"), hint("n", "name it")].to_vec()
+    if m.rep.report() is .Some(d) && m.rep.error.is_empty() {
+        match m.rep.tab {
+            .Preview => {
+                let all = m.draw_doc(d.preview(m.rep.text), std.num.min(w - 4, 110))
+                rows.append_move(inset(block(m.rep.down(all, body), w - 4, body), 2))
+                keys = [hint("↑↓", "scroll"), hint("p", "write"), hint("v", "versions"), hint("^S", "save version"), hint("^E", "export")].to_vec()
+            },
+            .Versions => {
+                let s = split(w, w * 3 / 5, m.rep.details)
+                let left = if s.left > 0 { m.draw_versions(d, s.left, body) } else { [] }
+                rows.append_move(l.join(body, s, left, if s.right > 0 { m.draw_version(d, s.right, body) } else { [] }))
+                keys = [hint("↑↓", "move"), hint("u", "go on from this one"), hint("pgdn", "scroll"), hint("v", "write")].to_vec()
+                if w < TWO_PANES { keys = [hint("↑↓", "move"), hint("enter", "read"), hint("u", "go on from this one"), hint("pgdn", "scroll"), hint("v", "write")].to_vec() }
+            },
+            .Write => rows.append_move(m.draw_writing(d, w, body)),
+        }
+    } else { rows.append_move(inset(block(wrap("\n${m.rep.error}", w - 4, l.danger), w - 4, body), 2)) }
+    if m.rep.aside && m.rep.tab is .Write { keys = [hint("tab", "next pane"), hint("↑↓", "move"), hint("enter", "choose"), hint("^E", "export")].to_vec() }
+    let right = [hint("^K", "search"), hint("?", "explain"), hint("esc", "back")].to_vec()
+    if m.rep.writing { keys = [hint("^S", "save version"), hint("^O", "open in editor")].to_vec(); right = [hint("^K", "search"), hint("esc", "done")].to_vec() }
+    rows.append_move(l.footer(w, keys, right))
+    rows
+}
+
+/// Scrolls, and stops at the end.
+fn ReportScreen.down(mut r: ReportScreen, rows: [Line], h: u64) -> Vec<Line> {
+    r.scroll = std.num.min(r.scroll, less(rows.len(), h))
+    rows[r.scroll..].to_vec()
+}
+
+/// Says whether the text is safe.
+fn Model.report_state(m: Model) -> str needs { std.sys.Clock } {
+    let .Some(d) = m.rep.report() else { return "" }
+    if m.rep.drafting { return "The agent is writing" }
+    if m.rep.unkept { return "Draft" }
+    if d.unsaved { return "Draft  kept ${ago(d.at, app.now())}" }
+    if d.last() is .Some(v) { "Version ${v.number}  saved ${ago(v.at, app.now())}" } else { "Not started" }
+}
+
+/// Shows up to three panes: the sections, one of them, and what to check. A small
+/// window shows one at a time.
+fn Model.draw_writing(mut m: Model, d: app.Report, w: u64, h: u64) -> Vec<Line> needs { std.sys.Clock } {
+    let l = m.look
+    if w >= THREE_PANES {
+        let left: u64 = 32
+        let (a, s) = (inset(block(m.draw_sections(d, left - 2), left - 2, h), 1), split(w - left - 1, 44, false))
+        let text = inset(block(m.draw_text(d, s.left - 2, h), s.left - 2, h), 1)
+        return beside(l, a, l.join(h, s, text, m.draw_before_sending(d, s.right, h)))
+    }
+    let s = split(w, w - 31, m.rep.aside || m.rep.writing)
+    let left = if s.left > 0 { m.draw_sections(d, s.left) } else { [] }
+    l.join(h, s, left, if s.right == 0 { [] } else if m.rep.aside { m.draw_before_sending(d, s.right, h) } else { m.draw_text(d, s.right, h) })
+}
+
+fn Model.draw_sections(m: Model, d: app.Report, w: u64) -> Vec<Line> needs { std.sys.Clock } {
+    let (l, out) = (m.look, [line("Sections", m.look.dim)].to_vec())
+    for i in 0..5u64 {
+        let fills = i == 2 || i == 4
+        let right = if fills { span("${d.filled(i)}", l.dim) } else if words.trim(app.section(m.rep.text, i)).is_empty() { span("empty", l.attention) } else { span("", l.dim) }
+        out.push(l.row(w, i == m.rep.section && !m.rep.aside, [span(app.REPORT_SECTIONS[i], l.plain)], [move right]))
+    }
+    out.append_move([blank(), line("Saved versions", l.dim)])
+    for i in 0..std.num.min(5, d.versions.len()) {
+        let v = d.versions[i].clone()
+        out.push(ends(w, NONE, [span("  Version ${v.number}${if v.by == "you" { "" } else { ", agent’s" }}", l.plain)], [span(moment(v.at, app.now()), l.dim)]))
+    }
+    if d.versions.is_empty() { out.push(line("  None yet. ^S saves one.", l.dim)) }
+    out
+}
+
+/// Stands in a section that is still empty.
+const SECTION_HELP: [str; 4] = [
+    "In two or three sentences: what was tested, and how bad is it? Someone without technical knowledge reads this first. Press enter to write.",
+    "How did you test, and what did you not look at? Press enter to write.",
+    "Press enter to write something above the table.",
+    "What is already done right? It is fair to say so, and it shows what not to change. Press enter to write.",
+]
+
+fn Model.draw_text(mut m: Model, d: app.Report, w: u64, h: u64) -> Vec<Line> needs { std.sys.Clock } {
+    let (l, n) = (m.look, m.rep.section)
+    let doc = d.preview(casefile.ReportText { title: m.rep.text.title.clone(), for_: m.rep.text.for_.clone() })
+    let out = wrap(doc[0].text, w, l.bold)
+    out.append_move(wrap(doc[1].text, w, l.dim))
+    out.append_move([blank(), line(app.REPORT_SECTIONS[n], l.bold)])
+    if m.rep.writing {
+        out.append_move(m.rep.area.boxed(l, w, std.num.max(3, less(h, out.len() + 3))))
+        out.push(line("Kept as you type. An empty line starts a new paragraph.", l.dim))
+        return out
+    }
+    let (text, hint_) = (app.section(m.rep.text, n), "")
+    if n == 4 { hint_ = "This list fills itself in with the evidence behind the findings." }
+    else if words.trim(text).is_empty() { out.append_move(wrap(SECTION_HELP[n], w, l.dim)) }
+    else { out.append_move(wrap(text, w, l.plain)) }
+    if n == 1 { hint_ = "Who gave permission, the dates and the scope are added for you." }
+    if n == 2 { hint_ = "The findings table fills itself in. You write everything else, or ask the agent for a first draft." }
+    let own = m.draw_doc(d.added(m.rep.text, n), w)
+    if !own.is_empty() { out.push(blank()); out.append_move(own) }
+    if !hint_.is_empty() { out.push(blank()); out.append_move(wrap(hint_, w, l.dim)) }
+    if m.rep.aside { out } else { m.rep.down(out, h) }
+}
+
+/// What to look at before it goes out, and how to export it.
+fn Model.draw_before_sending(mut m: Model, d: app.Report, w: u64, h: u64) -> Vec<Line> {
+    let l = m.look
+    let out = [line("Before you send it", l.bold)].to_vec()
+    for c in d.checks {
+        let mark = if c.serious { span("✗ ", l.danger) } else if c.ok { span("✓ ", l.good) } else { span("! ", l.attention) }
+        for r in wrap(c.what, w - 2, l.plain) {
+            let spans = [mark.clone()].to_vec()
+            spans.append_cloned(r.spans)
+            out.push(Line { spans })
+            mark = span("  ", l.plain)
+        }
+        if !c.more.is_empty() { for r in wrap(c.more, w - 2, l.dim) { out.push(line("  ${r.text()}", l.dim)) } }
+    }
+    out.push(blank())
+    let (more, cursor) = m.rep.out.draw(l, w, m.rep.aside)
+    cursor += out.len()
+    out.append_move(more)
+    if !m.rep.aside { return out }
+    // What the cursor is on stays visible. The first row brings the checks back, and
+    // the last one shows the button.
+    m.rep.scroll = if m.rep.out.at == 0 { less(cursor + 1, h) } else if m.rep.out.at == EXPORT_ROWS - 1 { cursor } else { window(m.rep.scroll, cursor, out.len(), h) }
+    m.rep.down(out, h)
+}
+
+fn Model.draw_versions(mut m: Model, d: app.Report, w: u64, h: u64) -> Vec<Line> needs { std.sys.Clock } {
+    let (l, list) = (m.look, d.versions.clone())
+    let out: Vec<Line> = [blank()]
+    if list.is_empty() {
+        out.push(line("No version yet", l.bold))
+        out.append_move(wrap("^S saves what you wrote as a version. A version never changes, so you can always see what you sent.", w, l.dim))
+        return out
+    }
+    let at = m.rep.at(d)
+    m.rep.top = window(m.rep.top, at, list.len(), h - 1)
+    for i in m.rep.top..std.num.min(list.len(), m.rep.top + h - 1) {
+        let v = list[i].clone()
+        out.push(l.row(w, i == at, [span("Version ${v.number}", l.plain), span("  by ${v.by}", if v.by == "you" { l.dim } else { l.info })], [span(moment(v.at, app.now()), l.dim)]))
+    }
+    out
+}
+
+fn Model.draw_version(mut m: Model, d: app.Report, w: u64, h: u64) -> Vec<Line> needs { std.sys.Clock } {
+    if d.versions.is_empty() { return [] }
+    let (l, v) = (m.look, d.versions[m.rep.at(d)].clone())
+    let out: Vec<Line> = [blank(), paint(w, NONE, [span("Version ${v.number}", l.bold), span("  ${day_and_time(v.at, app.now())}", l.dim)])]
+    if v.by != "you" { out.append_move(wrap("The agent wrote this. It is not exported until you go on from it and save it as yours.", w, l.info)) }
+    let since = v.since()
+    if !since.is_empty() { out.append_move(wrap("Findings since then: $since.", w, l.attention)) }
+    out.push(l.rule(w))
+    let all = m.draw_doc(d.printed(v.text), w)
+    out.append_move(m.rep.down(all, std.num.max(1, less(h, out.len()))))
+    out
+}
+
+/// Draws a report for the terminal.
+fn Model.draw_doc(mut m: Model, doc: [export.Block], w: u64) -> Vec<Line> {
+    let (l, out) = (m.look, Vec.new<Line>())
+    for b in doc {
+        if !out.is_empty() { out.push(blank()) }
+        match b.kind {
+            .Title => out.append_move(wrap(b.text, w, l.mark)),
+            .Heading => { out.append_move(wrap(b.text, w, l.bold)); out.push(l.rule(w)) },
+            .Smaller => out.append_move(wrap(b.text, w, l.bold)),
+            .Warning => out.append_move(wrap(b.text, w, l.danger)),
+            .Written => out.append_move(m.rep.drawn.get(l, b.text, w)),
+            .Text => out.append_move(wrap(b.text, w, l.plain)),
+            .List => for r in b.rows {
+                let mark = "• "
+                for x in wrap(r[0], w - 2, l.plain) { out.push(Line { spans: [span(mark, l.dim), span(x.text(), l.plain)] }); mark = "  " }
+            },
+            .Facts => for r in b.rows { out.append_move(l.fact_wrap(w, r[0], r[1], l.plain)) },
+            .Table => out.append_move(l.table(b, w)),
+        }
+    }
+    out
+}
+
+/// Gives each column what it needs, and takes from the widest until everything fits.
+/// Long cells go on below.
+fn Look.table(l: Look, b: export.Block, w: u64) -> Vec<Line> {
+    let n = b.head.len()
+    let size: Vec<u64> = [cell_width(app.escape(c)) for c in b.head]
+    for r in b.rows { for i in 0..n { size[i] = std.num.max(size[i], cell_width(app.escape(r[i]))) } }
+    loop {
+        let (all, widest) = (2 * (n - 1), 0u64)
+        for i in 0..n { all += size[i]; if size[i] > size[widest] { widest = i } }
+        if all <= w || size[widest] <= 4 { break }
+        size[widest] -= 1
+    }
+    let out = table_row(b.head, size, l.dim)
+    for r in b.rows { out.append_move(table_row(r, size, l.plain)) }
+    out
+}
+
+fn table_row(texts: [str], size: [u64], ink: Ink) -> Vec<Line> {
+    let (parts, high) = ([wrap(texts[i], size[i], ink) for i in 0..size.len()], 0u64)
+    for p in parts { high = std.num.max(high, p.len()) }
+    [Line { spans: [span("${filled_to(if y < parts[i].len() { parts[i][y].text() } else { "" }, size[i])}${if i + 1 < size.len() { "  " } else { "" }}", ink) for i in 0..size.len()] } for y in 0..high]
+}
+
+fn filled_to(s: str, w: u64) -> str { "$s${spaces(less(w, cell_width(s)))}" }

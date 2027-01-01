@@ -12,7 +12,7 @@ pub struct Options {
 
 /// Which screen fills the window.
 @derive(Copy, Eq, Show)
-enum Place { Home, Splash, Form, Work, Scope, Jobs, Evidence, Findings, Settings, AiCheck, Chat, Lessons, Lab, Timeline, Checklist, Graph }
+enum Place { Home, Splash, Form, Work, Scope, Jobs, Evidence, Findings, Settings, AiCheck, Chat, Lessons, Lab, Timeline, Checklist, Graph, Report }
 
 /// What the loop around the screens has to do, because it needs the terminal.
 @derive(Eq, Show)
@@ -22,6 +22,8 @@ pub enum Outside {
     Prepare
     /// Put this on the clipboard.
     Copy { text: str }
+    /// Call `edit_now`: the operator's own editor takes the terminal.
+    Edit
 }
 
 /// What happens next, once something is chosen, answered or done.
@@ -124,6 +126,13 @@ enum Do {
     CheckOn { target: str }
     Tick { item: str, skip: bool }
     PathEnd { from: bool, id: str }
+    ReportTitle
+    ReportFor
+    TakeOutPath { at: u64 }
+    UseVersion { number: i64 }
+    SaveAndExport
+    Export
+    ExportNow
 }
 
 /// The whole program.
@@ -155,6 +164,7 @@ pub linear struct Model {
     priv time: TimelineScreen = TimelineScreen {}
     priv todo: ChecklistScreen = ChecklistScreen {}
     priv net: GraphScreen = GraphScreen {}
+    priv rep: ReportScreen = ReportScreen {}
     // What the boxes over the screen hold. Each of them is there only once.
     priv run: Run = Run {}
     priv search: Search = Search {}
@@ -335,6 +345,13 @@ fn Model.act(mut m: Model, then: Do) needs { app.World } {
         .CheckOn { target } => m.check_on(target),
         .Tick { item, skip } => m.tick_typed(item, skip),
         .PathEnd { from, id } => m.path_end(from, id),
+        .ReportTitle => m.report_named(true),
+        .ReportFor => m.report_named(false),
+        .TakeOutPath { at } => m.taken_out(at),
+        .UseVersion { number } => m.use_version(number),
+        .SaveAndExport => m.save_and_export(),
+        .Export => m.wait("Exporting…", .ExportNow),
+        .ExportNow => m.export_now(),
         .SaveEditor => { let r = try app.set_editor(m.typed_text()); m.saved_setting(r) },
     }
 }
@@ -357,6 +374,7 @@ fn Model.typing(m: Model) -> bool {
         .Findings => m.board.filter.on,
         .Timeline => m.time.filter.on,
         .Graph => m.net.filter.on,
+        .Report => m.rep.writing,
         .Chat => true,
         _ => false,
     }
@@ -373,6 +391,7 @@ pub fn Model.paste(mut m: Model, text: str) needs { app.World } {
         .Findings => m.board.filter.field.insert(text),
         .Timeline => m.time.filter.field.insert(text),
         .Graph => m.net.filter.field.insert(text),
+        .Report => m.paste_in_report(text),
         .Chat => m.talk.field.insert(text),
         _ => (),
     }
@@ -406,6 +425,7 @@ fn Model.key(mut m: Model, k: Key) needs { app.World } {
         .Timeline => m.timeline_key(k),
         .Checklist => m.checklist_key(k),
         .Graph => m.graph_key(k),
+        .Report => m.report_key(k),
     }
 }
 
@@ -473,6 +493,9 @@ fn Model.leave(mut m: Model) needs { app.World } {
 fn Model.close_workspace(mut m: Model) needs { app.World } {
     m.popups = []
     m.work = Work {}
+    m.keep_report()
+    if m.rep.unkept { m.trouble = "what you wrote in the report could not be kept" }
+    m.rep = ReportScreen {}
     while m.ws.len() > 0 {
         let w = m.ws.pop_linear() catch { _ => return }
         w.close() catch { x => m.trouble = x.why.clone() }
@@ -565,6 +588,7 @@ fn Model.draw_place(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World
         .Timeline => m.draw_timeline(w, h),
         .Checklist => m.draw_checklist(w, h),
         .Graph => m.draw_graph(w, h),
+        .Report => m.draw_report(w, h),
     }
 }
 

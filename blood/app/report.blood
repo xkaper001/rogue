@@ -186,6 +186,12 @@ fn ReportFacts.paths(f: ReportFacts, t: casefile.ReportText) -> Vec<casefile.Rep
 /// `texts`.
 fn Report.doc(r: Report, t: casefile.ReportText, mut texts: Texts) -> Vec<export.Block> needs { std.sys.Clock } { r.facts.doc(t, mut texts, false) }
 
+/// A version as an export prints it.
+pub fn Report.printed(r: Report, t: casefile.ReportText) -> Vec<export.Block> needs { std.sys.Clock } {
+    let texts = Texts {}
+    r.doc(t, mut texts)
+}
+
 /// The same report with each written section in one piece, to be shown as Markdown.
 pub fn Report.preview(r: Report, t: casefile.ReportText) -> Vec<export.Block> needs { std.sys.Clock } {
     let texts = Texts {}
@@ -210,4 +216,8 @@ pub fn ReportVersion.since(v: ReportVersion) -> str {
 
 /// Lets the agent write a version of its own, which touches nothing that a person
 /// wrote.
-pub fn Workspace.draft_report(mut w: Workspace) needs { World } fails { words.Problem } { w.a.draft_report(mut w.e)? }
+pub fn Workspace.draft_report(mut w: Workspace) needs { World } fails { words.Problem } {
+    w.need_ai()?
+    w.a.draft_report(mut w.e)?
+    w.look_at_agent()
+}

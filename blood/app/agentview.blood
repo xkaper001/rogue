@@ -21,6 +21,8 @@ pub struct AgentView {
     /// Why it stopped.
     pub problem: str = ""
     pub step: Option<AgentStep> = .None
+    /// The version of the report it wrote, or 0.
+    pub draft: i64 = 0
     /// What it wants to read.
     pub asks: Option<agent.Share> = .None
 }
@@ -101,7 +103,7 @@ pub fn set_agent_choices(c: AgentChoices) needs { std.sys.Env, std.sys.Fs } fail
 /// Lets the agent take a small step, and shows what it does.
 fn Workspace.look_at_agent(mut w: Workspace) needs { World } {
     let v = w.a.view()
-    let out = AgentView { busy: v.busy, target: v.target, since: v.since, text: v.text, doing: v.doing, note: v.note, problem: v.problem, asks: v.sharing }
+    let out = AgentView { busy: v.busy, target: v.target, since: v.since, text: v.text, doing: v.doing, note: v.note, problem: v.problem, draft: v.draft, asks: v.sharing }
     if !out.text.is_empty() && w.a.choices.aliases { out.text = agent.real_names(mut w.e.c, out.text) catch { _ => out.text } }
     if v.card is .Some(c) {
         out.step = .Some(AgentStep {

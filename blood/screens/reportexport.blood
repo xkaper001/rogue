@@ -1,0 +1,92 @@
+namespace screens
+
+/// The formats on this screen. The command line has the rest, and the zip holds them
+/// all.
+const EXPORT_FILES: [(str, str); 4] = [("pdf", "PDF"), ("html", "Web page"), ("markdown", "Markdown"), ("everything", "Everything, as a zip")]
+const EXPORT_ROWS: u64 = 6
+
+/// What the pane on the right offers below the checks.
+struct Exporting {
+    /// The chosen row: a format, or one of the two about privacy.
+    at: u64 = 0
+    format: u64 = 0
+    /// Leave passwords and keys in.
+    secrets: bool = false
+    aliases: bool = false
+    /// The last file: none or one.
+    done: Vec<app.Exported> = []
+}
+
+/// Turns the row under the cursor on or off.
+fn Model.choose_export(mut m: Model) needs { std.sys.Clock } {
+    let at = m.rep.out.at
+    if at == 4 {
+        m.rep.out.secrets = !m.rep.out.secrets
+        if m.rep.out.secrets { m.tell("Passwords and keys will be readable. ^E asks once more.", true) }
+    } else if at == 5 { m.rep.out.aliases = !m.rep.out.aliases } else { m.rep.out.format = at }
+}
+
+/// Returns the rows, and which one the cursor is on.
+fn Exporting.draw(x: Exporting, l: Look, w: u64, active: bool) -> (Vec<Line>, u64) {
+    let (out, cursor) = (Vec.new<Line>(), 0u64)
+    let names = ["${if i == x.format { "(•)" } else { "( )" }} ${EXPORT_FILES[i].1}" for i in 0..4u64]
+    names.push("${if x.secrets { "[ ]" } else { "[x]" }} Hide passwords and keys")
+    names.push("${if x.aliases { "[x]" } else { "[ ]" }} Replace names with aliases")
+    for i in 0..EXPORT_ROWS {
+        if i == 0 { out.push(line("Export as", l.bold)) }
+        if i == 4 { out.append_move([blank(), line("Privacy", l.bold)]) }
+        if active && i == x.at { cursor = out.len() }
+        out.push(l.row(w, active && i == x.at, [span(names[i], l.plain)], []))
+        if i == 4 && x.secrets { out.append_move(wrap("Every password and key will be readable.", w, l.danger)) }
+        if i == 5 && x.aliases { out.append_move(wrap(app.ALIAS_NOTE, w, l.dim)) }
+    }
+    out.append_move([blank(), paint(w, NONE, [span(" ^E ", l.button), span(" Export", l.plain)])])
+    (out, cursor)
+}
+
+/// Saves what is not saved yet, asks what must be asked, and writes the file.
+fn Model.export_report(mut m: Model) needs { app.World } {
+    let .Some(d) = m.rep.report() else { return }
+    if d.last().is_none() || m.rep.unkept || d.unsaved {
+        m.ask(question("Save this as a version and export it?", "An export always holds a saved version, so you can see later what you sent.", "Save and export", "Not yet", .SaveAndExport))
+    } else { m.confirm_export() }
+}
+
+fn Model.save_and_export(mut m: Model) needs { app.World } { if m.save_version().is_some() { m.confirm_export() } }
+
+/// The second question before passwords may go out.
+fn Model.confirm_export(mut m: Model) needs { app.World } {
+    if m.rep.out.secrets { m.ask(question("Export with every password and key in it?", app.EXPORT_WARNING, "Yes, leave them in", "No", .Export)) } else { m.act(.Export) }
+}
+
+fn Model.export_now(mut m: Model) needs { app.World } {
+    let x = m.rep.out.clone()
+    m.rep.out.secrets = false // the next one hides them again
+    let e = m.ws[0].export(app.ExportOptions { what: EXPORT_FILES[x.format].0, secrets: x.secrets, aliases: x.aliases }) catch { p => { m.problem(p); return } }
+    m.notice = ""
+    m.rep.out.done = [e]
+    m.ask(Popup { kind: .Exported, size: 76 })
+    let _ = m.reload()
+}
+
+fn Model.exported_key(mut m: Model, k: Key) needs { std.sys.Clock } {
+    if (k.name == "enter" || k.name == "esc") && !m.too_early(m.popups[m.popups.len() - 1].since) { m.pop() }
+}
+
+/// Says where the file is.
+fn Model.draw_exported(m: Model, w: u64) -> Vec<Line> {
+    let (l, e) = (m.look, m.rep.out.done[0].clone())
+    let name = app.base(e.path)
+    let out: Vec<Line> = [Line { spans: [span("✓ ", l.good), span("Exported", l.bold)] }, blank()]
+    out.append_move(l.fact_wrap(w, "File", name, l.plain))
+    out.append_move(l.fact_wrap(w, "Folder", words.without_end(e.path, "/$name"), l.plain))
+    out.append_move(l.fact_wrap(w, "SHA-256", e.sha256, l.dim))
+    out.push(blank())
+    let room = std.num.max(3, less(m.h, out.len() + 8)) // the frame, the hints and what more there is
+    let notes: Vec<Line> = []
+    for n in e.notes { notes.append_move(wrap(n, w, l.dim)) }
+    if notes.len() > room { notes.truncate(room - 1); notes.push(line("And more. A zip lists it all in manifest.json.", l.dim)) }
+    out.append_move(notes)
+    out.append_move([blank(), l.hints(w, [hint("enter", "done")], [hint("esc", "close")])])
+    out
+}
