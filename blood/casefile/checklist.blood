@@ -1,0 +1,60 @@
+namespace casefile
+
+/// What a person decided about an item of a checklist. What the case proves is never
+/// saved, so it goes away together with its proof.
+pub struct Tick {
+    pub target: str
+    pub item: str
+    pub skipped: bool = false
+    pub reason: str = ""
+    pub who: str = ""
+    pub at: i64 = 0
+}
+
+/// Saves what a person decided about an item. Only a person may do this.
+pub fn Case.tick(mut c: Case, who: str, t: Tick) needs { System } fails { words.Problem } {
+    person(who)?
+    if t.target.is_empty() || t.item.is_empty() { fail words.problem("a tick needs a target and an item") }
+    let reason = words.trim(t.reason)
+    if reason.is_empty() { fail words.problem("say why") }
+    let state = if t.skipped { "skipped" } else { "done" }
+    c.begin()?
+    errdefer c.undo()
+    c.erase("DELETE FROM checklist WHERE target = ? AND item = ?", [text(t.target), text(t.item)])?
+    let _ = c.run("INSERT INTO checklist (target, item, state, reason, who, at) VALUES (?, ?, ?, ?, ?, ?)", [text(t.target), text(t.item), text(state), text(reason), text(who), int(c.now)])?
+    c.log(who, "checklist_$state", [("target", said(t.target)), ("item", said(t.item)), ("reason", said(reason))])?
+    c.commit()?
+}
+
+/// Takes back what a person decided.
+pub fn Case.untick(mut c: Case, who: str, target: str, item: str) needs { System } fails { words.Problem } {
+    person(who)?
+    c.begin()?
+    errdefer c.undo()
+    if c.run("DELETE FROM checklist WHERE target = ? AND item = ?", [text(target), text(item)])? == 0 { fail words.problem("nobody ticked or skipped that") }
+    c.stale = true
+    c.log(who, "checklist_open", [("target", said(target)), ("item", said(item))])?
+    c.commit()?
+}
+
+/// What people decided about a target.
+pub fn Case.ticks(mut c: Case, target: str) -> Vec<Tick> needs { System } fails { words.Problem } {
+    [Tick { target: r.text(0), item: r.text(1), skipped: r.text(2) == "skipped", reason: r.text(3), who: r.text(4), at: r.int(5) }
+        for r in c.rows("SELECT target, item, state, reason, who, at FROM checklist WHERE target = ? ORDER BY id", [text(target)])?]
+}
+
+/// An action that did what it was asked to.
+pub struct Work { pub kind: str, pub evidence: str, pub fields: Vec<(str, str)> }
+
+/// The actions that ended well, oldest first. Leaves out what failed, was cut off,
+/// was blocked from something, or lost its evidence: none of those prove that
+/// anything was looked at.
+pub fn Case.finished(mut c: Case) -> Vec<Work> needs { System } fails { words.Problem } {
+    let stopped = c.blocked_actions()?
+    let out: Vec<Work> = []
+    for r in c.rows(r#"SELECT a.kind, a.fields, e.number, a.id FROM actions a JOIN evidence e ON e.action = a.id
+        WHERE a.state = 'done' AND NOT e.incomplete AND e.deleted_at IS NULL ORDER BY e.number"#)? {
+        if !stopped.contains(r.int(3)) { out.push(Work { kind: r.text(0), fields: json.pairs(r.text(1))?, evidence: evidence_id(r.int(2)) }) }
+    }
+    out
+}

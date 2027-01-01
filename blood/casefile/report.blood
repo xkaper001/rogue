@@ -1,0 +1,178 @@
+namespace casefile
+
+/// What somebody writes in a report. Rogue fills in the rest from the case each
+/// time: the scope, the findings and the list of evidence.
+@derive(Eq, Show)
+pub struct ReportText {
+    pub title: str = ""
+    /// Who gets it.
+    pub for_: str = ""
+    pub summary: str = ""
+    pub method: str = ""
+    /// Before the table.
+    pub findings: str = ""
+    pub well: str = ""
+    pub paths: Vec<ReportPath> = []
+}
+
+/// A way through the graph that somebody added to the report.
+@derive(Eq, Show)
+pub struct ReportPath {
+    pub text: str = ""
+    pub steps: Vec<str> = []
+    /// It is left out until all of these are confirmed.
+    pub findings: Vec<i64> = []
+    pub evidence: Vec<i64> = []
+}
+
+/// The size of one section, in bytes.
+pub const MOST_REPORT: u64 = 65536
+
+/// Refuses text that is too long or holds something other than plain text. An editor
+/// may have written anything.
+pub fn check_text(name: str, s: str) fails { words.Problem } {
+    if s.len() > MOST_REPORT { fail words.problem("$name is longer than ${MOST_REPORT / 1024} KB") }
+    for r in s.chars() {
+        if r == '\n' || r == '\t' { continue }
+        if r < 32 || r >= 127 && r < 160 || words.invisible(r) || r == 0x2028 || r == 0x2029 {
+            let hex = ""
+            if r > 0xFFFF { hex.push("${r >> 16}") }
+            words.add_hex(mut hex, ((r >> 8) & 255).to_u8(), "0123456789ABCDEF")
+            words.add_hex(mut hex, (r & 255).to_u8(), "0123456789ABCDEF")
+            fail words.problem("$name holds a hidden character (U+$hex)")
+        }
+    }
+}
+
+fn ReportText.check(t: ReportText) fails { words.Problem } {
+    check_text("the summary", t.summary)?
+    check_text("scope and method", t.method)?
+    check_text("the text about the findings", t.findings)?
+    check_text("what went well", t.well)?
+    for (name, s) in [("the title", t.title.clone()), ("who it is for", t.for_.clone())] {
+        check_text(name, s)?
+        if s.len() > 200 || words.has_any(s, "\n\t") { fail words.problem("$name must be one short line") }
+    }
+    for p in t.paths { check_text("a path", "${p.text}${std.text.join(p.steps, "\n")}")? }
+}
+
+/// Whether nobody wrote anything.
+pub fn ReportText.is_empty(t: ReportText) -> bool {
+    t.title.is_empty() && t.for_.is_empty() && t.summary.is_empty() && t.method.is_empty() && t.findings.is_empty() && t.well.is_empty() && t.paths.is_empty()
+}
+
+fn numbers(list: [i64]) -> str { "[${std.text.join(["$n" for n in list], ",")}]" }
+
+/// As the Go app writes it.
+pub fn ReportText.json(t: ReportText) -> str {
+    let out: Vec<str> = []
+    for (k, v) in [("title", t.title.clone()), ("for", t.for_.clone()), ("summary", t.summary.clone()), ("method", t.method.clone()), ("findings", t.findings.clone()), ("well", t.well.clone())] {
+        if !v.is_empty() { out.push("\"$k\":${said(v)}") }
+    }
+    if !t.paths.is_empty() {
+        let paths: Vec<str> = []
+        for p in t.paths {
+            let s = "{\"text\":${said(p.text)},\"steps\":${if p.steps.is_empty() { "null" } else { words.json_strings(p.steps) }}"
+            if !p.findings.is_empty() { s.push(",\"findings\":${numbers(p.findings)}") }
+            if !p.evidence.is_empty() { s.push(",\"evidence\":${numbers(p.evidence)}") }
+            s.push("}")
+            paths.push(move s)
+        }
+        out.push("\"paths\":[${std.text.join(paths, ",")}]")
+    }
+    "{${std.text.join(out, ",")}}"
+}
+
+/// The opposite of json.
+pub fn read_report(s: str) -> ReportText fails { words.Problem } {
+    let doc = json.parse(s)?
+    let n = json.root(doc)?
+    let t = ReportText {
+        title: json.text(n, "title")?, for_: json.text(n, "for")?, summary: json.text(n, "summary")?, method: json.text(n, "method")?,
+        findings: json.text(n, "findings")?, well: json.text(n, "well")?,
+    }
+    for p in json.items(n, "paths")? {
+        let path = ReportPath { text: json.text(p, "text")? }
+        for x in json.items(p, "steps")? { path.steps.push(x.as_str() ?? "") }
+        for x in json.items(p, "findings")? { path.findings.push(x.as_i64() ?? 0) }
+        for x in json.items(p, "evidence")? { path.evidence.push(x.as_i64() ?? 0) }
+        t.paths.push(move path)
+    }
+    t
+}
+
+/// A saved version of the report.
+pub struct ReportVersion {
+    /// Counts from 1.
+    pub number: i64
+    pub who: str
+    pub at: i64
+    pub text: ReportText
+    /// The findings that were in it, and whether each has changed since.
+    pub findings: Vec<(i64, bool)> = []
+}
+
+/// Keeps what a person is writing. An empty text removes it.
+pub fn Case.save_report_draft(mut c: Case, t: ReportText) needs { System } fails { words.Problem } {
+    t.check()?
+    c.begin()?
+    errdefer c.undo()
+    c.erase("DELETE FROM report_draft")?
+    if !t.is_empty() { let _ = c.run("INSERT INTO report_draft (id, text, saved_at) VALUES (1, ?, ?)", [text(t.json()), int(c.now)])? }
+    c.commit()?
+}
+
+/// What a person is writing and when it was saved. None if there is nothing that is
+/// not in a saved version.
+pub fn Case.report_draft(mut c: Case) -> Option<(ReportText, i64)> needs { System } fails { words.Problem } {
+    let .Some(r) = c.row("SELECT text, saved_at FROM report_draft")? else { return .None }
+    .Some((read_report(r.text(0))?, r.int(1)))
+}
+
+/// Saves a new version and returns its number. It never changes an older one. A
+/// version that the agent wrote is marked, and leaves the draft of a person as it is.
+pub fn Case.save_report(mut c: Case, who: str, t: ReportText) -> i64 needs { System } fails { words.Problem } {
+    if who != "operator" && who != "agent" { fail coded(PERSON_ONLY, "only a person can do this") }
+    if t.is_empty() { fail words.problem("there is nothing in the report yet") }
+    t.check()?
+    c.begin()?
+    errdefer c.undo()
+    // One workspace has one report.
+    let _ = c.run("INSERT INTO reports (id, number, title) VALUES (1, 1, '') ON CONFLICT DO NOTHING")?
+    let id = c.insert("INSERT INTO report_revisions (report, text, saved_at, who) VALUES (1, ?, ?, ?)", [text(t.json()), int(c.now), text(who)])?
+    let newest = c.newest_changes()?
+    for f in c.rows("SELECT id FROM findings WHERE state IN ('confirmed', 'fixed') AND NOT discarded ORDER BY id")? {
+        let _ = c.run("INSERT INTO report_findings (report_revision, finding, finding_revision) VALUES (?, ?, ?)", [int(id), int(f.int(0)), some(newest.get(f.int(0)) ?? 0)])?
+    }
+    let .Some(count) = c.row("SELECT count(*) FROM report_revisions")? else { fail broken() }
+    let number = count.int(0)
+    if who == "operator" {
+        c.erase("DELETE FROM report_draft")?
+        let _ = c.run("UPDATE reports SET title = ? WHERE id = 1", [text(t.title)])?
+    }
+    c.log(who, "report_saved", [("version", "$number")])?
+    c.commit()?
+    number
+}
+
+/// The newest change of every finding.
+fn Case.newest_changes(mut c: Case) -> Map<i64, i64> needs { System } fails { words.Problem } {
+    let out: Map<i64, i64> = Map.new()
+    for r in c.rows("SELECT finding, max(id) FROM finding_revisions GROUP BY finding")? { let _ = out.insert(r.int(0), r.int(1)) }
+    out
+}
+
+/// The versions, newest first.
+pub fn Case.reports(mut c: Case) -> Vec<ReportVersion> needs { System } fails { words.Problem } {
+    let newest = c.newest_changes()?
+    let out: Vec<ReportVersion> = []
+    for r in c.rows("SELECT id, who, saved_at, text FROM report_revisions ORDER BY id")? {
+        let v = ReportVersion { number: out.len().to_i64() + 1, who: r.text(1), at: r.int(2), text: read_report(r.text(3))? }
+        for f in c.rows("SELECT f.number, l.finding, l.finding_revision FROM report_findings l JOIN findings f ON f.id = l.finding WHERE l.report_revision = ? ORDER BY f.number", [int(r.int(0))])? {
+            v.findings.push((f.int(0), f.int(2) != (newest.get(f.int(1)) ?? 0)))
+        }
+        out.push(move v)
+    }
+    out.reverse()
+    out
+}

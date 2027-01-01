@@ -1,0 +1,214 @@
+namespace casefile
+
+/// How far a finding has got.
+@derive(Copy, Eq, Show)
+pub enum FindingState { NeedsReview, Confirmed, Fixed }
+
+pub fn FindingState.text(s: FindingState) -> str { match s { .NeedsReview => "needs_review", .Confirmed => "confirmed", .Fixed => "fixed" } }
+
+fn read_finding_state(s: str) -> FindingState { match s { "confirmed" => .Confirmed, "fixed" => .Fixed, _ => .NeedsReview } }
+
+/// The values a severity may have, lowest first.
+pub const SEVERITIES: [str; 4] = ["info", "low", "medium", "high"]
+
+/// What a person or the agent writes.
+@derive(Eq, Show)
+pub struct FindingText {
+    pub title: str = ""
+    pub summary: str = ""
+    pub severity: str = ""
+    pub uncertain: str = ""
+    pub fix: str = ""
+    /// Empty if it is about nothing in particular.
+    pub host: str = ""
+    /// 0 for the whole host.
+    pub port: i64 = 0
+    pub protocol: str = ""
+    pub evidence: Vec<i64> = []
+}
+
+/// A saved finding.
+pub struct Finding {
+    pub number: i64
+    pub text: FindingText
+    pub written_by: str
+    pub state: FindingState
+    pub discarded: bool
+    /// Oldest first.
+    pub changes: Vec<FindingChange> = []
+}
+
+/// One line of a finding's history.
+@derive(Eq, Show)
+pub struct FindingChange { pub what: str, pub who: str, pub at: i64 }
+
+/// The number people see, such as F-005.
+pub fn Finding.id(f: Finding) -> str { finding_id(f.number) }
+pub fn finding_id(n: i64) -> str { "F-${three(n)}" }
+
+fn FindingText.check(f: FindingText) fails { words.Problem } {
+    if words.trim(f.title).is_empty() { fail words.problem("the finding needs a title") }
+    if !SEVERITIES.any(|s| s == f.severity) { fail words.problem("the severity must be info, low, medium or high") }
+    if f.evidence.is_empty() { fail words.problem("choose at least one piece of evidence") }
+}
+
+/// Saves a new finding, which always starts in needs review.
+pub fn Case.add_finding(mut c: Case, who: str, f: FindingText) -> i64 needs { System } fails { words.Problem } {
+    f.check()?
+    c.begin()?
+    errdefer c.undo()
+    let number = c.next("F")?
+    let id = c.insert(r#"INSERT INTO findings (number, written_by, title, severity, scope_revision)
+        VALUES (?, ?, '', ?, (SELECT id FROM scope_revisions ORDER BY number DESC LIMIT 1))"#, [int(number), text(who), text(f.severity)])?
+    c.write_finding(id, number, f)?
+    c.change_finding(id, number, who, "written")?
+    c.commit()?
+    number
+}
+
+fn Case.write_finding(mut c: Case, id: i64, number: i64, f: FindingText) needs { System } fails { words.Problem } {
+    let asset: i64 = 0
+    let service: i64 = 0
+    if !f.host.is_empty() {
+        let .Some(r) = c.row("SELECT id FROM assets WHERE value = ? ORDER BY id LIMIT 1", [text(f.host)])? else { fail words.problem("nothing called ${f.host} was seen yet") }
+        asset = r.int(0)
+        if f.port != 0 {
+            let .Some(s) = c.row("SELECT id FROM services WHERE asset = ? AND port = ? AND protocol = ?", [int(asset), int(f.port), text(f.protocol)])? else {
+                fail words.problem("port ${f.port}/${f.protocol} of ${f.host} was not seen yet")
+            }
+            service = s.int(0)
+        }
+    }
+    c.erase("UPDATE findings SET title = ?, summary = ?, severity = ?, uncertain = ?, fix = ?, asset = ?, service = ? WHERE id = ?",
+        [text(f.title), text(f.summary), text(f.severity), text(f.uncertain), text(f.fix), some(asset), some(service), int(id)])?
+    let _ = c.run("DELETE FROM finding_evidence WHERE finding = ?", [int(id)])?
+    for n in f.evidence { c.link_evidence(id, n)? }
+    c.drop_search("finding", finding_id(number))?
+    c.add_search("finding", finding_id(number), std.text.join([finding_id(number), f.title.clone(), f.summary.clone(), f.severity.clone(), f.host.clone()], "\n"))?
+}
+
+fn unusable(evidence: i64) -> words.Problem { words.problem("${evidence_id(evidence)} cannot be used as evidence") }
+
+fn Case.link_evidence(mut c: Case, finding: i64, evidence: i64) needs { System } fails { words.Problem } {
+    if c.run("INSERT OR IGNORE INTO finding_evidence (finding, evidence) SELECT ?, id FROM evidence WHERE number = ? AND deleted_at IS NULL", [int(finding), int(evidence)])? == 0 { fail unusable(evidence) }
+}
+
+/// Adds a line to the history. The log holds no text of a finding, because it is
+/// kept forever.
+fn Case.change_finding(mut c: Case, id: i64, number: i64, who: str, what: str) needs { System } fails { words.Problem } {
+    let _ = c.run("INSERT INTO finding_revisions (finding, change, who, at) VALUES (?, ?, ?, ?)", [int(id), text(what), text(who), int(c.now)])?
+    c.log(who, "finding_changed", [("finding", said(finding_id(number))), ("change", said(what))])?
+}
+
+/// The row an edit is about: its ID, its state and whether it was discarded.
+fn Case.finding_row(mut c: Case, number: i64) -> (i64, FindingState, bool) needs { System } fails { words.Problem } {
+    let .Some(r) = c.row("SELECT id, state, discarded FROM findings WHERE number = ?", [int(number)])? else { fail coded(NOT_THERE, "there is no ${finding_id(number)}") }
+    (r.int(0), read_finding_state(r.text(1)), r.yes(2))
+}
+
+fn Case.proof_of(mut c: Case, finding: i64) -> Vec<i64> needs { System } fails { words.Problem } {
+    [r.int(0) for r in c.rows("SELECT evidence FROM finding_evidence WHERE finding = ? ORDER BY evidence", [int(finding)])?]
+}
+
+/// Replaces the text of a finding. If its evidence changes, someone has to review it
+/// again.
+pub fn Case.edit_finding(mut c: Case, who: str, number: i64, f: FindingText) needs { System } fails { words.Problem } {
+    f.check()?
+    c.begin()?
+    errdefer c.undo()
+    let (id, state, _) = c.finding_row(number)?
+    let before = c.proof_of(id)?
+    c.write_finding(id, number, f)?
+    c.change_finding(id, number, who, "edited")?
+    if !(state is .NeedsReview) && before != c.proof_of(id)? {
+        let _ = c.run("UPDATE findings SET state = 'needs_review' WHERE id = ?", [int(id)])?
+        c.change_finding(id, number, "rogue", "back to needs review, because its evidence changed")?
+    }
+    c.commit()?
+}
+
+/// Changes the state. Only a person may. Fixed needs evidence from a check made
+/// after the finding was confirmed.
+pub fn Case.move_finding(mut c: Case, who: str, number: i64, to: FindingState, new_evidence: i64 = 0) needs { System } fails { words.Problem } {
+    person(who) catch { _ => fail coded(PERSON_ONLY, "only a person can say that a finding is confirmed or fixed") }
+    c.begin()?
+    errdefer c.undo()
+    let (id, from, discarded) = c.finding_row(number)?
+    if discarded { fail words.problem("this finding was discarded. Take it back first") }
+    if from == to { c.commit()?; return }
+    let what = to.text()
+    if to is .NeedsReview {
+        what = "back to needs review"
+    } else if to is .Confirmed && from is .NeedsReview {
+        if c.row("SELECT 1 FROM finding_evidence x JOIN evidence e ON e.id = x.evidence WHERE x.finding = ? AND e.deleted_at IS NULL LIMIT 1", [int(id)])? is .None {
+            fail words.problem("its evidence was deleted, so there is nothing to confirm it with")
+        }
+    } else if to is .Fixed && from is .Confirmed {
+        c.new_check(id, new_evidence)?
+        what = "fixed, shown by ${evidence_id(new_evidence)}"
+    } else { fail words.problem("a finding goes from needs review to confirmed, and from confirmed to fixed") }
+    let _ = c.run("UPDATE findings SET state = ? WHERE id = ?", [text(to.text()), int(id)])?
+    c.change_finding(id, number, who, what)?
+    c.commit()?
+}
+
+/// Links the evidence that shows a fix.
+fn Case.new_check(mut c: Case, finding: i64, evidence: i64) needs { System } fails { words.Problem } {
+    if evidence == 0 { fail words.problem("choose the new check that shows it is gone") }
+    let .Some(confirmed) = c.row("SELECT coalesce(max(at), 0) FROM finding_revisions WHERE finding = ? AND change = 'confirmed'", [int(finding)])? else { fail broken() }
+    let .Some(made) = c.row("SELECT created_at FROM evidence WHERE number = ? AND deleted_at IS NULL", [int(evidence)])? else { fail unusable(evidence) }
+    if made.int(0) <= confirmed.int(0) { fail words.problem("${evidence_id(evidence)} was made before this was confirmed, so it cannot show that it is gone") }
+    c.link_evidence(finding, evidence)?
+}
+
+/// Takes a finding off the board, or puts it back. It is kept, so that the agent
+/// does not suggest it again.
+pub fn Case.discard_finding(mut c: Case, who: str, number: i64, discard: bool) needs { System } fails { words.Problem } {
+    person(who) catch { _ => fail coded(PERSON_ONLY, "only a person can discard a finding") }
+    c.begin()?
+    errdefer c.undo()
+    let (id, _, was) = c.finding_row(number)?
+    if was != discard {
+        let _ = c.run("UPDATE findings SET discarded = ? WHERE id = ?", [yes(discard), int(id)])?
+        c.change_finding(id, number, who, if discard { "discarded" } else { "taken back" })?
+    }
+    c.commit()?
+}
+
+/// Every finding, newest first, with the discarded ones.
+pub fn Case.findings(mut c: Case) -> Vec<Finding> needs { System } fails { words.Problem } {
+    let proof = c.grouped("SELECT x.finding, e.number FROM finding_evidence x JOIN evidence e ON e.id = x.evidence ORDER BY e.number")?
+    let lines: Map<i64, Vec<FindingChange>> = Map.new()
+    for r in c.rows("SELECT finding, change, who, at FROM finding_revisions ORDER BY id")? {
+        let list: Vec<FindingChange> = lines.remove(r.int(0)) ?? []
+        list.push(FindingChange { what: r.text(1), who: r.text(2), at: r.int(3) })
+        let _ = lines.insert(r.int(0), list)
+    }
+    let out: Vec<Finding> = []
+    for r in c.rows(r#"SELECT f.id, f.number, f.written_by, f.title, f.summary, f.severity, f.state, f.discarded, f.uncertain, f.fix, a.value, s.port, s.protocol
+        FROM findings f LEFT JOIN assets a ON a.id = f.asset LEFT JOIN services s ON s.id = f.service ORDER BY f.number DESC"#)? {
+        out.push(Finding {
+            number: r.int(1), written_by: r.text(2), state: read_finding_state(r.text(6)), discarded: r.yes(7), changes: lines.remove(r.int(0)) ?? [],
+            text: FindingText {
+                title: r.text(3), summary: r.text(4), severity: r.text(5), uncertain: r.text(8), fix: r.text(9), host: r.text(10), port: r.int(11), protocol: r.text(12),
+                evidence: proof.get(r.int(0)) ?? [],
+            },
+        })
+    }
+    out
+}
+
+/// The answers of an unfinished finding, or "".
+pub fn Case.finding_draft(mut c: Case) -> str needs { System } fails { words.Problem } {
+    let .Some(r) = c.row("SELECT answers FROM finding_draft")? else { return "" }
+    r.text(0)
+}
+
+/// Keeps the answers so far as JSON. Empty text removes them.
+pub fn Case.save_finding_draft(mut c: Case, answers: str) needs { System } fails { words.Problem } {
+    c.begin()?
+    errdefer c.undo()
+    c.erase("DELETE FROM finding_draft")?
+    if !answers.is_empty() { let _ = c.run("INSERT INTO finding_draft (id, answers) VALUES (1, ?)", [text(answers)])? }
+    c.commit()?
+}
