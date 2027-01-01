@@ -1,0 +1,84 @@
+namespace screens
+
+/// Whether nothing on the screen can move the cursor, change the title of the window
+/// or turn text around, at every size, and whether every line fits.
+fn Model.safe(mut m: Model, name: str) -> bool needs { World } {
+    let good = true
+    for (w, h) in [(160u64, 45u64), (100, 30), (60, 20)] {
+        m.size(w, h)
+        let rows = m.draw()
+        if rows.len() != h { let _ = dbg("$name at $w: ${rows.len()} lines"); good = false }
+        for i in 0..rows.len() {
+            let text = rows[i].text()
+            if rows[i].width() != w { let _ = dbg("$name at $w: line ${i + 1} is ${rows[i].width()} cells wide"); good = false }
+            if app.escape(text) != text { let _ = dbg("$name at $w: line ${i + 1} holds a hidden character"); good = false }
+        }
+    }
+    m.size(160, 45)
+    good
+}
+
+test "hostile text on every screen of the case" {
+    let bad = "\u{202e}gnp.exe\u{2066} &lt;b&gt;x&lt;/b&gt; [a](http://evil.test) =1+1 \u{1F480} 中文 "
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        m.import_file(t.path(), fake.nmap_xml("10.0.0.5", ["80 http Apa$bad${"W".repeat(400)}", "8080 http ${"中".repeat(200)}"]))
+        m.keys("y esc")
+        m.import_file(t.path(), fake.nmap_xml("10.0.0.5", ["80 http Other$bad", "9000 ${"s".repeat(300)} y"]))
+        m.keys("y esc")
+        assert m.snap.evidence.len() == 2
+        // As the agent could write it down from what a target said.
+        let titles: [str; 3] = ["=1+1 \x1b[2J\x1b]0;owned\x07$bad", "long ".repeat(300), "../../etc/passwd\r\n# x"]
+        let done = try {
+            for i in 0u64..3 {
+                let _ = m.ws[0].save_finding(app.FindingDraft { title: titles[i].clone(), summary: "${titles[i]}\n\x1b]52;c;eA==\x07$bad", fix: bad.clone(), severity: "low", host: "10.0.0.5", port: 80, protocol: "tcp", evidence: [1] })?
+                if i < 2 { m.ws[0].move_finding(i.to_i64() + 1, 1, 0)? }
+            }
+        }
+        assert done is .Ok(_)
+        assert m.reload()
+        for (name, keys) in [
+            ("Timeline", "enter down down down down end"), ("Checklist", "enter down tab down"), ("Graph", "enter down down end tab down"),
+            ("Report", "enter down down pgdown p pgdown end p tab down"), ("Findings", "enter down enter down tab"), ("Evidence", "enter down enter down end"), ("Scope", "enter down"), ("Jobs", "enter down"),
+        ] {
+            m.choose(name)
+            let seen = false
+            for k in words.fields(keys) {
+                m.keys(k)
+                assert m.safe("$name after $k")
+                let got = m.text()
+                seen = seen || got.contains("\\u202e") || got.contains("\\u001b")
+            }
+            if !seen && !["Checklist", "Evidence", "Scope", "Jobs"].any(|x| x == name) { let _ = dbg("$name never showed what the target sent"); assert false }
+            m.keys("esc esc esc esc")
+        }
+        m.choose("10.0.0.5")
+        for k in ["enter", "down", "down", "?"] { m.keys(k); assert m.safe("the target after $k") }
+        m.stop()
+    }
+}
+
+test "the preview of hostile text" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        m.choose("Report")
+        m.keys("enter")
+        for (name, text) in hostile() {
+            // As the agent could have written it, past every check of the editor.
+            m.rep.text.summary = text.clone()
+            m.rep.text.well = "Nothing."
+            m.keys("p")
+            assert m.safe("preview of $name")
+            m.keys("pgdown")
+            assert m.safe("preview of $name, further down")
+            m.keys("p")
+        }
+        m.stop()
+    }
+}
