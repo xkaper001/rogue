@@ -1,0 +1,25 @@
+namespace rogue
+
+pub fn main() {
+    provide { runner.Root, std.sys.SystemEnv, std.sys.SystemStdio } {
+        let args: Vec<str> = []
+        while std.sys.Env.arg(args.len()) is .Some(a) { args.push(a) }
+        if args.len() > 0 && args[0] == "runner" { runner_part(if args.len() > 1 { args[1] } else { "" }) }
+    }
+}
+
+/// The runner and its two helpers. Rogue starts them, people do not.
+fn runner_part(part: str) needs { runner.Root, std.sys.Stdio } {
+    let why = try {
+        match part {
+            "" => runner.serve()?,
+            "watch" => runner.watch()?,
+            "tool" => runner.become(),
+            _ => fail words.problem("the runner has no part called $part"),
+        }
+        ""
+    } catch { e => e.why }
+    if why.is_empty() { return }
+    std.sys.Stdio.eprintln(why)
+    std.sys.Process.exit(1)
+}
