@@ -1,0 +1,282 @@
+/// A tools host that is not this computer. Its runner stays for a while when Rogue is
+/// away, and so do the tools it runs. Whoever uses the engine starts that runner first,
+/// because that may need a password.
+namespace engine
+
+pub struct Remote {
+    pub name: str
+    /// The command that stops everything there, from anywhere.
+    pub stop: str
+    /// Reaches a runner that is up, and asks for nothing.
+    pub wire: Vec<str> = []
+    /// Its own, as far as known before the first connection.
+    pub addresses: Vec<scope.Addr> = []
+    /// How long a tool goes on without Rogue, in minutes: 0 is the usual time, and -1
+    /// means until it ends.
+    pub away: i64 = 0
+    /// Why it cannot be used at all, for example because it is not in the list any more.
+    pub missing: str = ""
+}
+
+/// Names the host the operator agreed to run this workspace on.
+const AGREED_SETTING: str = "tools_host_agreed"
+
+/// Nobody answered `host_question` with yes.
+pub const HOST_NOT_AGREED: str = "host_not_agreed"
+
+const USUAL_AWAY: i64 = 30
+
+/// What the operator must know before the first tool runs on a remote host, or nothing
+/// if they know it already.
+pub fn Engine.host_question(mut e: Engine) -> str needs { World } fails { words.Problem } {
+    let .Some(r) = e.opts.remote.clone() else { return "" }
+    if e.c.setting(AGREED_SETTING)? == r.name { return "" }
+    let text = "Your commands and what they print pass through ${r.name}, and stay there until they are copied here. The case and your AI key are never sent."
+    let client = if (try e.c.current_scope()) is .Ok(rev) { rev.terms.permission is .Client } else { false }
+    if client { text.push(" This is client work: the client may need to agree to that.") }
+    text
+}
+
+/// Saves the yes to `host_question`.
+pub fn Engine.agree_host(mut e: Engine) needs { World } fails { words.Problem } { e.c.set_setting(action.OPERATOR, AGREED_SETTING, e.tools_host())? }
+
+/// Changes where tools run from the next time the workspace is opened. Empty means this
+/// computer.
+pub fn Engine.use_host(mut e: Engine, name: str) needs { World } fails { words.Problem } {
+    if !e.jobs.is_empty() { fail words.problem("wait until nothing is working, or stop it first") }
+    e.c.set_setting(action.OPERATOR, HOST_SETTING, name)?
+}
+
+/// Names where tools of this workspace run.
+pub fn Engine.tools_host(e: Engine) -> str { if e.opts.remote is .Some(r) { r.name.clone() } else { casefile.THIS_COMPUTER } }
+
+pub fn Engine.remote(e: Engine) -> Option<Remote> { e.opts.remote.clone() }
+
+pub fn Remote.away_text(r: Remote) -> str {
+    if r.away < 0 { return "until it ends" }
+    let n = if r.away == 0 { USUAL_AWAY } else { r.away }
+    if n == 1 { "for up to a minute" } else { "for up to $n minutes" }
+}
+
+/// Why there is no connection to the remote host just now. It is empty if there is one,
+/// or if nobody tried yet.
+pub fn Engine.connection(e: Engine) -> str {
+    if e.opts.remote is .None || e.place == .Up || e.place == .Off && !e.met { return "" }
+    if e.trouble.is_empty() { "there is no connection to the tools host" } else { e.trouble.clone() }
+}
+
+pub fn Engine.place(e: Engine) -> runner.Place { e.place }
+
+/// The tools host's own addresses. They are blocked unless the operator adds one on its
+/// own.
+fn Engine.host_addresses(e: Engine) -> Vec<scope.Addr> { e.addresses.clone() }
+
+/// The connection was lost and may come back by itself. Nothing new starts until then.
+fn Engine.cut_off(e: Engine) -> bool { e.opts.remote is .Some(_) && (e.place == .Away || e.place == .Dialing || e.place == .Up && !e.settled) }
+
+/// Begins to connect to the runner of a remote host, if it is up. `pump` and `place`
+/// tell how that goes.
+pub fn Engine.join(mut e: Engine) needs { World } fails { words.Problem } {
+    let .Some(r) = e.opts.remote.clone() else { return }
+    if e.place == .Up || e.place == .Dialing { return }
+    if !r.missing.is_empty() { fail words.problem(r.missing) }
+    Tools.join(r.wire, e.workspace())
+    e.place = .Dialing
+}
+
+/// The name the runner knows this workspace by.
+pub fn Engine.workspace(e: Engine) -> str { std.text.ascii_lower_str(e.c.id()) }
+
+/// Tries a lost connection at once.
+pub fn Engine.hurry(e: Engine) needs { World } { Tools.hurry() }
+
+/// Says something to the runner. What a remote one misses is said again once it is back.
+fn Engine.tell(mut e: Engine, m: runner.Message) needs { World } {
+    if (try Tools.send(m)) is .Err(_) { if e.opts.remote is .None { e.lost() } }
+}
+
+fn no_such_name(r: Remote) -> str { "${r.name} no longer has this. It may have been set up again" }
+
+/// Takes up the actions that were running on a remote host when Rogue was closed.
+fn Engine.pick_up(mut e: Engine) needs { World } fails { words.Problem } {
+    for a in e.c.running()? {
+        if a.tools_host != e.tools_host() {
+            e.c.move_action("rogue", a.id, .Interrupted, "it ran on ${a.tools_host}, which this workspace does not use any more")?
+            continue
+        }
+        // Only to hear what the scope says now.
+        let mode = if a.actor == action.AGENT { action.PLAN } else { action.BY_HAND }
+        let j = Job {
+            id: a.id, ask: Ask { actor: a.actor.clone(), mode, kind: a.kind.clone(), fields: a.fields.clone(), command: a.command.clone() }, command: a.command.clone(), seen: "",
+            // Until it is known what it reaches, a new scope stops it, and nothing starts
+            // next to it.
+            rate: ALL_RATES, need: .Run, confirm: "", names: [], request: action.Request {}, grant: .None, running: true, unclear: true, revision: a.scope_revision,
+        }
+        let plan: Option<action.Plan> = if a.kind == action.COMMAND { .None } else { .Some(action.Plan { kind: a.kind.clone(), fields: a.fields.clone() }) }
+        let r = e.new_run(a.id, plan)?
+        r.waiting = true
+        e.jobs.push(j)
+        e.runs.push(r)
+    }
+    if e.jobs.is_empty() { return }
+    e.looking = true
+    if (try e.join()) is .Err(x) { e.could_not_look(x.why) }
+}
+
+fn Engine.could_not_look(mut e: Engine, why: str) {
+    e.looking = false
+    e.note(0, "tools that Rogue started on ${e.tools_host()} may still run there, or have output to collect. Rogue could not look by itself: $why")
+}
+
+/// Works out what a tool from before reaches, and stops it if the scope changed and no
+/// longer allows it.
+fn Engine.review(mut e: Engine) needs { World } {
+    for i in 0..e.jobs.len() {
+        if !e.jobs[i].unclear { continue }
+        let .Ok(c) = (try e.check(e.jobs[i].ask.clone())) else { continue } // it stays unclear
+        let .Ok(rev) = (try e.c.current_scope()) else { continue }
+        e.jobs[i].request = c.request.clone()
+        e.jobs[i].rate = c.rate
+        e.jobs[i].unclear = false
+        if c.request.verdict is .Refused || rev.number != e.jobs[i].revision && !(c.request.verdict is .InScope) { e.stop(e.jobs[i].id, BY_SCOPE) }
+    }
+}
+
+/// Hears about the connection itself. It returns false for anything else.
+fn Engine.heard_line(mut e: Engine, m: runner.Message) -> bool needs { World } {
+    let .Some(r) = e.opts.remote.clone() else { return false }
+    match m.type {
+        "back" => {
+            let again = e.place == .Away
+            e.place = .Up
+            e.up = true
+            e.met = true
+            e.looking = false
+            e.settled = false
+            e.trouble = ""
+            e.installed = .None
+            let own = [a for a in (words_addresses(m.addresses))]
+            if !own.is_empty() { e.addresses = own }
+            if again { e.note(0, "connected to ${r.name} again") }
+            e.review()
+            e.tell(runner.Message { type: "status" })
+        },
+        "lost" => {
+            e.place = .Away
+            e.trouble = ""
+            e.cut()
+            e.note(0, "there is no connection to ${r.name}. What runs there goes on ${r.away_text()}, and Rogue keeps trying to reconnect. To stop it from another computer: ${r.stop}")
+        },
+        "gone" => {
+            let was = e.met
+            e.place = .Gone
+            e.trouble = m.text.clone()
+            e.cut()
+            if e.looking { e.could_not_look(m.text) }
+            else if was && !e.runs.is_empty() { e.note(0, "the runner on ${r.name} has ended, and stopped what still ran. What it saved is there, and is collected the next time a tool starts") }
+        },
+        "no_way" => {
+            e.place = .Off
+            e.trouble = m.text.clone()
+            e.met = true
+            if e.looking { e.could_not_look(m.text) }
+        },
+        _ => return false,
+    }
+    true
+}
+
+fn words_addresses(list: [str]) -> Vec<scope.Addr> {
+    let out: Vec<scope.Addr> = []
+    for a in list { if (try scope.parse_addr(a)) is .Ok(x) { out.push(x) } }
+    out
+}
+
+/// There is no connection any more, and everything there waits for the next one.
+fn Engine.cut(mut e: Engine) needs { World } {
+    e.up = false
+    e.settled = false
+    // A question for a version is not worth waiting for.
+    let k: u64 = 0
+    while k < e.runs.len() {
+        if !e.runs[k].version.key.is_empty() { e.conclude(k); continue }
+        e.runs[k].waiting = true
+        for n in 0..e.runs[k].out.len() { e.runs[k].out[n].asked = false }
+        k += 1
+    }
+}
+
+/// Compares what the runner has with what the case waits for.
+fn Engine.reconcile(mut e: Engine, known: [runner.Finished]) needs { World } {
+    e.settled = true
+    let has: Vec<str> = []
+    for f in known {
+        has.push(f.action.clone())
+        if e.runs.any(|r| r.key == f.action) { continue }
+        if f.end is .Some(_) { forget_output(f.action); continue } // it is saved already, or it was only a version
+        // The case does not know that this runs, so nobody watches it.
+        e.strangers.push(f.action.clone())
+        e.tell(runner.Message { type: "cancel", action: f.action.clone() })
+    }
+    let k: u64 = 0
+    while k < e.runs.len() {
+        if !e.runs[k].waiting { k += 1; continue }
+        let r = e.runs[k].clone()
+        if !has.contains(r.key) {
+            r.remove()
+            e.end(r.id, .Interrupted, no_such_name(e.opts.remote ?? Remote { name: "the tools host", stop: "" }))
+            continue
+        }
+        e.runs[k].waiting = false
+        e.runs[k].resumed = true
+        e.tell(runner.Message { type: "follow", action: r.key.clone() })
+        if !r.stop.is_empty() { e.tell(runner.Message { type: "cancel", action: r.key.clone() }) }
+        k += 1
+    }
+}
+
+/// A tool that nobody knew about has been stopped.
+fn Engine.hear_stranger(mut e: Engine, m: runner.Message) -> bool needs { World } {
+    if m.type != "ended" || !e.strangers.contains(m.action) { return false }
+    e.strangers = [s.clone() for s in e.strangers if s != m.action]
+    forget_output(m.action)
+    e.note(0, "a tool that this workspace did not know about was running on ${e.tools_host()}, and was stopped")
+    true
+}
+
+/// Asks for output that did not arrive by itself.
+fn Engine.ask_for(mut e: Engine, k: u64, n: u64) needs { World } {
+    if e.runs[k].out[n].asked || e.runs[k].out[n].missing { return }
+    e.runs[k].out[n].asked = true
+    let m = runner.Message { type: "fetch", action: e.runs[k].key.clone(), stream: e.runs[k].out[n].name.clone(), position: .Some(e.runs[k].out[n].size) }
+    e.tell(m)
+}
+
+/// Asks for what is missing so far, and returns whether all of it has arrived.
+fn Engine.complete(mut e: Engine, k: u64) -> bool needs { World } {
+    let all = true
+    for n in 0..e.runs[k].out.len() {
+        let o = e.runs[k].out[n].clone()
+        let want = o.seen
+        if e.runs[k].end is .Some(x) { want = (x.output.get(o.name) ?? runner.Sums { size: 0, sha256: "" }).size }
+        if !o.missing && (o.size < want || o.asked) { all = false; e.ask_for(k, n) }
+    }
+    all
+}
+
+/// The actions that go on when Rogue closes, because they run on a remote host. Those
+/// that wait for a connection are not in it: nobody knows.
+pub fn Engine.leaving(e: Engine) -> Vec<i64> {
+    if e.opts.remote is .None || e.place != .Up { return [] }
+    let out = [r.id for r in e.runs if !r.waiting]
+    out.sort()
+    out
+}
+
+/// Why a tool on a remote host cannot be stopped just now, or nothing.
+fn Engine.out_of_reach(e: Engine, id: i64) -> str {
+    let .Some(r) = e.opts.remote.clone() else { return "" }
+    let waits = e.runs.any(|x| x.id == id && x.waiting)
+    if !waits && e.place == .Up { return "" }
+    "there is no connection to ${r.name}, so Rogue cannot stop this from here. From any computer that can sign in there: ${r.stop}"
+}

@@ -1,0 +1,100 @@
+/// A made-up tools host on another computer. Its tools outlive connections.
+namespace fake
+
+/// A tool on it.
+pub struct There { pub id: str, pub out: str = "", pub end: str = "" }
+
+pub struct Cloud {
+    /// Somebody connected once.
+    pub used: bool = false
+    /// The runner is there.
+    pub up: bool = false
+    pub linked: bool = false
+    /// Tools go on until `finish`.
+    pub hold: bool = true
+    pub tools: Vec<There> = []
+    pub starts: Vec<(str, runner.Start)> = []
+    pub deleted: Vec<str> = []
+    pub cancelled: Vec<str> = []
+    pub joins: u64 = 0
+    pub hurried: u64 = 0
+    says: Vec<runner.Message> = []
+}
+
+fn about(kind: str, id: str) -> runner.Message { runner.Message { type: kind.clone(), action: id.clone() } }
+
+fn There.end_now(t: There) -> Option<runner.End> needs { digest.Sys } {
+    if t.end.is_empty() { return .None }
+    let end = runner.End { reason: t.end.clone(), exit: if t.end == runner.EXITED { 0 } else { -1 } }
+    let b = words.to_bytes(t.out)
+    end.output.insert(runner.STDOUT.clone(), runner.Sums { size: b.len(), sha256: digest.of(b) })
+    end.output.insert(runner.STDERR.clone(), runner.Sums { size: 0, sha256: digest.of([]) })
+    .Some(end)
+}
+
+fn Cloud.say(mut c: Cloud, m: runner.Message) { if c.linked { c.says.push(m.clone()) } }
+
+fn Cloud.join(mut c: Cloud) {
+    c.used = true
+    c.joins += 1
+    c.says.clear()
+    if !c.up { c.says.push(runner.Message { type: runner.ENDED, text: "the runner is not there any more" }); return }
+    c.linked = true
+    c.says.push(runner.Message { type: runner.BACK, addresses: ["198.51.100.1", "10.0.0.77"] })
+}
+
+fn Cloud.leave(mut c: Cloud) { c.used = false; c.linked = false; c.says.clear() }
+
+/// The connection breaks, or is back.
+pub fn Cloud.link(mut c: Cloud, on: bool) {
+    c.linked = on
+    c.says.push(if on { runner.Message { type: runner.BACK, addresses: ["10.0.0.77"] } } else { runner.Message { type: runner.LOST } })
+}
+
+pub fn Cloud.finish(mut c: Cloud, id: str, out: str, reason: str) needs { digest.Sys } {
+    for i in 0..c.tools.len() {
+        if c.tools[i].id != id || !c.tools[i].end.is_empty() { continue }
+        c.tools[i].out.push(out)
+        c.tools[i].end = reason.clone()
+        c.say(runner.Message { type: "ended", action: id.clone(), end: c.tools[i].end_now() })
+    }
+}
+
+/// Ends the runner and everything it runs, as after half an hour alone.
+pub fn Cloud.stop(mut c: Cloud) needs { digest.Sys } {
+    if c.linked { c.says.push(runner.Message { type: runner.LOST }); c.says.push(runner.Message { type: runner.ENDED, text: "the runner is not there any more" }) }
+    c.linked = false
+    c.up = false
+    for t in c.tools.clone() { c.finish(t.id, "", runner.ALONE) }
+}
+
+fn Cloud.take(mut c: Cloud, m: runner.Message) needs { digest.Sys } {
+    if !c.linked { return }
+    let id = m.action
+    match m.type {
+        "inventory" => c.say(runner.Message { type: "inventory", tools: [runner.Tool { name: "nmap", path: "/usr/bin/nmap", sha256: "a".repeat(64) }] }),
+        "status" => c.say(runner.Message { type: "status", known: [runner.Finished { action: t.id.clone(), end: t.end_now() } for t in c.tools] }),
+        "delete" => { c.deleted.push(id.clone()); c.tools = [t.clone() for t in c.tools if t.id != id] },
+        "cancel" => { if c.tools.any(|t| t.id == id && t.end.is_empty()) { c.cancelled.push(id.clone()) }; c.finish(id, "", runner.CANCELLED) },
+        "fetch" => for t in c.tools.clone() {
+            if t.id != id { continue }
+            let b = if m.stream == runner.STDOUT { words.to_bytes(t.out) } else { [] }
+            let at = std.num.min(m.position ?? 0, b.len())
+            c.say(runner.Message { type: "fetched", action: id.clone(), stream: m.stream.clone(), position: .Some(at), data: runner.to_base64(b[at..]) })
+        },
+        "start" | "follow" => {
+            if m.start is .Some(st) {
+                if c.tools.any(|t| t.id == id) { return }
+                c.tools.push(There { id: id.clone() })
+                c.starts.push((id.clone(), st.clone()))
+            }
+            for t in c.tools.clone() {
+                if t.id != id { continue }
+                c.say(runner.Message { type: "started", action: id.clone(), tool: .Some(runner.Tool { name: "bash", path: "/usr/bin/bash", sha256: "b".repeat(64) }) })
+                if t.end_now() is .Some(e) { c.say(runner.Message { type: "ended", action: id.clone(), end: .Some(e) }) }
+                else if m.type == "start" && !c.hold || id.starts_with("v-") { c.finish(id, "output of $id", runner.EXITED) }
+            }
+        },
+        _ => {},
+    }
+}

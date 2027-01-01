@@ -92,7 +92,7 @@ fn Engine.check(mut e: Engine, ask: Ask) -> Checked needs { World } fails { word
     let hosts = names_in(ask, scope.Context { entries: rev.entries.clone() })?
     let (lookups, fresh) = look_up(rev.entries, e.c.last_lookups()?, hosts)
     for (name, l) in fresh.entries_cloned() { e.c.save_lookup(name, l)? }
-    let sc = scope.Context { entries: rev.entries.clone(), lookups, tools_host: e.opts.addresses.clone() }
+    let sc = scope.Context { entries: rev.entries.clone(), lookups, tools_host: e.host_addresses() }
 
     let r = action.Request { for_client: rev.terms.permission is .Client, actor: ask.actor.clone(), mode: ask.mode.clone(), kind: ask.kind.clone() }
     let limit = ask.time_limit
@@ -193,7 +193,7 @@ fn scan(ask: Ask, sc: scope.Context) -> cmdscan.Result needs { std.sys.Fs } {
 }
 
 fn Engine.setup(e: Engine, sc: scope.Context, ask: Ask) -> action.Setup needs { std.sys.Fs } {
-    let s = action.Setup { scope: sc.clone(), os: e.opts.os.clone(), raw_sockets: e.opts.os == "linux", templates: e.opts.templates.clone() }
+    let s = action.Setup { scope: sc.clone(), os: e.host_os(), raw_sockets: e.host_os() == "linux", templates: e.opts.templates.clone() }
     if ask.kind == action.CONTENT_DISCOVERY && !ask.folder.is_empty() { s.list = try read_file(ask.folder, words.trim(words.value_of(ask.fields, "words"))) }
     s
 }
@@ -255,6 +255,9 @@ pub fn Engine.preview(mut e: Engine, ask: Ask) -> Proposal needs { World } fails
 pub fn Engine.propose(mut e: Engine, ask: Ask) -> Proposal needs { World } fails { words.Problem } {
     let c = e.check(ask)?
     if ask.agreed is .Some(seen) { if seen != c.shown.seen { fail casefile.coded(CHANGED, "something changed since this was shown. Look at it again") } }
+    if !(c.shown.answer is .Refuse) && !(c.shown.answer is .Suggest) && !e.host_question()?.is_empty() {
+        fail casefile.coded(HOST_NOT_AGREED, "nobody has agreed yet to run the tools of this workspace on its tools host")
+    }
     let state: casefile.State = match c.shown.answer {
         .Run => .Queued, .Ask => .Waiting, .TypeHost => .Waiting, .Suggest => .Proposed,
         // On hold as well: the agent asks again once it may go on.
@@ -265,7 +268,7 @@ pub fn Engine.propose(mut e: Engine, ask: Ask) -> Proposal needs { World } fails
         for d in c.request.declined_before() { e.c.clear_decline(action.OPERATOR, casefile.Decline { kind: d.kind.clone(), target: d.target.clone(), via: d.via.clone() })? }
     }
     let id = e.c.add_action(casefile.Action {
-        actor: ask.actor.clone(), kind: ask.kind.clone(), command: c.saved.clone(), tools_host: casefile.THIS_COMPUTER, risk: c.shown.risk.clone(),
+        actor: ask.actor.clone(), kind: ask.kind.clone(), command: c.saved.clone(), tools_host: e.tools_host(), risk: c.shown.risk.clone(),
         state, reason: c.shown.reason.clone(), time_limit: c.shown.time_limit, job: ask.job, step: ask.step,
         fields: if c.plan is .Some(p) { p.fields.clone() } else { [] },
         targets: [casefile.ActionTarget { target: t.target.text(), verdict: t.decision.verdict.text() } for t in c.shown.targets],

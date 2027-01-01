@@ -1,0 +1,275 @@
+namespace engine
+
+fn cloud_1(addrs: [str] = ["198.51.100.1"]) -> Remote { Remote { name: "cloud-1", stop: "ssh cloud-1 rogue runner stop --all", wire: ["ssh", "cloud-1"], addresses: fake.look(addrs).addrs } }
+
+fn open_remote(dir: str, missing: str = "") -> Engine needs { fake.World } fails { words.Problem } {
+    let r = cloud_1()
+    r.missing = missing.clone()
+    open("$dir/acme", Options { os: "darwin", remote: .Some(r) })?
+}
+
+/// A workspace that uses the made-up host. It can be closed and opened again.
+fn remote_world(dir: str) -> Engine needs { fake.World } fails { words.Problem } {
+    fake.Control.set_cloud(fake.Cloud {})
+    casefile.create("$dir/acme", "acme")?.close()?
+    let e = open_remote(dir)?
+    let ready = try {
+        let _ = e.save_scope(lab(["10.0.0.0/24", "!10.0.0.10"], scope.Terms { permission: .Client })?)?
+        e.allow_unprotected()?
+        let q = e.host_question()?
+        if !q.contains("cloud-1") || !q.contains("client may need") { fail words.problem("the question: $q") }
+        if code(try e.propose(command("nmap 10.0.0.5"))) != HOST_NOT_AGREED { fail words.problem("nobody had to agree") }
+        e.agree_host()?
+        if !e.host_question()?.is_empty() { fail words.problem("it asks again") }
+    }
+    if ready is .Err(x) { e.close() catch { _ => () }; fail x.clone() }
+    e
+}
+
+/// Starts the runner there, as whoever uses the engine does first.
+fn Engine.launch(mut e: Engine) needs { fake.World } fails { words.Problem } {
+    change(|mut c: fake.Cloud| { c.up = true })
+    e.join()?
+    e.pump(0)
+}
+
+fn change(f: (mut fake.Cloud) -> () from { f }) needs { fake.Control } {
+    let c = fake.Control.cloud()
+    f(mut c)
+    fake.Control.set_cloud(c)
+}
+
+/// Starts one, and returns its number.
+fn Engine.goes(mut e: Engine, text: str) -> i64 needs { fake.World } fails { words.Problem } {
+    let p = e.wants(command(text), .Run)?
+    e.pump(0)
+    p.id
+}
+
+fn Engine.noted(mut e: Engine, text: str) -> bool needs { fake.World } { for _ in 0..3u64 { e.pump(0) }; e.take().any(|x| x.note.contains(text)) }
+
+fn saved_of(mut e: Engine, id: i64) -> Vec<(bool, str)> needs { fake.World } fails { words.Problem } {
+    let out: Vec<(bool, str)> = []
+    for l in e.c.evidence_list()? {
+        let ev = e.c.evidence(l.evidence.number)?
+        if ev.action == id { out.push((ev.incomplete, words.lossy(evidence.read(mut e.c, l.evidence.number)?))) }
+    }
+    out
+}
+
+test "remote: tools on a remote host" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = remote_world(t.path())?
+        defer e.close() ?? ()
+        change(|mut c: fake.Cloud| { c.hold = false })
+        e.launch()?
+        let id = e.goes("nmap 10.0.0.5")?
+        let a = e.ends(id, "done")?
+        assert a.tools_host == "cloud-1" && fake.Control.cloud().deleted.contains("a-$id") && saved_of(mut e, id)?.len() == 1
+        let st = fake.Control.cloud().starts[0].1.clone()
+        assert st.unprotected && st.away is .None && st.let_finish is .None
+        assert e.ends(e.wants(scan_of("10.0.0.5"), .Run)?.id, "done")?.command.contains("nmap")
+        // The host's own address is inside the range that may be tested.
+        assert !(e.preview(command("nmap 10.0.0.77"))?.answer is .Run)
+    }
+}
+
+test "remote: tools go on without Rogue" {
+    provide { fake.World } {
+        for during in [true, false] { // whether it ends while Rogue is closed
+            let t = std.r#test.TempDir.new()?
+            defer t.close_quiet()
+            let e = remote_world(t.path())?
+            let left = try { e.launch()?; let id = e.goes("nmap 10.0.0.5")?; (id, e.leaving()) }
+            e.close()?
+            let (id, leaving) = left?
+            assert leaving == [id] && fake.Control.cloud().tools[0].end.is_empty() // closing Rogue did not stop it
+            if during { change(|mut c: fake.Cloud| { c.finish("a-$id", "all of it", runner.EXITED) }) }
+            let e = open_remote(t.path())?
+            defer e.close() ?? ()
+            assert e.c.action(id)?.state is .Running
+            e.pump(0)
+            if !during { change(|mut c: fake.Cloud| { c.finish("a-$id", "all of it", runner.EXITED) }) }
+            let _ = e.ends(id, "done")?
+            assert saved_of(mut e, id)? == [(false, "all of it")]
+            assert fake.Control.cloud().deleted.contains("a-$id") && fake.Control.cloud().starts.len() == 2 // and its version
+            let _ = e.c.verify_log()?
+        }
+    }
+}
+
+test "remote: stopped for being alone" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = remote_world(t.path())?
+        defer e.close() ?? ()
+        e.launch()?
+        let id = e.goes("nmap 10.0.0.5")?
+        change(|mut c: fake.Cloud| { c.tools[0].out = "half"; c.stop() }) // Rogue is open, but was away for too long
+        assert e.noted("is collected the next time a tool starts")
+        assert e.c.action(id)?.state is .Running && saved_of(mut e, id)?.is_empty()
+        change(|mut c: fake.Cloud| { c.hold = false })
+        e.launch()?
+        let next = e.goes("nmap 10.0.0.6")?
+        assert e.ends(id, "interrupted")?.reason.contains("no connection")
+        let _ = e.ends(next, "done")?
+        assert saved_of(mut e, id)? == [(true, "half")]
+        assert [s.0.clone() for s in fake.Control.cloud().starts if s.0.starts_with("a-")].len() == 2 // each once
+    }
+}
+
+test "remote: the host forgot the action" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = remote_world(t.path())?
+        let id = try { e.launch()?; e.goes("nmap 10.0.0.5")? }
+        e.close()?
+        change(|mut c: fake.Cloud| { c.tools.clear() })
+        let e = open_remote(t.path())?
+        defer e.close() ?? ()
+        assert e.ends(id?, "interrupted")?.reason.contains("no longer has this")
+    }
+}
+
+test "remote: nothing starts next to unknown work" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = remote_world(t.path())?
+        let first = try { e.launch()?; e.goes("nmap 10.0.0.5")? }
+        e.close()?
+        let id = first?
+        change(|mut c: fake.Cloud| { c.stop() })
+        let e = open_remote(t.path())?
+        defer e.close() ?? ()
+        assert e.noted("could not look by itself")
+        assert code(try e.cancel(id)).contains("stop --all")
+        assert e.ends(e.wants(command("nmap 10.0.0.6"), .Run)?.id, "failed")?.reason.contains("does not run on cloud-1")
+        assert fake.Control.cloud().starts.len() == 1
+        change(|mut c: fake.Cloud| { c.hold = false; c.up = true })
+        // It waits until the first one is settled.
+        e.join()?
+        let next = e.wants(command("nmap 10.0.0.6"), .Run)?.id
+        assert fake.Control.cloud().starts.len() == 1
+        let _ = e.ends(id, "interrupted")?
+        let _ = e.ends(next, "done")?
+    }
+}
+
+test "remote: the scope changes while away" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = remote_world(t.path())?
+        defer e.close() ?? ()
+        e.launch()?
+        let id = e.goes("nmap 10.0.0.5")?
+        change(|mut c: fake.Cloud| { c.link(false) })
+        assert e.noted("stop --all") && !e.connection().is_empty() && e.leaving().is_empty()
+        let queued = e.goes("nmap 10.0.0.6")?
+        assert e.save_scope(lab(["10.0.0.0/24", "!10.0.0.5"])?)?.is_empty()
+        assert e.noted("no connection to cloud-1")
+        assert fake.Control.cloud().starts.len() == 1 // nothing started without a connection
+        change(|mut c: fake.Cloud| { c.hold = false; c.link(true) })
+        let _ = e.ends(id, "cancelled")?
+        let _ = e.ends(queued, "done")?
+        assert fake.Control.cloud().cancelled == ["a-$id"]
+    }
+}
+
+test "remote: the scope changed before closing" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = remote_world(t.path())?
+        let first = try { e.launch()?; e.goes("nmap 10.0.0.5")? }
+        e.close()?
+        let id = first?
+        // As after a crash right after the new scope was saved.
+        let smaller = lab(["10.0.0.0/24", "!10.0.0.5"])?
+        let c = casefile.open("${t.path()}/acme")?
+        let saved = try c.save_scope(action.OPERATOR, smaller)
+        c.close()?
+        let _ = saved?
+        let e = open_remote(t.path())?
+        defer e.close() ?? ()
+        let _ = e.ends(id, "cancelled")?
+        assert fake.Control.cloud().cancelled == ["a-$id"]
+    }
+}
+
+test "remote: the tools host is gone from the list" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = remote_world(t.path())?
+        let first = try { e.launch()?; let id = e.goes("nmap 10.0.0.5")?; e.c.set_setting(action.OPERATOR, HOST_SETTING, "old")?; e.c.set_setting(action.OPERATOR, AGREED_SETTING, "old")?; id }
+        e.close()?
+        let id = first?
+        // It opens, so that another host can be chosen.
+        let e = open("${t.path()}/acme", Options { remote: .Some(Remote { name: "old", stop: "", missing: "there is no such tools host" }) })?
+        defer e.close() ?? ()
+        let a = e.c.action(id)?
+        assert a.state is .Interrupted && a.reason.contains("cloud-1")
+        assert e.ends(e.wants(command("nmap 10.0.0.6"), .Run)?.id, "failed")?.reason.contains("no such tools host")
+        e.use_host("")?
+        assert e.c.setting(HOST_SETTING)? == ""
+    }
+}
+
+test "remote: an unknown tool is stopped" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = remote_world(t.path())?
+        defer e.close() ?? ()
+        change(|mut c: fake.Cloud| { c.tools.push(fake.There { id: "a-99" }) })
+        e.launch()?
+        assert e.noted("did not know about")
+        assert fake.Control.cloud().cancelled == ["a-99"] && fake.Control.cloud().deleted == ["a-99"]
+    }
+}
+
+test "remote: everything was stopped there" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = remote_world(t.path())?
+        defer e.close() ?? ()
+        e.launch()?
+        let id = e.goes("nmap 10.0.0.5")?
+        change(|mut c: fake.Cloud| { c.finish("a-$id", "", runner.STOPPED) })
+        assert e.ends(id, "cancelled")?.reason == "everything was stopped on the tools host"
+        assert e.place() == .Off && !e.ready() // the next one needs a new runner
+    }
+}
+
+test "remote: output that was missed is fetched" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = remote_world(t.path())?
+        defer e.close() ?? ()
+        e.launch()?
+        let id = e.goes("nmap 10.0.0.5")?
+        let long = "0123456789abcde\n".repeat(4)
+        change(|mut c: fake.Cloud| {
+            c.tools[0].out = long.clone()
+            c.link(false)
+            c.link(true)
+        })
+        for _ in 0..6u64 { e.pump(0) }
+        assert told(e.take(), id).0 == long // it shows before the tool ends
+        change(|mut c: fake.Cloud| { c.finish("a-$id", "the end", runner.EXITED) })
+        let _ = e.ends(id, "done")?
+        assert saved_of(mut e, id)? == [(false, "${long}the end")]
+    }
+}
+
+test "remote: how long a tool goes on without Rogue" {
+    for (n, want) in [(0i64, "for up to 30 minutes"), (1, "for up to a minute"), (90, "for up to 90 minutes"), (-1, "until it ends")] { let r = cloud_1(); r.away = n; assert r.away_text() == want }
+}

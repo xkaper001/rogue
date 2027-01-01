@@ -53,7 +53,7 @@ pub fn Engine.original(mut e: Engine, number: i64) -> Result<Vec<u8>, str> needs
 /// The scope with the last known addresses of names. It contacts nobody, so it is
 /// for hiding and showing, not for deciding what may run.
 pub fn Engine.known(mut e: Engine) -> scope.Context needs { World } fails { words.Problem } {
-    scope.Context { entries: e.c.current_scope()?.entries.clone(), lookups: e.c.last_lookups()?, tools_host: e.opts.addresses.clone() }
+    scope.Context { entries: e.c.current_scope()?.entries.clone(), lookups: e.c.last_lookups()?, tools_host: e.host_addresses() }
 }
 
 /// Puts a value in the system's keychain, and remembers only its name.

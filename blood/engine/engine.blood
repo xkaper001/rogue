@@ -37,36 +37,64 @@ pub shareable service Tools {
     fn send(m: runner.Message) fails { words.Problem }
     /// What the runner said, after waiting up to this many milliseconds for it.
     fn next(wait: i32) -> Vec<runner.Message> fails { words.Problem }
-    /// Stops every tool and waits for that.
+    /// Stops every tool and waits for that. Tools on a remote host go on.
     fn finish()
+    /// Begins to connect to a runner on another computer. `next` then also tells how the
+    /// connection is, and never fails.
+    fn join(wire: Vec<str>, workspace: str)
+    /// Tries a lost connection at once.
+    fn hurry()
 }
 
-fn no_clients() -> std.sync.Shared<std.sync.Mutex<Vec<runner.Client>>> { std.sync.Shared.new_mutex<Vec<runner.Client>>([]) }
+/// The runner of this computer, or the one of a remote host.
+struct Line { near: Option<runner.Client> = .None, far: Vec<runner.Far> = [] }
+
+fn no_line() -> std.sync.Shared<std.sync.Mutex<Line>> { std.sync.Shared.new_mutex<Line>(Line {}) }
 
 pub layer ThisComputer(): Tools needs { runner.Root } {
-    let clients: std.sync.Shared<std.sync.Mutex<Vec<runner.Client>>> = no_clients()
+    let line: std.sync.Shared<std.sync.Mutex<Line>> = no_line()
     fn free() -> bool { runner.without_password() }
     fn begin() fails { words.Problem } {
         let c = runner.connect(runner.sudo_command()?)?
         c.greet()?
-        std.sync.Shared.with_mutex<Vec<runner.Client>, ()>(clients, |mut now: Vec<runner.Client>| { now.push(c.clone()) })
+        std.sync.Shared.with_mutex<Line, ()>(line, |mut l: Line| { l.near = .Some(c.clone()) })
     }
     fn send(m: runner.Message) fails { words.Problem } {
-        std.sync.Shared.with_mutex<Vec<runner.Client>, Result<(), words.Problem>>(clients, |mut now: Vec<runner.Client>| {
-            if now.len() > 0 { try now[0].send(m) } else { .Err(words.problem(runner.GONE)) }
+        std.sync.Shared.with_mutex<Line, Result<(), words.Problem>>(line, |mut l: Line| {
+            if l.far.len() > 0 { l.far[0].send(m); return .Ok(()) }
+            if l.near is .Some(c) { try c.send(m) } else { .Err(words.problem(runner.GONE)) }
         })?
     }
     fn next(wait: i32) -> Vec<runner.Message> fails { words.Problem } {
-        std.sync.Shared.with_mutex<Vec<runner.Client>, Result<Vec<runner.Message>, words.Problem>>(clients, |mut now: Vec<runner.Client>| {
-            if now.len() > 0 { try now[0].next(wait) } else { .Err(words.problem(runner.GONE)) }
+        std.sync.Shared.with_mutex<Line, Result<Vec<runner.Message>, words.Problem>>(line, |mut l: Line| {
+            if l.far.len() > 0 { return .Ok(in_plain_words(l.far[0].next(wait))) }
+            let .Some(c) = l.near.clone() else { return .Err(words.problem(runner.GONE)) }
+            let got = try c.next(wait)
+            l.near = .Some(c)
+            got
         })?
     }
     fn finish() {
-        std.sync.Shared.with_mutex<Vec<runner.Client>, ()>(clients, |mut now: Vec<runner.Client>| {
-            if now.len() > 0 { now[0].close() }
-            now.clear()
+        std.sync.Shared.with_mutex<Line, ()>(line, |mut l: Line| {
+            if l.near.clone() is .Some(c) { let now = c.clone(); now.close() }
+            l.near = .None
+            if l.far.len() > 0 { l.far[0].close(); l.far.clear() }
         })
     }
+    fn join(wire: Vec<str>, workspace: str) {
+        std.sync.Shared.with_mutex<Line, ()>(line, |mut l: Line| {
+            if l.far.len() > 0 { l.far[0].close(); l.far.clear() }
+            l.far.push(runner.reach(wire.clone(), workspace))
+        })
+    }
+    fn hurry() { std.sync.Shared.with_mutex<Line, ()>(line, |mut l: Line| { if l.far.len() > 0 { l.far[0].hurry() } }) }
+}
+
+/// Says what ssh meant, when it could not connect.
+fn in_plain_words(list: Vec<runner.Message>) -> Vec<runner.Message> {
+    let out = list.clone()
+    for i in 0..out.len() { if out[i].type == runner.NO_WAY { if hosts.explain(out[i].text, out[i].text, true, "") is .Some(p) { out[i].text = p.why } } }
+    out
 }
 
 fn this_os() -> str { if std.os.linux() { "linux" } else { "darwin" } }
@@ -81,6 +109,8 @@ pub struct Options {
     /// Only `prepare` may start the runner, because the terminal is not free for a
     /// password at any other time.
     pub only_prepared: bool = false
+    /// The tools host, if it is not this computer.
+    pub remote: Option<Remote> = .None
     /// Nothing starts before `prepare`, so that someone can say first why sudo asks.
     pub wait_for_prepare: bool = false
     /// Milliseconds to add to the clock. Only tests do that.
@@ -120,6 +150,22 @@ pub linear struct Engine {
     /// The version of each program, by its hash.
     priv versions: std.BTreeMap<str, str>
     priv events: Vec<Event>
+    /// Of the tools host itself.
+    priv addresses: Vec<scope.Addr>
+    /// Someone stopped everything on the tools host.
+    priv emptied: bool = false
+
+    // The rest is for a remote tools host.
+    priv place: runner.Place = .Off
+    /// Why there is no connection.
+    priv trouble: str = ""
+    /// Somebody tried to connect.
+    priv met: bool = false
+    /// Rogue looks by itself for what ran before.
+    priv looking: bool = false
+    /// The runner said what it has.
+    priv settled: bool = false
+    priv strangers: Vec<str> = []
 }
 
 /// An action the engine still has to finish.
@@ -142,6 +188,10 @@ struct Job {
     /// What "always allow" would save.
     grant: Option<action.Grant>
     running: bool = false
+    /// Nobody can tell yet what it reaches.
+    unclear: bool = false
+    /// The scope it started with.
+    revision: i64 = 0
 }
 
 /// Opens a workspace and finishes what a crash interrupted.
@@ -149,11 +199,15 @@ pub fn open(dir: str, opts: Options) -> Engine needs { World } fails { words.Pro
     let c = casefile.open(dir)?
     let cleaned = try { evidence.clean(mut c)?; remove_output(dir)? }
     if cleaned is .Err(e) { c.close() catch { _ => () }; fail e.clone() }
-    new(move c, opts)
+    let e = new(move c, opts)
+    let done = try e.pick_up()
+    if done is .Err(x) { e.close() catch { _ => () }; fail x.clone() }
+    e
 }
 
 fn new(move c: casefile.Case, opts: Options) -> Engine {
-    Engine { c: move c, opts: opts.clone(), up: false, installed: .None, jobs: [], runs: [], queue: [], replaced_: [], versions: std.BTreeMap.new(), events: [] }
+    let addresses = if opts.remote is .Some(r) { r.addresses.clone() } else { opts.addresses.clone() }
+    Engine { c: move c, opts: opts.clone(), up: false, installed: .None, jobs: [], runs: [], queue: [], replaced_: [], versions: std.BTreeMap.new(), events: [], addresses }
 }
 
 const OUTPUT: str = "output-"
@@ -185,16 +239,24 @@ pub fn Engine.working(e: Engine) -> Vec<i64> {
     out
 }
 
-/// Stops everything that runs, and waits until it has stopped.
+/// Stops everything that runs on this computer, and waits until it has stopped. What
+/// runs on a remote host goes on.
 pub fn Engine.close(move e: Engine) needs { World } fails { words.Problem } {
     e.queue.clear()
+    if e.opts.remote is .Some(_) {
+        // The case keeps saying that it runs, for the next time.
+        let left = [r.id for r in e.runs]
+        for r in e.runs { r.remove() }
+        e.runs.clear()
+        e.jobs = [j.clone() for j in e.jobs if !left.contains(j.id)]
+    }
     for id in e.working() { e.stop(id, CLOSING) }
     while !e.runs.is_empty() { e.listen(1000) }
     let problem: Option<words.Problem> = .None
     for id in e.working() {
         if (try e.finish(id, .Interrupted, "Rogue closed before this started")) is .Err(x) { problem = .Some(x.clone()) }
     }
-    if e.up { Tools.finish() }
+    if e.up || e.opts.remote is .Some(_) { Tools.finish() }
     let Engine { c, .. } = move e
     c.close()?
     if problem is .Some(x) { fail x.clone() }
@@ -214,6 +276,7 @@ pub fn Engine.ready(e: Engine) -> bool { e.up }
 /// does this by itself if nobody did before.
 pub fn Engine.prepare(mut e: Engine) needs { World } fails { words.Problem } {
     if e.up { return }
+    if e.opts.remote is .Some(r) { fail words.problem(if r.missing.is_empty() { "the part that starts tools does not run on ${r.name}. Run the action again to start it" } else { r.missing.clone() }) }
     Tools.begin()?
     e.up = true
     e.installed = .None
@@ -223,7 +286,7 @@ pub fn Engine.prepare(mut e: Engine) needs { World } fails { words.Problem } {
 pub fn Engine.tools(mut e: Engine) -> Vec<runner.Tool> needs { World } fails { words.Problem } {
     if !e.up { return [] }
     if e.installed is .None {
-        Tools.send(runner.Message { type: "inventory" }) catch { x => { e.lost(); fail x } }
+        e.tell(runner.Message { type: "inventory" })
         let begin = std.sys.Clock.now()
         while e.installed is .None && e.up {
             e.listen(200)
@@ -238,7 +301,7 @@ pub fn Engine.tools(mut e: Engine) -> Vec<runner.Tool> needs { World } fails { w
 /// started, it cannot know which tools are missing.
 pub fn Engine.missing(mut e: Engine) -> Vec<(str, str)> needs { World } fails { words.Problem } {
     let installed: Option<Vec<str>> = if e.up { .Some([t.name.clone() for t in e.tools()?]) } else { .None }
-    let host = action.Setup { os: e.opts.os.clone(), raw_sockets: e.opts.os == "linux", templates: e.opts.templates.clone() }
+    let host = action.Setup { os: e.host_os(), raw_sockets: e.host_os() == "linux", templates: e.opts.templates.clone() }
     let out: Vec<(str, str)> = []
     for k in action.KINDS {
         let why = action.unavailable(k, host, installed)
@@ -246,6 +309,9 @@ pub fn Engine.missing(mut e: Engine) -> Vec<(str, str)> needs { World } fails { 
     }
     out
 }
+
+/// A remote tools host always has Linux.
+fn Engine.host_os(e: Engine) -> str { if e.opts.remote is .Some(_) { "linux" } else { e.opts.os.clone() } }
 
 /// Whether the operator allowed running tools without the gateway in this workspace.
 pub fn Engine.unprotected(mut e: Engine) -> bool needs { World } fails { words.Problem } { e.c.setting(UNPROTECTED_SETTING)? == "yes" }
@@ -261,17 +327,25 @@ pub fn Engine.save_scope(mut e: Engine, r: casefile.Revision) -> Vec<i64> needs 
     let (found, fresh) = look_up(r.entries, last, [])
     for (name, l) in fresh.entries_cloned() { e.c.save_lookup(name, l)? }
     for (name, l) in found.entries_cloned() { last.insert(name.clone(), l.clone()) }
-    let now = scope.Context { entries: r.entries.clone(), lookups: last, tools_host: e.opts.addresses.clone() }
+    let now = scope.Context { entries: r.entries.clone(), lookups: last, tools_host: e.host_addresses() }
     let closed = (try r.terms.allowed(e.now() / 1000)) is .Err(_)
     let stopped: Vec<i64> = []
     for i in 0..e.jobs.len() {
         // What has not started yet is checked again before it does.
         if !e.jobs[i].running { continue }
-        let worse = closed
+        let worse = closed || e.jobs[i].unclear
         for t in e.jobs[i].request.targets { if now.check(t).verdict > e.jobs[i].request.verdict { worse = true } }
         if worse { stopped.push(e.jobs[i].id) }
     }
     for id in stopped { e.stop(id, BY_SCOPE) }
+    // Without a connection, nobody hears it yet.
+    let far = [id for id in stopped if !e.out_of_reach(id).is_empty()]
+    if e.opts.remote is .Some(host) {
+        if !e.runs.is_empty() && e.place != .Up {
+            e.note(0, "the new scope is saved, but there is no connection to ${host.name}, so the tools that run there still use the old one. They hear of it as soon as Rogue is connected. To stop them now, from any computer that can sign in there: ${host.stop}")
+        }
+    }
+    stopped = [id for id in stopped if !far.contains(id)]
     while stopped.any(|id| e.at(id) is .Some(_)) { e.listen(1000) }
     e.start_next()
     stopped.sort()
@@ -291,6 +365,8 @@ fn Engine.drop(mut e: Engine, id: i64, state: casefile.State, reason: str) needs
     if !e.jobs[i].running {
         e.finish(id, state, reason)?
     } else {
+        let why = e.out_of_reach(id)
+        if !why.is_empty() { fail words.problem(why) }
         e.stop(id, BY_OPERATOR)
         while e.at(id) is .Some(_) { e.listen(1000) }
     }

@@ -17,6 +17,10 @@ struct Run {
     problem: str = ""
     /// The runner went away.
     gone: bool = false
+    /// It ran on a remote host, and waits for a connection to a runner that has it.
+    waiting: bool = false
+    /// Rogue did not hear everything it wrote.
+    resumed: bool = false
     /// The question for the version of its tool.
     version: Version = Version {}
 }
@@ -26,11 +30,13 @@ struct Version { key: str = "", out: str = "", err: str = "" }
 
 /// One stream of a tool: the exact bytes in a file, and a copy for the screen with
 /// credentials hidden.
-struct Output { name: str, path: str, size: u64 = 0, sum: digest.State, shown: redact.Stream = redact.Stream {}, missing: bool = false }
+struct Output { name: str, path: str, size: u64 = 0, sum: digest.State, shown: redact.Stream = redact.Stream {}, missing: bool = false
+    /// How much there is at least, and whether the rest was asked for.
+    seen: u64 = 0, asked: bool = false }
 
 /// Starts queued actions, in order, while there is room.
 fn Engine.start_next(mut e: Engine) needs { World } {
-    if e.opts.wait_for_prepare && !e.up { return }
+    if e.opts.wait_for_prepare && !e.up || e.cut_off() { return }
     while !e.queue.is_empty() {
         let busy: u64 = 0
         let rate: i64 = 0
@@ -66,20 +72,26 @@ fn Engine.begin(mut e: Engine, i: u64) -> (casefile.State, str) needs { World } 
     let st = e.start_for(c, values)?
     if e.opts.only_prepared && !e.up { fail words.problem("the part that starts tools has stopped. Run the action again to start it") }
     e.prepare()?
-    let run = Run { id: job.id, key: "a-${job.id}", hider: redact.Hider.new(values), plan: c.plan.clone(), out: [] }
+    let run = e.new_run(job.id, c.plan)?
+    if (try e.c.move_action("rogue", job.id, .Running)) is .Err(x) { run.remove(); fail x.clone() }
+    e.emit(Event { action: job.id, state: .Some(.Running) })
+    let key = run.key.clone()
+    e.jobs[i].running = true
+    e.runs.push(run)
+    e.tell(runner.Message { type: "start", action: key, start: .Some(st) })
+    (.Running, "")
+}
+
+/// Makes what an action needs here while it runs.
+fn Engine.new_run(mut e: Engine, id: i64, plan: Option<action.Plan>) -> Run needs { World } fails { words.Problem } {
+    let run = Run { id, key: "a-$id", hider: redact.Hider.new(e.credentials()?), plan: plan.clone(), out: [] }
     for name in [runner.STDOUT, runner.STDERR] {
         let path = "${e.c.dir()}/.rogue/$OUTPUT${casefile.random_name()?}"
         run.out.push(Output { name: name.clone(), path: path.clone(), sum: digest.start() })
         let made = try { std.sys.Fs.close_quiet(move files.open(path)?) }
         if made is .Err(x) { run.remove(); fail x.clone() }
     }
-    if (try e.c.move_action("rogue", job.id, .Running)) is .Err(x) { run.remove(); fail x.clone() }
-    e.emit(Event { action: job.id, state: .Some(.Running) })
-    let key = run.key.clone()
-    e.jobs[i].running = true
-    e.runs.push(run)
-    if (try Tools.send(runner.Message { type: "start", action: key, start: .Some(st) })) is .Err(_) { e.lost() }
-    (.Running, "")
+    run
 }
 
 fn Run.remove(r: Run) needs { std.sys.Fs } { for o in r.out { files.remove(o.path) catch { _ => () } } }
@@ -89,6 +101,9 @@ fn Run.remove(r: Run) needs { std.sys.Fs } { for o in r.out { files.remove(o.pat
 fn Engine.start_for(e: Engine, c: Checked, values: [(str, str)]) -> runner.Start fails { words.Problem } {
     // The runner is told that nothing enforces the scope. Without that it refuses.
     let st = runner.Start { unprotected: true, time_limit: c.shown.time_limit * 1_000_000 }
+    if e.opts.remote is .Some(r) {
+        if r.away < 0 { st.let_finish = .Some(true) } else if r.away > 0 { st.away = .Some(r.away * 60_000_000_000) }
+    }
     if c.rate > 0 { st.rate = .Some(c.rate) }
     if c.ends_at is .Some(at) { st.ends_at = std.time.format_rfc3339(std.time.Timestamp { ns: at * 1_000_000_000 }) }
     for f in c.files {
@@ -97,7 +112,7 @@ fn Engine.start_for(e: Engine, c: Checked, values: [(str, str)]) -> runner.Start
     }
     if c.plan is .Some(p) {
         st.argv = p.argv.clone()
-        st.raw_sockets = e.opts.os == "linux" && p.argv[0] == "nmap"
+        st.raw_sockets = e.host_os() == "linux" && p.argv[0] == "nmap"
         return st
     }
     let filled = redact.fill(c.shown.command, values)?
@@ -117,12 +132,12 @@ fn Engine.stop(mut e: Engine, id: i64, why: str) needs { World } {
     if !e.runs[k].stop.is_empty() { return }
     e.runs[k].stop = why.clone()
     let key = if e.runs[k].version.key.is_empty() { e.runs[k].key.clone() } else { e.runs[k].version.key.clone() }
-    if (try Tools.send(runner.Message { type: "cancel", action: key })) is .Err(_) { e.lost() }
+    e.tell(runner.Message { type: "cancel", action: key })
 }
 
 /// Takes what the runner said.
 fn Engine.listen(mut e: Engine, wait: i32) needs { World } {
-    if !e.up { return }
+    if !e.up && (e.opts.remote is .None || e.place == .Off || e.place == .Gone) { return }
     match try Tools.next(wait) {
         .Ok(list) => for m in list { e.hear(m) },
         .Err(_) => e.lost(),
@@ -142,17 +157,32 @@ fn Engine.lost(mut e: Engine) needs { World } {
 
 fn Engine.hear(mut e: Engine, m: runner.Message) needs { World } {
     if m.type == "inventory" { e.installed = .Some(m.tools.clone()); return }
+    if e.heard_line(m) || e.hear_stranger(m) { return }
+    if m.type == "status" && m.action.is_empty() { e.reconcile(m.known); return }
     for k in 0..e.runs.len() {
         if !m.action.is_empty() && e.runs[k].version.key == m.action { e.hear_version(k, m); return }
         if e.runs[k].key != m.action || !e.runs[k].version.key.is_empty() { continue }
         match m.type {
-            "started" => { e.runs[k].tool = m.tool.clone() },
-            "output" => {
+            "started" => {
+                e.runs[k].tool = m.tool.clone()
+                // What a tool on a remote host wrote while nobody listened.
+                if e.runs[k].resumed { for n in 0..e.runs[k].out.len() { e.ask_for(k, n) } }
+            },
+            "output" | "fetched" => {
                 let (text, stream) = e.runs[k].write(m)
                 if !text.is_empty() { let id = e.runs[k].id; e.emit(Event { action: id, stream, text }) }
+                let all = e.complete(k)
+                if all && k < e.runs.len() && e.runs[k].end is .Some(_) { e.ask_version(k) }
             },
-            "ended" => { e.runs[k].end = m.end.clone(); e.ask_version(k) },
-            "error" => { e.runs[k].problem = m.text.clone(); e.conclude(k) },
+            "ended" => {
+                e.runs[k].end = m.end.clone()
+                let all = e.complete(k)
+                if all && k < e.runs.len() { e.ask_version(k) }
+            },
+            "error" => if e.runs[k].out.any(|o| o.asked) {
+                for n in 0..e.runs[k].out.len() { if e.runs[k].out[n].asked { e.runs[k].out[n].asked = false; e.runs[k].out[n].missing = true } }
+                if e.runs[k].end is .Some(_) { e.ask_version(k) }
+            } else { e.runs[k].problem = m.text.clone(); e.conclude(k) },
             "status" => { e.runs[k].problem = "the runner has seen this action before, and never runs one twice"; e.conclude(k) },
             _ => {},
         }
@@ -175,9 +205,19 @@ fn forget_output(key: str) needs { Tools } { Tools.send(runner.Message { type: "
 /// Saves a piece of output, and returns what may be shown of it so far.
 fn Run.write(mut r: Run, m: runner.Message) -> (str, str) needs { World } {
     let data = runner.from_base64(m.data) ?? []
+    let at = m.position ?? 0
     for k in 0..r.out.len() {
         if r.out[k].name != m.stream { continue }
-        if m.position != .Some(r.out[k].size) { r.out[k].missing = true }
+        let size = r.out[k].size
+        r.out[k].seen = std.num.max(r.out[k].seen, at + data.len())
+        if m.type == "fetched" {
+            r.out[k].asked = false
+            if data.is_empty() { r.out[k].missing = size < r.out[k].seen; return ("", "") }
+            if data.len() == PIECE { r.out[k].seen = std.num.max(r.out[k].seen, at + data.len() + 1) } // there is probably more
+        }
+        // Something before it did not arrive, and is asked for. Or it arrived already.
+        if at > size || at + data.len() <= size { return ("", "") }
+        data = data[size - at..].to_vec()
         if (try append(r.out[k].path, data)) is .Err(_) { r.out[k].missing = true }
         r.out[k].size += data.len()
         r.out[k].sum.add(data)
@@ -219,7 +259,7 @@ fn Engine.ask_version(mut e: Engine, k: u64) needs { World } {
     let key = "v-${std.text.ascii_lower_str(name)}"
     e.runs[k].version.key = key.clone()
     let st = runner.Start { argv, unprotected: true, time_limit: VERSION_LIMIT }
-    if (try Tools.send(runner.Message { type: "start", action: key, start: .Some(st) })) is .Err(_) { e.lost() }
+    e.tell(runner.Message { type: "start", action: key, start: .Some(st) })
 }
 
 /// Saves what a tool did, and ends its action.
@@ -249,6 +289,9 @@ fn Engine.conclude(mut e: Engine, k: u64) needs { World } {
     let arrived = "What arrived is saved, marked incomplete"
     let (state, why): (casefile.State, str) =
         if r.gone { (.Interrupted, if r.stop == CLOSING { CLOSING } else { "the runner stopped before this finished" }) }
+        else if reason == runner.INTERRUPTED { (.Interrupted, "the tools host stopped it, for example by restarting. $arrived") }
+        else if reason == runner.STOPPED { (.Cancelled, "everything was stopped on the tools host") }
+        else if reason == runner.ALONE { (.Interrupted, "there was no connection to Rogue for too long, so the tools host stopped it. $arrived") }
         else if r.stop == CLOSING { (.Interrupted, CLOSING) }
         else if !r.stop.is_empty() && reason != runner.EXITED { (.Cancelled, r.stop.clone()) }
         else if !r.problem.is_empty() { (.Failed, r.problem.clone()) }
@@ -259,6 +302,9 @@ fn Engine.conclude(mut e: Engine, k: u64) needs { World } {
         else if r.end is .Some(x) && x.exit != 0 { (.Failed, "the tool ended with code ${x.exit}") }
         else { (.Done, "") }
     e.end(id, state, why)
+    // That runner starts nothing any more, so the next action needs a new one.
+    if reason == runner.STOPPED { e.emptied = true }
+    if e.emptied && e.runs.is_empty() && e.up { e.emptied = false; e.up = false; e.place = .Off; Tools.finish() }
 }
 
 const PIECE: u64 = 1 << 16

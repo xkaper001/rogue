@@ -24,7 +24,7 @@ pub struct Log {
     pub commands: Vec<str> = []
 }
 
-struct State { log: Log = Log {}, answers: Vec<(str, str)> = [], hold: bool = false, held: std.BTreeMap<str, str> = std.BTreeMap.new(), failing: str = "", does: str = "", says: Vec<runner.Message> = [], open: Vec<str> = [], gone: bool = false }
+struct State { log: Log = Log {}, answers: Vec<(str, str)> = [], hold: bool = false, held: std.BTreeMap<str, str> = std.BTreeMap.new(), failing: str = "", does: str = "", says: Vec<runner.Message> = [], open: Vec<str> = [], gone: bool = false, cloud: Cloud = Cloud {} }
 
 fn new_state() -> std.sync.Shared<std.sync.Mutex<State>> { std.sync.Shared.new_mutex<State>(State {}) }
 
@@ -40,6 +40,9 @@ pub shareable service Control {
     fn hold(on: bool)
     /// What starting the runner answers, or "".
     fn failing(why: str)
+    /// Changes the made-up tools host, or looks at it.
+    fn set_cloud(c: Cloud)
+    fn cloud() -> Cloud
 }
 
 fn said(mut s: State, id: str, pieces: [str], reason: str, exit: i64) needs { digest.Sys } {
@@ -61,6 +64,7 @@ fn said(mut s: State, id: str, pieces: [str], reason: str, exit: i64) needs { di
 fn take(mut s: State, m: runner.Message) needs { digest.Sys } {
     let id = m.action
     if m.type == "inventory" { s.says.push(runner.Message { type: "inventory", tools: [runner.Tool { name: n.clone(), path: "/usr/bin/$n", sha256: "a".repeat(64) } for n in ["nmap", "dig", "curl", "ffuf", "whatweb"] if s.log.all || n == "nmap"] }) }
+    if m.type == "fetch" { s.says.push(runner.Message { type: "error", action: id.clone(), code: "disk", text: "the output cannot be read" }) }
     if m.type == "delete" { s.log.deleted.push(id.clone()) }
     if m.type == "cancel" {
         if !s.open.contains(id) { return }
@@ -117,19 +121,25 @@ pub layer Runner(): engine.Tools, Control needs { digest.Sys } {
         let why = std.sync.Shared.with_mutex<State, str>(st, |mut s: State| { s.log.begun += 1; s.gone = false; s.failing.clone() })
         if !why.is_empty() { fail words.problem(why) }
     }
-    fn send(m: runner.Message) fails { words.Problem } { std.sync.Shared.with_mutex<State, ()>(st, |mut s: State| { take(mut s, m) }) }
+    fn send(m: runner.Message) fails { words.Problem } { std.sync.Shared.with_mutex<State, ()>(st, |mut s: State| { if s.cloud.used { s.cloud.take(m) } else { take(mut s, m) } }) }
+    fn join(wire: Vec<str>, workspace: str) { std.sync.Shared.with_mutex<State, ()>(st, |mut s: State| { s.cloud.join() }) }
+    fn hurry() { std.sync.Shared.with_mutex<State, ()>(st, |mut s: State| { s.cloud.hurried += 1 }) }
     fn next(wait: i32) -> Vec<runner.Message> fails { words.Problem } {
+        let far = std.sync.Shared.with_mutex<State, Option<Vec<runner.Message>>>(st, |mut s: State| if s.cloud.used { .Some(std.mem.replace(mut s.cloud.says, [])) } else { .None })
+        if far is .Some(list) { return list }
         let (got, gone) = std.sync.Shared.with_mutex<State, (Vec<runner.Message>, bool)>(st, |mut s: State| (std.mem.replace(mut s.says, []), s.gone))
         if gone && got.is_empty() { fail words.problem(runner.GONE) }
         got
     }
-    fn finish() { std.sync.Shared.with_mutex<State, ()>(st, |mut s: State| { s.log.closed = true }) }
+    fn finish() { std.sync.Shared.with_mutex<State, ()>(st, |mut s: State| { s.log.closed = true; s.cloud.leave() }) }
     fn does(what: str) { std.sync.Shared.with_mutex<State, ()>(st, |mut s: State| { s.does = what.clone() }) }
     fn log() -> Log { std.sync.Shared.with_mutex<State, Log>(st, |mut s: State| s.log.clone()) }
     fn break_() { std.sync.Shared.with_mutex<State, ()>(st, |mut s: State| { s.gone = true }) }
     fn answer(part: str, text: str) { std.sync.Shared.with_mutex<State, ()>(st, |mut s: State| { s.log.all = true; s.answers.push((part.clone(), text.clone())) }) }
     fn hold(on: bool) { std.sync.Shared.with_mutex<State, ()>(st, |mut s: State| { s.hold = on; if !on { let_go(mut s) } }) }
     fn failing(why: str) { std.sync.Shared.with_mutex<State, ()>(st, |mut s: State| { s.failing = why.clone() }) }
+    fn set_cloud(c: Cloud) { std.sync.Shared.with_mutex<State, ()>(st, |mut s: State| { s.cloud = c.clone() }) }
+    fn cloud() -> Cloud { std.sync.Shared.with_mutex<State, Cloud>(st, |mut s: State| s.cloud.clone()) }
 }
 
 struct Known { asked: Vec<str> = [], leads: std.BTreeMap<str, scope.Lookup> = std.BTreeMap.new() }
