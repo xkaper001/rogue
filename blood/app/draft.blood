@@ -136,7 +136,7 @@ pub fn parse_rule(text: str, exclude: bool) -> scope.Entry fails { words.Problem
 }
 
 /// Turns the answers into a scope.
-pub fn Draft.revision(d: Draft) -> casefile.Revision needs { engine.World } fails { words.Problem } {
+pub fn Draft.revision(d: Draft) -> casefile.Revision needs { World } fails { words.Problem } {
     if !permissions().any(|c| c.value == d.permission) { fail words.problem("the permission must be own_lab, training, client or none") }
     let r = casefile.Revision {}
     r.terms.permission = scope.read_permission(d.permission)
@@ -156,13 +156,13 @@ pub fn Draft.revision(d: Draft) -> casefile.Revision needs { engine.World } fail
 
 /// Makes the workspace and returns its folder. The draft goes only once everything
 /// is saved.
-pub fn create(d: Draft) -> str needs { engine.World } fails { words.Problem } {
+pub fn create(d: Draft) -> str needs { World } fails { words.Problem } {
     let mode = start_mode()
     // Nothing works alone here.
     create_in(d, if mode == AUTO { PLAN.clone() } else { mode })?
 }
 
-pub fn create_in(d: Draft, mode: str) -> str needs { engine.World } fails { words.Problem } {
+pub fn create_in(d: Draft, mode: str) -> str needs { World } fails { words.Problem } {
     let rev = d.revision()?
     let dir = folder(d.name)?
     if files.exists("$dir/.rogue") { fail words.problem("there is already a workspace at $dir") }

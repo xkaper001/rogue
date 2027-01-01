@@ -6,6 +6,8 @@ namespace vault
 pub const UNAVAILABLE: str = "this app cannot use the system's keychain. Put the value in a variable of the environment, and give Rogue its name"
 
 pub shareable service Keys {
+    /// Whether there is a keychain at all.
+    fn works() -> bool
     /// None if the keychain works and has nothing under this name.
     fn get(reference: str) -> Option<str> fails { words.Problem }
     fn set(reference: str, value: str) fails { words.Problem }
@@ -14,6 +16,7 @@ pub shareable service Keys {
 }
 
 pub layer None(): Keys {
+    fn works() -> bool { false }
     fn get(reference: str) -> Option<str> fails { words.Problem } { fail words.problem("$reference: $UNAVAILABLE") }
     fn set(reference: str, value: str) fails { words.Problem } { fail words.problem(UNAVAILABLE) }
     fn forget(reference: str) fails { words.Problem } { fail words.problem("$reference: $UNAVAILABLE") }

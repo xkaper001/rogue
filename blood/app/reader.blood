@@ -15,7 +15,7 @@ pub struct Document {
 }
 
 /// Opens a piece of evidence, after checking that nobody changed it.
-pub fn Workspace.read(mut w: Workspace, number: i64) -> Document needs { engine.World } fails { words.Problem } {
+pub fn Workspace.read(mut w: Workspace, number: i64) -> Document needs { World } fails { words.Problem } {
     let c = w.e.content(number)?
     let d = Document { number, hidden: c.hidden, cut: c.cut }
     let clean = Cleaner {}

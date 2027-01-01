@@ -19,7 +19,7 @@ fn Model.open_search(mut m: Model) needs { std.sys.Clock } {
 }
 
 /// Searches the saved results too.
-fn Model.search_now(mut m: Model) needs { engine.World } {
+fn Model.search_now(mut m: Model) needs { app.World } {
     m.search.at = 0
     m.search.top = 0
     m.search.found = []
@@ -28,7 +28,7 @@ fn Model.search_now(mut m: Model) needs { engine.World } {
     m.search.found = m.ws[0].search(text) catch { x => { m.problem(x); [] } }
 }
 
-fn Model.search_key(mut m: Model, k: Key) needs { engine.World } {
+fn Model.search_key(mut m: Model, k: Key) needs { app.World } {
     let hits = m.hits()
     match k.name {
         "esc" | "ctrl+k" => m.pop(),
@@ -72,7 +72,7 @@ fn Model.find(m: Model, wanted: [str]) -> Vec<Hit> {
     out
 }
 
-fn Model.show_target(mut m: Model, target: str, port: str) needs { engine.World } {
+fn Model.show_target(mut m: Model, target: str, port: str) needs { app.World } {
     m.work.filter.clear()
     m.work.left = "target $target"
     m.work.in_centre = !port.is_empty()

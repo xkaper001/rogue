@@ -1,7 +1,7 @@
 namespace screens
 
 /// The made-up world, with a clock that only the test moves.
-layer World = { fake.StillWorld }
+layer World = { fake.StillWhole }
 
 /// Plays the part of the terminal and of the person at the keyboard.
 fn launch(dir: str) -> Model needs { World } {

@@ -16,7 +16,7 @@ fn explanation(title: str, kind: str, text: str, matters: str, next: str) -> Exp
     Explanation { title: title.clone(), kind: kind.clone(), text: text.clone(), matters: matters.clone(), next: next.clone() }
 }
 
-fn Model.explain(mut m: Model) needs { engine.World } {
+fn Model.explain(mut m: Model) needs { app.World } {
     m.explained = match m.place {
         .Home | .Splash => explanation("Rogue", "home", "A workspace holds one job: what you may test, what you found, and the proof.", "", "Press n to make one. Nothing is contacted until you run something."),
         .Form => { let p = m.page(); explanation(p.title, "question", p.help, "", "Every answer is saved, so you can leave and finish later. Nothing is contacted while you answer.") },

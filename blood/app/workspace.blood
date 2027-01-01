@@ -6,6 +6,9 @@ const TAIL_BYTES: u64 = 2000 // of one line
 /// An open workspace.
 pub linear struct Workspace {
     priv e: engine.Engine
+    priv a: agent.Agent
+    /// What the agent did when somebody last looked.
+    priv now: AgentView = AgentView {}
     pub folder: str
     pub mode: str
     priv tails: Vec<Tail> = []
@@ -43,22 +46,27 @@ pub struct Ended { pub action: i64, pub state: str, pub reason: str }
 pub struct Update {
     /// The saved case changed.
     pub reload: bool = false
+    /// So did what the agent does. `Workspace.agent` has it.
+    pub agent: bool = false
     /// The newest output of each running action.
     pub tails: Vec<(i64, Vec<str>)> = []
     pub notes: Vec<Note> = []
     pub ended: Vec<Ended> = []
 }
 
-pub fn Update.is_empty(u: Update) -> bool { !u.reload && u.tails.is_empty() && u.notes.is_empty() && u.ended.is_empty() }
+pub fn Update.is_empty(u: Update) -> bool { !u.reload && !u.agent && u.tails.is_empty() && u.notes.is_empty() && u.ended.is_empty() }
 
 /// Opens a workspace by name or path. `own` are the addresses of this computer.
-pub fn open(name: str, own: [scope.Addr]) -> Workspace needs { engine.World } fails { words.Problem } {
+pub fn open(name: str, own: [scope.Addr]) -> Workspace needs { World } fails { words.Problem } {
     let dir = folder(name)?
     let e = engine.open(dir, engine.Options { addresses: [a for a in own], only_prepared: true }) catch { x => fail if x.code == casefile.NOT_WORKSPACE { words.problem("there is no workspace at $dir") } else { x } }
-    let w = Workspace { e: move e, folder: dir.clone(), mode: PLAN }
+    let hired = try agent.hire(mut e, agent.Choices {})
+    let a = match hired { .Ok(a) => a.clone(), .Err(x) => { e.close() catch { _ => () }; fail x.clone() } }
+    let w = Workspace { e: move e, a, folder: dir.clone(), mode: PLAN }
     let done = try {
         sweep("$dir/.rogue")?
         w.mode = read_mode(w.e.c.setting(MODE_SETTING)?)
+        w.settings_changed()
         let at = write_time(now())
         remember(dir, |mut r| { r.used = at.clone(); r.archived = .None })?
     }
@@ -85,8 +93,12 @@ fn Workspace.take(mut w: Workspace, ev: engine.Event) {
 
 /// Lets the tools go on, after waiting up to this many milliseconds for them, and
 /// says what changed.
-pub fn Workspace.next(mut w: Workspace, wait: i32) -> Update needs { engine.World } {
-    w.e.pump(wait)
+pub fn Workspace.next(mut w: Workspace, wait: i32) -> Update needs { World } {
+    // The agent waits for its own answers while the tools have nothing to say.
+    let talks = w.a.waits()
+    w.e.pump(if talks { 0 } else { wait })
+    w.a.step(mut w.e, if talks { wait } else { 0 })
+    w.look_at_agent()
     for ev in w.e.take() { w.take(ev) }
     let u = std.mem.replace(mut w.news, Update {})
     for i in 0..w.tails.len() {
@@ -97,16 +109,18 @@ pub fn Workspace.next(mut w: Workspace, wait: i32) -> Update needs { engine.Worl
 }
 
 /// Stops everything that runs, and closes the workspace.
-pub fn Workspace.close(move w: Workspace) needs { engine.World } fails { words.Problem } {
+pub fn Workspace.close(move w: Workspace) needs { World } fails { words.Problem } {
+    let stopped = try w.a.close(mut w.e)
     let review = w.to_review() catch { _ => 0 }
     let at = write_time(now())
     let kept = try remember(w.folder, |mut r| { r.used = at.clone(); r.to_review = if review > 0 { .Some(review) } else { .None } })
     let Workspace { e, .. } = move w
     e.close()?
+    stopped?
     if kept is .Err(x) { fail x.clone() }
 }
 
-fn Workspace.to_review(mut w: Workspace) -> i64 needs { engine.World } fails { words.Problem } {
+fn Workspace.to_review(mut w: Workspace) -> i64 needs { World } fails { words.Problem } {
     [f.number for f in w.e.c.findings()? if f.state is .NeedsReview && !f.discarded].len().to_i64()
 }
 
@@ -114,14 +128,16 @@ fn Workspace.to_review(mut w: Workspace) -> i64 needs { engine.World } fails { w
 pub fn Workspace.busy(w: Workspace) -> i64 { w.e.working().len().to_i64() }
 
 /// Ends an action, and returns once it has ended.
-pub fn Workspace.stop(mut w: Workspace, id: i64) needs { engine.World } fails { words.Problem } {
+pub fn Workspace.stop(mut w: Workspace, id: i64) needs { World } fails { words.Problem } {
     // It may have ended in the meantime.
     w.e.cancel(id) catch { x => if x.code != casefile.WRONG_STATE { fail x } }
 }
 
-/// Keeps the mode. Nothing works alone without the gateway, so Auto cannot be chosen.
-pub fn Workspace.set_mode(mut w: Workspace, mode: str) needs { engine.World } fails { words.Problem } {
+/// Keeps the mode, and stops the agent first. Nothing works alone without the gateway, so Auto cannot be chosen.
+pub fn Workspace.set_mode(mut w: Workspace, mode: str) needs { World } fails { words.Problem } {
     if mode == AUTO || !MODES.any(|m| m == mode) { fail words.problem("this version of Rogue cannot work in $mode mode") }
+    w.pause_agent()?
     w.e.c.set_setting(action.OPERATOR, MODE_SETTING, mode)?
     w.mode = mode.clone()
+    w.settings_changed()
 }

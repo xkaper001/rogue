@@ -2,7 +2,7 @@
 namespace byhand
 
 /// What the command line needs of the world.
-pub layer World = { engine.World, std.sys.SystemStdio, std.sys.Signals.Live }
+pub layer World = { app.World, std.sys.SystemStdio, std.sys.Signals.Live }
 
 /// Writes a result.
 fn put(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(words.to_bytes(text)) catch { _ => () } }

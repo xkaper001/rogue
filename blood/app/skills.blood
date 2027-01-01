@@ -1,0 +1,35 @@
+namespace app
+
+/// Once a day is often enough to look for newer guides.
+const SKILLS_AGE: i64 = 86_400_000
+
+fn skill_store() -> skills.Store needs { std.sys.Env, std.sys.Fs } fails { words.Problem } { skills.store("${home()?}/skills") }
+
+/// What is installed and what could be, when somebody last looked, and why there is
+/// nothing to install.
+pub fn skill_list() -> (Vec<skills.Listed>, i64, str) needs { World } fails { words.Problem } { skill_store()?.all()? }
+
+fn skill_order(does: str, tools: [str], id: str) -> Asking needs { World } fails { words.Problem } {
+    Asking { skills: [skills.start(skills.Order { dir: skill_store()?.dir, does: does.clone(), tools: tools.to_vec(), id: id.clone() })?] }
+}
+
+/// Gets the newest signed list without a workspace.
+pub fn update_skills() -> Asking needs { World } fails { words.Problem } { skill_order("update", [], "")? }
+
+/// The same, and what fits the tools of this workspace.
+pub fn Workspace.update_skills(mut w: Workspace) -> Asking needs { World } fails { words.Problem } { skill_order("update", [t.name.clone() for t in w.e.tools()? if !t.path.is_empty()], "")? }
+
+/// The same, but at most once a day.
+pub fn Workspace.fresh_skills(mut w: Workspace) -> Option<Asking> needs { World } fails { words.Problem } {
+    let (_, checked, _) = skill_list()?
+    if now() - checked < SKILLS_AGE { .None } else { .Some(w.update_skills()?) }
+}
+
+/// Gets one plugin.
+pub fn install_skill(id: str) -> Asking needs { World } fails { words.Problem } { skill_order("install", [], id)? }
+
+/// Turns a plugin on or off.
+pub fn switch_skill(id: str, on: bool) needs { World } fails { words.Problem } { skill_store()?.switch(id, on)? }
+
+/// The text of a guide.
+pub fn read_skill(name: str) -> str needs { World } fails { words.Problem } { skill_store()?.look(name)? }

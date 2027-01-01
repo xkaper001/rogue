@@ -25,6 +25,10 @@ pub struct Snapshot {
     pub scope: Scope = Scope {}
     /// Every host and name that was seen.
     pub known: Vec<str> = []
+    /// An AI is set up.
+    pub has_ai: bool = false
+    /// The newest goal, with its plan.
+    pub work: Option<casefile.GoalJob> = .None
     /// Nobody needs to be asked about running without the gateway.
     pub no_gateway: bool = false
 }
@@ -95,8 +99,10 @@ pub struct Job {
 }
 
 /// Reads the case.
-pub fn Workspace.load(mut w: Workspace) -> Snapshot needs { engine.World } fails { words.Problem } {
+pub fn Workspace.load(mut w: Workspace) -> Snapshot needs { World } fails { words.Problem } {
     let s = Snapshot { name: w.e.c.name(), mode: w.mode.clone(), goal: w.e.c.setting(GOAL_SETTING)?, no_gateway: w.e.unprotected()? }
+    s.has_ai = !ais()?.is_empty()
+    s.work = w.goal()?
     let sc = w.scope_now()?
     let assets = w.e.c.assets()?
     s.known = [a.value.clone() for a in assets]
@@ -121,7 +127,7 @@ pub fn Workspace.load(mut w: Workspace) -> Snapshot needs { engine.World } fails
     s
 }
 
-fn Workspace.scope_now(mut w: Workspace) -> scope.Context needs { engine.World } fails { words.Problem } {
+fn Workspace.scope_now(mut w: Workspace) -> scope.Context needs { World } fails { words.Problem } {
     let rev = w.e.c.scope_if_any()? ?? casefile.Revision {}
     scope.Context { entries: rev.entries, lookups: w.e.c.last_lookups()? }
 }
@@ -232,7 +238,7 @@ fn evidence_view(x: casefile.EvidenceLine, about: str) -> Evidence needs { std.s
 }
 
 /// Evidence that holds these words, by its ID. The best match comes first.
-pub fn Workspace.search(mut w: Workspace, text: str) -> Vec<str> needs { engine.World } fails { words.Problem } {
+pub fn Workspace.search(mut w: Workspace, text: str) -> Vec<str> needs { World } fails { words.Problem } {
     let out: Vec<str> = []
     for h in w.e.c.search(text)? { if h.kind == "evidence" && !out.contains(h.record) { out.push(h.record.clone()) } }
     out

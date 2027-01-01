@@ -128,7 +128,7 @@ const NOTICE_TIME: i64 = 6000
 /// something else.
 const SETTLE: i64 = 300
 
-pub fn start(move o: Options) -> Model needs { engine.World } {
+pub fn start(move o: Options) -> Model needs { app.World } {
     let m = Model { o: move o, ws: Vec.new_linear<app.Workspace>(), look: look("Rose"), touched: app.now() }
     m.load_prefs()
     if !m.o.open.is_empty() { m.open(m.o.open.clone()) } else { m.begin() }
@@ -136,7 +136,7 @@ pub fn start(move o: Options) -> Model needs { engine.World } {
 }
 
 /// Ends the program, and says what went wrong.
-pub fn Model.end(move m: Model) -> str needs { engine.World } {
+pub fn Model.end(move m: Model) -> str needs { app.World } {
     m.close_workspace()
     let why = m.trouble.clone()
     let Model { ws, .. } = move m
@@ -173,7 +173,7 @@ fn Model.wait(mut m: Model, text: str, then: Do) {
 fn Model.soon(mut m: Model, then: Do) { m.later.push(then.clone()) }
 
 /// Does what had to wait for the screen. It says whether there was anything.
-pub fn Model.go_on(mut m: Model) -> bool needs { engine.World } {
+pub fn Model.go_on(mut m: Model) -> bool needs { app.World } {
     if m.later.is_empty() { return false }
     let all = std.mem.replace(mut m.later, [])
     m.busy = ""
@@ -181,7 +181,7 @@ pub fn Model.go_on(mut m: Model) -> bool needs { engine.World } {
     true
 }
 
-fn Model.act(mut m: Model, then: Do) needs { engine.World } {
+fn Model.act(mut m: Model, then: Do) needs { app.World } {
     match then {
         .Nothing => (),
         .Quit => m.leave(),
@@ -235,7 +235,7 @@ fn Model.act(mut m: Model, then: Do) needs { engine.World } {
 }
 
 /// Shows what went wrong, if anything did, and reads the list on Home again.
-fn Model.tried(mut m: Model, r: Result<(), words.Problem>) needs { engine.World } {
+fn Model.tried(mut m: Model, r: Result<(), words.Problem>) needs { app.World } {
     if r is .Err(x) { m.problem(x) }
     m.load_home()
 }
@@ -254,7 +254,7 @@ fn Model.typing(m: Model) -> bool {
     }
 }
 
-pub fn Model.paste(mut m: Model, text: str) needs { engine.World } {
+pub fn Model.paste(mut m: Model, text: str) needs { app.World } {
     if !m.busy.is_empty() || !m.typing() { return }
     if m.popups.len() > 0 { m.popup_paste(text); return }
     match m.place {
@@ -267,12 +267,12 @@ pub fn Model.paste(mut m: Model, text: str) needs { engine.World } {
     }
 }
 
-pub fn Model.press(mut m: Model, k: Key) needs { engine.World } {
+pub fn Model.press(mut m: Model, k: Key) needs { app.World } {
     m.key(k)
     m.touched = app.now()
 }
 
-fn Model.key(mut m: Model, k: Key) needs { engine.World } {
+fn Model.key(mut m: Model, k: Key) needs { app.World } {
     if k.name == "ctrl+c" { m.ask_quit(); return }
     if !m.busy.is_empty() { return }
     if m.popups.len() > 0 { m.popup_key(k); return }
@@ -306,7 +306,7 @@ fn step(k: Key, at: u64, count: u64) -> Option<u64> {
 }
 
 /// Leaves at once if nothing runs, and says what would stop otherwise.
-fn Model.ask_quit(mut m: Model) needs { engine.World } {
+fn Model.ask_quit(mut m: Model) needs { app.World } {
     if m.popups.len() > 0 && m.popups[m.popups.len() - 1].quit { m.leave(); return }
     let running = if m.ws.len() > 0 { m.ws[0].busy() } else { 0 }
     if running == 0 { m.leave(); return }
@@ -319,7 +319,7 @@ fn Model.ask_quit(mut m: Model) needs { engine.World } {
 fn leaving(running: i64, does: str, then: Do) -> Popup { question("${app.count(running, "action is", "actions are")} still working. Stop and $does?", "What arrived so far is kept and marked incomplete.", "Stop and $does", "Keep working", then) }
 
 /// Closes the workspace and goes Home, after asking if something runs.
-fn Model.close_case(mut m: Model) needs { engine.World } {
+fn Model.close_case(mut m: Model) needs { app.World } {
     let running = if m.ws.len() > 0 && m.popups.is_empty() { m.ws[0].busy() } else { 0 }
     if running > 0 { m.ask(leaving(running, "close", .ToHome)) } else { m.go_home() }
 }
@@ -328,7 +328,7 @@ fn Model.close_case(mut m: Model) needs { engine.World } {
 pub fn Model.wants_mouse(m: Model) -> bool { !app.on(m.prefs.no_mouse) }
 
 /// Turns the wheel one step, over this column.
-pub fn Model.wheel(mut m: Model, up: bool, x: u64) needs { engine.World } {
+pub fn Model.wheel(mut m: Model, up: bool, x: u64) needs { app.World } {
     if m.popups.is_empty() && m.busy.is_empty() {
         let at = lay_out(m.w, m.h, false)
         if m.place is .Work && !at.one_pane { m.work.in_centre = x >= at.centre.x && !m.rows().is_empty() }
@@ -337,13 +337,13 @@ pub fn Model.wheel(mut m: Model, up: bool, x: u64) needs { engine.World } {
     m.press(Key { name: if up { "up" } else { "down" }, text: "" })
 }
 
-fn Model.leave(mut m: Model) needs { engine.World } {
+fn Model.leave(mut m: Model) needs { app.World } {
     m.close_workspace()
     m.quit = true
 }
 
 /// Closes the workspace, which stops everything that runs.
-fn Model.close_workspace(mut m: Model) needs { engine.World } {
+fn Model.close_workspace(mut m: Model) needs { app.World } {
     m.popups = []
     while m.ws.len() > 0 {
         let w = m.ws.pop_linear() catch { _ => return }
@@ -354,7 +354,7 @@ fn Model.close_workspace(mut m: Model) needs { engine.World } {
 /// Leaves whatever is open and opens a workspace.
 fn Model.open(mut m: Model, folder: str) { m.wait("Opening ${app.escape(app.base(folder))}…", .Open { folder: folder.clone() }) }
 
-fn Model.opened(mut m: Model, folder: str) needs { engine.World } {
+fn Model.opened(mut m: Model, folder: str) needs { app.World } {
     m.close_workspace()
     let done = try {
         let w = app.open(folder, m.o.own)?
@@ -388,7 +388,7 @@ fn Model.spinner(m: Model) -> str { if m.bare() { BARE_SPINNER[m.spin % 4].clone
 fn Model.head(m: Model, w: u64, left: [Span], right: [Span]) -> Vec<Line> { m.look.header(w, !m.bare(), left, right) }
 
 /// Draws the window, in exactly its size.
-pub fn Model.draw(mut m: Model) -> Vec<Line> needs { engine.World } {
+pub fn Model.draw(mut m: Model) -> Vec<Line> needs { app.World } {
     if lay_out(m.w, m.h, false).too_small {
         let w = std.num.max(1, m.w)
         return block(wrap("Rogue needs a window of at least 60 by 20. This one is ${m.w} by ${m.h}.", w, m.look.plain), w, std.num.max(1, m.h))
@@ -416,7 +416,7 @@ pub fn Model.draw(mut m: Model) -> Vec<Line> needs { engine.World } {
     out
 }
 
-fn Model.draw_place(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { engine.World } {
+fn Model.draw_place(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World } {
     match m.place {
         .Home => m.draw_home(w, h),
         .Splash => m.draw_splash(w, h),
@@ -433,7 +433,7 @@ fn Model.draw_place(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { engine.Wo
 /// Draws the screen without what the settings leave out: the lines that only separate,
 /// and the keys along the bottom. The content gets their room. One line always stays
 /// at the bottom, because messages cover it.
-fn Model.fit(mut m: Model) -> Vec<Line> needs { engine.World } {
+fn Model.fit(mut m: Model) -> Vec<Line> needs { app.World } {
     let rows = block(m.draw_place(m.w, m.h), m.w, m.h)
     let n = m.unwanted(rows).len()
     if n == 0 { return rows }

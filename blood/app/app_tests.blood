@@ -9,7 +9,7 @@ fn fresh(dir: str) needs { std.sys.Env.TestControl, fake.Control } {
     fake.Control.answer("nothing at all", "")
 }
 
-fn made(d: Draft) -> Workspace needs { engine.World } fails { words.Problem } {
+fn made(d: Draft) -> Workspace needs { World } fails { words.Problem } {
     let full = d.clone()
     if full.id.is_empty() { full.id = new_draft()?.id }
     if full.permission.is_empty() { full.permission = "own_lab" }
@@ -19,7 +19,7 @@ fn made(d: Draft) -> Workspace needs { engine.World } fails { words.Problem } {
 }
 
 /// The workspace of most tests, ready to run tools.
-fn lab(dir: str) -> Workspace needs { engine.World, std.sys.Env.TestControl, fake.Control } fails { words.Problem } {
+fn lab(dir: str) -> Workspace needs { World, std.sys.Env.TestControl, fake.Control } fails { words.Problem } {
     fresh(dir)
     let w = made(Draft { name: "acme", targets: rules(["10.0.0.0/24", "app.acme.test"]), excludes: rules(["10.0.0.10"]) })?
     let done = try w.prepare()
@@ -27,7 +27,7 @@ fn lab(dir: str) -> Workspace needs { engine.World, std.sys.Env.TestControl, fak
     w
 }
 
-fn Workspace.idle(mut w: Workspace) -> Vec<Ended> needs { engine.World } {
+fn Workspace.idle(mut w: Workspace) -> Vec<Ended> needs { World } {
     let out: Vec<Ended> = []
     for _ in 0..5000 {
         for e in w.next(1).ended { out.push(e.clone()) }
@@ -37,7 +37,7 @@ fn Workspace.idle(mut w: Workspace) -> Vec<Ended> needs { engine.World } {
     out
 }
 
-fn Workspace.begin(mut w: Workspace, kind: str, field: str, value: str) needs { engine.World } fails { words.Problem } {
+fn Workspace.begin(mut w: Workspace, kind: str, field: str, value: str) needs { World } fails { words.Problem } {
     let c = w.check(kind, [(field.clone(), value.clone())], value)?
     w.start(c, "", true)?
     let _ = w.idle()
@@ -50,7 +50,7 @@ fn put(file: str, text: str) needs { std.sys.Fs } fails { words.Problem } { std.
 fn failed<T>(r: Result<T, words.Problem>) -> bool { r is .Err(_) }
 
 test "drafts are kept and contact nobody" {
-    provide { fake.World } {
+    provide { fake.Whole } {
         let t = std.r#test.TempDir.new()?
         defer t.close_quiet()
         let dir = t.path().clone()
@@ -78,7 +78,7 @@ test "drafts are kept and contact nobody" {
 }
 
 test "the whole case at one moment" {
-    provide { fake.StillWorld } {
+    provide { fake.StillWhole } {
         let t = std.r#test.TempDir.new()?
         defer t.close_quiet()
         let w = lab(t.path())?
@@ -129,7 +129,7 @@ test "the whole case at one moment" {
 }
 
 test "start runs only what was shown" {
-    provide { fake.World } {
+    provide { fake.Whole } {
         let t = std.r#test.TempDir.new()?
         defer t.close_quiet()
         let w = lab(t.path())?
@@ -161,7 +161,7 @@ test "start runs only what was shown" {
 }
 
 test "the screens hear what a tool says and how it ends" {
-    provide { fake.World } {
+    provide { fake.Whole } {
         let t = std.r#test.TempDir.new()?
         defer t.close_quiet()
         let w = lab(t.path())?
@@ -188,7 +188,7 @@ test "the screens hear what a tool says and how it ends" {
 }
 
 test "tools start only while the terminal is free" {
-    provide { fake.World } {
+    provide { fake.Whole } {
         let t = std.r#test.TempDir.new()?
         defer t.close_quiet()
         fresh(t.path())
@@ -202,7 +202,7 @@ test "tools start only while the terminal is free" {
 }
 
 test "the scope editor" {
-    provide { fake.World } {
+    provide { fake.Whole } {
         let t = std.r#test.TempDir.new()?
         defer t.close_quiet()
         let w = lab(t.path())?
@@ -225,7 +225,7 @@ test "the scope editor" {
 }
 
 test "looking at a file and importing it" {
-    provide { fake.World } {
+    provide { fake.Whole } {
         let t = std.r#test.TempDir.new()?
         defer t.close_quiet()
         let dir = t.path().clone()
@@ -242,7 +242,7 @@ test "looking at a file and importing it" {
 }
 
 test "an unfinished finding is kept" {
-    provide { fake.World } {
+    provide { fake.Whole } {
         let t = std.r#test.TempDir.new()?
         defer t.close_quiet()
         let w = lab(t.path())?
@@ -263,7 +263,7 @@ test "an unfinished finding is kept" {
 }
 
 test "Auto cannot be chosen, and a saved Auto case opens but starts nothing" {
-    provide { fake.World } {
+    provide { fake.Whole } {
         let t = std.r#test.TempDir.new()?
         defer t.close_quiet()
         let dir = t.path().clone()
@@ -287,7 +287,7 @@ fn draft(name: str) -> Draft needs { std.sys.Random } fails { words.Problem } {
 }
 
 test "the folder for workspaces" {
-    provide { fake.StillWorld } {
+    provide { fake.StillWhole } {
         let t = std.r#test.TempDir.new()?
         defer t.close_quiet()
         std.sys.Clock.TestControl.advance(std.time.seconds(946_684_800)) // the year 2000
@@ -319,7 +319,7 @@ test "the folder for workspaces" {
 }
 
 test "the editor from the settings comes first" {
-    provide { fake.World } {
+    provide { fake.Whole } {
         let t = std.r#test.TempDir.new()?
         defer t.close_quiet()
         fresh(t.path())
@@ -339,7 +339,7 @@ test "the editor from the settings comes first" {
 }
 
 test "editing some text leaves nothing behind" {
-    provide { fake.World } {
+    provide { fake.Whole } {
         let t = std.r#test.TempDir.new()?
         defer t.close_quiet()
         let dir = t.path().clone()

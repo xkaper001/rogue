@@ -2,13 +2,13 @@ namespace screens
 
 const NO_VPN: str = "this version of Rogue has no VPN. Connect it outside Rogue before you start"
 
-fn Model.begin_workspace(mut m: Model) needs { engine.World } {
+fn Model.begin_workspace(mut m: Model) needs { app.World } {
     let d = app.new_draft() catch { x => { m.problem(x); return } }
     m.new_workspace(d)
 }
 
 /// Asks for everything a workspace needs. It contacts nobody.
-fn Model.new_workspace(mut m: Model, d: app.Draft) needs { engine.World } {
+fn Model.new_workspace(mut m: Model, d: app.Draft) needs { app.World } {
     m.form = Form { kind: .Workspace, saved: !d.step.is_empty(), draft: d.clone() }
     m.place = .Form
     let pages = workspace_pages(d)
@@ -96,7 +96,7 @@ fn workspace_pages(d: app.Draft) -> Vec<Page> needs { std.sys.Env, std.sys.Fs } 
     out
 }
 
-fn set_workspace(mut d: app.Draft, id: str, text: str) needs { engine.World } fails { words.Problem } {
+fn set_workspace(mut d: app.Draft, id: str, text: str) needs { app.World } fails { words.Problem } {
     match id {
         "name" => { app.check_name(text)?; d.name = text.clone() },
         "goal" => d.goal = text.clone(),
@@ -130,7 +130,7 @@ fn add_workspace(mut d: app.Draft, id: str, text: str) -> str fails { words.Prob
     more
 }
 
-fn Model.create_workspace(mut m: Model) needs { engine.World } {
+fn Model.create_workspace(mut m: Model) needs { app.World } {
     let dir = app.create(m.form.draft) catch { x => { m.form.error = app.sentence(x.why); return } }
     m.open(dir)
 }

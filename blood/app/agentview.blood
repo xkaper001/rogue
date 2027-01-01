@@ -1,0 +1,293 @@
+namespace app
+
+/// The ways the agent can answer.
+pub const STYLES: [str; 4] = agent.STYLES
+
+/// The code of a problem that a screen has an answer to: there is no AI yet.
+pub const NO_AI: str = "no_ai"
+/// Another AI has read this chat until now.
+pub const OTHER_AI: str = agent.OTHER_AI
+
+/// What the agent does now.
+pub struct AgentView {
+    pub busy: bool = false
+    /// Of the chat it works in.
+    pub target: str = ""
+    pub since: i64 = 0
+    /// What it is writing.
+    pub text: str = ""
+    pub doing: str = ""
+    pub note: str = ""
+    /// Why it stopped.
+    pub problem: str = ""
+    pub step: Option<AgentStep> = .None
+    /// What it wants to read.
+    pub asks: Option<agent.Share> = .None
+}
+
+/// An action the agent asked for.
+pub struct AgentStep {
+    pub id: i64
+    pub check: Check
+    pub risk: str
+    /// The agent says so. Nothing checks it.
+    pub why: str
+    pub evidence: Vec<str>
+    /// "Always allow" is possible.
+    pub always: bool
+    /// For the operator.
+    pub waits: bool
+}
+
+/// What of a view is worth reading the case again for.
+fn AgentView.mark(v: AgentView) -> str {
+    let step = if v.step is .Some(s) { "${s.id} ${s.waits}" } else { "" }
+    let asks = if v.asks is .Some(s) { "${s.id}" } else { "" }
+    "${v.busy}\n${v.doing}\n${v.note}\n${v.problem}\n$step\n$asks\n${v.text.is_empty()}"
+}
+
+/// The service this workspace uses.
+fn chosen_ai(mut c: casefile.Case) -> providers.Provider needs { World } fails { words.Problem } {
+    let (list, id) = (ais()?, c.setting(AI_SETTING)?)
+    for p in list { if !id.is_empty() && p.id == id { return p.clone() } }
+    for p in list { if on(p.default) { return p.clone() } }
+    fail words.Problem { code: NO_AI, why: "there is no AI yet" }
+}
+
+fn use_ai(mut c: casefile.Case) -> agent.Ai needs { World } fails { words.Problem } {
+    let p = chosen_ai(mut c)?
+    agent.Ai { key: p.key()?, provider: p }
+}
+
+/// What the agent of a workspace has to know of the settings. Without them, the careful
+/// ones count.
+fn agent_choices_of(mut c: casefile.Case, mode: str) -> agent.Choices needs { World } fails { words.Problem } {
+    let x = agent_choices() catch { _ => AgentChoices { aliases: true } }
+    let out = agent.Choices { mode: mode_value(mode), style: x.style, aliases: x.aliases, share_at: !x.ask, ledger: ledger()?, guides: .Some(skill_store()?) }
+    match try use_ai(mut c) { .Ok(ai) => out.ai = .Some(ai.clone()), .Err(x) => out.no_ai = x.why.clone() }
+    out
+}
+
+/// Tells the agent what the settings say now.
+pub fn Workspace.settings_changed(mut w: Workspace) needs { World } {
+    let c = agent_choices_of(mut w.e.c, w.mode) catch { x => agent.Choices { mode: mode_value(w.mode), no_ai: x.why, aliases: true } }
+    w.a.choices = c
+}
+
+/// Makes sure that there is an AI, and says why not.
+fn Workspace.need_ai(mut w: Workspace) needs { World } fails { words.Problem } {
+    let _ = use_ai(mut w.e.c)?
+    w.settings_changed()
+}
+
+/// What the agent sees and how it answers.
+pub struct AgentChoices {
+    pub style: str = "Concise"
+    /// Names are replaced.
+    pub aliases: bool = false
+    /// Before evidence is shared.
+    pub ask: bool = true
+}
+
+pub fn agent_choices() -> AgentChoices needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    let s = settings()?
+    AgentChoices { style: if STYLES.any(|x| x == s.answers) { s.answers } else { STYLES[0].clone() }, aliases: on(s.aliases), ask: !on(s.share_without_asking) }
+}
+
+pub fn set_agent_choices(c: AgentChoices) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    change_settings(|mut s| { s.answers = c.style.clone(); s.aliases = flag(c.aliases); s.share_without_asking = flag(!c.ask) })?
+}
+
+/// Lets the agent take a small step, and shows what it does.
+fn Workspace.look_at_agent(mut w: Workspace) needs { World } {
+    let v = w.a.view()
+    let out = AgentView { busy: v.busy, target: v.target, since: v.since, text: v.text, doing: v.doing, note: v.note, problem: v.problem, asks: v.sharing }
+    if !out.text.is_empty() && w.a.choices.aliases { out.text = agent.real_names(mut w.e.c, out.text) catch { _ => out.text } }
+    if v.card is .Some(c) {
+        out.step = .Some(AgentStep {
+            id: c.step.id, check: check_of(engine.Ask {}, c.step), risk: c.step.risk, why: c.why.clone(), evidence: c.evidence.clone(), always: c.step.always, waits: w.e.undecided(c.step.id),
+        })
+    }
+    if out.mark() != w.now.mark() { w.news.reload = true; w.news.agent = true }
+    if out.text != w.now.text { w.news.agent = true }
+    w.now = out
+}
+
+/// What the agent does now.
+pub fn Workspace.agent(w: Workspace) -> AgentView { w.now.clone() }
+
+/// Sends the agent a message. An empty target means the whole engagement.
+pub fn Workspace.say(mut w: Workspace, target: str, said: str) needs { World } fails { words.Problem } {
+    w.need_ai()?
+    w.a.say(mut w.e, target, said)?
+    w.look_at_agent()
+}
+
+/// Lets the agent work on a goal, one step at a time. It takes the place of a goal
+/// that is still open.
+pub fn Workspace.set_goal(mut w: Workspace, target: str, goal: str) needs { World } fails { words.Problem } {
+    w.need_ai()?
+    if words.trim(goal).is_empty() { fail words.problem("a goal needs some words") }
+    // Before the old one is given up.
+    if w.mode != PLAN { fail words.problem("the agent works on goals only in Plan") }
+    w.a.end_goal(mut w.e)?
+    w.a.set_goal(mut w.e, target, goal)?
+    w.look_at_agent()
+}
+
+/// Goes on with a goal that stands still.
+pub fn Workspace.go_on(mut w: Workspace, more: bool) needs { World } fails { words.Problem } {
+    w.need_ai()?
+    w.a.resume(mut w.e, more)?
+    w.look_at_agent()
+}
+
+/// Stops what the agent does. Its goal then stands still.
+pub fn Workspace.pause_agent(mut w: Workspace) needs { World } fails { words.Problem } {
+    let done = try w.a.stop(mut w.e)
+    w.look_at_agent()
+    done?
+}
+
+/// Gives up the goal.
+pub fn Workspace.end_goal(mut w: Workspace) needs { World } fails { words.Problem } {
+    let done = try w.a.end_goal(mut w.e)
+    w.look_at_agent()
+    done?
+}
+
+/// Whether a goal stands still because it used all it may.
+pub fn at_limit(g: casefile.GoalJob) -> bool { g.reason.starts_with(agent.LIMIT_REACHED) }
+
+/// Whether a goal waits for an answer in its chat.
+pub fn asked(g: casefile.GoalJob) -> bool { g.state is .Paused && g.reason == agent.ASKED }
+
+/// Answers what the agent asked to read.
+pub fn Workspace.share(mut w: Workspace, id: i64, yes: bool, always: bool) needs { World } fails { words.Problem } {
+    w.a.answer(mut w.e, id, yes, always)?
+    w.look_at_agent()
+}
+
+/// Lets the AI that is chosen now read a chat, with or without what was said before.
+pub fn Workspace.share_chat(mut w: Workspace, target: str, earlier: bool) needs { World } fails { words.Problem } {
+    w.need_ai()?
+    w.a.share_chat(mut w.e, target, earlier)?
+}
+
+/// Lets a step of the agent run once. `typed` is the name of a host that is outside the
+/// scope, and `agreed` answers the warning.
+pub fn Workspace.approve_step(mut w: Workspace, id: i64, typed: str, agreed: bool) needs { World } fails { words.Problem } {
+    w.e.approve(id, typed, agreed)?
+    w.look_at_agent()
+}
+
+/// Lets a step run, and the same one again for 24 hours.
+pub fn Workspace.always_allow(mut w: Workspace, id: i64) needs { World } fails { words.Problem } {
+    w.e.approve_always(id)?
+    w.look_at_agent()
+}
+
+/// Says no to a step.
+pub fn Workspace.deny_step(mut w: Workspace, id: i64) needs { World } fails { words.Problem } {
+    w.e.decline(id)?
+    w.look_at_agent()
+}
+
+/// Makes a checked command take the place of a step of the agent.
+pub fn Check.instead_of(c: Check, step: i64) -> Check {
+    let out = c.clone()
+    out.replaces = step
+    out
+}
+
+/// The newest goal, with its plan.
+fn Workspace.goal(mut w: Workspace) -> Option<casefile.GoalJob> needs { World } fails { words.Problem } {
+    let list = w.e.c.jobs()?
+    if list.is_empty() { .None } else { .Some(w.e.c.job(list[0].id)?) }
+}
+
+/// A conversation with the agent.
+pub struct Chat {
+    pub target: str = ""
+    pub turns: Vec<Turn> = []
+    /// Evidence that was read in it.
+    pub known: i64 = 0
+    /// Entries of the scope that the AI never hears of.
+    pub excluded: i64 = 0
+    pub used: f64 = 0.0
+    pub tokens: i64 = 0
+    pub month: f64 = 0.0
+    pub month_limit: f64 = 0.0
+    pub priced: bool = false
+    pub ai: str = ""
+}
+
+/// One message.
+pub struct Turn {
+    /// "you", "agent" or "summary".
+    pub by: str
+    pub text: str
+    pub at: i64
+    pub did: Vec<Did> = []
+    /// Evidence it names that does not exist.
+    pub missing: Vec<str> = []
+}
+
+/// Something the agent did.
+pub struct Did {
+    pub tool: str
+    pub what: str
+    pub failed: bool
+    /// It has not ended.
+    pub open: bool
+    pub evidence: Vec<str>
+    pub action: i64
+}
+
+pub fn Workspace.chat(mut w: Workspace, target: str) -> Chat needs { World } fails { words.Problem } {
+    let out = Chat { target: target.clone() }
+    let ch = w.e.c.open_chat(target)?
+    let used = w.e.c.chat_usage(ch.id)?
+    out.used = used.dollars
+    out.tokens = used.tokens
+    out.month = spent()?.0
+    for x in w.scope_now()?.entries { if x.rule is .Exclude { out.excluded += 1 } }
+    match try chosen_ai(mut w.e.c) {
+        .Ok(p) => { out.ai = p.model.clone(); out.priced = p.priced; out.month_limit = p.month_limit },
+        .Err(x) => if x.code != NO_AI { fail x.clone() },
+    }
+    let read: std.BTreeMap<i64, bool> = std.BTreeMap.new()
+    for t in w.e.c.turns(ch.id)? {
+        let by = if t.role == casefile.BY_OPERATOR { "you" } else if t.role == casefile.BY_AGENT { "agent" } else { "summary" }
+        let x = Turn { by, text: agent.real_names(mut w.e.c, t.text)?, at: t.at }
+        if t.role == casefile.BY_AGENT { x.missing = agent.missing(mut w.e.c, t.text)? }
+        for k in t.calls {
+            for n in k.evidence { let _ = read.insert(n, true) }
+            x.did.push(Did {
+                tool: k.tool.clone(), what: agent.real_names(mut w.e.c, agent.describe(k.tool, k.input))?, failed: k.state == casefile.CALL_FAILED, open: k.state == casefile.CALL_OPEN,
+                evidence: [casefile.evidence_id(n) for n in k.evidence], action: k.action,
+            })
+        }
+        out.turns.push(x)
+    }
+    out.known = read.len().to_i64()
+    out
+}
+
+/// What the AI would be sent in a chat now, word for word.
+pub fn Workspace.seen_by_ai(mut w: Workspace, target: str) -> str needs { World } fails { words.Problem } {
+    w.settings_changed()
+    w.a.preview(mut w.e, target)?
+}
+
+/// What the AI would be sent of evidence.
+pub fn Workspace.evidence_for_ai(mut w: Workspace, number: i64) -> Vec<str> needs { World } fails { words.Problem } {
+    w.settings_changed()
+    std.text.split(w.a.see_evidence(mut w.e, casefile.evidence_id(number))?.trim_end(), "\n")
+}
+
+/// Removes a conversation. What the agent ran and found stays.
+pub fn Workspace.delete_chat(mut w: Workspace, target: str) needs { World } fails { words.Problem } {
+    w.pause_agent()?
+    w.e.c.delete_chat(action.OPERATOR, w.e.c.open_chat(target)?.id)?
+}

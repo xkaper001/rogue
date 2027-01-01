@@ -3,7 +3,7 @@
 namespace window
 
 /// What the screens need of the computer.
-pub layer World = { engine.World, std.os.Libc, std.os.ExitCleanup, terminal.HostSys }
+pub layer World = { app.World, std.os.Libc, std.os.ExitCleanup, terminal.HostSys }
 
 const MS: u64 = 1_000_000
 /// How often the mark that turns is drawn again.

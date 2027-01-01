@@ -88,7 +88,7 @@ struct Form {
 
 // What differs between the forms.
 
-fn Model.pages(m: Model) -> Vec<Page> needs { engine.World } {
+fn Model.pages(m: Model) -> Vec<Page> needs { app.World } {
     match m.form.kind {
         .Setup => m.setup_pages(),
         .Workspace => workspace_pages(m.form.draft),
@@ -105,7 +105,7 @@ fn Form.steps(f: Form) -> Vec<str> {
 }
 
 /// Writes the answers so far, with the page to come back to.
-fn Model.form_save(mut m: Model, step_: str) needs { engine.World } fails { words.Problem } {
+fn Model.form_save(mut m: Model, step_: str) needs { app.World } fails { words.Problem } {
     match m.form.kind {
         .Setup => { app.set_start_mode(m.form.setup.mode)?; app.set_setup(step_)? },
         .Workspace => { let d = m.form.draft.clone(); d.step = step_.clone(); app.save_draft(d)? },
@@ -114,7 +114,7 @@ fn Model.form_save(mut m: Model, step_: str) needs { engine.World } fails { word
 }
 
 /// Takes a line of text.
-fn Model.form_set(mut m: Model, id: str, text: str) needs { engine.World } fails { words.Problem } {
+fn Model.form_set(mut m: Model, id: str, text: str) needs { app.World } fails { words.Problem } {
     match m.form.kind {
         .Setup => (),
         .Workspace => set_workspace(mut m.form.draft, id, text)?,
@@ -123,7 +123,7 @@ fn Model.form_set(mut m: Model, id: str, text: str) needs { engine.World } fails
 }
 
 /// Takes one of several answers. It may name the page to go to, or "done".
-fn Model.form_pick(mut m: Model, id: str, value: str) -> str needs { engine.World } fails { words.Problem } {
+fn Model.form_pick(mut m: Model, id: str, value: str) -> str needs { app.World } fails { words.Problem } {
     match m.form.kind {
         .Setup => m.pick_setup(id, value)?,
         .Workspace => pick_workspace(mut m.form.draft, id, value)?,
@@ -132,7 +132,7 @@ fn Model.form_pick(mut m: Model, id: str, value: str) -> str needs { engine.Worl
 }
 
 /// Adds an item to a list. It may name the page to go to.
-fn Model.form_add(mut m: Model, id: str, text: str) -> str needs { engine.World } fails { words.Problem } {
+fn Model.form_add(mut m: Model, id: str, text: str) -> str needs { app.World } fails { words.Problem } {
     match m.form.kind {
         .Setup | .Finding => "",
         .Workspace => add_workspace(mut m.form.draft, id, text)?,
@@ -148,7 +148,7 @@ fn Model.form_remove(mut m: Model, id: str, i: u64) {
 
 fn without(rules: [app.Rule], i: u64) -> Vec<app.Rule> { [rules[j].clone() for j in 0..rules.len() if j != i] }
 
-fn Model.form_finish(mut m: Model) needs { engine.World } {
+fn Model.form_finish(mut m: Model) needs { app.World } {
     match m.form.kind {
         .Setup => (),
         .Workspace => m.create_workspace(),
@@ -157,14 +157,14 @@ fn Model.form_finish(mut m: Model) needs { engine.World } {
 }
 
 /// Instead of a review, for the page "done".
-fn Model.form_done(mut m: Model) needs { engine.World } {
+fn Model.form_done(mut m: Model) needs { app.World } {
     match m.form.kind {
         .Setup => m.setup_done(),
         .Workspace | .Finding => (),
     }
 }
 
-fn Model.form_leave(mut m: Model) needs { engine.World } {
+fn Model.form_leave(mut m: Model) needs { app.World } {
     match m.form.kind {
         .Setup => m.place = .Splash,
         .Workspace => m.go_home(),
@@ -174,7 +174,7 @@ fn Model.form_leave(mut m: Model) needs { engine.World } {
 
 // What they share.
 
-fn Model.page(mut m: Model) -> Page needs { engine.World } {
+fn Model.page(mut m: Model) -> Page needs { app.World } {
     let all = m.pages()
     for p in all { if p.id == m.form.at { return p.clone() } }
     m.form.at = all[0].id.clone()
@@ -189,7 +189,7 @@ fn index(all: [Page], id: str) -> Option<u64> {
 fn Model.form_typing(m: Model) -> bool { m.form.text_page && !m.form.in_list }
 
 /// Goes to a page.
-fn Model.show_page(mut m: Model, id: str) needs { engine.World } {
+fn Model.show_page(mut m: Model, id: str) needs { app.World } {
     m.form.at = id.clone()
     m.form.sel = 0
     m.form.top = 0
@@ -228,7 +228,7 @@ fn Form.keep(mut f: Form, text: Option<str>) {
 }
 
 /// Saves the answers and shows the next question.
-fn Model.form_on(mut m: Model, to: str) needs { engine.World } {
+fn Model.form_on(mut m: Model, to: str) needs { app.World } {
     let (p, all, next) = (m.page(), m.pages(), to.clone())
     m.form.keep(.None)
     if next.is_empty() {
@@ -244,13 +244,13 @@ fn Model.form_on(mut m: Model, to: str) needs { engine.World } {
     if m.form_store(next) { m.show_page(next) }
 }
 
-fn Model.form_store(mut m: Model, step_: str) -> bool needs { engine.World } {
+fn Model.form_store(mut m: Model, step_: str) -> bool needs { app.World } {
     m.form_save(step_) catch { x => { m.form.error = "This could not be saved: ${x.why}"; return false } }
     m.form.saved = true
     true
 }
 
-fn Model.form_back(mut m: Model) needs { engine.World } {
+fn Model.form_back(mut m: Model) needs { app.World } {
     let (p, all) = (m.page(), m.pages())
     if p.kind is .Text || p.kind is .List { m.form.keep(.Some(m.form.field.value())) }
     if m.form.editing && !p.hidden {
@@ -268,7 +268,7 @@ fn Model.form_back(mut m: Model) needs { engine.World } {
     if m.form_store(to) { m.show_page(to) }
 }
 
-fn Model.form_paste(mut m: Model, text: str) needs { engine.World } {
+fn Model.form_paste(mut m: Model, text: str) needs { app.World } {
     let p = m.page()
     let lines = [words.trim(l) for l in std.text.split(text.replace("\r", "\n").replace(",", "\n"), "\n")]
     lines = [l.clone() for l in lines if !l.is_empty()]
@@ -284,7 +284,7 @@ fn Model.form_paste(mut m: Model, text: str) needs { engine.World } {
     let _ = m.form_store(m.form.at.clone())
 }
 
-fn Model.form_key(mut m: Model, k: Key) needs { engine.World } {
+fn Model.form_key(mut m: Model, k: Key) needs { app.World } {
     let p = m.page()
     let n = p.options.len()
     if k.name == "esc" { if m.form.in_list { m.form.in_list = false } else { m.form_back() }; return }
@@ -322,13 +322,13 @@ fn Model.form_toggle(mut m: Model, id: str, i: u64) {
     if m.form.kind is .Finding && id == "evidence" { m.toggle_evidence(i) }
 }
 
-fn Model.answer_text(mut m: Model, p: Page) needs { engine.World } {
+fn Model.answer_text(mut m: Model, p: Page) needs { app.World } {
     let text = m.form.field.value()
     let fine = try m.form_set(p.id, text)
     if fine is .Err(x) { m.form.error = app.sentence(x.why) } else { m.form_on("") }
 }
 
-fn Model.list_key(mut m: Model, p: Page, k: Key) needs { engine.World } {
+fn Model.list_key(mut m: Model, p: Page, k: Key) needs { app.World } {
     let n = p.options.len()
     if m.form.in_list {
         let edit = k.name == "enter"
@@ -360,7 +360,7 @@ fn Model.list_key(mut m: Model, p: Page, k: Key) needs { engine.World } {
 
 // Drawing.
 
-fn Model.draw_form(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { engine.World } {
+fn Model.draw_form(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World } {
     let (l, p, all) = (m.look, m.page(), m.pages())
     let at = index(all, p.id) ?? 0
     let bw = std.num.min(76, w - 4)

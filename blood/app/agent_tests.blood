@@ -1,0 +1,245 @@
+namespace app
+
+fn with_agent(dir: str, limits: [str] = []) -> Workspace needs { fake.Whole } fails { words.Problem } {
+    fresh(dir)
+    let w = made(Draft { name: "acme", targets: rules(["10.0.0.0/24"]), excludes: rules(limits) })?
+    let done = try w.prepare()
+    if done is .Err(x) { w.close() catch { _ => () }; fail x.clone() }
+    w
+}
+
+fn add_an_ai() needs { fake.Whole } fails { words.Problem } {
+    let p = providers.Provider { id: "one", address: "https://api.example.com/v1", model: "example-large", window: 200_000 }
+    set_key(mut p, "made-up-key-1234")?
+    p.fill()
+    add_ai(p)?
+}
+
+/// Lets everything go on until the agent rests or wants something.
+fn Workspace.until(mut w: Workspace) -> AgentView needs { World } {
+    for _ in 0..5000 {
+        let _ = w.next(1)
+        let v = w.agent()
+        if !v.busy || v.asks is .Some(_) { return v }
+        if v.step is .Some(s) { if s.waits { return v } }
+    }
+    w.agent()
+}
+
+fn reached(target: str) -> bool needs { fake.Control } { fake.Control.log().commands.any(|c| c.contains(target)) }
+
+/// Everything the AI was told.
+fn sent() -> str needs { fake.Model } { std.text.join([fake.heard(q) for q in fake.Model.sent()], "\n") }
+
+const SCAN: str = "{\"kind\":\"service_scan\",\"fields\":{\"target\":\"10.0.0.5\"},\"why\":\"to see\"}"
+
+test "the agent needs an AI" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = with_agent(t.path())?
+        let said = try w.say("", "hello")
+        let mode = w.mode.clone()
+        w.close()?
+        assert said is .Err(x) && x.code == NO_AI && mode == PLAN
+    }
+}
+
+test "in Learn the agent only suggests" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = with_agent(t.path())?
+        let seen = try {
+            add_an_ai()?
+            w.set_mode(LEARN)?
+            fake.Model.does(["run_action", SCAN])
+            fake.Model.says("I suggested a scan. See E-999.")
+            w.say("10.0.0.5", "what now?")?
+            let _ = w.until()
+            (w.chat("10.0.0.5")?, w.load()?, try w.set_goal("", "find it"))
+        }
+        w.close()?
+        let (c, s, goal) = seen?
+        assert c.turns.len() == 3 && c.turns[2].missing == ["E-999"] && c.turns[1].did.len() == 1
+        assert s.jobs.len() == 1 && s.jobs[0].state == "proposed" && !reached("10.0.0.5")
+        assert goal is .Err(_)
+    }
+}
+
+test "in Plan the agent asks before each step" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = with_agent(t.path(), ["10.0.0.10"])?
+        let seen = try {
+            add_an_ai()?
+            fake.Control.answer("-oX", fake.nmap_xml("10.0.0.5", ["22 ssh OpenSSH"]))
+            fake.Model.does(["next_step", "{\"what\":\"Scan the host\",\"why\":\"to see what runs\"}"])
+            fake.Model.does(["run_action", SCAN])
+            fake.Model.does(["finish_step", "{\"state\":\"done\",\"result\":\"ssh is open\"}"])
+            fake.Model.does(["finish_goal", "{\"summary\":\"One port is open.\"}"])
+            w.set_goal("", "look at 10.0.0.5")?
+            let v = w.until()
+            let s = w.load()?
+            let early = reached("10.0.0.5")
+            if v.step is .Some(x) { w.approve_step(x.id, "", false)? }
+            let _ = w.until()
+            (v, s, early, w.load()?, w.seen_by_ai("")?)
+        }
+        w.close()?
+        let (v, before, early, after, shown) = seen?
+        assert !early && before.mode == PLAN && before.has_ai
+        assert before.work is .Some(g) && g.plan.len() == 1
+        assert v.step is .Some(x) && x.why == "to see" && x.check.command.contains("nmap") && x.check.reaches[0].in_scope
+        assert after.work is .Some(h) && h.state is .Done && after.ports.len() == 1
+        assert !sent().contains("10.0.0.10") && !fake.Model.sent().any(|q| fake.body(q).contains("made-up-key"))
+        assert shown.contains("look at 10.0.0.5") && !shown.contains("10.0.0.10")
+    }
+}
+
+test "the operator's own version of a step" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = with_agent(t.path())?
+        let done = try {
+            add_an_ai()?
+            fake.Model.does(["run_action", SCAN])
+            fake.Model.says("Fine.")
+            w.say("", "scan it")?
+            let v = w.until()
+            let c = w.check(OWN_COMMAND, [], "nmap -p 22 10.0.0.5")?
+            if v.step is .Some(x) { let _ = w.start(c.instead_of(x.id), "", true)? }
+            let asked = w.until()
+            if asked.asks is .Some(s) { w.share(s.id, true, false)? }
+            let _ = w.until()
+            asked.asks is .Some(_)
+        }
+        w.close()?
+        let ran = std.text.join(fake.Control.log().commands, "\n")
+        assert done? && ran.contains("nmap -p 22 10.0.0.5") && !ran.contains("-sV")
+        assert sent().contains("their own version")
+    }
+}
+
+test "the choices about the AI start careful" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        fresh(t.path())
+        let c = agent_choices()?
+        assert c.ask && !c.aliases && c.style == STYLES[0]
+        set_agent_choices(AgentChoices { style: STYLES[1], aliases: true, ask: false })?
+        let d = agent_choices()?
+        assert !d.ask && d.aliases && d.style == STYLES[1]
+    }
+}
+
+test "switching the mode stops the agent" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = with_agent(t.path())?
+        let done = try {
+            add_an_ai()?
+            fake.Model.does(["run_action", SCAN])
+            w.say("", "scan it")?
+            let before = w.until()
+            w.set_mode(LEARN)?
+            (before, w.agent(), w.mode.clone(), w.busy())
+        }
+        w.close()?
+        let (before, after, mode, busy) = done?
+        assert before.step is .Some(_) && !after.busy && mode == LEARN && busy == 0
+    }
+}
+
+fn kept_key(id: str) -> str needs { vault.Keys } { (vault.Keys.get("ai/$id") catch { _ => .None }) ?? "" }
+
+/// What the version with four modes saved, and what each name is now.
+const OLD_MODES: [(str, str); 7] = [
+    ("Learn", "Learn"), ("Direct", "Plan"), ("Assist", "Plan"), ("Autonomous", "Auto"),
+    ("", "Plan"), ("autonomous", "Plan"), ("Something else", "Plan"), // never Auto by mistake
+]
+
+test "old workspaces open in the right mode" {
+    provide { fake.Whole } {
+        for (saved, want) in OLD_MODES {
+            let t = std.r#test.TempDir.new()?
+            defer t.close_quiet()
+            let w = with_agent(t.path())?
+            let set = try w.e.c.set_setting(action.OPERATOR, MODE_SETTING, saved)
+            let folder = w.folder.clone()
+            w.close()?
+            set?
+            let again = open(folder, [])?
+            let seen = try { again.prepare()?; let _ = again.until(); (again.mode.clone(), again.agent().busy, again.busy(), again.e.c.setting(MODE_SETTING)?, again.e.c.verify_log()?) }
+            again.close()?
+            let (mode, busy, working, kept, _) = seen?
+            assert mode == want && !busy && working == 0 && kept == saved
+        }
+    }
+}
+
+test "old preferences give the right mode" {
+    provide { fake.Whole } {
+        for (saved, want) in OLD_MODES {
+            let t = std.r#test.TempDir.new()?
+            defer t.close_quiet()
+            fresh(t.path())
+            set_start_mode(LEARN)?
+            let file = "${home()?}/settings.json"
+            put(file, std.text.from_utf8(std.sys.Fs.read(file)?)?.replace("\"Learn\"", "\"$saved\""))?
+            assert start_mode() == want // a new case still never starts in Auto
+        }
+    }
+}
+
+test "an AI is added, tested, changed and removed" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        fresh(t.path())
+        let p = new_ai_draft()?.ai
+        set_address(mut p, "https://api.example.com/v1/")?
+        set_key(mut p, "made-up-key-1234")?
+        p.model = "example-large"
+        p.priced = true; p.in_ = 1000.0; p.out = 0.0
+        p.fill()
+        fake.Model.be(fake.Service { lists: true, answers: true })
+        let models = ask_models(p)?
+        assert models.listen(0) is .Models { list } && list.len() == 2 && list[0].window == 200_000
+        let works = test_ai(p)?
+        assert works.listen(0) is .Works && fake.Model.tests() == 1 && fake.Model.sent().is_empty()
+        assert spent()? == (0.02, 22)
+        fake.Model.be(fake.Service { answers: true, tools: false })
+        let fails_ = test_ai(p)?
+        assert fails_.listen(0) is .Failed { why } && why.why.contains("did not use the tool")
+        let no_list = ask_models(p)?
+        assert no_list.listen(0) is .Failed { why: w } && !w.why.is_empty()
+        add_ai(p)?
+        let key = p.key_id.clone()
+        assert ais()?.len() == 1 && on(ais()?[0].default) && kept_key(key) == "made-up-key-1234"
+        // A change that is not saved leaves the saved key alone, and one that is takes it along.
+        let q = ai_changes(ais()?[0]).ai
+        set_key(mut q, "another-made-up-key")?
+        assert kept_key(key) == "made-up-key-1234"
+        set_address(mut q, "https://other.example.com/v1")?
+        assert q.key_id.is_empty() && q.model.is_empty()
+        set_key(mut q, "$$OTHER_KEY")?
+        assert q.key_from == providers.IN_ENVIRONMENT && key_place(q) == "in the variable OTHER_KEY"
+        q.model = "m"
+        save_ai(q)?
+        assert ais()?.len() == 1 && kept_key(key).is_empty()
+        remove_ai(q.id)?
+        assert ais()?.is_empty()
+    }
+}
+
+test "amounts and counts as people type them" {
+    for (s, want) in [("2.50", 2.5f64), ("$$3", 3.0), (" 0,5 ", 0.5), ("0", 0.0)] { assert dollars(s)? == want }
+    for s in ["", "cheap", "-1", "1e99", "nan"] { assert (try dollars(s)) is .Err(_) }
+    for (s, want) in [("128000", 128000i64), ("128,000", 128000), ("128k", 128000), ("1m", 1_000_000), ("1 000", 1000)] { assert token_count(s)? == want }
+    for s in ["", "0", "-5", "many", "9999999999"] { assert (try token_count(s)) is .Err(_) }
+}

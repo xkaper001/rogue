@@ -40,7 +40,7 @@ fn Model.before_run(mut m: Model, what: What) needs { std.sys.Clock } {
         "Yes, run them", "No", .AllowRun { what: what.clone() }))
 }
 
-fn Model.open_run(mut m: Model, what: What) needs { engine.World } {
+fn Model.open_run(mut m: Model, what: What) needs { app.World } {
     let r = Run { since: app.now() }
     match what {
         .Selection => {
@@ -73,7 +73,7 @@ fn Model.look_again(mut m: Model) {
 
 fn Run.forget(mut r: Run) { r.check = .None; r.error = ""; r.scroll = 0; r.more = false }
 
-fn Model.look_now(mut m: Model) needs { engine.World } {
+fn Model.look_now(mut m: Model) needs { app.World } {
     let a = m.run.actions[m.run.at].clone()
     let done = if m.run.own { try m.ws[0].check(app.OWN_COMMAND, [], m.run.field.value()) } else { try m.ws[0].check(a.kind, a.fields, "") }
     match done {
@@ -84,7 +84,7 @@ fn Model.look_now(mut m: Model) needs { engine.World } {
 
 fn Model.run_paste(mut m: Model, text: str) { if m.run.own { m.run.field.insert(text); m.run.forget() } }
 
-fn Model.run_key(mut m: Model, k: Key) needs { engine.World } {
+fn Model.run_key(mut m: Model, k: Key) needs { app.World } {
     let page = std.num.max(1, less(m.run.page, 1))
     if k.name == "pgdown" { m.run.scroll += page; return }
     if k.name == "pgup" { m.run.scroll = less(m.run.scroll, page); return }
@@ -158,7 +158,7 @@ fn Model.scope_from_run(mut m: Model) needs { std.sys.Clock } {
     }
 }
 
-fn Model.add_to_scope(mut m: Model, name: str) needs { engine.World } {
+fn Model.add_to_scope(mut m: Model, name: str) needs { app.World } {
     let done = try { let _ = m.ws[0].add_to_scope(name)? }
     if m.changed(done) { m.look_again() }
 }
@@ -179,7 +179,7 @@ fn Model.run_it(mut m: Model) needs { std.sys.Clock } {
     m.run_step(0)
 }
 
-fn Model.keep_password(mut m: Model) needs { engine.World } {
+fn Model.keep_password(mut m: Model) needs { app.World } {
     let .Some(c) = m.run.check else { return }
     let name = m.typed_text()
     if name.is_empty() { m.pop(); m.run_step(0); return }
@@ -225,18 +225,18 @@ fn Model.get_ready(mut m: Model, typed: str) {
 
 /// sudo may ask for a password, which only the terminal itself can take. The loop
 /// around the screens then leaves them for a moment.
-fn Model.prepare(mut m: Model, typed: str) needs { engine.World } {
+fn Model.prepare(mut m: Model, typed: str) needs { app.World } {
     if app.asks_password() { m.outside = .Prepare { typed: typed.clone() } } else { m.prepared(typed) }
 }
 
 /// Starts it, while the terminal is free if it has to be.
-pub fn Model.prepared(mut m: Model, typed: str) needs { engine.World } {
+pub fn Model.prepared(mut m: Model, typed: str) needs { app.World } {
     m.outside = .Nothing
     let done = try m.ws[0].prepare()
     if done is .Err(x) { m.tell("Nothing was run. ${app.sentence(x.why)}", true) } else { m.soon(.Begin { typed: typed.clone() }) }
 }
 
-fn Model.begin_run(mut m: Model, typed: str) needs { engine.World } {
+fn Model.begin_run(mut m: Model, typed: str) needs { app.World } {
     let .Some(c) = m.run.check else { return }
     let done = try { let _ = m.ws[0].start(c, typed, !questions(c).is_empty())? }
     if done is .Err(x) {

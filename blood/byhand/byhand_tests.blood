@@ -1,7 +1,7 @@
 namespace byhand
 
 /// The made-up world, with the input and output of a program that is not there.
-layer Shell = { fake.World, std.sys.Stdio.Capture, std.sys.Signals.Test }
+layer Shell = { fake.Whole, std.sys.Stdio.Capture, std.sys.Signals.Test }
 
 /// What one command line did.
 struct Ran { out: str, errs: str, ok: bool }

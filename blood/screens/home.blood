@@ -12,14 +12,14 @@ struct Home {
     hidden: bool = false
 }
 
-fn Model.go_home(mut m: Model) needs { engine.World } {
+fn Model.go_home(mut m: Model) needs { app.World } {
     m.close_workspace()
     m.place = .Home
     m.home = Home {}
     m.load_home()
 }
 
-fn Model.load_home(mut m: Model) needs { engine.World } {
+fn Model.load_home(mut m: Model) needs { app.World } {
     let all = app.list() catch { x => { m.problem(x); [] } }
     m.home.list = [x.clone() for x in all if x.archived == m.home.archived]
     m.home.hidden = all.any(|x| x.archived)
@@ -27,7 +27,7 @@ fn Model.load_home(mut m: Model) needs { engine.World } {
     m.home.at = std.num.min(m.home.at, less(m.home.list.len(), 1))
 }
 
-fn Model.home_key(mut m: Model, k: Key) needs { engine.World } {
+fn Model.home_key(mut m: Model, k: Key) needs { app.World } {
     let n = m.home.list.len()
     if step(k, m.home.at, n) is .Some(at) { m.home.at = at; return }
     match k.name {
@@ -54,7 +54,7 @@ fn Model.ask_folder(mut m: Model) needs { std.sys.Clock } {
     m.ask(prompt("Which folder holds the workspace?", "Type its path, or drop the folder on this window.", "open", f, .OpenTyped))
 }
 
-fn Model.put_away(mut m: Model, x: app.Listed) needs { engine.World } {
+fn Model.put_away(mut m: Model, x: app.Listed) needs { app.World } {
     if !x.draft.is_empty() {
         m.ask(question("Delete the answers for ${x.name}?", "This workspace was never created, so nothing else is lost.", "Delete", "Keep", .DropDraft { id: x.draft.clone() }))
         return
@@ -65,13 +65,13 @@ fn Model.put_away(mut m: Model, x: app.Listed) needs { engine.World } {
     m.say(if was { "${x.name} is back in the list." } else { "${x.name} is archived. Press v to see archived workspaces." })
 }
 
-fn Model.open_typed(mut m: Model) needs { engine.World } {
+fn Model.open_typed(mut m: Model) needs { app.World } {
     let dir = app.folder_path(m.typed_text()) catch { x => { m.wrong(x); return } }
     m.pop()
     m.open(dir)
 }
 
-fn Model.draw_home(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { engine.World } {
+fn Model.draw_home(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World } {
     let l = m.look
     let list_w = std.num.min(86, w - 4)
     let rows: Vec<Line> = []

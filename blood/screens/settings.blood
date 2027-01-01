@@ -20,13 +20,13 @@ struct Settings_ {
 /// A line of a settings page that can be changed.
 struct Setting { part: str, label: str, value: str, help: str }
 
-fn Model.open_settings(mut m: Model, page: u64, at: u64) needs { engine.World } {
+fn Model.open_settings(mut m: Model, page: u64, at: u64) needs { app.World } {
     m.set = Settings_ { page, at, from: if m.place is .Settings { m.set.from } else { m.place } }
     m.place = .Settings
     m.load_settings()
 }
 
-fn Model.load_settings(mut m: Model) needs { engine.World } {
+fn Model.load_settings(mut m: Model) needs { app.World } {
     m.set.mode = app.start_mode()
     m.set.editor = app.editor_command().0
     let (folder, fixed) = app.workspaces_folder() catch { x => { m.problem(x); return } }
@@ -53,7 +53,7 @@ fn Model.setting_lines(m: Model) -> Vec<Setting> {
     [Setting { part: part.clone(), label: label.clone(), value: value.clone(), help: help.clone() } for (part, label, value, help) in all]
 }
 
-fn Model.settings_key(mut m: Model, k: Key) needs { engine.World } {
+fn Model.settings_key(mut m: Model, k: Key) needs { app.World } {
     let n = m.setting_lines().len()
     if step(k, m.set.at, n) is .Some(at) { m.set.at = at; return }
     let count = SETTING_PAGES.len()
@@ -69,7 +69,7 @@ fn Model.settings_key(mut m: Model, k: Key) needs { engine.World } {
 }
 
 /// Saves a change, and shows it at once.
-fn Model.prefer(mut m: Model, change: (mut app.Settings) -> ()) needs { engine.World } {
+fn Model.prefer(mut m: Model, change: (mut app.Settings) -> ()) needs { app.World } {
     let r = try app.change_settings(change)
     if r is .Err(x) { m.problem(x) }
     m.load_prefs()
@@ -77,7 +77,7 @@ fn Model.prefer(mut m: Model, change: (mut app.Settings) -> ()) needs { engine.W
 
 fn flip(x: Option<bool>) -> Option<bool> { app.flag(!app.on(x)) }
 
-fn Model.change_setting(mut m: Model) needs { engine.World } {
+fn Model.change_setting(mut m: Model) needs { app.World } {
     let at = m.set.at
     if m.set.page == APPEARANCE {
         if at == 0 { m.prefer(|mut p| { p.no_movement = flip(p.no_movement) }) } else if at == 1 { m.prefer(|mut p| { p.no_symbols = flip(p.no_symbols) }) } else { m.prefer(|mut p| { p.less_spacing = flip(p.less_spacing) }) }
@@ -106,7 +106,7 @@ fn Model.ask_start_mode(mut m: Model) needs { std.sys.Clock } {
     m.ask(p)
 }
 
-fn Model.set_start_mode(mut m: Model, mode: str) needs { engine.World } {
+fn Model.set_start_mode(mut m: Model, mode: str) needs { app.World } {
     if mode == app.AUTO { m.tell(app.sentence(NOT_ALONE), true); return }
     let r = try app.set_start_mode(mode)
     if r is .Err(x) { m.problem(x) }
@@ -121,7 +121,7 @@ fn Model.ask_workspaces_folder(mut m: Model) needs { std.sys.Clock } {
 }
 
 /// Keeps asking until the text can be saved.
-fn Model.saved_setting(mut m: Model, r: Result<(), words.Problem>) needs { engine.World } {
+fn Model.saved_setting(mut m: Model, r: Result<(), words.Problem>) needs { app.World } {
     if r is .Err(x) { m.wrong(x); return }
     m.pop()
     m.load_prefs()
@@ -129,9 +129,9 @@ fn Model.saved_setting(mut m: Model, r: Result<(), words.Problem>) needs { engin
     m.say("Saved.")
 }
 
-fn Model.set_theme(mut m: Model, name: str) needs { engine.World } { m.prefer(|mut p| { p.theme = name.clone() }) }
+fn Model.set_theme(mut m: Model, name: str) needs { app.World } { m.prefer(|mut p| { p.theme = name.clone() }) }
 
-fn Model.draw_settings(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { engine.World } {
+fn Model.draw_settings(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World } {
     let (l, page) = (m.look, m.set.page)
     let rows = m.head(w, [span("Settings", l.bold)], [span("applies everywhere", l.dim)])
     rows.append_move(l.tabs(w, "", SETTING_PAGES, page, ""))

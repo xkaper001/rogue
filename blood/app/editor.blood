@@ -10,7 +10,7 @@ pub struct Edited { pub text: str, pub cleaned: bool }
 /// Opens some text in the operator's own editor, which takes the terminal until it
 /// ends. The file is in a folder of its own that only the operator can open, so what
 /// the editor saves beside it goes away with it.
-pub fn Workspace.edit(w: Workspace, text: str) -> Edited needs { engine.World } fails { words.Problem } {
+pub fn Workspace.edit(w: Workspace, text: str) -> Edited needs { World } fails { words.Problem } {
     let (command, _) = editor_command()
     if command.is_empty() { fail words.problem("no editor is set. Choose one in Settings, General") }
     let dir = "${w.folder}/.rogue/$EDITING${casefile.random_name()?}"

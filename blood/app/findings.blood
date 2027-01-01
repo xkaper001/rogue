@@ -50,7 +50,7 @@ pub struct Finding {
 /// One line of its history.
 pub struct FindingChange { pub what: str, pub by: str, pub at: i64 }
 
-fn Workspace.findings(mut w: Workspace) -> Vec<Finding> needs { engine.World } fails { words.Problem } {
+fn Workspace.findings(mut w: Workspace) -> Vec<Finding> needs { World } fails { words.Problem } {
     let out: Vec<Finding> = []
     for f in w.e.c.findings()? {
         let t = f.text
@@ -75,7 +75,7 @@ fn FindingDraft.saved(d: FindingDraft) -> casefile.FindingText {
 }
 
 /// Adds a finding, or changes the one the draft is about, and drops the draft.
-pub fn Workspace.save_finding(mut w: Workspace, d: FindingDraft) -> str needs { engine.World } fails { words.Problem } {
+pub fn Workspace.save_finding(mut w: Workspace, d: FindingDraft) -> str needs { World } fails { words.Problem } {
     let n = d.number ?? 0
     if n != 0 { w.e.c.edit_finding(action.OPERATOR, n, d.saved())? } else { n = w.e.c.add_finding(action.OPERATOR, d.saved())? }
     w.e.c.save_finding_draft("")?
@@ -83,23 +83,23 @@ pub fn Workspace.save_finding(mut w: Workspace, d: FindingDraft) -> str needs { 
 }
 
 /// Changes a saved finding, and leaves an unfinished one alone.
-pub fn Workspace.change_finding(mut w: Workspace, d: FindingDraft) needs { engine.World } fails { words.Problem } { w.e.c.edit_finding(action.OPERATOR, d.number ?? 0, d.saved())? }
+pub fn Workspace.change_finding(mut w: Workspace, d: FindingDraft) needs { World } fails { words.Problem } { w.e.c.edit_finding(action.OPERATOR, d.number ?? 0, d.saved())? }
 
 /// Saves the answers so far. A draft without a title is dropped.
-pub fn Workspace.keep_finding_draft(mut w: Workspace, d: FindingDraft) needs { engine.World } fails { words.Problem } {
+pub fn Workspace.keep_finding_draft(mut w: Workspace, d: FindingDraft) needs { World } fails { words.Problem } {
     w.e.c.save_finding_draft(if words.trim(d.title).is_empty() { "" } else { std.json.encode(d) })?
 }
 
 /// The draft, if there is one.
-pub fn Workspace.unfinished_finding(mut w: Workspace) -> Option<FindingDraft> needs { engine.World } fails { words.Problem } {
+pub fn Workspace.unfinished_finding(mut w: Workspace) -> Option<FindingDraft> needs { World } fails { words.Problem } {
     let text = w.e.c.finding_draft()?
     if text.is_empty() { .None } else { .Some(json.decode<FindingDraft>(words.to_bytes(text))?) }
 }
 
 /// Puts a finding in another column. `evidence` is the new check that shows a fix.
-pub fn Workspace.move_finding(mut w: Workspace, number: i64, column: u64, evidence: i64) needs { engine.World } fails { words.Problem } {
+pub fn Workspace.move_finding(mut w: Workspace, number: i64, column: u64, evidence: i64) needs { World } fails { words.Problem } {
     w.e.c.move_finding(action.OPERATOR, number, state_at(column), evidence)?
 }
 
 /// Takes a finding off the board, or puts it back.
-pub fn Workspace.discard_finding(mut w: Workspace, number: i64, discard: bool) needs { engine.World } fails { words.Problem } { w.e.c.discard_finding(action.OPERATOR, number, discard)? }
+pub fn Workspace.discard_finding(mut w: Workspace, number: i64, discard: bool) needs { World } fails { words.Problem } { w.e.c.discard_finding(action.OPERATOR, number, discard)? }

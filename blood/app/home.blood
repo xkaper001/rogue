@@ -131,7 +131,7 @@ pub struct Listed {
 fn known() -> Vec<Recent> needs { std.sys.Env, std.sys.Fs } fails { words.Problem } { read_file<Vec<Recent>>(RECENT)? ?? [] }
 
 /// The drafts and workspaces, newest first.
-pub fn list() -> Vec<Listed> needs { engine.World } fails { words.Problem } {
+pub fn list() -> Vec<Listed> needs { World } fails { words.Problem } {
     let all = known()?
     for dir in folders()? {
         if !files.exists(dir) { continue }
@@ -161,7 +161,7 @@ fn remember(folder_: str, change: (mut Recent) -> ()) needs { std.sys.Env, std.s
 }
 
 /// Hides a workspace on Home, or shows it again. It moves and deletes nothing.
-pub fn archive(folder_: str, hide: bool) needs { engine.World } fails { words.Problem } {
+pub fn archive(folder_: str, hide: bool) needs { World } fails { words.Problem } {
     let at = write_time(now())
     remember(folder_, |mut r| {
         r.archived = if hide { .Some(true) } else { .None }

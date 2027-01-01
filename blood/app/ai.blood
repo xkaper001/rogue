@@ -1,0 +1,215 @@
+namespace app
+
+/// What the app needs of the computer once an agent can work in it.
+pub layer World = { agent.World }
+
+const AI_FILE: str = "ai.json"
+const AI_DRAFT_FILE: str = "new-ai.json"
+const SPENT_FILE: str = "ai-spending.json"
+/// The setting of a workspace that names its AI. Without it, the default is used.
+const AI_SETTING: str = "ai"
+
+/// The services the operator added.
+pub fn ais() -> Vec<providers.Provider> needs { std.sys.Env, std.sys.Fs } fails { words.Problem } { read_file<Vec<providers.Provider>>(AI_FILE)? ?? [] }
+
+fn uses_key(list: [providers.Provider], key: str) -> bool { list.any(|p| p.key_id == key) }
+
+/// Writes the list, then forgets the keys that nothing uses any more.
+fn write_ais(list: [providers.Provider]) needs { std.sys.Env, std.sys.Fs, vault.Keys } fails { words.Problem } {
+    let old = ais()?
+    let all = list.to_vec()
+    if !all.is_empty() && !all.any(|p| on(p.default)) { all[0].default = .Some(true) }
+    write_file(AI_FILE, all)?
+    for o in old { if !o.key_id.is_empty() && !uses_key(all, o.key_id) { providers.forget_key(o.key_id)? } }
+}
+
+/// Adds a service, or replaces the one with the same ID.
+pub fn save_ai(p: providers.Provider) needs { std.sys.Env, std.sys.Fs, vault.Keys } fails { words.Problem } {
+    p.check()?
+    let list = ais()?
+    let new_ = p.clone()
+    new_.default = .None
+    let at = list.len()
+    for i in 0..list.len() { if list[i].id == p.id { at = i } }
+    if at == list.len() { list.push(new_) } else { new_.default = list[at].default; list[at] = new_ }
+    write_ais(list)?
+}
+
+/// Makes a service the one that workspaces use.
+pub fn default_ai(id: str) needs { std.sys.Env, std.sys.Fs, vault.Keys } fails { words.Problem } {
+    let list = ais()?
+    for i in 0..list.len() { list[i].default = flag(list[i].id == id) }
+    write_ais(list)?
+}
+
+/// Forgets a service and its key.
+pub fn remove_ai(id: str) needs { std.sys.Env, std.sys.Fs, vault.Keys } fails { words.Problem } { write_ais([p.clone() for p in ais()? if p.id != id])? }
+
+/// What was answered so far about a service that is being added. The key is never part
+/// of it.
+@derive(std.Json)
+pub struct AiDraft {
+    @std.Json(flatten) pub ai: providers.Provider
+    @std.Json(omit_empty) pub local: Option<bool> = .None
+    @std.Json(omit_empty) pub step: str = ""
+}
+
+pub fn new_ai_draft() -> AiDraft needs { std.sys.Random } fails { words.Problem } { AiDraft { ai: providers.Provider { id: casefile.random_name()? } } }
+
+/// The same questions, to change a service that is there.
+pub fn ai_changes(p: providers.Provider) -> AiDraft { AiDraft { ai: p.clone(), local: flag(p.local()), step: "review" } }
+
+/// The answers from an earlier time, or new ones.
+pub fn load_ai_draft() -> AiDraft needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { words.Problem } {
+    let d = read_file<AiDraft>(AI_DRAFT_FILE)? ?? new_ai_draft()?
+    if d.ai.id.is_empty() { d.ai.id = casefile.random_name()? }
+    d
+}
+
+pub fn save_ai_draft(d: AiDraft) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } { write_file(AI_DRAFT_FILE, d)? }
+
+/// Saves a service that was tested, and forgets the draft.
+pub fn add_ai(p: providers.Provider) needs { std.sys.Env, std.sys.Fs, vault.Keys, std.sys.Random } fails { words.Problem } {
+    save_ai(p)?
+    save_ai_draft(new_ai_draft()?)?
+}
+
+/// Saves where a service is.
+pub fn set_address(mut p: providers.Provider, typed: str) needs { std.sys.Env, std.sys.Fs, vault.Keys } fails { words.Problem } {
+    let text = providers.clean_address(typed)?
+    if text == p.address { return }
+    // A key is only for the service it was typed for.
+    drop_key(mut p)?
+    p.address = text
+    p.model = ""
+    p.tested = ""
+}
+
+/// Whether a key can be kept in the system's keychain.
+pub fn keychain() -> bool needs { vault.Keys } { vault.Keys.works() }
+
+/// Keeps a key in the keychain. A name such as $AI_KEY means that the key is in that
+/// variable of the environment, and nothing means that there is none.
+pub fn set_key(mut p: providers.Provider, typed: str) needs { std.sys.Env, std.sys.Fs, vault.Keys, std.sys.Random } fails { words.Problem } {
+    let text = words.trim(typed)
+    let (from, id, variable) = (providers.NO_KEY.clone(), "", "")
+    if text.starts_with("$$") {
+        variable = text[1..].clone()
+        if !providers.good_variable(variable) { fail words.problem("that is not the name of a variable") }
+        from = providers.IN_ENVIRONMENT.clone()
+    } else if !text.is_empty() {
+        // Under a new name, so that a saved service never gets the key of a change that
+        // was not finished.
+        id = casefile.random_name()?
+        from = providers.IN_KEYCHAIN.clone()
+        providers.save_key(id, text)?
+    }
+    let done = try drop_key(mut p)
+    p.key_from = from
+    p.key_id = id
+    p.variable = variable
+    done?
+}
+
+/// Takes the key from an answer. The keychain forgets it, unless a saved service uses
+/// it.
+pub fn drop_key(mut p: providers.Provider) needs { std.sys.Env, std.sys.Fs, vault.Keys } fails { words.Problem } {
+    let id = p.key_id.clone()
+    p.key_from = ""
+    p.key_id = ""
+    p.variable = ""
+    if id.is_empty() || uses_key(ais()?, id) { return }
+    providers.forget_key(id)?
+}
+
+/// Where the key of a service is.
+pub fn key_place(p: providers.Provider) -> str {
+    if p.key_from == providers.IN_KEYCHAIN { "saved in your system keychain" } else if p.key_from == providers.IN_ENVIRONMENT { "in the variable ${p.variable}" } else { "none" }
+}
+
+/// When a service was tested last.
+pub fn tested_at(p: providers.Provider) -> i64 { read_time(p.tested) }
+
+fn ledger() -> str needs { std.sys.Env, std.sys.Fs } fails { words.Problem } { "${home()?}/$SPENT_FILE" }
+
+/// What the AI cost this month in every workspace, and how many tokens it used.
+pub fn spent() -> (f64, i64) needs { World } fails { words.Problem } {
+    let s = providers.spent(ledger()?, providers.month())?
+    (s.dollars, s.tokens)
+}
+
+/// Reads an amount of money as someone types it.
+pub fn dollars(s: str) -> f64 fails { words.Problem } {
+    let t = words.trim(words.without_start(words.trim(s), "$$")).replace(",", ".")
+    let n = std.num.parse_f64(t) catch { _ => -1.0 }
+    if !(n >= 0.0 && n <= 1_000_000.0) { fail words.problem("type an amount in dollars, such as 2.50") }
+    n
+}
+
+/// Reads a number of tokens, such as 128000, 128,000 or 128k.
+pub fn token_count(s: str) -> i64 fails { words.Problem } {
+    let t = std.text.lower(s.replace(",", "").replace(" ", "").replace("_", ""))
+    let times: i64 = if t.ends_with("k") { 1000 } else if t.ends_with("m") { 1_000_000 } else { 1 }
+    if times > 1 { t = t[0..t.len() - 1].clone() }
+    let n = std.num.parse_i64(t) catch { _ => 0 }
+    if n <= 0 || n > 1_000_000_000 { fail words.problem("type a number, such as 128000") }
+    n * times
+}
+
+/// Something that a service was asked, and that goes on while the screen is drawn.
+pub struct Asking {
+    priv models: Vec<web.Call> = []
+    priv talk: Vec<agent.Talk> = []
+    priv ai: providers.Provider = providers.Provider {}
+    priv skills: Vec<skills.Work> = []
+}
+
+/// What came of it.
+pub enum Answer {
+    Nothing
+    Models { list: Vec<providers.Model> }
+    Works
+    SkillsAre
+    Failed { why: words.Problem }
+}
+
+/// Asks a service for its models.
+pub fn ask_models(p: providers.Provider) -> Asking needs { World } fails { words.Problem } { Asking { models: [web.start(p.models_order()?)?] } }
+
+/// Sends one short test message. It holds nothing about the operator's work. What it
+/// costs counts towards the limit of the month.
+pub fn test_ai(p: providers.Provider) -> Asking needs { World } fails { words.Problem } {
+    let ai = p.clone()
+    ai.fill()
+    ai.check()?
+    Asking { talk: [agent.start_test(agent.Ai { provider: ai.clone(), key: ai.key()? })?], ai }
+}
+
+/// Looks for what came, after waiting up to so many milliseconds.
+pub fn Asking.listen(mut a: Asking, wait: i32) -> Answer needs { World } {
+    if a.models.len() > 0 {
+        let _ = a.models[0].listen(wait)
+        if !a.models[0].over { return .Nothing }
+        if !a.models[0].problem.is_empty() { return .Failed { why: words.problem(a.models[0].problem) } }
+        return match try providers.read_models(a.models[0].status, a.models[0].body) { .Ok(list) => .Models { list: list.clone() }, .Err(x) => .Failed { why: x.clone() } }
+    }
+    if a.talk.len() > 0 {
+        let .Some(done) = a.talk[0].tested(wait) else { return .Nothing }
+        let (in_, out) = (a.talk[0].reply.in_, a.talk[0].reply.out)
+        let paid = try { let _ = providers.add(ledger()?, providers.month(), a.ai.cost(in_, out), in_ + out)? }
+        if done is .Err(x) { return .Failed { why: x.clone() } }
+        return if paid is .Err(x) { .Failed { why: x.clone() } } else { .Works }
+    }
+    if a.skills.len() > 0 {
+        if !a.skills[0].listen(wait) { return .Nothing }
+        return if a.skills[0].problem.is_empty() { .SkillsAre } else { .Failed { why: words.problem(a.skills[0].problem) } }
+    }
+    .Nothing
+}
+
+/// Gives up on it.
+pub fn Asking.stop(mut a: Asking) needs { World } {
+    for i in 0..a.models.len() { a.models[i].stop() }
+    for i in 0..a.talk.len() { a.talk[i].give_up() }
+    for i in 0..a.skills.len() { a.skills[i].stop() }
+}

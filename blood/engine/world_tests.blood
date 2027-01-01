@@ -165,6 +165,7 @@ pub shareable service KeysControl { fn lock(on: bool) }
 
 pub layer Keys(): vault.Keys, KeysControl {
     let st: std.sync.Shared<std.sync.Mutex<Chain>> = new_chain()
+    fn works() -> bool { true }
     fn get(reference: str) -> Option<str> fails { words.Problem } {
         let (locked, value) = std.sync.Shared.with_mutex<Chain, (bool, Option<str>)>(st, |mut s: Chain| (s.locked, s.values.get_cloned(reference)))
         if locked { fail words.problem("locked") }

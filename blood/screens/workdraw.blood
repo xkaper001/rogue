@@ -14,7 +14,7 @@ fn Model.work_header(m: Model, w: u64) -> Vec<Line> {
     m.head(w, [span(m.snap.name, l.bold)], right)
 }
 
-fn Model.draw_work(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { engine.World } {
+fn Model.draw_work(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World } {
     let (l, at) = (m.look, lay_out(w, h, false))
     let rows = m.work_header(w)
     if at.one_pane {

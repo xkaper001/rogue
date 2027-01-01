@@ -1,7 +1,7 @@
 namespace screens
 
 /// Asks for a finding about something, or goes on with one that was not finished.
-fn Model.new_finding(mut m: Model, a: About) needs { engine.World } {
+fn Model.new_finding(mut m: Model, a: About) needs { app.World } {
     let old = m.ws[0].unfinished_finding() catch { x => { m.problem(x); return } }
     let fresh: Do = .FreshFinding { host: "", port: 0, protocol: "", evidence: number_of(a.evidence) }
     if a.target is .Some(t) {
@@ -15,12 +15,12 @@ fn Model.new_finding(mut m: Model, a: About) needs { engine.World } {
     ]))
 }
 
-fn Model.finish_finding(mut m: Model) needs { engine.World } {
+fn Model.finish_finding(mut m: Model) needs { app.World } {
     let old = m.ws[0].unfinished_finding() catch { x => { m.problem(x); return } }
     if old is .Some(d) { m.finding_form(d) }
 }
 
-fn Model.finding_form(mut m: Model, d: app.FindingDraft) needs { engine.World } {
+fn Model.finding_form(mut m: Model, d: app.FindingDraft) needs { app.World } {
     if m.snap.evidence.is_empty() { m.tell("A finding needs evidence. Run an action or import a scan first.", true); return }
     let from = if m.place is .Form { Place.Work } else { m.place }
     m.form = Form { kind: .Finding, finding: d.clone(), from, saved: !d.title.is_empty() }
@@ -73,7 +73,7 @@ fn Model.toggle_evidence(mut m: Model, i: u64) {
     if !was { m.form.finding.evidence.push(n) }
 }
 
-fn Model.save_finding(mut m: Model) needs { engine.World } {
+fn Model.save_finding(mut m: Model) needs { app.World } {
     let old = m.form.finding.number is .Some(_)
     let id = m.ws[0].save_finding(m.form.finding) catch { x => { m.form.error = app.sentence(x.why); return } }
     m.board = Board { chosen: number_of(id) }

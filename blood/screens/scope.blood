@@ -33,12 +33,12 @@ fn ScopeScreen.at(s: ScopeScreen, lines: [ScopeLine]) -> u64 {
 }
 
 /// Takes in what ended, so that it does not speak over what comes next.
-fn Model.hear(mut m: Model) needs { engine.World } { while m.listen(0) {} }
+fn Model.hear(mut m: Model) needs { app.World } { while m.listen(0) {} }
 
 fn stopped_text(what: str, stopped: i64) -> str { if stopped > 0 { "$what ${app.count(stopped, "action was", "actions were")} stopped, because the scope got smaller." } else { what.clone() } }
 
 /// Shows what a change of the scope stopped, and the scope as it is now.
-fn Model.edited(mut m: Model, r: Result<i64, words.Problem>, said: str) needs { engine.World } {
+fn Model.edited(mut m: Model, r: Result<i64, words.Problem>, said: str) needs { app.World } {
     match r {
         .Ok(stopped) => if m.reload() { m.hear(); m.say(stopped_text(said, stopped)) },
         .Err(x) => m.problem(x),
@@ -48,7 +48,7 @@ fn Model.edited(mut m: Model, r: Result<i64, words.Problem>, said: str) needs { 
 /// One name, without any * or path.
 fn plain_name(e: app.ScopeEntry) -> bool { e.name && !e.excluded && !e.value.starts_with("*") && !e.value.contains("/") }
 
-fn Model.scope_key(mut m: Model, k: Key) needs { engine.World } {
+fn Model.scope_key(mut m: Model, k: Key) needs { app.World } {
     if m.scope_.adding {
         match k.name {
             "esc" => { m.scope_.adding = false; m.scope_.error = "" },
@@ -87,11 +87,11 @@ fn scroll_by(k: Key, top: u64) -> u64 {
     }
 }
 
-fn Model.remove_entry(mut m: Model, id: str) needs { engine.World } {
+fn Model.remove_entry(mut m: Model, id: str) needs { app.World } {
     for e in m.snap.scope.entries.clone() { if entry_id(e) == id { let r = try m.ws[0].remove_from_scope(e); m.edited(r, "${e.value} is removed."); return } }
 }
 
-fn Model.settle_address(mut m: Model, p: app.Pending, key: str) needs { engine.World } {
+fn Model.settle_address(mut m: Model, p: app.Pending, key: str) needs { app.World } {
     match key {
         "y" => if p.machine {
             m.ask(question("Allow the whole machine at ${p.address}?", "A name cannot allow this address on its own, so the address is added to your scope. Every port of it may then be tested.", "Allow it", "No", .Settle { id: p.id, allow: true }))
@@ -102,11 +102,11 @@ fn Model.settle_address(mut m: Model, p: app.Pending, key: str) needs { engine.W
     }
 }
 
-fn Model.settled(mut m: Model, id: i64, allow: bool) needs { engine.World } {
+fn Model.settled(mut m: Model, id: i64, allow: bool) needs { app.World } {
     for p in m.snap.scope.pending.clone() { if p.id == id { let r = try m.ws[0].settle(p, allow); m.edited(r, "${p.address} is ${if allow { "allowed" } else { "excluded" }}."); return } }
 }
 
-fn Model.add_entry(mut m: Model) needs { engine.World } {
+fn Model.add_entry(mut m: Model) needs { app.World } {
     let text = m.scope_.add.value()
     let (value, stopped) = m.ws[0].add_to_scope(text) catch { x => { m.scope_.error = app.sentence(x.why); return } }
     m.scope_.adding = false
@@ -129,12 +129,12 @@ fn Model.ask_covers(mut m: Model, name: str) needs { std.sys.Clock } {
     ]))
 }
 
-fn Model.set_covers(mut m: Model, name: str, whole: bool) needs { engine.World } {
+fn Model.set_covers(mut m: Model, name: str, whole: bool) needs { app.World } {
     let r = try m.ws[0].set_covers(name, whole)
     m.edited(r, if whole { "The whole server may be tested." } else { "Only the website may be tested." })
 }
 
-fn Model.ask_addresses(mut m: Model, name: str) needs { engine.World } {
+fn Model.ask_addresses(mut m: Model, name: str) needs { app.World } {
     let found = app.look_up(name) catch { _ => scope.Lookup {} }
     if found.addrs.is_empty() { m.tell("$name could not be looked up now. Rogue asks before the first run instead.", true); return }
     let help = "Rogue keeps to these addresses, and asks if the name leads somewhere new."
@@ -143,14 +143,14 @@ fn Model.ask_addresses(mut m: Model, name: str) needs { engine.World } {
     m.ask(question("$name is at ${std.text.join(addrs, ", ")}. Is that right?", help, "Yes", "No", .ConfirmAddresses { name: name.clone(), addrs }))
 }
 
-fn Model.confirm_addresses(mut m: Model, name: str, addrs: [str]) needs { engine.World } {
+fn Model.confirm_addresses(mut m: Model, name: str, addrs: [str]) needs { app.World } {
     let r = try m.ws[0].confirm_addresses(name, addrs)
     m.edited(r, "The addresses of $name are confirmed.")
 }
 
 // Drawing.
 
-fn Model.draw_scope(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { engine.World } {
+fn Model.draw_scope(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World } {
     let l = m.look
     let right = "Version ${m.snap.scope.version}"
     if w >= TWO_PANES { right = "$right   ${m.snap.scope.when}" }

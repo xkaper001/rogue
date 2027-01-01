@@ -42,7 +42,7 @@ pub fn who(actor: str) -> str { if actor == action.OPERATOR { "you" } else if ac
 
 fn same_entry(a: scope.Entry, b: scope.Entry) -> bool { a.value == b.value && (a.rule is .Exclude) == (b.rule is .Exclude) }
 
-fn Workspace.scope_view(mut w: Workspace) -> Scope needs { engine.World } fails { words.Problem } {
+fn Workspace.scope_view(mut w: Workspace) -> Scope needs { World } fails { words.Problem } {
     let all = w.e.c.scopes()?
     if all.is_empty() { return Scope {} }
     let last = all[0].clone()
@@ -90,11 +90,11 @@ fn scope_changes(before: casefile.Revision, after: casefile.Revision) -> Vec<str
 }
 
 /// Saves a new version, and says how many actions that stopped.
-fn Workspace.keep_scope(mut w: Workspace, r: casefile.Revision) -> i64 needs { engine.World } fails { words.Problem } { w.e.save_scope(r)?.len().to_i64() }
+fn Workspace.keep_scope(mut w: Workspace, r: casefile.Revision) -> i64 needs { World } fails { words.Problem } { w.e.save_scope(r)?.len().to_i64() }
 
 /// Adds an entry. Text that starts with ! is excluded. Returns it, and how many
 /// actions that stopped.
-pub fn Workspace.add_to_scope(mut w: Workspace, text: str) -> (str, i64) needs { engine.World } fails { words.Problem } {
+pub fn Workspace.add_to_scope(mut w: Workspace, text: str) -> (str, i64) needs { World } fails { words.Problem } {
     let t = words.trim(text)
     let e = parse_rule(words.without_start(t, "!"), t.starts_with("!"))?
     let r = w.e.c.current_scope()?
@@ -108,7 +108,7 @@ fn place_of(r: casefile.Revision, value: str, excluded: bool) -> u64 fails { wor
     fail words.problem("this is no longer in the scope")
 }
 
-pub fn Workspace.remove_from_scope(mut w: Workspace, e: ScopeEntry) -> i64 needs { engine.World } fails { words.Problem } {
+pub fn Workspace.remove_from_scope(mut w: Workspace, e: ScopeEntry) -> i64 needs { World } fails { words.Problem } {
     let r = w.e.c.current_scope()?
     let at = place_of(r, e.value, e.excluded)?
     r.entries = [r.entries[i].clone() for i in 0..r.entries.len() if i != at]
@@ -116,7 +116,7 @@ pub fn Workspace.remove_from_scope(mut w: Workspace, e: ScopeEntry) -> i64 needs
 }
 
 /// Says whether a name stands for its website or the whole server.
-pub fn Workspace.set_covers(mut w: Workspace, value: str, whole: bool) -> i64 needs { engine.World } fails { words.Problem } {
+pub fn Workspace.set_covers(mut w: Workspace, value: str, whole: bool) -> i64 needs { World } fails { words.Problem } {
     let r = w.e.c.current_scope()?
     let i = place_of(r, value, false)?
     if whole && !(r.entries[i].kind is .Domain) { fail words.problem("add the single name first, because this covers only websites") }
@@ -133,7 +133,7 @@ pub fn look_up(name: str) -> scope.Lookup needs { dns.Names } fails { words.Prob
 }
 
 /// Saves which addresses a name may lead to.
-pub fn Workspace.confirm_addresses(mut w: Workspace, name: str, addresses: [str]) -> i64 needs { engine.World } fails { words.Problem } {
+pub fn Workspace.confirm_addresses(mut w: Workspace, name: str, addresses: [str]) -> i64 needs { World } fails { words.Problem } {
     let list: Vec<scope.Addr> = []
     for a in addresses { list.push(scope.parse_addr(a) catch { e => fail words.problem(e.why()) }) }
     let r = w.e.c.current_scope()?
@@ -181,7 +181,7 @@ fn allow_address(entries: [scope.Entry], name: str, addr: scope.Addr) -> (Vec<sc
 }
 
 /// Decides about an address that a name led to.
-pub fn Workspace.settle(mut w: Workspace, p: Pending, allow: bool) -> i64 needs { engine.World } fails { words.Problem } {
+pub fn Workspace.settle(mut w: Workspace, p: Pending, allow: bool) -> i64 needs { World } fails { words.Problem } {
     let addr = scope.parse_addr(p.address) catch { e => fail words.problem(e.why()) }
     let r = w.e.c.current_scope()?
     if allow { let (list, _) = allow_address(r.entries, p.name, addr)?; r.entries = list } else { r.entries.push(parse_rule(p.address, true)?) }

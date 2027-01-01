@@ -29,7 +29,7 @@ fn action_help(kind: str) -> str {
 const WEB: [str; 4] = [action.WEB_FINGERPRINT, action.PAGE_CHECK, action.CONTENT_DISCOVERY, action.KNOWN_ISSUES]
 
 /// What fits a target and, if its number is not 0, a port of it.
-pub fn Workspace.actions(mut w: Workspace, target: Target, port: Port) -> Vec<Action> needs { engine.World } fails { words.Problem } {
+pub fn Workspace.actions(mut w: Workspace, target: Target, port: Port) -> Vec<Action> needs { World } fails { words.Problem } {
     let missing = w.e.missing()?
     if target.state == EXCLUDED { fail words.problem("this is excluded, so nothing may touch it") }
     let kinds: Vec<str> = []
@@ -81,6 +81,8 @@ pub struct Check {
     pub safer: str = ""
     priv ask: engine.Ask = engine.Ask {}
     priv seen: str = ""
+    /// The step of the agent that this is the operator's own version of, or 0.
+    priv replaces: i64 = 0
     priv secrets: Vec<str> = []
 }
 
@@ -104,7 +106,7 @@ const WORDS: str = "words"
 
 fn here() -> str needs { std.sys.Fs } fails { words.Problem } { std.sys.Fs.resolve(".") catch { e => fail files.fault(e) } }
 
-fn Workspace.ask_for(w: Workspace, kind: str, fields: [(str, str)], command: str) -> engine.Ask needs { engine.World } fails { words.Problem } {
+fn Workspace.ask_for(w: Workspace, kind: str, fields: [(str, str)], command: str) -> engine.Ask needs { World } fails { words.Problem } {
     let ask = engine.Ask { mode: if w.mode == LEARN { action.LEARN.clone() } else { action.BY_HAND.clone() }, kind: kind.clone() }
     if kind == action.COMMAND {
         if words.trim(command).is_empty() { fail words.problem("type a command first") }
@@ -123,7 +125,7 @@ fn Workspace.ask_for(w: Workspace, kind: str, fields: [(str, str)], command: str
 }
 
 /// Says what an action would do. It starts nothing.
-pub fn Workspace.check(mut w: Workspace, kind: str, fields: [(str, str)], command: str) -> Check needs { engine.World } fails { words.Problem } {
+pub fn Workspace.check(mut w: Workspace, kind: str, fields: [(str, str)], command: str) -> Check needs { World } fails { words.Problem } {
     let ask = w.ask_for(kind, fields, command)?
     let p = w.e.preview(ask)?
     let c = check_of(ask, p)
@@ -134,29 +136,29 @@ pub fn Workspace.check(mut w: Workspace, kind: str, fields: [(str, str)], comman
 /// Runs what was shown. `typed` is the host name for TypeHost, and `agreed` says that
 /// every question was answered with yes. If something changed since it was shown,
 /// nothing starts and the problem has the code `engine.CHANGED`.
-pub fn Workspace.start(mut w: Workspace, shown: Check, typed: str, agreed: bool) -> i64 needs { engine.World } fails { words.Problem } {
+pub fn Workspace.start(mut w: Workspace, shown: Check, typed: str, agreed: bool) -> i64 needs { World } fails { words.Problem } {
     let names = shown.answer is .TypeHost
     if shown.answer is .Refuse { fail words.problem(shown.reason) }
     if !(shown.answer is .Run) && (!names || !shown.confirm.is_empty()) && !agreed { fail words.problem("this needs a yes first") }
     if names && shown.names != words.fields(typed) { fail casefile.coded(engine.WRONG_HOST, "that is not the name of the host") }
     let ask = shown.ask.clone()
     ask.agreed = .Some(shown.seen.clone())
-    let p = w.e.propose(ask)?
+    let p = if shown.replaces != 0 { w.e.replace(shown.replaces, ask)? } else { w.e.propose(ask)? }
     if !(p.answer is .Run) { w.e.approve(p.id, typed, agreed)? }
     p.id
 }
 
-pub fn Workspace.allow_without_gateway(mut w: Workspace) needs { engine.World } fails { words.Problem } { w.e.allow_unprotected()? }
+pub fn Workspace.allow_without_gateway(mut w: Workspace) needs { World } fails { words.Problem } { w.e.allow_unprotected()? }
 
 /// Whether tools can start without asking for a password.
 pub fn Workspace.ready(w: Workspace) -> bool { w.e.ready() }
 
 /// Starts the part that runs tools. sudo may ask for a password.
-pub fn Workspace.prepare(mut w: Workspace) needs { engine.World } fails { words.Problem } { w.e.prepare()? }
+pub fn Workspace.prepare(mut w: Workspace) needs { World } fails { words.Problem } { w.e.prepare()? }
 
 /// Keeps the first password in a command somewhere else, and returns the command with
 /// a placeholder in its place.
-pub fn Workspace.keep_password(mut w: Workspace, c: Check, name: str) -> str needs { engine.World } fails { words.Problem } {
+pub fn Workspace.keep_password(mut w: Workspace, c: Check, name: str) -> str needs { World } fails { words.Problem } {
     for p in c.secrets {
         if !c.command.contains(p) { continue }
         w.e.add_keychain_credential(name, p)?
@@ -192,7 +194,7 @@ pub fn format_name(f: Option<parse.Format>) -> str {
 }
 
 /// Reads a file without importing it.
-pub fn Workspace.look_at(mut w: Workspace, file: str) -> Imported needs { engine.World } fails { words.Problem } {
+pub fn Workspace.look_at(mut w: Workspace, file: str) -> Imported needs { World } fails { words.Problem } {
     let path = typed_path(file)?
     if !files.exists(path) { fail words.problem("there is no file there") }
     let got = w.e.look_at(path)?
@@ -218,7 +220,7 @@ pub fn Workspace.look_at(mut w: Workspace, file: str) -> Imported needs { engine
 }
 
 /// Adds a file to the case.
-pub fn Workspace.import_file(mut w: Workspace, file: str) -> Imported needs { engine.World } fails { words.Problem } {
+pub fn Workspace.import_file(mut w: Workspace, file: str) -> Imported needs { World } fails { words.Problem } {
     let got = w.e.import_file(typed_path(file)?)?
     Imported { format: format_name(got.format), evidence: got.evidence.clone(), before: got.before }
 }
@@ -247,4 +249,4 @@ pub const OWN_COMMAND: str = action.COMMAND
 pub const CHANGED: str = engine.CHANGED
 
 /// Whether starting the tools needs a password in the terminal.
-pub fn asks_password() -> bool needs { engine.World } { !engine.Tools.free() }
+pub fn asks_password() -> bool needs { World } { !engine.Tools.free() }

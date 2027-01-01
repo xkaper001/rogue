@@ -53,7 +53,7 @@ fn Model.ask(mut m: Model, move p: Popup) needs { std.sys.Clock } {
 
 fn Model.pop(mut m: Model) { if m.popups.len() > 0 { m.popups.truncate(m.popups.len() - 1) } }
 
-fn Model.popup_paste(mut m: Model, text: str) needs { engine.World } {
+fn Model.popup_paste(mut m: Model, text: str) needs { app.World } {
     let i = m.popups.len() - 1
     match m.popups[i].kind {
         .Prompt => { m.popups[i].field.insert(text); m.popups[i].field.suggest() },
@@ -63,7 +63,7 @@ fn Model.popup_paste(mut m: Model, text: str) needs { engine.World } {
     }
 }
 
-fn Model.popup_key(mut m: Model, k: Key) needs { engine.World } {
+fn Model.popup_key(mut m: Model, k: Key) needs { app.World } {
     let i = m.popups.len() - 1
     match m.popups[i].kind {
         .Question => m.question_key(i, k),
@@ -75,7 +75,7 @@ fn Model.popup_key(mut m: Model, k: Key) needs { engine.World } {
     }
 }
 
-fn Model.question_key(mut m: Model, i: u64, k: Key) needs { engine.World } {
+fn Model.question_key(mut m: Model, i: u64, k: Key) needs { app.World } {
     if m.too_early(m.popups[i].since) { return }
     let (yes, no) = (m.popups[i].then.clone(), m.popups[i].or_.clone())
     match k.name {
@@ -88,7 +88,7 @@ fn Model.question_key(mut m: Model, i: u64, k: Key) needs { engine.World } {
     }
 }
 
-fn Model.menu_key(mut m: Model, i: u64, k: Key) needs { engine.World } {
+fn Model.menu_key(mut m: Model, i: u64, k: Key) needs { app.World } {
     if step(k, m.popups[i].at, m.popups[i].items.len()) is .Some(at) { m.popups[i].at = at; return }
     if k.name == "esc" {
         let closed = m.popups[i].or_.clone()
@@ -101,7 +101,7 @@ fn Model.menu_key(mut m: Model, i: u64, k: Key) needs { engine.World } {
     }
 }
 
-fn Model.prompt_key(mut m: Model, i: u64, k: Key) needs { engine.World } {
+fn Model.prompt_key(mut m: Model, i: u64, k: Key) needs { app.World } {
     match k.name {
         "esc" => m.pop(),
         // What follows reads the field, and closes the box or says what is wrong.
@@ -121,7 +121,7 @@ fn Model.typed_text(m: Model) -> str { if m.popups.len() > 0 { m.popups[m.popups
 /// Says in the box on top what is wrong with its text.
 fn Model.wrong(mut m: Model, x: words.Problem) { if m.popups.len() > 0 { m.popups[m.popups.len() - 1].error = app.sentence(x.why) } }
 
-fn Model.draw_popup(mut m: Model, i: u64, w: u64) -> Vec<Line> needs { engine.World } {
+fn Model.draw_popup(mut m: Model, i: u64, w: u64) -> Vec<Line> needs { app.World } {
     let l = m.look
     match m.popups[i].kind {
         .Question => draw_question(m.popups[i], l, w),

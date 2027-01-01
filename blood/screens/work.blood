@@ -57,7 +57,7 @@ fn Model.show_work(mut m: Model) {
 }
 
 /// Reads the case again. It says whether that worked.
-fn Model.reload(mut m: Model) -> bool needs { engine.World } {
+fn Model.reload(mut m: Model) -> bool needs { app.World } {
     if m.ws.is_empty() { return false }
     m.snap = m.ws[0].load() catch { x => { m.problem(x); return false } }
     m.excerpt()
@@ -65,13 +65,13 @@ fn Model.reload(mut m: Model) -> bool needs { engine.World } {
 }
 
 /// Shows what went wrong, or the case as it is now. It says whether it went well.
-fn Model.changed(mut m: Model, r: Result<(), words.Problem>) -> bool needs { engine.World } {
+fn Model.changed(mut m: Model, r: Result<(), words.Problem>) -> bool needs { app.World } {
     if r is .Err(x) { m.problem(x); return false }
     m.reload()
 }
 
 /// Lets the tools go on, and shows what that changed. It says whether anything did.
-pub fn Model.listen(mut m: Model, wait: i32) -> bool needs { engine.World } {
+pub fn Model.listen(mut m: Model, wait: i32) -> bool needs { app.World } {
     if m.ws.is_empty() { return false }
     let u = m.ws[0].next(wait)
     if u.is_empty() { return false }
@@ -197,7 +197,7 @@ fn number_of(id: str) -> i64 {
 }
 
 /// Reads the evidence behind the chosen port, once.
-fn Model.excerpt(mut m: Model) needs { engine.World } {
+fn Model.excerpt(mut m: Model) needs { app.World } {
     if !(m.place is .Work) { return }
     let n = number_of(m.about().evidence)
     if n == 0 || m.work.docs.any(|d| d.0 == n) { return }
@@ -206,7 +206,7 @@ fn Model.excerpt(mut m: Model) needs { engine.World } {
     m.work.docs.push((n, doc))
 }
 
-fn Model.work_key(mut m: Model, k: Key) needs { engine.World } {
+fn Model.work_key(mut m: Model, k: Key) needs { app.World } {
     let lines = m.nav_lines()
     if m.work.filter.on {
         m.work.filter.key(k)
@@ -238,7 +238,7 @@ fn Model.work_key(mut m: Model, k: Key) needs { engine.World } {
     m.excerpt()
 }
 
-fn Model.enter(mut m: Model, rows: [Row]) needs { engine.World } {
+fn Model.enter(mut m: Model, rows: [Row]) needs { app.World } {
     if m.work.in_centre {
         if rows.is_empty() { return }
         let x = rows[m.work.row_at(rows)].clone()
@@ -252,7 +252,7 @@ fn Model.enter(mut m: Model, rows: [Row]) needs { engine.World } {
 }
 
 /// Opens one of the case lists.
-fn Model.go_to(mut m: Model, nav: str) needs { engine.World } {
+fn Model.go_to(mut m: Model, nav: str) needs { app.World } {
     if nav == NAV_FINDINGS { m.board = Board {}; m.place = .Findings }
     else if nav == NAV_EVIDENCE { m.show_evidence(0) }
     else if nav == NAV_SCOPE { m.scope_ = ScopeScreen {}; m.place = .Scope }
@@ -287,7 +287,7 @@ fn Model.choose_mode(mut m: Model) needs { std.sys.Clock } {
     m.ask(p)
 }
 
-fn Model.set_mode(mut m: Model, mode: str) needs { engine.World } {
+fn Model.set_mode(mut m: Model, mode: str) needs { app.World } {
     if mode == app.AUTO { m.tell(NOT_ALONE, true); return }
     if m.changed(try m.ws[0].set_mode(mode)) { m.say("This workspace is in $mode mode now.") }
 }

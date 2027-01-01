@@ -1,0 +1,6 @@
+namespace fake
+
+/// Everything that is made up, with an AI too.
+pub layer Whole = { fake.World, std.os.Libc, crypto.awslc.Sys, crypto.awslc.Live, fake.Ai }
+/// The same with a clock that stands still.
+pub layer StillWhole = { fake.StillWorld, std.os.Libc, crypto.awslc.Sys, crypto.awslc.Live, fake.Ai }

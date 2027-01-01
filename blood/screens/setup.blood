@@ -6,13 +6,13 @@ struct Setup { mode: str = app.PLAN, picked: str = "" }
 const NOT_ALONE: str = "nothing works alone without Rogue’s firewall, and this version of Rogue has none. Choose another one now"
 
 /// Shows the first launch to somebody new, and Home to everybody else.
-fn Model.begin(mut m: Model) needs { engine.World } {
+fn Model.begin(mut m: Model) needs { app.World } {
     let at = app.setup() catch { x => { m.go_home(); m.problem(x); return } }
     if at == app.SETUP_NEW { m.place = .Splash } else if !at.is_empty() { m.show_setup(at) } else { m.to_last() }
 }
 
 /// Opens the last workspace if the operator wants that, and Home otherwise.
-fn Model.to_last(mut m: Model) needs { engine.World } {
+fn Model.to_last(mut m: Model) needs { app.World } {
     m.go_home()
     if !app.on(m.prefs.open_last) { return }
     let last = app.last_workspace() catch { x => { m.problem(x); return } }
@@ -20,9 +20,9 @@ fn Model.to_last(mut m: Model) needs { engine.World } {
 }
 
 /// Never shows the first launch again.
-fn Model.end_setup(mut m: Model) needs { engine.World } { app.set_setup(app.SETUP_DONE) catch { x => m.problem(x) } }
+fn Model.end_setup(mut m: Model) needs { app.World } { app.set_setup(app.SETUP_DONE) catch { x => m.problem(x) } }
 
-fn Model.splash_key(mut m: Model, k: Key) needs { engine.World } {
+fn Model.splash_key(mut m: Model, k: Key) needs { app.World } {
     if k.name == "enter" {
         app.set_setup("mode") catch { x => { m.problem(x); return } }
         m.show_setup("mode")
@@ -32,7 +32,7 @@ fn Model.splash_key(mut m: Model, k: Key) needs { engine.World } {
     }
 }
 
-fn Model.draw_splash(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { engine.World } {
+fn Model.draw_splash(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World } {
     let (l, bw) = (m.look, std.num.min(64, w - 4))
     let rows = l.brand(w >= 80 && h >= 30 && !m.bare())
     rows.append_move(blank_lines(2))
@@ -49,7 +49,7 @@ fn Model.draw_splash(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { engine.W
 }
 
 /// Asks the questions of the first launch, starting at a step.
-fn Model.show_setup(mut m: Model, at: str) needs { engine.World } {
+fn Model.show_setup(mut m: Model, at: str) needs { app.World } {
     let step_ = if at == "new host" { "host" } else if at == "new ai" { "ai" } else { at.clone() }
     m.form = Form { kind: .Setup, saved: step_ != "mode", setup: Setup { mode: if step_ == "mode" { app.PLAN } else { app.start_mode() } } }
     m.place = .Form
@@ -110,7 +110,7 @@ fn Model.pick_setup(mut m: Model, id: str, value: str) -> str fails { words.Prob
     "done"
 }
 
-fn Model.setup_done(mut m: Model) needs { engine.World } {
+fn Model.setup_done(mut m: Model) needs { app.World } {
     m.end_setup()
     if m.form.setup.picked == "own" { m.begin_workspace() } else { m.go_home() }
 }

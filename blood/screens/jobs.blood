@@ -19,7 +19,7 @@ fn Jobs.at(s: Jobs, list: [app.Job]) -> u64 {
     0
 }
 
-fn Model.jobs_key(mut m: Model, k: Key) needs { engine.World } {
+fn Model.jobs_key(mut m: Model, k: Key) needs { app.World } {
     let list = m.job_list()
     if step(k, m.jobs.at(list), list.len()) is .Some(at) { if !list.is_empty() { m.jobs.chosen = list[at].id }; return }
     if k.name == "esc" { if m.jobs.open { m.jobs.open = false } else { m.show_work() }; return }
@@ -82,7 +82,7 @@ fn Look.join(l: Look, h: u64, s: Split, move left: Vec<Line>, move right: Vec<Li
     beside(l, a, inset(block(right, s.right, h), 2))
 }
 
-fn Model.draw_jobs(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { engine.World } {
+fn Model.draw_jobs(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World } {
     let (l, list) = (m.look, m.job_list())
     let running = [j.id for j in list if j.running].len()
     let rows = m.work_header(w)

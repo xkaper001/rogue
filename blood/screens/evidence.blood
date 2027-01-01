@@ -22,13 +22,13 @@ struct EvidenceScreen {
 fn no_document() -> app.Document { app.Document { number: 0 } }
 
 /// Opens one piece of evidence, or the newest.
-fn Model.show_evidence(mut m: Model, n: i64) needs { engine.World } {
+fn Model.show_evidence(mut m: Model, n: i64) needs { app.World } {
     m.ev = EvidenceScreen { chosen: if n == 0 && !m.snap.evidence.is_empty() { m.snap.evidence[0].number } else { n }, in_text: n != 0, doc: no_document() }
     m.place = .Evidence
     m.load_evidence()
 }
 
-fn Model.load_evidence(mut m: Model) needs { engine.World } {
+fn Model.load_evidence(mut m: Model) needs { app.World } {
     m.ev.doc = no_document()
     m.ev.error = ""
     m.ev.line = 0
@@ -67,7 +67,7 @@ fn EvidenceScreen.jump(mut s: EvidenceScreen, back: bool) {
     s.line = next
 }
 
-fn Model.evidence_key(mut m: Model, k: Key) needs { engine.World } {
+fn Model.evidence_key(mut m: Model, k: Key) needs { app.World } {
     if m.ev.filter.on {
         m.ev.filter.key(k)
         let list = m.evidence_list()
@@ -97,11 +97,11 @@ fn Model.evidence_key(mut m: Model, k: Key) needs { engine.World } {
     if m.ev.in_text { if step(k, m.ev.line, m.ev.text().len()) is .Some(at) { m.ev.line = at } } else if step(k, m.ev.at(list), list.len()) is .Some(at) { if !list.is_empty() { m.choose_evidence(list[at].number) } }
 }
 
-fn Model.choose_evidence(mut m: Model, n: i64) needs { engine.World } { if n != m.ev.chosen { m.ev.chosen = n; m.load_evidence() } }
+fn Model.choose_evidence(mut m: Model, n: i64) needs { app.World } { if n != m.ev.chosen { m.ev.chosen = n; m.load_evidence() } }
 
 /// Starts a finding with this evidence, about the port on the marked line if there
 /// is one.
-fn Model.finding_from_evidence(mut m: Model, list: [app.Evidence]) needs { engine.World } {
+fn Model.finding_from_evidence(mut m: Model, list: [app.Evidence]) needs { app.World } {
     if list.is_empty() { return }
     let x = list[m.ev.at(list)].clone()
     if x.deleted { m.tell("The content of ${x.id} was deleted, so it proves nothing.", true); return }
@@ -116,7 +116,7 @@ fn Model.finding_from_evidence(mut m: Model, list: [app.Evidence]) needs { engin
     m.new_finding(about)
 }
 
-fn Model.draw_evidence(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { engine.World } {
+fn Model.draw_evidence(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World } {
     let (l, list) = (m.look, m.evidence_list())
     let rows = m.work_header(w)
     rows.append_move(l.tabs(w, "Evidence", EVIDENCE_VIEWS, m.ev.view, plural(m.snap.evidence.len(), "item", "items")))
@@ -220,7 +220,7 @@ fn Model.import_scan(mut m: Model) needs { std.sys.Clock } {
     m.ask(p)
 }
 
-fn Model.look_at_file(mut m: Model) needs { engine.World } {
+fn Model.look_at_file(mut m: Model) needs { app.World } {
     let file = m.typed_text()
     let got = m.ws[0].look_at(file) catch { x => { m.wrong(x); return } }
     m.pop()
@@ -238,7 +238,7 @@ fn Model.look_at_file(mut m: Model) needs { engine.World } {
     m.ask(question("This looks like ${article(got.format)} scan. Import it?", std.text.join(help, "\n"), "Import", "No", .Import { file }))
 }
 
-fn Model.import_now(mut m: Model, file: str) needs { engine.World } {
+fn Model.import_now(mut m: Model, file: str) needs { app.World } {
     let got = m.ws[0].import_file(file) catch { x => { m.problem(x); return } }
     if !m.reload() { return }
     m.show_evidence(number_of(got.evidence))

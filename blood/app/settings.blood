@@ -121,7 +121,7 @@ pub fn workspaces_folder() -> (str, bool) needs { std.sys.Env, std.sys.Fs } fail
 
 /// Changes where new workspaces go, and makes the folder. Nothing moves. An empty
 /// text is the usual folder.
-pub fn set_workspaces_folder(text: str) needs { engine.World } fails { words.Problem } {
+pub fn set_workspaces_folder(text: str) needs { World } fails { words.Problem } {
     let t = words.trim(text)
     if t.is_empty() { change_settings(|mut s| { s.workspaces = "" })?; return }
     let dir = if t == "~" { user_home()? } else if t.starts_with("~/") { "${user_home()?}/${t[2..]}" } else { t.clone() }
@@ -163,7 +163,7 @@ fn folders() -> Vec<str> needs { std.sys.Env, std.sys.Fs } fails { words.Problem
 }
 
 /// The folder of the workspace that was used last, or "".
-pub fn last_workspace() -> str needs { engine.World } fails { words.Problem } {
+pub fn last_workspace() -> str needs { World } fails { words.Problem } {
     for l in list()? { if l.draft.is_empty() && !l.archived { return l.folder.clone() } }
     ""
 }
@@ -176,7 +176,7 @@ pub fn set_setup(step: str) needs { std.sys.Env, std.sys.Fs } fails { words.Prob
 
 /// The step of the first launch to go on with, or "" if there is nothing to set up.
 /// Somebody who used Rogue before never sees it.
-pub fn setup() -> str needs { engine.World } fails { words.Problem } {
+pub fn setup() -> str needs { World } fails { words.Problem } {
     let s = settings()?
     if s.setup == SETUP_DONE { return "" }
     if !s.setup.is_empty() { return s.setup }
