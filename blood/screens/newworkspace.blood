@@ -1,0 +1,136 @@
+namespace screens
+
+const NO_VPN: str = "this version of Rogue has no VPN. Connect it outside Rogue before you start"
+
+fn Model.begin_workspace(mut m: Model) needs { engine.World } {
+    let d = app.new_draft() catch { x => { m.problem(x); return } }
+    m.new_workspace(d)
+}
+
+/// Asks for everything a workspace needs. It contacts nobody.
+fn Model.new_workspace(mut m: Model, d: app.Draft) needs { engine.World } {
+    m.form = Form { kind: .Workspace, saved: !d.step.is_empty(), draft: d.clone() }
+    m.place = .Form
+    let pages = workspace_pages(d)
+    // A page of the Go app may be missing here.
+    m.show_page(if d.step.is_empty() { "name" } else if index(pages, d.step) is .Some(_) { d.step.clone() } else { "vpn" })
+}
+
+fn or_else(s: str, empty: str) -> str { if s.is_empty() { empty.clone() } else { s.clone() } }
+
+fn rule_items(rules: [app.Rule], exclude: bool) -> Vec<Item> {
+    let out: Vec<Item> = []
+    for r in rules {
+        let right = "excluded"
+        if !exclude {
+            right = try { app.covers(app.parse_rule(r.value, false)?) } catch { _ => "" }
+            if app.on(r.whole_server) { right = "whole server" }
+        }
+        out.push(Item { value: r.value.clone(), label: r.value.clone(), right })
+    }
+    out
+}
+
+fn workspace_pages(d: app.Draft) -> Vec<Page> needs { std.sys.Env, std.sys.Fs } {
+    let permission = "not answered"
+    let permissions: Vec<Item> = []
+    for c in app.permissions() {
+        permissions.push(Item { value: c.value.clone(), label: c.label.clone(), help: c.help.clone() })
+        if c.value == d.permission { permission = c.label.clone() }
+    }
+    let client = d.permission == "client"
+    if client && !d.reference.is_empty() { permission.push(", ${d.reference}") }
+    let last = if d.targets.is_empty() { "" } else { d.targets[d.targets.len() - 1].value.clone() }
+    let first = if d.excludes.is_empty() { "it" } else { d.excludes[d.excludes.len() - 1].value.clone() }
+    let (day, hours) = (or_else(d.last_day, "no end date"), or_else(d.hours, "any time"))
+    let out: Vec<Page> = [
+        Page { id: "name", step: "Name", title: "What should we call this?", help: "A short name you’ll recognise later.", placeholder: "acme-external", value: d.name.clone() },
+        Page { id: "goal", step: "Goal", title: "What do you want to find out?", help: "One sentence is enough. It helps your report.", placeholder: "Check Acme’s public systems before launch", value: d.goal.clone(), optional: true },
+        Page { id: "permission", step: "Permission", kind: .Choices, title: "Who said you can test this?", help: "Testing without permission can be illegal.", options: permissions, value: d.permission.clone() },
+    ]
+    if client {
+        out.push(Page { id: "reference", step: "Permission", title: "What’s the client’s reference?", help: "A contract or ticket number, so the report can show it.", placeholder: "ACME-2026-114", value: d.reference.clone(), optional: true })
+    }
+    out.append_move([
+        Page {
+            id: "when", step: "Permission", kind: .Choices, title: "When may you test?", help: "No limits from the client? Just press enter."
+            tip: "Outside these times, Rogue starts nothing that reaches a target."
+            options: [Item { label: "Continue" }, Item { value: "lastday", label: "Last day", right: or_else(d.last_day, "No end date") }, Item { value: "hours", label: "Hours", right: or_else(d.hours, "Any time") }]
+        },
+        Page { id: "lastday", step: "Permission", hidden: true, next: "when", title: "What’s the last day of testing?", help: "Testing stops at the end of that day.", placeholder: "2027-01-15", value: d.last_day.clone(), optional: true },
+        Page { id: "hours", step: "Permission", hidden: true, next: "when", title: "At which hours may you test?", help: "Every day, ${app.zone_name()} time.", placeholder: "22:00-06:00", value: d.hours.clone(), optional: true },
+        Page {
+            id: "targets", step: "Targets", kind: .List, title: "What may you test?", help: "Add one at a time. Everything else needs your approval.", placeholder: "10.0.0.0/24"
+            tip: "An address, a range or a name. Each one is saved when you add it.", options: rule_items(d.targets, false)
+        },
+        Page {
+            id: "covers", step: "Targets", kind: .Choices, hidden: true, next: "targets", title: "What may you test at $last?", help: "Other companies’ websites may share the same server."
+            tip: "Not sure? Choose the website. You can change this later."
+            options: [Item { label: "Only the website", help: "Rogue won’t scan the rest of the server" }, Item { value: "whole", label: "The whole server", help: "Choose this only if your permission covers it" }]
+        },
+        Page {
+            id: "exclude", step: "Never touch", kind: .List, title: "Is anything off limits?", help: "Rogue refuses any command it sees would touch these.", placeholder: "10.0.0.10"
+            tip: "An address, a name or a page. Leave this empty if there’s nothing.", options: rule_items(d.excludes, true)
+        },
+        Page {
+            id: "excludemore", step: "Never touch", kind: .List, hidden: true, next: "vpn", title: "Does $first have other addresses?", help: "A second network card or an IPv6 address would need blocking too."
+            placeholder: "fd00::10", tip: "Not sure? Ask the client. You can add more later.", options: rule_items(d.excludes, true)
+        },
+        Page {
+            id: "vpn", step: "VPN", kind: .Choices, title: "Does this work need a VPN?", help: "You can reach some clients and labs only through one. No? Just press enter.", tip: "You can add one later, too."
+            options: [Item { label: "No", help: "Tools use the normal network" }, Item { value: "yes", label: "Yes", help: "You need its file. OpenVPN and WireGuard work" }]
+        },
+        Page {
+            id: "review", step: "Review", kind: .Review, title: "Ready to create", help: "Choose any line to change it.", finish: "Create workspace", note: "Nothing is contacted yet."
+            options: [
+                Item { value: "name", label: "Name", right: d.name.clone() },
+                Item { value: "goal", label: "Goal", right: or_else(d.goal, "none") },
+                Item { value: "permission", label: "Permission", right: permission },
+                Item { value: "when", label: "When", right: "$day, $hours" },
+                Item { value: "targets", label: "Targets", right: "${d.targets.len()} added" },
+                Item { value: "exclude", label: "Never touch", right: "${d.excludes.len()} added" },
+                Item { value: "vpn", label: "VPN", right: "none" },
+            ]
+        },
+    ])
+    out
+}
+
+fn set_workspace(mut d: app.Draft, id: str, text: str) needs { engine.World } fails { words.Problem } {
+    match id {
+        "name" => { app.check_name(text)?; d.name = text.clone() },
+        "goal" => d.goal = text.clone(),
+        "reference" => d.reference = text.clone(),
+        "lastday" => { let _ = app.last_day(text)?; d.last_day = text.clone() },
+        "hours" => { let _ = app.read_hours(text)?; d.hours = text.clone() },
+        _ => (),
+    }
+}
+
+fn pick_workspace(mut d: app.Draft, id: str, value: str) -> str fails { words.Problem } {
+    match id {
+        "permission" => { d.permission = value.clone(); if value == "client" { "reference" } else { "" } },
+        "covers" => {
+            let n = d.targets.len()
+            if n > 0 { d.targets[n - 1].whole_server = app.flag(value == "whole") }
+            "targets"
+        },
+        "vpn" => if value == "yes" { fail words.problem(NO_VPN) } else { "review" },
+        _ => value.clone(),
+    }
+}
+
+fn add_workspace(mut d: app.Draft, id: str, text: str) -> str fails { words.Problem } {
+    let e = app.parse_rule(text, id != "targets")?
+    let list = if id == "targets" { d.targets.clone() } else { d.excludes.clone() }
+    if list.any(|r| r.value == e.value) { fail words.problem("${e.value} is already in the list") }
+    list.push(app.Rule { value: e.value.clone() })
+    let more = if id == "targets" && app.single_name(e) { "covers" } else if id == "exclude" && app.single_address(e) { "excludemore" } else { "" }
+    if id == "targets" { d.targets = list } else { d.excludes = list }
+    more
+}
+
+fn Model.create_workspace(mut m: Model) needs { engine.World } {
+    let dir = app.create(m.form.draft) catch { x => { m.form.error = app.sentence(x.why); return } }
+    m.open(dir)
+}

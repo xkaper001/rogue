@@ -1,0 +1,155 @@
+namespace screens
+
+@derive(Copy, Eq)
+enum PopupKind { Question, Menu, Prompt }
+
+/// A box over the screen.
+struct Popup {
+    kind: PopupKind
+    title: str = ""
+    help: str = ""
+    since: i64 = 0
+    /// The size of the box, if it is not the usual one.
+    size: u64 = 66
+
+    // A question with a yes and a no. No is the default.
+    yes: str = "Yes"
+    no: str = "No"
+    on_yes: bool = false
+    then: Do = .Nothing
+    /// What a no does, if it does anything.
+    or_: Do = .Nothing
+    /// It asks about leaving.
+    quit: bool = false
+
+    // A few answers. `then` of the chosen one follows, and `or_` if nothing is chosen.
+    items: Vec<MenuItem> = []
+    at: u64 = 0
+
+    // One line of text. `does` is what enter does with it.
+    field: Field = Field {}
+    does: str = ""
+    error: str = ""
+}
+
+struct MenuItem { label: str, help: str = "", then: Do }
+
+fn question(title: str, help: str, yes: str, no: str, then: Do) -> Popup {
+    Popup { kind: .Question, title: title.clone(), help: help.clone(), yes: yes.clone(), no: no.clone(), then: then.clone() }
+}
+
+fn menu(title: str, help: str, move items: Vec<MenuItem>) -> Popup { Popup { kind: .Menu, title: title.clone(), help: help.clone(), size: 70, items: move items } }
+
+fn prompt(title: str, help: str, does: str, move f: Field, then: Do) -> Popup {
+    Popup { kind: .Prompt, title: title.clone(), help: help.clone(), does: does.clone(), field: move f, then: then.clone() }
+}
+
+fn Popup.typing(p: Popup) -> bool { p.kind is .Prompt }
+fn Popup.wide(p: Popup) -> u64 { p.size }
+
+fn Model.ask(mut m: Model, move p: Popup) needs { std.sys.Clock } {
+    p.since = app.now()
+    m.popups.push(move p)
+}
+
+fn Model.pop(mut m: Model) { if m.popups.len() > 0 { m.popups.truncate(m.popups.len() - 1) } }
+
+fn Model.popup_paste(mut m: Model, text: str) needs { engine.World } {
+    let i = m.popups.len() - 1
+    m.popups[i].field.insert(text)
+    m.popups[i].field.suggest()
+}
+
+fn Model.popup_key(mut m: Model, k: Key) needs { engine.World } {
+    let i = m.popups.len() - 1
+    match m.popups[i].kind {
+        .Question => m.question_key(i, k),
+        .Menu => m.menu_key(i, k),
+        .Prompt => m.prompt_key(i, k),
+    }
+}
+
+fn Model.question_key(mut m: Model, i: u64, k: Key) needs { engine.World } {
+    if m.too_early(m.popups[i].since) { return }
+    let (yes, no) = (m.popups[i].then.clone(), m.popups[i].or_.clone())
+    match k.name {
+        "esc" => m.pop(),
+        "n" => { m.pop(); m.act(no) },
+        "left" | "right" | "tab" | "shift+tab" | "up" | "down" => m.popups[i].on_yes = !m.popups[i].on_yes,
+        "y" => { m.pop(); m.act(yes) },
+        "enter" => { let on_yes = m.popups[i].on_yes; m.pop(); m.act(if on_yes { yes } else { no }) },
+        _ => (),
+    }
+}
+
+fn Model.menu_key(mut m: Model, i: u64, k: Key) needs { engine.World } {
+    if step(k, m.popups[i].at, m.popups[i].items.len()) is .Some(at) { m.popups[i].at = at; return }
+    if k.name == "esc" {
+        let closed = m.popups[i].or_.clone()
+        m.pop()
+        m.act(closed)
+    } else if k.name == "enter" && !m.too_early(m.popups[i].since) {
+        let then = m.popups[i].items[m.popups[i].at].then.clone()
+        m.pop()
+        m.act(then)
+    }
+}
+
+fn Model.prompt_key(mut m: Model, i: u64, k: Key) needs { engine.World } {
+    match k.name {
+        "esc" => m.pop(),
+        // What follows reads the field, and closes the box or says what is wrong.
+        "enter" => m.act(m.popups[i].then.clone()),
+        _ => { m.popups[i].error = ""; m.popups[i].field.typed(k) },
+    }
+}
+
+/// The text in the box on top.
+fn Model.typed_text(m: Model) -> str { if m.popups.len() > 0 { m.popups[m.popups.len() - 1].field.value() } else { "" } }
+
+/// Says in the box on top what is wrong with its text.
+fn Model.wrong(mut m: Model, x: words.Problem) { if m.popups.len() > 0 { m.popups[m.popups.len() - 1].error = app.sentence(x.why) } }
+
+fn Model.draw_popup(mut m: Model, i: u64, w: u64) -> Vec<Line> needs { engine.World } {
+    let l = m.look
+    match m.popups[i].kind {
+        .Question => draw_question(m.popups[i], l, w),
+        .Menu => draw_menu(m.popups[i], l, w),
+        .Prompt => draw_prompt(mut m.popups[i], l, w),
+    }
+}
+
+fn draw_question(p: Popup, l: Look, w: u64) -> Vec<Line> {
+    let out = wrap(p.title, w, l.bold)
+    if !p.help.is_empty() { out.append_move(wrap(p.help, w, l.dim)) }
+    out.push(blank())
+    out.push(paint(w, NONE, [span(" ${p.no} ", if p.on_yes { l.plain } else { l.button }), span("   ", l.plain), span(" ${p.yes} ", if p.on_yes { l.button } else { l.plain })]))
+    out.push(blank())
+    out.push(l.hints(w, [hint("y", "yes"), hint("n", "no"), hint("←→", "choose")], [hint("esc", "close")]))
+    out
+}
+
+fn draw_menu(p: Popup, l: Look, w: u64) -> Vec<Line> {
+    let out = wrap(p.title, w, l.bold)
+    if !p.help.is_empty() { out.append_move(wrap(p.help, w, l.dim)) }
+    out.push(blank())
+    for i in 0..p.items.len() {
+        out.push(l.row(w, i == p.at, [span(p.items[i].label, l.plain)], []))
+        if !p.items[i].help.is_empty() { out.push(l.under(w, i == p.at, p.items[i].help)) }
+    }
+    out.push(blank())
+    out.push(l.hints(w, [hint("enter", "choose"), hint("↑↓", "move")], [hint("esc", "close")]))
+    out
+}
+
+fn draw_prompt(mut p: Popup, l: Look, w: u64) -> Vec<Line> {
+    let out: Vec<Line> = [line(p.title, l.bold)]
+    out.append_move(p.field.boxed(l, w, true))
+    out.append_move(p.field.names(l, w, PATH_LINES))
+    let keys: Vec<Hint> = [hint("enter", p.does)]
+    if !(p.field.kind is .Nothing) { keys.push(hint("tab", "complete")) }
+    if !p.error.is_empty() { out.append_move(wrap(p.error, w, l.danger)) } else if !p.help.is_empty() { out.append_move(wrap(p.help, w, l.dim)) }
+    out.push(blank())
+    out.push(l.hints(w, keys, [hint("esc", "close")]))
+    out
+}

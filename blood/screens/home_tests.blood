@@ -1,0 +1,158 @@
+namespace screens
+
+test "nothing is there yet" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        assert m.sees(["No workspaces yet"])
+        assert m.picture("home-empty")
+        m.stop()
+    }
+}
+
+// Closing at any question loses nothing, and a draft contacts nobody.
+test "closing at every question" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.keys("n")
+        m.answer("acme-external")
+        for (title, shot, text, keys) in [
+            ("What do you want to find out?", "new-goal", "Check the public systems", ""),
+            ("Who said you can test this?", "new-permission", "", "down down enter"),
+            ("What’s the client’s reference?", "", "ACME-114", ""),
+            ("When may you test?", "", "", "down enter"),
+            ("What’s the last day of testing?", "", "2030-01-15", "down down enter"),
+            ("At which hours may you test?", "", "22:00-06:00", "enter"),
+            ("What may you test?", "", "10.0.0.0/24", ""),
+            ("What may you test?", "", "app.acme.test", ""),
+            ("What may you test at app.acme.test?", "new-covers", "", "down enter"),
+            ("What may you test?", "new-targets", "", "enter"),
+            ("Is anything off limits?", "", "10.0.0.10", ""),
+            ("Does 10.0.0.10 have other addresses?", "", "", "enter"),
+            ("Does this work need a VPN?", "new-vpn", "", "enter"),
+            ("Ready to create", "new-review", "", ""),
+        ] {
+            assert m.sees([title.clone()])
+            let before = m.form.at.clone()
+            m.stop()
+            m = launch(t.path())
+            assert m.sees(["Finish setting up"])
+            m.keys("enter")
+            assert m.sees([title.clone()]) && m.form.at == before
+            if !shot.is_empty() { assert m.picture(shot) }
+            if !text.is_empty() { m.answer(text) }
+            m.keys(keys)
+        }
+        assert m.sees(["acme-external", "Check the public systems", "A client asked me to, ACME-114", "2030-01-15, 22:00-06:00", "2 added", "1 added", "Nothing is contacted yet."])
+        // Choosing a line goes to that question and straight back.
+        m.keys("enter")
+        assert m.sees(["What should we call this?", "acme-external"])
+        m.write("-2")
+        m.keys("enter")
+        assert m.sees(["Ready to create", "acme-external-2"])
+        assert fake.Control.log().commands.is_empty() && fake.NamesControl.asked().is_empty()
+        m.stop()
+    }
+}
+
+// Enter alone goes from the first question to the review. Tab never moves on, and
+// loses nothing.
+test "only enter moves on" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.keys("n")
+        m.write("acme")
+        m.keys("tab")
+        assert m.sees(["What should we call this?", "acme"])
+        m.keys("enter tab")
+        assert m.sees(["What do you want to find out?", "enter skip"])
+        m.write("a thing")
+        m.keys("tab")
+        assert m.sees(["a thing", "enter save and continue", "^U clear"])
+        m.keys("ctrl+u enter enter enter tab") // skipped, my own lab, no limits
+        assert m.sees(["What may you test?", "enter continue"])
+        m.write("10.0.0.5")
+        m.keys("tab")
+        assert m.sees(["What may you test?", "enter add"]) && m.hides(["1 address", "1 of 1"])
+        m.keys("enter")
+        assert m.sees(["What may you test?", "enter continue"])
+        m.keys("up tab")
+        assert m.sees(["What may you test?", "enter edit"])
+        m.keys("esc enter tab")
+        assert m.sees(["Is anything off limits?"])
+        m.keys("enter tab")
+        assert m.sees(["Does this work need a VPN?"])
+        m.keys("down enter")
+        assert m.sees(["This version of Rogue has no VPN."])
+        m.keys("up enter")
+        assert m.sees(["Ready to create", "none"])
+        m.stop()
+    }
+}
+
+test "escape keeps what was typed" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.keys("n")
+        m.answer("acme")
+        m.write("half a sente")
+        m.keys("esc")
+        assert m.sees(["What should we call this?"])
+        m.keys("enter")
+        assert m.sees(["half a sente"])
+        m.stop()
+    }
+}
+
+test "the first launch" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.stop()
+        app.set_setup("")?
+        m = launch(t.path())
+        assert m.picture("splash")
+        m.keys("enter")
+        assert m.picture("first-mode")
+        m.keys("down down down enter")
+        assert m.sees(["Nothing works alone without Rogue’s firewall"])
+        m.keys("up up up enter")
+        assert m.sees(["Where do your tools run?", "This computer", "Another machine"])
+        m.stop()
+        m = launch(t.path())
+        assert m.sees(["Where do your tools run?"])
+        m.keys("enter")
+        assert m.picture("first-ai")
+        m.keys("down down enter")
+        m.say("example-large is ready.") // the Go test has just added an AI
+        assert m.picture("first-workspace")
+        m.keys("enter")
+        assert m.sees(["What should we call this?"])
+        m.stop()
+        m = launch(t.path())
+        assert m.sees(["No workspaces yet"]) && app.start_mode() == app.PLAN
+        m.stop()
+    }
+}
+
+test "a small window says so" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        for (w, h) in [(59u64, 30u64), (80, 19), (10, 3), (1, 1)] {
+            m.size(w, h)
+            assert m.draw().len() == h
+            if w > 20 { assert m.sees(["at least 60 by 20"]) }
+        }
+        m.stop()
+    }
+}

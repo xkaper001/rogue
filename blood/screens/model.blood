@@ -1,0 +1,288 @@
+namespace screens
+
+/// What the screens are told at the start.
+pub struct Options {
+    /// The addresses of this computer.
+    pub own: Vec<scope.Addr> = []
+    /// A workspace to open.
+    pub open: str = ""
+    pub no_emoji: bool = false
+    pub no_movement: bool = false
+}
+
+/// Which screen fills the window.
+@derive(Copy, Eq, Show)
+enum Place { Home, Splash, Form }
+
+/// What the loop around the screens has to do, because it needs the terminal.
+@derive(Eq, Show)
+pub enum Outside { Nothing }
+
+/// What happens next, once something is chosen, answered or done.
+@derive(Eq, Show)
+enum Do {
+    Nothing
+    Quit
+    ToHome
+    DropDraft { id: str }
+    Open { folder: str }
+    OpenTyped
+}
+
+/// The whole program.
+pub linear struct Model {
+    priv o: Options
+    /// The open workspace: none or one.
+    priv ws: Vec<app.Workspace>
+    priv w: u64 = 80
+    priv h: u64 = 24
+    priv look: Look
+    priv prefs: app.Settings = app.Settings {}
+
+    priv place: Place = .Home
+    priv popups: Vec<Popup> = []
+    priv home: Home = Home {}
+    priv form: Form = Form {}
+
+    /// The last key, in milliseconds since 1970.
+    priv touched: i64 = 0
+    priv notice: str = ""
+    priv notice_bad: bool = false
+    priv notice_until: i64 = 0
+    priv spin: u64 = 0
+    /// Something the screen waits for, and what starts it once that is on the screen.
+    priv busy: str = ""
+    priv later: Do = .Nothing
+    pub outside: Outside = .Nothing
+    pub quit: bool = false
+    /// Why the program ended, if something went wrong.
+    pub trouble: str = ""
+}
+
+const NOTICE_TIME: i64 = 6000
+/// How long a question ignores keys, so that it never takes one that was typed for
+/// something else.
+const SETTLE: i64 = 300
+
+pub fn start(move o: Options) -> Model needs { engine.World } {
+    let m = Model { o: move o, ws: Vec.new_linear<app.Workspace>(), look: look("Rose"), touched: app.now() }
+    m.load_prefs()
+    if !m.o.open.is_empty() { m.open(m.o.open.clone()) } else { m.begin() }
+    m
+}
+
+/// Ends the program, and says what went wrong.
+pub fn Model.end(move m: Model) -> str needs { engine.World } {
+    m.close_workspace()
+    let why = m.trouble.clone()
+    let Model { ws, .. } = move m
+    ws.drain_with({ move w => w.close() catch { _ => () } })
+    why
+}
+
+fn Model.load_prefs(mut m: Model) needs { std.sys.Env, std.sys.Fs } {
+    m.prefs = app.settings() catch { _ => app.Settings {} }
+    m.look = look(m.prefs.theme)
+}
+
+fn Model.bare(m: Model) -> bool { m.o.no_emoji || app.on(m.prefs.no_symbols) }
+fn Model.still(m: Model) -> bool { m.o.no_movement || app.on(m.prefs.no_movement) }
+
+fn Model.say(mut m: Model, text: str) needs { std.sys.Clock } { m.tell(text, false) }
+fn Model.problem(mut m: Model, x: words.Problem) needs { std.sys.Clock } { m.tell(app.sentence(x.why), true) }
+
+fn Model.tell(mut m: Model, text: str, bad: bool) needs { std.sys.Clock } {
+    m.notice = text.clone()
+    m.notice_bad = bad
+    m.notice_until = app.now() + NOTICE_TIME
+}
+
+fn Model.too_early(m: Model, since: i64) -> bool needs { std.sys.Clock } { app.now() - since < SETTLE }
+
+/// Shows what the screen waits for. It starts once that has been drawn.
+fn Model.wait(mut m: Model, text: str, then: Do) {
+    m.busy = text.clone()
+    m.later = then.clone()
+}
+
+/// Does what had to wait for the screen. It says whether there was anything.
+pub fn Model.go_on(mut m: Model) -> bool needs { engine.World } {
+    if m.later is .Nothing { return false }
+    let then = std.mem.replace(mut m.later, .Nothing)
+    m.busy = ""
+    m.act(then)
+    true
+}
+
+fn Model.act(mut m: Model, then: Do) needs { engine.World } {
+    match then {
+        .Nothing => (),
+        .Quit => m.leave(),
+        .ToHome => m.go_home(),
+        .DropDraft { id } => m.tried(try app.drop_draft(id)),
+        .Open { folder } => m.opened(folder),
+        .OpenTyped => m.open_typed(),
+    }
+}
+
+/// Shows what went wrong, if anything did, and reads the list on Home again.
+fn Model.tried(mut m: Model, r: Result<(), words.Problem>) needs { engine.World } {
+    if r is .Err(x) { m.problem(x) }
+    m.load_home()
+}
+
+pub fn Model.size(mut m: Model, w: u64, h: u64) { m.w = w; m.h = h }
+
+fn Model.typing(m: Model) -> bool {
+    if m.popups.len() > 0 { return m.popups[m.popups.len() - 1].typing() }
+    m.place is .Form && m.form_typing()
+}
+
+pub fn Model.paste(mut m: Model, text: str) needs { engine.World } {
+    if !m.busy.is_empty() || !m.typing() { return }
+    if m.popups.len() > 0 { m.popup_paste(text); return }
+    if m.place is .Form { m.form_paste(text) }
+}
+
+pub fn Model.press(mut m: Model, k: Key) needs { engine.World } {
+    m.key(k)
+    m.touched = app.now()
+}
+
+fn Model.key(mut m: Model, k: Key) needs { engine.World } {
+    if k.name == "ctrl+c" { m.ask_quit(); return }
+    if !m.busy.is_empty() { return }
+    if m.popups.len() > 0 { m.popup_key(k); return }
+    match m.place {
+        .Home => m.home_key(k),
+        .Splash => m.splash_key(k),
+        .Form => m.form_key(k),
+    }
+}
+
+/// Turns a key into a step in a list.
+fn step(k: Key, at: u64, count: u64) -> Option<u64> {
+    let last = less(count, 1)
+    match k.name {
+        "up" | "k" => .Some(less(at, 1)),
+        "down" | "j" => .Some(std.num.min(last, at + 1)),
+        "pgup" => .Some(less(at, 10)),
+        "pgdown" => .Some(std.num.min(last, at + 10)),
+        "home" => .Some(0),
+        "end" => .Some(last),
+        _ => .None,
+    }
+}
+
+/// Leaves at once if nothing runs, and says what would stop otherwise.
+fn Model.ask_quit(mut m: Model) needs { engine.World } {
+    if m.popups.len() > 0 && m.popups[m.popups.len() - 1].quit { m.leave(); return }
+    let running = if m.ws.len() > 0 { m.ws[0].busy() } else { 0 }
+    if running == 0 { m.leave(); return }
+    let p = question("${app.count(running, "action is", "actions are")} still working. Stop and quit?", "What arrived so far is kept and marked incomplete.", "Stop and quit", "Keep working", .Quit)
+    p.quit = true
+    m.ask(p)
+}
+
+fn Model.leave(mut m: Model) needs { engine.World } {
+    m.close_workspace()
+    m.quit = true
+}
+
+/// Closes the workspace, which stops everything that runs.
+fn Model.close_workspace(mut m: Model) needs { engine.World } {
+    m.popups = []
+    while m.ws.len() > 0 {
+        let w = m.ws.pop_linear() catch { _ => return }
+        w.close() catch { x => m.trouble = x.why.clone() }
+    }
+}
+
+/// Leaves whatever is open and opens a workspace.
+fn Model.open(mut m: Model, folder: str) { m.wait("Opening ${app.escape(app.base(folder))}…", .Open { folder: folder.clone() }) }
+
+fn Model.opened(mut m: Model, folder: str) needs { engine.World } {
+    m.close_workspace()
+    let done = try {
+        let w = app.open(folder, m.o.own)?
+        m.ws.push_linear(move w)
+    }
+    if done is .Err(x) { m.go_home(); m.problem(x) } else { m.go_home() }
+}
+
+/// The time goes on. It says whether the screen has to be drawn again.
+pub fn Model.tick(mut m: Model) -> bool needs { std.sys.Clock } {
+    let changed = false
+    if !m.notice.is_empty() && app.now() >= m.notice_until { m.notice = ""; changed = true }
+    if m.working() { if !m.still() { m.spin += 1 }; changed = true }
+    changed
+}
+
+fn Model.working(m: Model) -> bool { !m.busy.is_empty() || m.ws.len() > 0 && m.ws[0].busy() > 0 }
+
+const SPINNER: [str; 4] = ["◐", "◓", "◑", "◒"]
+/// For terminals that cannot draw the other one.
+const BARE_SPINNER: [str; 4] = ["|", "/", "-", "\\"]
+
+fn Model.spinner(m: Model) -> str { if m.bare() { BARE_SPINNER[m.spin % 4].clone() } else { SPINNER[m.spin % 4].clone() } }
+
+fn Model.head(m: Model, w: u64, left: [Span], right: [Span]) -> Vec<Line> { m.look.header(w, !m.bare(), left, right) }
+
+/// Draws the window, in exactly its size.
+pub fn Model.draw(mut m: Model) -> Vec<Line> needs { engine.World } {
+    if lay_out(m.w, m.h, false).too_small {
+        let w = std.num.max(1, m.w)
+        return block(wrap("Rogue needs a window of at least 60 by 20. This one is ${m.w} by ${m.h}.", w, m.look.plain), w, std.num.max(1, m.h))
+    }
+    let out = m.fit()
+    let last = if app.on(m.prefs.less_spacing) || app.on(m.prefs.no_key_hints) { m.h - 1 } else { m.h - 2 }
+    if !m.busy.is_empty() {
+        out[last] = paint(m.w, NONE, [span("  ${m.spinner()} ", m.look.info), span(m.busy, m.look.bold)])
+    } else if !m.notice.is_empty() {
+        let lines = wrap(m.notice, m.w - 6, m.look.plain)
+        if lines.len() > 4 { lines = [lines[0].clone(), lines[1].clone(), lines[2].clone(), line("…", m.look.dim)] }
+        for i in 0..lines.len() {
+            let mark = if i > 0 { span("    ", m.look.plain) } else if m.notice_bad { span("  ! ", m.look.attention) } else { span("  ✓ ", m.look.good) }
+            let row = Line { spans: [move mark] }
+            row.spans.append_cloned(lines[i].spans)
+            // The last line covers the rule, not the content.
+            out[last + 1 - lines.len() + i] = block([move row], m.w, 1)[0].clone()
+        }
+    }
+    for i in 0..m.popups.len() {
+        let w = std.num.min(m.popups[i].wide(), m.w - 2)
+        let rows = m.draw_popup(i, w - 6)
+        out = popup(out, m.w, m.h, w, rows)
+    }
+    out
+}
+
+fn Model.draw_place(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { engine.World } {
+    match m.place {
+        .Home => m.draw_home(w, h),
+        .Splash => m.draw_splash(w, h),
+        .Form => m.draw_form(w, h),
+    }
+}
+
+/// Draws the screen without what the settings leave out: the lines that only separate,
+/// and the keys along the bottom. The content gets their room. One line always stays
+/// at the bottom, because messages cover it.
+fn Model.fit(mut m: Model) -> Vec<Line> needs { engine.World } {
+    let rows = block(m.draw_place(m.w, m.h), m.w, m.h)
+    let n = m.unwanted(rows).len()
+    if n == 0 { return rows }
+    rows = block(m.draw_place(m.w, m.h + n), m.w, m.h + n)
+    let drop = m.unwanted(rows)
+    block([rows[i].clone() for i in 0..rows.len() if !drop.any(|d| d == i)], m.w, m.h)
+}
+
+fn Model.unwanted(m: Model, rows: [Line]) -> Vec<u64> {
+    let (rule, last, out) = (m.look.rule(m.w), rows.len() - 1, Vec.new<u64>())
+    let (compact, no_hints) = (app.on(m.prefs.less_spacing), app.on(m.prefs.no_key_hints))
+    let foot = rows[last - 1] == rule
+    if compact && rows[1] == rule { out.push(1) }
+    if foot && compact && !no_hints { out.push(last - 1) }
+    if foot && no_hints { out.push(last) }
+    out
+}

@@ -1,0 +1,98 @@
+namespace app
+
+/// What a typed path is for. The path is always on this computer. Nothing gets no
+/// suggestions, and in a command only the last word counts, if it looks like a path.
+@derive(Copy, Eq)
+pub enum PathKind { Nothing, File, Folder, Command }
+
+/// The names that fit what was typed.
+pub struct Paths {
+    /// Safe to show. A folder ends in /.
+    pub names: Vec<str> = []
+    /// How many are left out.
+    pub more: u64 = 0
+    /// The text with everything added that is certain, or empty.
+    pub full: str = ""
+}
+
+const SHOWN: u64 = 8
+const READ: u64 = 20000 // names of one folder, before Rogue no longer adds anything
+
+/// Lists the names that go on from what was typed. It reads only names, and never
+/// opens a file.
+pub fn suggest(typed: str, kind: PathKind) -> Paths needs { std.sys.Env, std.sys.Fs } {
+    let (before, at) = if path_typed(typed, kind) is .Some(x) { x.clone() } else { return Paths {} }
+    if at == "~" { return Paths { names: ["~/"], full: "$before~/" } }
+    let cut = if words.last(at, "/") is .Some(i) { i + 1 } else { 0 }
+    let (head, start) = (at[0..cut].clone(), at[cut..].clone())
+    let dir = if head.starts_with("~/") { "${user_home() ?? return Paths {}}/${head[2..]}" } else if head.is_empty() { "." } else { head.clone() }
+    let (found, all) = names_like(dir, start, kind is .Folder)
+    if found.is_empty() { return Paths {} }
+    let out = Paths { more: if found.len() > SHOWN { found.len() - SHOWN } else { 0 } }
+    for i in 0..std.num.min(found.len(), SHOWN) { out.names.push(escape(found[i])) }
+    if all {
+        let more = certain(found, kind)
+        if more != start && more.len() >= start.len() { out.full = "$before$head$more" }
+    }
+    out
+}
+
+/// Finds the path in what was typed, and what stands before it.
+fn path_typed(typed: str, kind: PathKind) -> Option<(str, str)> {
+    let at = typed.trim_start()
+    match kind {
+        .Nothing => .None,
+        .Command => {
+            if words.has_any(at, "'\"") { return .None }
+            let i: u64 = 0
+            for j in 0..at.len() { if at.byte(j) == ' ' || at.byte(j) == '\t' { i = j + 1 } }
+            let word = at[i..].clone()
+            if word.starts_with("/") || word.starts_with("~") || word.starts_with("./") || word.starts_with("../") { .Some((at[0..i].clone(), word)) } else { .None }
+        },
+        _ => {
+            let p = if at.starts_with("'") || at.starts_with("\"") { at[1..].clone() } else { at.replace("\\ ", " ") }
+            // Without a slash it is the name of a workspace.
+            if p.is_empty() || kind is .Folder && p != "~" && !p.contains("/") { .None } else { .Some(("", p)) }
+        },
+    }
+}
+
+/// The names in a folder that start with some text. If none does, capital letters do
+/// not matter. The second answer is false if the folder is too large to add anything.
+fn names_like(dir: str, start: str, only_folders: bool) -> (Vec<str>, bool) needs { std.sys.Fs } {
+    let list = try { std.sys.Fs.list(dir)? } catch { _ => [] }
+    let (same, close) = (Vec.new<std.sys.DirEntry>(), Vec.new<std.sys.DirEntry>())
+    for e in list {
+        if e.name.starts_with(".") && !start.starts_with(".") { continue }
+        if e.name.starts_with(start) { same.push(e.clone()) } else if std.text.lower(e.name).starts_with(std.text.lower(start)) { close.push(e.clone()) }
+    }
+    if same.is_empty() { same = close.clone() }
+    same.sort_by(|a, b| a.name.cmp(b.name))
+    let (names, links) = (Vec.new<str>(), 0u64)
+    for e in same {
+        let is_folder = e.kind is .Dir
+        // Looking at every one could take long.
+        if e.kind is .Symlink && links < SHOWN {
+            links += 1
+            is_folder = try { std.sys.Fs.stat("$dir/${e.name}")?.kind is .Dir } catch { _ => false }
+        }
+        if is_folder { names.push("${e.name}/") } else if !only_folders { names.push(e.name.clone()) }
+    }
+    (names, list.len() < READ)
+}
+
+/// How every name starts, as far as it can be typed.
+fn certain(names: [str], kind: PathKind) -> str {
+    let same = names[0].clone()
+    for n in names {
+        let i: u64 = 0
+        while i < same.len() && i < n.len() && same.byte(i) == n.byte(i) { i += 1 }
+        same = same[0..same.floor_char_boundary(i)].clone()
+    }
+    let out = ""
+    for c in same.chars() {
+        if hidden(c) || c == '\\' || c == 0xfffd || kind is .Command && (c == ' ' || c == '\'' || c == '"') { break }
+        out.push_char(c)
+    }
+    out
+}

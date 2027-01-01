@@ -1,0 +1,504 @@
+namespace screens
+
+/// What kind of answer a question takes. Text is one line. List takes one item at a
+/// time. Marks are several of a list. Tasks is something to do elsewhere. Review is
+/// the last page.
+@derive(Copy, Eq)
+enum PageKind { Text, Choices, List, Marks, Tasks, Review }
+
+/// One question.
+struct Page {
+    id: str
+    /// Its label along the top.
+    step: str
+    title: str
+    help: str = ""
+    tip: str = ""
+    kind: PageKind = .Text
+    placeholder: str = ""
+    /// It is reached only from another page, goes on to `next`, and back to `prev` if
+    /// not to the last one that is not hidden.
+    hidden: bool = false
+    next: str = ""
+    prev: str = ""
+    /// The text, or the answer that is chosen.
+    value: str = ""
+    optional: bool = false
+    secret: bool = false
+    /// It is so small that it is drawn below the line of text before it.
+    joined: bool = false
+    path: app.PathKind = .Nothing
+    /// The answers, the items, the tasks, or the lines of the review. The value of one
+    /// of those is the page to change.
+    options: Vec<Item> = []
+    /// The page that e opens, where there is something to do elsewhere.
+    change: str = ""
+    /// What the last page does, and what it says about that.
+    finish: str = ""
+    note: str = ""
+}
+
+@derive(Eq)
+struct Item {
+    value: str = ""
+    label: str = ""
+    help: str = ""
+    right: str = ""
+    marked: Option<bool> = .None
+    /// Why this line of a review cannot be changed.
+    fixed: str = ""
+}
+
+/// The value of a review's last line, if enter on it finishes the form.
+const BEGINS: str = "begin"
+
+/// What a form is about.
+@derive(Copy, Eq)
+enum FormKind { Setup, Workspace }
+
+/// It asks one question at a time. Every answer is saved, so closing loses nothing.
+struct Form {
+    kind: FormKind = .Setup
+    at: str = ""
+    field: Field = Field {}
+    /// The page has that field.
+    text_page: bool = false
+    /// Text that was not entered yet, by page.
+    half: Vec<(str, str)> = []
+    sel: u64 = 0
+    top: u64 = 0
+    /// The arrows went from the field to the list.
+    in_list: bool = false
+    /// Since when the question is on the screen.
+    since: i64 = 0
+    error: str = ""
+    saved: bool = false
+    /// It goes back to the review.
+    editing: bool = false
+    /// It starts at the review, to change something that exists.
+    changes: bool = false
+
+    // The answers of each kind.
+    setup: Setup = Setup {}
+    draft: app.Draft = app.Draft {}
+}
+
+// What differs between the forms.
+
+fn Model.pages(m: Model) -> Vec<Page> needs { engine.World } {
+    match m.form.kind {
+        .Setup => m.setup_pages(),
+        .Workspace => workspace_pages(m.form.draft),
+    }
+}
+
+fn Form.steps(f: Form) -> Vec<str> {
+    match f.kind {
+        .Setup => ["Mode", "Tools host", "AI", "First workspace"],
+        .Workspace => ["Name", "Goal", "Permission", "Targets", "Never touch", "VPN", "Review"],
+    }
+}
+
+/// Writes the answers so far, with the page to come back to.
+fn Model.form_save(mut m: Model, step_: str) needs { engine.World } fails { words.Problem } {
+    match m.form.kind {
+        .Setup => { app.set_start_mode(m.form.setup.mode)?; app.set_setup(step_)? },
+        .Workspace => { let d = m.form.draft.clone(); d.step = step_.clone(); app.save_draft(d)? },
+    }
+}
+
+/// Takes a line of text.
+fn Model.form_set(mut m: Model, id: str, text: str) needs { engine.World } fails { words.Problem } {
+    match m.form.kind {
+        .Setup => (),
+        .Workspace => set_workspace(mut m.form.draft, id, text)?,
+    }
+}
+
+/// Takes one of several answers. It may name the page to go to, or "done".
+fn Model.form_pick(mut m: Model, id: str, value: str) -> str needs { engine.World } fails { words.Problem } {
+    match m.form.kind {
+        .Setup => m.pick_setup(id, value)?,
+        .Workspace => pick_workspace(mut m.form.draft, id, value)?,
+    }
+}
+
+/// Adds an item to a list. It may name the page to go to.
+fn Model.form_add(mut m: Model, id: str, text: str) -> str needs { engine.World } fails { words.Problem } {
+    match m.form.kind {
+        .Setup => "",
+        .Workspace => add_workspace(mut m.form.draft, id, text)?,
+    }
+}
+
+fn Model.form_remove(mut m: Model, id: str, i: u64) {
+    match m.form.kind {
+        .Setup => (),
+        .Workspace => if id == "targets" { m.form.draft.targets = without(m.form.draft.targets, i) } else { m.form.draft.excludes = without(m.form.draft.excludes, i) },
+    }
+}
+
+fn without(rules: [app.Rule], i: u64) -> Vec<app.Rule> { [rules[j].clone() for j in 0..rules.len() if j != i] }
+
+fn Model.form_finish(mut m: Model) needs { engine.World } {
+    match m.form.kind {
+        .Setup => (),
+        .Workspace => m.create_workspace(),
+    }
+}
+
+/// Instead of a review, for the page "done".
+fn Model.form_done(mut m: Model) needs { engine.World } {
+    match m.form.kind {
+        .Setup => m.setup_done(),
+        .Workspace => (),
+    }
+}
+
+fn Model.form_leave(mut m: Model) needs { engine.World } {
+    match m.form.kind {
+        .Setup => m.place = .Splash,
+        .Workspace => m.go_home(),
+    }
+}
+
+// What they share.
+
+fn Model.page(mut m: Model) -> Page needs { engine.World } {
+    let all = m.pages()
+    for p in all { if p.id == m.form.at { return p.clone() } }
+    m.form.at = all[0].id.clone()
+    all[0].clone()
+}
+
+fn index(all: [Page], id: str) -> Option<u64> {
+    for i in 0..all.len() { if all[i].id == id { return .Some(i) } }
+    .None
+}
+
+fn Model.form_typing(m: Model) -> bool { m.form.text_page && !m.form.in_list }
+
+/// Goes to a page.
+fn Model.show_page(mut m: Model, id: str) needs { engine.World } {
+    m.form.at = id.clone()
+    m.form.sel = 0
+    m.form.top = 0
+    m.form.in_list = false
+    m.form.error = ""
+    m.form.since = app.now()
+    let p = m.page()
+    m.form.text_page = p.kind is .Text || p.kind is .List
+    match p.kind {
+        .Review => {
+            // Starting is chosen only if every line above it is on the screen.
+            let n = p.options.len()
+            let room = less(m.h, 11 + wrap(p.tip, std.num.min(76, m.w - 4), m.look.dim).len())
+            if p.options[n - 1].value == BEGINS && n <= room { m.form.sel = n - 1 }
+        },
+        .Text | .List => m.form.field = m.form.field_of(p),
+        .Choices => for i in 0..p.options.len() { if p.options[i].value == p.value { m.form.sel = i } },
+        _ => (),
+    }
+}
+
+/// The field of a page, with what was typed there before.
+fn Form.field_of(f: Form, p: Page) -> Field {
+    let value = p.value.clone()
+    for (id, t) in f.half { if id == p.id { value = t.clone() } }
+    let out = field(value, p.placeholder)
+    out.hidden = p.secret
+    out.kind = p.path
+    out
+}
+
+/// Forgets half-typed text, or remembers it.
+fn Form.keep(mut f: Form, text: Option<str>) {
+    f.half = [x.clone() for x in f.half if x.0 != f.at]
+    if text is .Some(t) { f.half.push((f.at.clone(), t.clone())) }
+}
+
+/// Saves the answers and shows the next question.
+fn Model.form_on(mut m: Model, to: str) needs { engine.World } {
+    let (p, all, next) = (m.page(), m.pages(), to.clone())
+    m.form.keep(.None)
+    if next.is_empty() {
+        next = p.next.clone()
+        let at = index(all, p.id) ?? 0
+        if next.is_empty() { for i in at + 1..all.len() { if !all[i].hidden { next = all[i].id.clone(); break } } }
+        // A hidden page belongs to this question.
+        let inside = if index(all, p.next) is .Some(i) { all[i].hidden } else { false }
+        if m.form.editing && !inside { next = "review" }
+    }
+    if next == "review" { m.form.editing = false }
+    if next == "done" { if m.form_store(m.form.at.clone()) { m.form_done() }; return }
+    if m.form_store(next) { m.show_page(next) }
+}
+
+fn Model.form_store(mut m: Model, step_: str) -> bool needs { engine.World } {
+    m.form_save(step_) catch { x => { m.form.error = "This could not be saved: ${x.why}"; return false } }
+    m.form.saved = true
+    true
+}
+
+fn Model.form_back(mut m: Model) needs { engine.World } {
+    let (p, all) = (m.page(), m.pages())
+    if p.kind is .Text || p.kind is .List { m.form.keep(.Some(m.form.field.value())) }
+    if m.form.editing && !p.hidden {
+        m.form.editing = false
+        if m.form_store("review") { m.show_page("review") }
+        return
+    }
+    if m.form.changes && p.kind is .Review { m.form_leave(); return }
+    let (to, i) = (p.prev.clone(), index(all, p.id) ?? 0)
+    while i > 0 && to.is_empty() {
+        i -= 1
+        if !all[i].hidden { to = all[i].id.clone() }
+    }
+    if to.is_empty() { m.form_leave(); return }
+    if m.form_store(to) { m.show_page(to) }
+}
+
+fn Model.form_paste(mut m: Model, text: str) needs { engine.World } {
+    let p = m.page()
+    let lines = [words.trim(l) for l in std.text.split(text.replace("\r", "\n").replace(",", "\n"), "\n")]
+    lines = [l.clone() for l in lines if !l.is_empty()]
+    if !(p.kind is .List) || lines.len() < 2 { m.form.field.insert(text); m.form.field.suggest(); return }
+    let (added, bad) = (0u64, "")
+    for l in lines {
+        let r = try m.form_add(p.id, l)
+        if r is .Err(x) {
+            if bad.is_empty() { m.form.field.set(l); bad = " Not added: $l, because ${x.why}" }
+        } else { added += 1 }
+    }
+    m.form.error = if bad.is_empty() { "" } else { "${plural(added, "line", "lines")} added.$bad" }
+    let _ = m.form_store(m.form.at.clone())
+}
+
+fn Model.form_key(mut m: Model, k: Key) needs { engine.World } {
+    let p = m.page()
+    let n = p.options.len()
+    if k.name == "esc" { if m.form.in_list { m.form.in_list = false } else { m.form_back() }; return }
+    match p.kind {
+        .Text => if k.name == "enter" { m.answer_text(p) } else { m.form.error = ""; m.form.field.typed(k) },
+        .List => m.list_key(p, k),
+        .Marks => if step(k, m.form.sel, n) is .Some(at) { m.form.sel = at } else if k.name == "space" && n > 0 {
+            m.form.error = ""
+            m.form_toggle(p.id, m.form.sel)
+        } else if k.name == "enter" {
+            let fine = try m.form_set(p.id, "")
+            if fine is .Err(x) { m.form.error = app.sentence(x.why) } else { m.form_on("") }
+        },
+        .Tasks => if k.name == "enter" { m.form_on("") } else if k.name == "e" && !p.change.is_empty() { m.show_page(p.change) },
+        .Review => if step(k, m.form.sel, n) is .Some(at) { m.form.sel = at } else if k.name == "ctrl+s" { m.form_finish() } else if k.name == "enter" {
+            let o = p.options[std.num.min(m.form.sel, n - 1)].clone()
+            if !o.fixed.is_empty() { m.form.error = o.fixed.clone() } else if o.value == BEGINS {
+                // Otherwise it was typed for the question before.
+                if !m.too_early(m.form.since) { m.form_finish() }
+            } else {
+                m.form.editing = true
+                m.form.error = ""
+                m.show_page(o.value)
+            }
+        },
+        .Choices => if step(k, m.form.sel, n) is .Some(at) { m.form.sel = at; m.form.error = "" } else if k.name == "enter" {
+            let to = m.form_pick(p.id, p.options[m.form.sel].value) catch { x => { m.form.error = app.sentence(x.why); return } }
+            m.form_on(to)
+        },
+    }
+}
+
+fn Model.form_toggle(mut m: Model, id: str, i: u64) { let _ = i; m.form.error = id.clone() }
+
+fn Model.answer_text(mut m: Model, p: Page) needs { engine.World } {
+    let text = m.form.field.value()
+    let fine = try m.form_set(p.id, text)
+    if fine is .Err(x) { m.form.error = app.sentence(x.why) } else { m.form_on("") }
+}
+
+fn Model.list_key(mut m: Model, p: Page, k: Key) needs { engine.World } {
+    let n = p.options.len()
+    if m.form.in_list {
+        let edit = k.name == "enter"
+        if edit || k.name == "d" || k.name == "backspace" || k.name == "delete" {
+            if edit { m.form.field.set(p.options[m.form.sel].value) }
+            m.form_remove(p.id, m.form.sel)
+            if edit || n == 1 { m.form.in_list = false }
+            m.form.sel = std.num.min(m.form.sel, less(n, 2))
+            let _ = m.form_store(m.form.at.clone())
+        } else if (k.name == "down" || k.name == "j") && m.form.sel + 1 == n { m.form.in_list = false } else if step(k, m.form.sel, n) is .Some(at) { m.form.sel = at }
+        return
+    }
+    match k.name {
+        "up" => if n > 0 { m.form.in_list = true; m.form.sel = n - 1 },
+        // Only enter moves on.
+        "tab" => (),
+        "enter" => {
+            let v = m.form.field.value()
+            // There is nothing more to add.
+            if v.is_empty() { m.form_on(""); return }
+            let to = m.form_add(p.id, v) catch { x => { m.form.error = app.sentence(x.why); return } }
+            m.form.error = ""
+            m.form.field.set("")
+            if to.is_empty() { let _ = m.form_store(m.form.at.clone()) } else { m.form_on(to) }
+        },
+        _ => { m.form.error = ""; m.form.field.key(k) },
+    }
+}
+
+// Drawing.
+
+fn Model.draw_form(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { engine.World } {
+    let (l, p, all) = (m.look, m.page(), m.pages())
+    let at = index(all, p.id) ?? 0
+    let bw = std.num.min(76, w - 4)
+    let after = if !m.form.error.is_empty() { wrap(m.form.error, bw, l.danger) } else if !p.tip.is_empty() { wrap(p.tip, bw, l.dim) } else { [] }
+    // Two small questions share the screen. Each is still answered and saved by itself,
+    // so what is said about an answer stands below its own field.
+    let first = if p.joined && at > 0 { at - 1 } else { at }
+    let both = p.joined && at > 0 || at + 1 < all.len() && all[at + 1].joined
+    let body: Vec<Line> = []
+    if both {
+        for i in first..first + 2 {
+            if i > first { body.push(blank()) }
+            body.append_move(asked(l, all[i], bw))
+            if i == at {
+                body.append_move(m.form.field.boxed(l, bw, true))
+                body.append_cloned(after)
+            } else { let f = m.form.field_of(all[i]); body.append_move(f.boxed(l, bw, false)) }
+        }
+        after = []
+    } else {
+        body = asked(l, p, bw)
+        body.push(blank())
+    }
+    let left: Vec<Hint> = [hint("enter", "save and continue"), hint("↑↓", "choose")]
+    let right: Vec<Hint> = [hint("esc", "back")]
+    if !m.form_typing() { right = [hint("?", "explain"), hint("esc", "back")] }
+    let room = less(h - 4, body.len() + after.len() + 2)
+    let empty = m.form.field.value().is_empty()
+    let n = p.options.len()
+    match p.kind {
+        .Text => {
+            if !both {
+                body.append_move(m.form.field.boxed(l, bw, true))
+                body.append_move(m.form.field.names(l, bw, less(room, 3)))
+            }
+            left = [hint("enter", if p.optional && empty { "skip" } else { "save and continue" })]
+            if !(p.path is .Nothing) { left.push(hint("tab", "complete")) }
+            if p.optional && !empty { left.push(hint("^U", "clear")) }
+        },
+        .List => {
+            if n > 0 {
+                body.append_move(m.form_rows(p.options, bw, less(room, 4), m.form.in_list))
+                body.push(blank())
+            }
+            body.append_move(m.form.field.boxed(l, bw, !m.form.in_list))
+            left = [hint("enter", if empty { "continue" } else { "add" })]
+            if n > 0 { left.push(hint("↑", "edit or remove")) }
+            if m.form.in_list {
+                left = [hint("enter", "edit"), hint("d", "remove"), hint("↑↓", "choose"), hint("esc", "add another")]
+                right = []
+            }
+        },
+        .Marks => {
+            body.append_move(m.form_rows(p.options, bw, room, true))
+            left = [hint("space", "on or off"), hint("enter", "save and continue"), hint("↑↓", "choose")]
+        },
+        .Tasks => {
+            for i in 0..n {
+                body.push(paint(bw, NONE, [span("${i + 1}  ", l.key), span(p.options[i].label, l.plain)]))
+                body.push(paint(bw, NONE, [span("   ${p.options[i].help}", l.dim)]))
+                if room >= 3 * n && i + 1 < n { body.push(blank()) }
+            }
+            left = [hint("enter", "done, check it")]
+            if !p.change.is_empty() { left.push(hint("e", "change the address")) }
+        },
+        .Review => {
+            m.form.sel = std.num.min(m.form.sel, n - 1)
+            body.append_move(m.form_rows(p.options, bw, less(room, 2), true))
+            body.push(blank())
+            if p.options[n - 1].value == BEGINS {
+                body.push(line(" ${p.note}", l.dim))
+                left = [hint("enter", if p.options[m.form.sel].value == BEGINS { std.text.lower(p.finish) } else { "change" }), hint("↑↓", "choose")]
+            } else {
+                body.push(paint(bw, NONE, [span(" ^S ", l.button), span(" ${p.finish}", l.bold), span("   ${p.note}", l.dim)]))
+                left = [hint("^S", std.text.lower(p.finish)), hint("enter", "change"), hint("↑↓", "choose")]
+            }
+        },
+        .Choices => body.append_move(m.form_rows(p.options, bw, room, true)),
+    }
+    if !after.is_empty() { body.push(blank()); body.append_move(after) }
+    if m.form.saved && m.form.error.is_empty() && !(p.kind is .Review) && !p.secret && body.len() + 2 < h - 4 {
+        body.push(blank())
+        body.push(Line { spans: [span("✓ ", l.good), span("Saved. You can leave and finish later.", l.dim)] })
+    }
+    let out = m.head(w, [], m.step_line(p, w))
+    let place = middle(w, h - 4, bw, body.len())
+    out.append_move(blank_lines(place.y))
+    out.append_move(inset(body, place.x))
+    out = block(out, w, h - 2)
+    out.append_move(l.footer(w, left, right))
+    out
+}
+
+fn asked(l: Look, p: Page, w: u64) -> Vec<Line> {
+    let out = wrap(p.title, w, l.bold)
+    out.append_move(wrap(p.help, w, l.dim))
+    out
+}
+
+fn Model.step_line(m: Model, p: Page, w: u64) -> Vec<Span> {
+    let (l, steps, now) = (m.look, m.form.steps(), 0u64)
+    for i in 0..steps.len() { if steps[i] == p.step { now = i } }
+    if w < 100 { return [span("${now + 1} of ${steps.len()} ", l.dim), span(p.step, l.active)] }
+    let out: Vec<Span> = []
+    for i in 0..steps.len() {
+        if i == now { out.push(span(" ${i + 1} ${steps[i]} ", l.active)) } else if i < now || m.form.editing {
+            out.push(span(" ✓", l.good))
+            out.push(span(" ${steps[i]} ", l.dim))
+        } else { out.push(span(" ${i + 1} ${steps[i]} ", l.dim)) }
+    }
+    out
+}
+
+/// How a list is drawn: with help under each line if there is room for it, and a line
+/// between them if there is room for that too.
+@derive(Copy)
+struct ListLayout {
+    lines: u64
+    gap: u64
+    show: u64
+    /// Each takes as many lines, because the list scrolls.
+    even: bool
+}
+
+fn lay_list(items: [Item], room: u64) -> ListLayout {
+    let n = items.len()
+    let lines: u64 = if items.any(|o| !o.help.is_empty()) { 2 } else { 1 }
+    let gap: u64 = if n * (lines + 1) <= room && lines == 2 { 1 } else { 0 }
+    if n * lines > room && lines == 2 && n > 4 { lines = 1 }
+    let show = std.num.max(1, room / (lines + gap))
+    ListLayout { lines, gap, show, even: n > show }
+}
+
+fn Model.form_rows(mut m: Model, items: [Item], w: u64, room: u64, active: bool) -> Vec<Line> {
+    let x = lay_list(items, room)
+    m.form.top = window(m.form.top, m.form.sel, items.len(), x.show)
+    draw_list(m.look, items, w, x, m.form.top, if active { .Some(m.form.sel) } else { .None })
+}
+
+fn draw_list(l: Look, items: [Item], w: u64, x: ListLayout, top: u64, sel: Option<u64>) -> Vec<Line> {
+    let (out, n) = (Vec.new<Line>(), items.len())
+    for i in top..std.num.min(n, top + x.show) {
+        let (o, on) = (items[i].clone(), sel is .Some(i2) && i2 == i)
+        let (left, indent) = (Vec.new<Span>(), "")
+        if o.marked is .Some(yes) { left.push(if yes { span("[x] ", l.good) } else { span("[ ] ", l.dim) }); indent = "    " }
+        left.push(span(o.label, l.plain))
+        out.push(l.row(w, on, left, [span(o.right, l.dim)]))
+        // The second line has the tint, not the mark.
+        if x.lines == 2 && !o.help.is_empty() { out.push(l.under(w, on, "$indent${o.help}")) } else if x.lines == 2 && x.even { out.push(blank()) }
+        if x.gap == 1 && i + 1 < n { out.push(blank()) }
+    }
+    if n > x.show { out.push(line(" ${(sel ?? 0) + 1} of $n", l.dim)) }
+    out
+}

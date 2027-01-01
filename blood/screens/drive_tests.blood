@@ -1,0 +1,121 @@
+namespace screens
+
+/// The made-up world, with a clock that only the test moves.
+layer World = { fake.StillWorld }
+
+/// Plays the part of the terminal and of the person at the keyboard.
+fn launch(dir: str) -> Model needs { World } {
+    std.sys.Env.TestControl.set("ROGUE_HOME", "$dir/home")
+    std.sys.Env.TestControl.set("ROGUE_WORKSPACES", "$dir/work")
+    std.sys.Env.TestControl.set("TZ", "UTC")
+    let m = start(Options { no_movement: true })
+    m.size(160, 45)
+    m.settle()
+    m
+}
+
+/// Somebody who has used Rogue before, at 10:24 on the first day of 2000.
+fn world(dir: str) -> Model needs { World } {
+    std.sys.Clock.TestControl.advance(std.time.millis(946_684_800_000 + 37_440_000))
+    std.sys.Env.TestControl.set("ROGUE_HOME", "$dir/home")
+    fake.Control.answer("nothing at all", "")
+    app.set_setup(app.SETUP_DONE) catch { x => { let _ = dbg(x.why) } }
+    launch(dir)
+}
+
+/// Lets everything happen that does not wait for the clock.
+fn Model.settle(mut m: Model) needs { World } { while m.go_on() {} }
+
+fn Model.later(mut m: Model, ms: i64) needs { World } {
+    std.sys.Clock.TestControl.advance(std.time.millis(ms))
+    let _ = m.tick()
+    m.settle()
+}
+
+fn key_of(name: str) -> Key {
+    if name == "space" { return Key { name: "space", text: " " } }
+    Key { name: name.clone(), text: if std.text.next_grapheme(name, 0) == name.len() { name.clone() } else { "" } }
+}
+
+/// Presses keys, with a name between spaces for each.
+fn Model.keys(mut m: Model, names: str) needs { World } {
+    for k in words.fields(names) {
+        m.later(SETTLE)
+        m.press(key_of(k))
+        m.settle()
+    }
+}
+
+fn Model.write(mut m: Model, text: str) needs { World } {
+    for c in text.chars() {
+        let s = ""
+        s.push_char(c)
+        m.press(if s == " " { key_of("space") } else { Key { name: s.clone(), text: s } })
+        m.settle()
+    }
+}
+
+/// Writes a line and presses enter.
+fn Model.answer(mut m: Model, text: str) needs { World } { m.write(text); m.keys("enter") }
+
+fn Model.text(mut m: Model) -> str needs { World } {
+    let out = ""
+    for l in m.draw() { out.push(l.text().trim_end()); out.push("\n") }
+    out
+}
+
+fn one_line(s: str) -> str { std.text.join(words.fields(s), " ") }
+
+fn Model.sees(mut m: Model, want: [str]) -> bool needs { World } {
+    let got = m.text()
+    let flat = one_line(got.replace("│", " "))
+    // A sentence may go on below in its own pane, with other panes beside it.
+    let panes: Vec<str> = []
+    for l in std.text.split(got, "\n") {
+        let parts = std.text.split(l, "│")
+        for i in 0..parts.len() {
+            if i == panes.len() { panes.push("") }
+            panes[i].push(" ${parts[i]}")
+        }
+    }
+    for p in panes { flat.push("\n${one_line(p)}") }
+    for w in want { if !got.contains(w) && !flat.contains(w) { let _ = dbg("$w is not on the screen:\n$got"); return false } }
+    true
+}
+
+fn Model.hides(mut m: Model, words_: [str]) -> bool needs { World } {
+    let got = m.text()
+    for w in words_ { if got.contains(w) { let _ = dbg("$w is on the screen:\n$got"); return false } }
+    true
+}
+
+/// Compares the screen with the pictures of the Go app, at every size. `but` replaces
+/// what is meant to differ, as "theirs|ours".
+fn Model.picture(mut m: Model, name: str, but: [str] = []) -> bool needs { World } {
+    let same = true
+    for (size, w, h) in [("wide", 160u64, 45u64), ("medium", 100, 30), ("small", 60, 20)] {
+        m.size(w, h)
+        let rows = m.draw()
+        if rows.len() != h || !rows.all(|r| r.width() == w) { let _ = dbg("$name $size has the wrong size"); same = false }
+        let want = picture_of("$name-$size")
+        for b in but { if words.cut(b, "|") is .Some((a, c)) { want = want.replace(a, c) } }
+        let got = m.text()
+        if got == want { continue }
+        same = false
+        let (a, b) = (std.text.split(want, "\n"), std.text.split(got, "\n"))
+        let _ = dbg("$name $size differs")
+        for i in 0..std.num.max(a.len(), b.len()) {
+            let (x, y) = (if i < a.len() { a[i].clone() } else { "" }, if i < b.len() { b[i].clone() } else { "" })
+            if x != y { let _ = dbg("${i + 1} theirs: $x"); let _ = dbg("${i + 1} ours  : $y") }
+        }
+    }
+    m.size(160, 45)
+    same
+}
+
+fn picture_of(name: str) -> str needs { World } {
+    try { words.lossy(files.read("../internal/ui/testdata/$name.txt")?) } catch { x => x.why }
+}
+
+/// Leaves the program.
+fn Model.stop(move m: Model) needs { World } { let _ = m.end() }

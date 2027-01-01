@@ -216,3 +216,9 @@ pub fn why_sudo(without_password: bool) -> str {
     if without_password { "Note: sudo needs no password here, so any program you start can take over this computer." }
     else { "Each tool runs as its own user, so that it cannot read your files. Starting it that way needs sudo." }
 }
+
+/// Whether an entry is one name, which may be only a website or a whole server.
+pub fn single_name(e: scope.Entry) -> bool { e.rule is .Include && e.kind is .Domain }
+
+/// Whether an entry is one address, whose machine may have others.
+pub fn single_address(e: scope.Entry) -> bool { e.kind is .Ip }

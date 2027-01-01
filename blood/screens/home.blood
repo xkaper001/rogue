@@ -1,0 +1,116 @@
+namespace screens
+
+/// The list of workspaces.
+struct Home {
+    list: Vec<app.Listed> = []
+    at: u64 = 0
+    top: u64 = 0
+    loaded: bool = false
+    /// It shows the archived ones.
+    archived: bool = false
+    /// There are archived ones.
+    hidden: bool = false
+}
+
+fn Model.go_home(mut m: Model) needs { engine.World } {
+    m.place = .Home
+    m.home = Home {}
+    m.load_home()
+}
+
+fn Model.load_home(mut m: Model) needs { engine.World } {
+    let all = app.list() catch { x => { m.problem(x); [] } }
+    m.home.list = [x.clone() for x in all if x.archived == m.home.archived]
+    m.home.hidden = all.any(|x| x.archived)
+    m.home.loaded = true
+    m.home.at = std.num.min(m.home.at, less(m.home.list.len(), 1))
+}
+
+fn Model.home_key(mut m: Model, k: Key) needs { engine.World } {
+    let n = m.home.list.len()
+    if step(k, m.home.at, n) is .Some(at) { m.home.at = at; return }
+    match k.name {
+        "n" => m.begin_workspace(),
+        "o" => {
+            let f = field("", "~/clients/acme")
+            f.kind = .Folder
+            m.ask(prompt("Which folder holds the workspace?", "Type its path, or drop the folder on this window.", "open", f, .OpenTyped))
+        },
+        "v" => { m.home.archived = !m.home.archived; m.home.at = 0; m.load_home() },
+        "esc" => if m.home.archived { m.home.archived = false; m.home.at = 0; m.load_home() },
+        "enter" => if n > 0 {
+            let x = m.home.list[m.home.at].clone()
+            if x.draft.is_empty() { m.open(x.folder); return }
+            let d = app.load_draft(x.draft) catch { e => { m.problem(e); return } }
+            m.new_workspace(d)
+        },
+        "a" => if n > 0 { m.put_away(m.home.list[m.home.at].clone()) },
+        _ => (),
+    }
+}
+
+fn Model.put_away(mut m: Model, x: app.Listed) needs { engine.World } {
+    if !x.draft.is_empty() {
+        m.ask(question("Delete the answers for ${x.name}?", "This workspace was never created, so nothing else is lost.", "Delete", "Keep", .DropDraft { id: x.draft.clone() }))
+        return
+    }
+    let was = m.home.archived
+    app.archive(x.folder, !was) catch { e => { m.problem(e); return } }
+    m.load_home()
+    m.say(if was { "${x.name} is back in the list." } else { "${x.name} is archived. Press v to see archived workspaces." })
+}
+
+fn Model.open_typed(mut m: Model) needs { engine.World } {
+    let dir = app.folder_path(m.typed_text()) catch { x => { m.wrong(x); return } }
+    m.pop()
+    m.open(dir)
+}
+
+fn Model.draw_home(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { engine.World } {
+    let l = m.look
+    let list_w = std.num.min(86, w - 4)
+    let rows: Vec<Line> = []
+    if h >= 24 || w < 80 {
+        rows = center(l.brand(w >= 80 && h >= 30 && !m.bare()), w)
+        rows.append_move(blank_lines(2))
+    }
+    let n = m.home.list.len()
+    let body: Vec<Line> = [line(if m.home.archived { " Archived workspaces" } else { " Workspaces" }, l.bold), blank()]
+    if !m.home.loaded { body.push(line(" Reading your workspaces…", l.dim)) } else if n == 0 && m.home.archived { body.push(line(" Nothing is archived.", l.dim)) } else if n == 0 {
+        body.push(line(" No workspaces yet", l.bold))
+        body.push(line(" Create one, open a folder, or start the practice lab.", l.dim))
+    } else {
+        // The design leaves a line between them.
+        let gap = h >= 36
+        let room = less(h - 2, rows.len() + body.len() + 2)
+        if gap { room = (room + 1) / 2 }
+        room = std.num.min(std.num.max(1, room), 6)
+        m.home.top = window(m.home.top, m.home.at, n, room)
+        for i in m.home.top..std.num.min(n, m.home.top + room) {
+            body.push(m.home_line(i, list_w))
+            if gap && i + 1 < m.home.top + room { body.push(blank()) }
+        }
+        if n > room { body.push(line(" ${m.home.at + 1} of $n", l.dim)) }
+    }
+    rows.append_move(inset(body, (w - list_w) / 2))
+    let out = blank_lines(less(h - 2, rows.len()) * 2 / 5)
+    out.append_move(rows)
+    let left: Vec<Hint> = []
+    if n > 0 { left.push(hint("enter", if m.home.list[m.home.at].draft.is_empty() { "open" } else { "finish" })) }
+    left.push(hint("n", "new workspace"))
+    left.push(hint("o", "open folder"))
+    if m.home.loaded && n == 0 && !m.home.archived { left.push(hint("p", "practice lab")) }
+    if n > 0 { left.push(hint("a", if !m.home.list[m.home.at].draft.is_empty() { "delete" } else if m.home.archived { "bring back" } else { "archive" })) }
+    if m.home.archived { left.push(hint("v", "workspaces")) } else if m.home.hidden { left.push(hint("v", "archived")) }
+    left.push(hint("s", "settings"))
+    out = block(out, w, h - 2)
+    out.append_move(l.footer(w, left, [hint("^K", "search"), hint("^C", "quit")]))
+    out
+}
+
+fn Model.home_line(m: Model, i: u64, w: u64) -> Line needs { std.sys.Clock } {
+    let (l, x) = (m.look, m.home.list[i].clone())
+    let status = if !x.draft.is_empty() { span("Finish setting up", l.attention) } else if x.review > 0 { span("${x.review} to review", l.attention) } else { span("", l.dim) }
+    let name = std.num.max(12, (w - 4) * 5 / 9)
+    l.row(w, i == m.home.at, cells(w - 20, [name, 0], [span(x.name, l.plain), status]), [span(ago(x.used, app.now()), l.dim)])
+}

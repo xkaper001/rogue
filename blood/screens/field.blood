@@ -1,0 +1,165 @@
+namespace screens
+
+const MOST: u64 = 4000 // letters in one field
+const PATH_LINES: u64 = 5 // under the field, so that nothing jumps while typing
+
+/// A key, by the name the screens use for it. `text` is what it types, if anything.
+@derive(Show)
+struct Key { name: str, text: str = "" }
+
+/// One line of input in a box.
+struct Field {
+    letters: Vec<str> = []
+    /// Before which letter the cursor stands.
+    pos: u64 = 0
+    /// Which letters are on the screen, if not all fit.
+    from: u64 = 0
+    to: u64 = 0
+    wide: u64 = 0
+    placeholder: str = ""
+    /// It is drawn as dots.
+    hidden: bool = false
+    /// It takes a path, and these names go on from what is typed.
+    kind: app.PathKind = .Nothing
+    paths: app.Paths = app.Paths {}
+}
+
+fn field(value: str, placeholder: str) -> Field {
+    let f = Field { placeholder: placeholder.clone() }
+    f.set(value)
+    f
+}
+
+/// What was typed, with the spaces around it.
+fn Field.raw(f: Field) -> str {
+    let out = ""
+    for l in f.letters { out.push(l) }
+    out
+}
+
+/// A password may begin or end with a space.
+fn Field.value(f: Field) -> str { if f.hidden { f.raw() } else { words.trim(f.raw()) } }
+
+/// Replaces the text, with the cursor at its end.
+fn Field.set(mut f: Field, s: str) {
+    f.letters = []
+    f.pos = 0
+    f.insert(s)
+}
+
+fn Field.insert(mut f: Field, s: str) {
+    let clean = ""
+    for c in s.chars() { if c == '\n' || c == '\t' || c == '\r' { clean.push(" ") } else if c >= 32 && c != 127 && !(c >= 128 && c < 160) { clean.push_char(c) } }
+    let all: Vec<str> = [f.letters[i].clone() for i in 0..f.pos]
+    let at: u64 = 0
+    while at < clean.len() && f.letters.len() + all.len() - f.pos < MOST {
+        let next = std.text.next_grapheme(clean, at)
+        all.push(clean[at..next].clone())
+        at = next
+    }
+    let end = all.len()
+    for i in f.pos..f.letters.len() { all.push(f.letters[i].clone()) }
+    f.letters = all
+    f.pos = end
+}
+
+/// Removes the letters from one place up to another.
+fn Field.remove(mut f: Field, a: u64, b: u64) {
+    f.letters = [f.letters[i].clone() for i in 0..f.letters.len() if i < a || i >= b]
+    f.pos = a
+}
+
+fn Field.word_before(f: Field) -> u64 {
+    let at = f.pos
+    while at > 0 && f.letters[at - 1] == " " { at -= 1 }
+    while at > 0 && f.letters[at - 1] != " " { at -= 1 }
+    at
+}
+
+fn Field.word_after(f: Field) -> u64 {
+    let at = f.pos
+    while at < f.letters.len() && f.letters[at] == " " { at += 1 }
+    while at < f.letters.len() && f.letters[at] != " " { at += 1 }
+    at
+}
+
+fn Field.key(mut f: Field, k: Key) {
+    let n = f.letters.len()
+    match k.name {
+        "left" | "ctrl+b" => f.pos = less(f.pos, 1),
+        "right" | "ctrl+f" => f.pos = std.num.min(n, f.pos + 1),
+        "home" | "ctrl+a" => f.pos = 0,
+        "end" | "ctrl+e" => f.pos = n,
+        "alt+left" | "ctrl+left" | "alt+b" => f.pos = f.word_before(),
+        "alt+right" | "ctrl+right" | "alt+f" => f.pos = f.word_after(),
+        "backspace" | "shift+backspace" | "ctrl+h" => if f.pos > 0 { f.remove(f.pos - 1, f.pos) },
+        "delete" | "ctrl+d" => if f.pos < n { f.remove(f.pos, f.pos + 1) },
+        // Where the words are would say something about a password.
+        "alt+backspace" | "ctrl+w" | "ctrl+backspace" => f.remove(if f.hidden { 0 } else { f.word_before() }, f.pos),
+        "alt+delete" | "alt+d" | "ctrl+delete" => f.remove(f.pos, if f.hidden { n } else { f.word_after() }),
+        "ctrl+k" => f.remove(f.pos, n),
+        "ctrl+u" => f.remove(0, f.pos),
+        _ => if !k.text.is_empty() { f.insert(k.text) },
+    }
+}
+
+/// Gives a key to the field, which may complete a path.
+fn Field.typed(mut f: Field, k: Key) needs { std.sys.Env, std.sys.Fs } {
+    if k.name == "tab" { if !f.paths.full.is_empty() { f.set(f.paths.full) } } else { f.key(k) }
+    f.suggest()
+}
+
+fn Field.suggest(mut f: Field) needs { std.sys.Env, std.sys.Fs } { f.paths = app.suggest(f.raw(), f.kind) }
+
+/// Chooses which letters are on the screen, so that the cursor is among them.
+fn Field.scroll(mut f: Field, w: u64) {
+    let n = f.letters.len()
+    if cell_width(f.raw()) <= w { f.from = 0; f.to = n; f.wide = w; return }
+    if f.wide != w { f.wide = w; f.from = n; f.to = 0 }
+    f.to = std.num.min(f.to, n)
+    let used: u64 = 0
+    if f.pos < f.from {
+        f.from = f.pos
+        f.to = f.pos
+        while f.to < n && used + cell_width(f.letters[f.to]) <= w + 1 { used += cell_width(f.letters[f.to]); f.to += 1 }
+    }
+    if f.pos >= f.to {
+        f.to = f.pos
+        f.from = f.pos
+        used = 0
+        while f.from > 0 && used + cell_width(f.letters[f.from - 1]) <= w { used += cell_width(f.letters[f.from - 1]); f.from -= 1 }
+    }
+}
+
+/// Draws only the text, with a cell for the cursor after the last letter.
+fn Field.line(mut f: Field, l: Look, w: u64, focused: bool) -> Line {
+    let under = Ink { fg: BACKGROUND, bg: 0xc0c0c0 }
+    if f.letters.is_empty() && !f.placeholder.is_empty() {
+        let first = std.text.next_grapheme(f.placeholder, 0)
+        let t = starts(f.placeholder[first..], less(w, 1))
+        return block([Line { spans: [Span { text: f.placeholder[0..first].clone(), ink: if focused { under } else { l.dim } }, Span { text: t, ink: l.dim }] }], w, 1)[0].clone()
+    }
+    f.scroll(less(w, 1))
+    let out: Vec<Span> = []
+    for i in f.from..f.to { out.push(Span { text: if f.hidden { "•" } else { app.escape(f.letters[i]) }, ink: if focused && i == f.pos { under } else { l.plain } }) }
+    if focused && f.pos >= f.to { out.push(Span { text: " ", ink: under }) }
+    block([Line { spans: out }], w, 1)[0].clone()
+}
+
+/// Draws the input with a border, 3 lines high.
+fn Field.boxed(mut f: Field, l: Look, w: u64, focused: bool) -> Vec<Line> { framed(inset([f.line(l, w - 4, focused)], 1), if focused { l.bright } else { FRAME }) }
+
+/// Draws the names that fit in at most h lines, and always as many.
+fn Field.names(f: Field, l: Look, w: u64, h: u64) -> Vec<Line> {
+    if f.kind is .Nothing { return [] }
+    let room = std.num.min(h, PATH_LINES)
+    let (show, more) = (f.paths.names.len(), f.paths.more)
+    if show > room || more > 0 {
+        show = std.num.min(show, less(room, 1))
+        more += f.paths.names.len() - show
+    }
+    let out: Vec<Line> = []
+    for i in 0..show { out.push(line(cut("  ${f.paths.names[i]}", w), l.dim)) }
+    if more > 0 && room > 0 { out.push(line("  and $more more", l.dim)) }
+    block(out, w, room)
+}

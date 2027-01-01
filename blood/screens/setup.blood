@@ -1,0 +1,116 @@
+namespace screens
+
+/// The answers of the first launch.
+struct Setup { mode: str = app.PLAN, picked: str = "" }
+
+const NOT_ALONE: str = "nothing works alone without Rogue’s firewall, and this version of Rogue has none. Choose another one now"
+
+/// Shows the first launch to somebody new, and Home to everybody else.
+fn Model.begin(mut m: Model) needs { engine.World } {
+    let at = app.setup() catch { x => { m.go_home(); m.problem(x); return } }
+    if at == app.SETUP_NEW { m.place = .Splash } else if !at.is_empty() { m.show_setup(at) } else { m.to_last() }
+}
+
+/// Opens the last workspace if the operator wants that, and Home otherwise.
+fn Model.to_last(mut m: Model) needs { engine.World } {
+    m.go_home()
+    if !app.on(m.prefs.open_last) { return }
+    let last = app.last_workspace() catch { x => { m.problem(x); return } }
+    if !last.is_empty() { m.open(last) }
+}
+
+/// Never shows the first launch again.
+fn Model.end_setup(mut m: Model) needs { engine.World } { app.set_setup(app.SETUP_DONE) catch { x => m.problem(x) } }
+
+fn Model.splash_key(mut m: Model, k: Key) needs { engine.World } {
+    if k.name == "enter" {
+        app.set_setup("mode") catch { x => { m.problem(x); return } }
+        m.show_setup("mode")
+    } else if k.name == "esc" {
+        m.go_home()
+        m.end_setup()
+    }
+}
+
+fn Model.draw_splash(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { engine.World } {
+    let (l, bw) = (m.look, std.num.min(64, w - 4))
+    let rows = l.brand(w >= 80 && h >= 30 && !m.bare())
+    rows.append_move(blank_lines(2))
+    rows.push(line("A workspace for authorised security testing.", l.bold))
+    rows.push(blank())
+    rows.append_move(wrap("Learn by doing, work by hand, or hand the job to an agent. Your scope, evidence and findings stay together in one place.", bw, l.plain))
+    rows.push(blank())
+    rows.push(line("Setup takes about a minute.", l.dim))
+    rows.push(blank())
+    rows.push(Line { spans: [span(" Enter ", l.button), span(" Begin setup", l.bold)] })
+    let out = blank_lines(middle(w, h, bw, rows.len()).y)
+    out.append_move(center(rows, w))
+    block(out, w, h)
+}
+
+/// Asks the questions of the first launch, starting at a step.
+fn Model.show_setup(mut m: Model, at: str) needs { engine.World } {
+    let step_ = if at == "new host" { "host" } else if at == "new ai" { "ai" } else { at.clone() }
+    m.form = Form { kind: .Setup, saved: step_ != "mode", setup: Setup { mode: if step_ == "mode" { app.PLAN } else { app.start_mode() } } }
+    m.place = .Form
+    m.show_page(step_)
+}
+
+fn Model.setup_pages(m: Model) -> Vec<Page> {
+    [
+        Page {
+            id: "mode", step: "Mode", kind: .Choices, title: "How do you want to start?", help: "You can switch at any time. Your work stays where it is."
+            tip: "Only test systems you own or have written permission to test.", value: m.form.setup.mode.clone()
+            options: [
+                Item { value: app.PLAN, label: "Plan with me", right: app.PLAN, help: "The AI plans each step. You approve it before it runs." },
+                Item { value: app.LEARN, label: "Teach me", right: app.LEARN, help: "It asks what you would do and why. You run every step." },
+                Item { value: app.AUTO, label: "Do it for me", right: app.AUTO, help: "It works alone towards your goal, inside limits you set first." },
+            ]
+        },
+        Page {
+            id: "host", step: "Tools host", kind: .Choices, title: "Where do your tools run?", help: "Any Linux machine you can reach over SSH, or this computer."
+            value: "here"
+            options: [
+                Item { value: "here", label: "This computer", help: "Rogue checks each command here, but only Linux can block the rest" },
+                Item { value: "ssh ", label: "Another machine", help: "Type its address" },
+            ]
+        },
+        Page {
+            id: "ai", step: "AI", kind: .Choices, title: "Which AI should Rogue use?", help: "It answers questions, coaches and plans. You can change it at any time."
+            tip: "Without one, you run every step yourself in Plan, and the lessons of Learn work. Auto cannot start.", value: "online"
+            options: [
+                Item { value: "online", label: "An online service", help: "You’ll need an account and a key from them" },
+                Item { value: "local", label: "An AI on this computer", help: "Private, but needs a fairly powerful machine" },
+                Item { value: "skip", label: "None for now", help: "You can add one later in Settings" },
+            ]
+        },
+        Page {
+            id: "workspace", step: "First workspace", kind: .Choices, title: "What do you want to work on first?"
+            help: "A workspace holds one job: what you may test, what you found, and the proof.", value: "own"
+            options: [
+                Item { value: "own", label: "Something I may test", help: "A few short questions. Nothing is contacted yet" },
+                Item { value: "lab", label: "The practice lab", help: "A safe app to practise on, on your own machine. Needs Docker" },
+                Item { value: "later", label: "I’ll decide later", help: "Rogue opens the list of your workspaces" },
+            ]
+        },
+    ]
+}
+
+fn Model.pick_setup(mut m: Model, id: str, value: str) -> str fails { words.Problem } {
+    if id == "mode" {
+        if value == app.AUTO { fail words.problem(NOT_ALONE) }
+        m.form.setup.mode = value.clone()
+        return ""
+    }
+    if value == "here" || value == "skip" { return "" }
+    if id == "host" { fail words.problem("this version cannot use another machine yet") }
+    if id == "ai" { fail words.problem("this version cannot use an AI yet") }
+    if value == "lab" { fail words.problem("this version has no practice lab yet") }
+    m.form.setup.picked = value.clone()
+    "done"
+}
+
+fn Model.setup_done(mut m: Model) needs { engine.World } {
+    m.end_setup()
+    if m.form.setup.picked == "own" { m.begin_workspace() } else { m.go_home() }
+}
