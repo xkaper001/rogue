@@ -44,7 +44,7 @@ test "text from a target cannot change the screen" {
     let bad = "a\x1b[2J\x1b]0;x\x07\u{202e}b\nc"
     let all: Vec<Line> = [paint(80, NONE, [span(bad, l.plain)]), paint(80, NONE, cells(80, [0], [span(bad, l.plain)]))]
     all.append_move(wrap(bad, 80, l.plain))
-    for x in all { for c in x.text().chars() { assert !app.hidden(c) } }
+    for x in all { for c in x.text().chars() { assert !words.hidden(c) } }
     assert !codes("rm \u{202e}x\u{0430}").contains("\u{0430}") && codes("\u{0430}") == "<U+0430>"
 }
 

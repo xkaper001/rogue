@@ -1,0 +1,42 @@
+namespace export
+
+const UNFINISHED: str = ".unfinished-"
+
+/// Removes what was left half written when Rogue was killed. Run it only when a
+/// workspace opens.
+pub fn sweep(folder: str) needs { std.sys.Fs } fails { words.Problem } {
+    if !files.exists(folder) { return }
+    for e in std.sys.Fs.list(folder) catch { e => fail files.fault(e) } { let name = e.name.clone()
+        if name.starts_with(UNFINISHED) { files.remove("$folder/$name")? } }
+}
+
+/// Writes a file into a folder that only the operator can read, and returns its name.
+/// That gets a number if there is such a file already, because nothing is ever
+/// replaced. If anything goes wrong there is no file at all.
+pub fn save(folder: str, name: str, data: [u8]) -> str needs { std.sys.Fs, std.sys.Random } fails { words.Problem } {
+    if !safe(name) || name.contains("/") { fail words.problem("a file cannot be called ${words.quote_ascii(name)}") }
+    if !files.exists(folder) { files.make_dir(folder)? }
+    // A link in place of the folder could lead anywhere.
+    let info = std.sys.Fs.lstat(folder) catch { e => fail files.fault(e) }
+    if !(info.kind is .Dir) { fail words.problem("$folder is not a folder") }
+    let half = "$folder/$UNFINISHED${words.hex(std.sys.Random.bytes(8) catch { _ => fail words.problem("this computer gives no random numbers") })}"
+    defer files.remove(half) catch { _ => () }
+    files.replace(half, data)?
+    let (stem, end) = if words.last(name, ".") is .Some(at) { (name[..at].clone(), name[at..].clone()) } else { (name.clone(), "") }
+    for i in 1..1000u64 {
+        let next = if i > 1 { "$stem-$i$end" } else { name.clone() }
+        let made = try std.sys.Fs.link_os(std.path.OsPath.from_str(half), std.path.OsPath.from_str("$folder/$next"))
+        match made {
+            .Ok(_) => { files.sync_dir(folder)?; return next },
+            .Err(e) => if !(e.kind is .Exists) { fail files.fault(e) },
+        }
+    }
+    fail words.problem("there are too many files called $name")
+}
+
+/// Refuses a name that could end up outside the folder it is unpacked in.
+fn safe(name: str) -> bool {
+    if name.is_empty() || name.len() > 200 || words.has_any(name, "\\:") { return false }
+    for c in name.chars() { if words.hidden(c) { return false } }
+    !std.text.split(name, "/").any(|p| p.is_empty() || p.starts_with(".") || words.trim(p) != p)
+}

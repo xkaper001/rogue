@@ -13,7 +13,7 @@ fn put_line(text: str) needs { std.sys.Stdio } { put("$text\n") }
 fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_err_bytes(words.to_bytes("$text\n")) catch { _ => () } }
 
 /// Writes a result as JSON. A terminal may show it.
-fn put_json<T: std.Json>(v: T) needs { std.sys.Stdio } { put_line(app.visible_json(std.json.encode_pretty(v))) }
+fn put_json<T: std.Json>(v: T) needs { std.sys.Stdio } { put_line(export.visible_json(std.json.encode_pretty(v))) }
 
 /// Someone is there to answer.
 fn terminal() -> bool needs { std.sys.Stdio } { std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(2) }

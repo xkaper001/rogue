@@ -30,13 +30,17 @@ pub fn State.add(mut s: State, data: [u8]) needs { Sys } {
     assert ok == 1
 }
 
-/// The hash in hexadecimal.
-pub fn State.hex(mut s: State) -> str needs { Sys } {
+fn State.finish(mut s: State) -> [u8; 32] needs { Sys } {
     let out: [u8; 32] = [0; 32]
     let ok = Sys.finish(mut out, mut s)
     assert ok == 1
+    out
+}
+
+/// The hash in hexadecimal.
+pub fn State.hex(mut s: State) -> str needs { Sys } {
     let text = ""
-    for b in out { words.add_hex(mut text, b, "0123456789abcdef") }
+    for b in s.finish() { words.add_hex(mut text, b, "0123456789abcdef") }
     text
 }
 
@@ -44,4 +48,11 @@ pub fn of(data: [u8]) -> str needs { Sys } {
     let s = start()
     s.add(data)
     s.hex()
+}
+
+/// The hash itself.
+pub fn bytes(data: [u8]) -> Vec<u8> needs { Sys } {
+    let s = start()
+    s.add(data)
+    s.finish().to_vec()
 }

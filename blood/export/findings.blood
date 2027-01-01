@@ -1,0 +1,53 @@
+namespace export
+
+/// One row of the findings.
+@derive(std.Json)
+pub struct Finding {
+    pub id: str
+    pub title: str = ""
+    pub severity: str = ""
+    pub status: str = ""
+    @std.Json(rename: "where", omit_empty) pub where_: str = ""
+    pub summary: str = ""
+    @std.Json(omit_empty) pub uncertain: str = ""
+    @std.Json(omit_empty) pub fix: str = ""
+    pub evidence: Vec<str> = []
+}
+
+/// The ones that a person confirmed, and what comes with them.
+@derive(std.Json)
+pub struct Findings {
+    pub made: str = ""
+    /// The latest hash, or that it was changed.
+    pub log: str = ""
+    pub findings: Vec<Finding> = []
+    /// The IDs of those that nobody confirmed.
+    pub left_out: Vec<str> = []
+}
+
+/// Writes the findings as a table. The last rows say what was left out, and the latest
+/// hash of the log.
+pub fn Findings.csv(f: Findings) -> str {
+    let out = csv_row(["Finding", "What we found", "Severity", "Status", "Where", "What it means", "Not sure", "What to do", "Evidence"])
+    for x in f.findings { out.push(csv_row([x.id.clone(), x.title.clone(), x.severity.clone(), x.status.clone(), x.where_.clone(), x.summary.clone(), x.uncertain.clone(), x.fix.clone(), std.text.join(x.evidence, " ")])) }
+    for (name, value) in [("Left out", std.text.join(f.left_out, " ")), ("Log", f.log.clone())] { out.push(csv_row([name.clone(), value.clone(), "", "", "", "", "", "", ""])) }
+    out
+}
+
+fn csv_row(cells: [str]) -> str { "${std.text.join([quoted(cell(c)) for c in cells], ",")}\n" }
+
+fn quoted(s: str) -> str { if words.has_any(s, ",\"\n\r") || s.starts_with(" ") || s == "\\." { "\"${s.replace("\"", "\"\"")}\"" } else { s.clone() } }
+
+/// Keeps a spreadsheet from reading text as a formula, also when something that
+/// spreadsheets skip comes first.
+fn cell(s: str) -> str {
+    for c in s.chars() {
+        if c == ' ' || c == '"' || c == '\'' || c == '`' || c == 0xA0 || c == 0x3000 || c == 0xFEFF || c == '\n' { continue }
+        let formula = c < 128 && words.has("=+-@\t\r|%", c.to_u8()) || c == 0xFF1D || c == 0xFF0B || c == 0xFF0D || c == 0xFF20
+        return if formula { visible("'$s") } else { visible(s) }
+    }
+    visible(s)
+}
+
+/// Writes the findings for a program.
+pub fn Findings.json(f: Findings) -> str { as_json(f) }

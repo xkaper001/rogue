@@ -1,0 +1,63 @@
+namespace export
+
+/// Makes text mean only itself in Markdown. What it gets is one line.
+fn escape_markdown(text: str) -> str {
+    let s = ""
+    for c in one_line(text).chars() {
+        if c < 128 && words.has("\\`*_[]<>&|~$$@", c.to_u8()) { s.push("\\") }
+        s.push_char(c)
+    }
+    s = unlinked(s.replace("://", ":\\/\\/")) // a web address must not become a link
+    let b: [u8] = s
+    if b.is_empty() { return s }
+    // What means something at the start of a line.
+    if words.has("#+=-", b[0]) { return "\\$s" }
+    let n: u64 = 0
+    while n < b.len() && b[n] >= '0' && b[n] <= '9' { n += 1 }
+    if n > 0 && n < b.len() && (b[n] == '.' || b[n] == ')') { return "${s[..n]}\\${s[n..]}" }
+    s
+}
+
+/// Keeps www. from becoming a link.
+fn unlinked(s: str) -> str {
+    let low = std.text.ascii_lower_str(s)
+    let out = ""
+    let from: u64 = 0
+    for at in 0..low.len() {
+        if low.byte(at) != 'w' || !low[at..].starts_with("www.") || at > 0 && word_byte(low.byte(at - 1)) { continue }
+        out.push(s[from..at + 3])
+        out.push("\\.")
+        from = at + 4
+    }
+    out.push(s[from..])
+    out
+}
+
+fn word_byte(c: u8) -> bool { std.text.is_ascii_alnum(c) || c == '_' }
+
+/// Writes a report as Markdown. Text from the case cannot become a link, an image, HTML
+/// or anything else.
+pub fn markdown(d: [Block]) -> str {
+    let b = ""
+    for i in 0..d.len() {
+        let x = d[i].clone()
+        if i > 0 { b.push("\n") }
+        match x.kind {
+            .Title => b.push("# ${escape_markdown(x.text)}\n"),
+            .Heading => b.push("## ${escape_markdown(x.text)}\n"),
+            .Smaller => b.push("### ${escape_markdown(x.text)}\n"),
+            .Warning => b.push("> **Warning:** ${escape_markdown(x.text)}\n"),
+            .Text | .Written => b.push("${std.text.join([escape_markdown(l) for l in std.text.split(x.text, "\n")], "  \n")}\n"), // two spaces make the line end count
+            .List => b.push(all_rows(x.rows, |r| "- ${escape_markdown(r[0])}\n")),
+            .Facts => b.push(all_rows(x.rows, |r| "- **${escape_markdown(r[0])}:** ${escape_markdown(r[1])}\n")),
+            .Table => {
+                b.push(markdown_row(x.head))
+                b.push("${"|---".repeat(x.head.len())}|\n")
+                b.push(all_rows(x.rows, |r| markdown_row(r)))
+            },
+        }
+    }
+    b
+}
+
+fn markdown_row(cells: [str]) -> str { "${std.text.join(["| ${escape_markdown(c)} " for c in cells], "")}|\n" }

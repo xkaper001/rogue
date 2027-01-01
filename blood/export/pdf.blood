@@ -1,0 +1,244 @@
+namespace export
+
+// A page of A4, in points.
+const PAGE_W: f64 = 595.28
+const PAGE_H: f64 = 841.89
+const MM: f64 = 2.834_645_67
+const MARGIN: f64 = 20.0 * MM
+const FULL: f64 = PAGE_W - 2.0 * MARGIN
+
+/// What is being written. `y` counts from the top.
+struct Paper {
+    pages: Vec<str> = []
+    y: f64 = MARGIN
+    bold: bool = false
+    size: f64 = 10.5
+    colour: str = "0.08 g"
+}
+
+/// The code of a letter in a PDF, or 0 if there is none.
+fn letter(c: u32) -> u8 {
+    if c >= 32 && c < 127 || c >= 160 && c < 256 { return c.to_u8() }
+    for i in 0..32u64 { if SPECIAL[i] == c && c != 0 { return (128 + i).to_u8() } }
+    0
+}
+
+/// Text in the letters that the font has. Any other is written as \u4e2d, so that a name
+/// is never silently wrong.
+fn printable(s: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for c in visible(s).chars() {
+        let n = letter(c)
+        if c == '\n' { out.push('\n') } else if n != 0 { out.push(n) } else { let u = ""; code(mut u, c); out.append_copy(words.to_bytes(u)) }
+    }
+    out
+}
+
+/// Whether the font has every letter of a text.
+pub fn has_letters(s: str) -> bool {
+    for c in s.chars() { if !words.hidden(c) && letter(c) == 0 { return false } }
+    true
+}
+
+fn Paper.width(p: Paper, s: [u8]) -> f64 {
+    let n: u64 = 0
+    for c in s { if c >= 32 { n += (if p.bold { BOLD[c.to_u64() - 32] } else { NORMAL[c.to_u64() - 32] }).to_u64() } }
+    n.to_f64() * p.size / 1000.0
+}
+
+fn Paper.font(mut p: Paper, bold: bool, size: f64, colour: str) { p.bold = bold; p.size = size; p.colour = colour.clone() }
+
+fn Paper.new_page(mut p: Paper) { p.pages.push(""); p.y = MARGIN }
+
+/// Starts a new page if less than h is left.
+fn Paper.room(mut p: Paper, h: f64) -> bool {
+    if p.y + h <= PAGE_H - MARGIN { return false }
+    p.new_page()
+    true
+}
+
+fn Paper.draw(mut p: Paper, what: str) { let last = p.pages.len() - 1; p.pages[last].push("$what\n") }
+
+fn round(x: f64) -> str { std.text.fmt_f64_fixed(x, 2) }
+
+/// Writes one line at x, in a row of height h.
+fn Paper.put(mut p: Paper, x: f64, h: f64, text: [u8]) {
+    if text.is_empty() { return }
+    let b = ""
+    for c in text {
+        if c == '(' || c == ')' || c == '\\' { b.push("\\"); b.push_byte(c) }
+        else if c >= 32 && c < 127 { b.push_byte(c) }
+        else { b.push("\\${(c >> 6) & 7}${(c >> 3) & 7}${c & 7}") }
+    }
+    let y = PAGE_H - p.y - h / 2.0 - p.size * 0.3
+    let font = if p.bold { "B" } else { "N" }
+    p.draw("BT /$font ${round(p.size)} Tf ${p.colour} ${round(x)} ${round(y)} Td ($b) Tj ET")
+}
+
+fn parts(s: [u8], at: u8) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = [[]]
+    for c in s { if c == at { out.push([]) } else { let last = out.len() - 1; out[last].push(c) } }
+    out
+}
+
+/// Breaks text at spaces, and inside a word only if it is wider than the column.
+fn Paper.wrap(p: Paper, text: [u8], w: f64) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    for line in parts(text, '\n') {
+        let now: Vec<u8> = []
+        let first = true
+        for word in parts(line, ' ') {
+            let next = now.clone()
+            if !first && !now.is_empty() { next.push(' ') }
+            first = false
+            next.append_copy(word)
+            if p.width(next) <= w { now = next; continue }
+            if !now.is_empty() { out.push(now) }
+            now = word.clone()
+            while p.width(now) > w {
+                let n: u64 = 1
+                while p.width(now[..n + 1]) <= w { n += 1 }
+                out.push(now[..n].to_vec())
+                now = now[n..].to_vec()
+            }
+        }
+        out.push(now)
+    }
+    out
+}
+
+/// Writes text in a column, and goes on on the next page.
+fn Paper.lines(mut p: Paper, x: f64, w: f64, h: f64, text: str) {
+    for l in p.wrap(printable(text), w) {
+        let _ = p.room(h)
+        p.put(x, h, l)
+        p.y += h
+    }
+}
+
+fn Paper.block(mut p: Paper, x: Block) {
+    match x.kind {
+        .Title => { p.font(true, 20.0, "0.08 g"); p.lines(MARGIN, FULL, 26.0, x.text); p.y += 6.0 },
+        .Heading => {
+            p.y += 14.0
+            let _ = p.room(85.0) // a heading does not stand alone at the end of a page
+            p.font(true, 14.0, "0.08 g"); p.lines(MARGIN, FULL, 20.0, x.text); p.y += 6.0
+        },
+        .Smaller => { p.y += 8.0; let _ = p.room(57.0); p.font(true, 11.0, "0.08 g"); p.lines(MARGIN, FULL, 17.0, x.text); p.y += 3.0 },
+        .Warning => { p.font(true, 11.0, "0.73 0.11 0.11 rg"); p.lines(MARGIN, FULL, 17.0, "Warning: ${x.text}"); p.y += 8.0 },
+        .Text | .Written => { p.font(false, 10.5, "0.08 g"); p.lines(MARGIN, FULL, 15.5, x.text); p.y += 7.0 },
+        .List => {
+            p.font(false, 10.5, "0.08 g")
+            for r in x.rows {
+                let _ = p.room(15.5)
+                p.put(MARGIN, 15.5, printable("•"))
+                p.lines(MARGIN + 14.0, FULL - 14.0, 15.5, r[0])
+            }
+            p.y += 7.0
+        },
+        .Facts => p.table([], x.rows, [85.0, FULL - 85.0]),
+        .Table => { p.font(false, 9.0, "0.08 g"); let size = p.columns(x); p.table(x.head, x.rows, size) },
+    }
+}
+
+/// Gives each column what it needs, and shares the rest between those that need more.
+fn Paper.columns(p: Paper, x: Block) -> Vec<f64> {
+    let out: Vec<f64> = [0.0 for _ in x.head]
+    for i in 0..out.len() {
+        out[i] = p.width(printable(one_line(x.head[i]))) * 1.1 + 12.0
+        for r in x.rows { out[i] = std.f64.max(out[i], p.width(printable(one_line(r[i]))) + 12.0) }
+    }
+    let (left, open) = (FULL, out.len())
+    let fixed: Vec<bool> = [false for _ in out]
+    let again = true
+    while again && open > 0 {
+        again = false
+        for i in 0..out.len() { if !fixed[i] && out[i] <= left / open.to_f64() { fixed[i] = true; again = true; left -= out[i]; open -= 1; if open == 0 { break } } }
+    }
+    for i in 0..out.len() { if !fixed[i] { out[i] = left / open.to_f64() } }
+    if open == 0 { let last = out.len() - 1; out[last] += left }
+    out
+}
+
+fn Paper.table(mut p: Paper, head: [str], rows: [Vec<str>], size: [f64]) {
+    if !head.is_empty() { let _ = p.room(54.0); p.table_line(head, size, true) }
+    for r in rows {
+        if p.room(13.6) && !head.is_empty() { p.table_line(head, size, true) }
+        let y = round(PAGE_H - p.y)
+        p.draw("0.88 G 0.5 w ${round(MARGIN)} $y m ${round(PAGE_W - MARGIN)} $y l S")
+        p.table_line(r, size, false)
+    }
+    p.y += 8.0
+}
+
+fn Paper.table_line(mut p: Paper, cells: [str], size: [f64], head: bool) {
+    p.font(head, 9.0, if head { "0.35 g" } else { "0.08 g" })
+    let parts = [p.wrap(printable(cells[i].replace("\n", " ")), size[i] - 6.0) for i in 0..cells.len()]
+    let high: u64 = 0
+    for x in parts { high = std.num.max(high, x.len()) }
+    for y in 0..high {
+        let _ = p.room(13.6)
+        let x = MARGIN
+        for i in 0..cells.len() {
+            if y < parts[i].len() { p.put(x, 13.6, parts[i][y]) }
+            x += size[i]
+        }
+        p.y += 13.6
+    }
+}
+
+/// Text for the properties of the file.
+fn property(s: str) -> str {
+    let out = "<FEFF"
+    for c in s.chars() {
+        let units: Vec<u32> = if c > 0xFFFF { [0xD800 + ((c - 0x10000) >> 10), 0xDC00 + ((c - 0x10000) & 1023)] } else { [c] }
+        for u in units { words.add_hex(mut out, (u >> 8).to_u8(), "0123456789ABCDEF"); words.add_hex(mut out, (u & 255).to_u8(), "0123456789ABCDEF") }
+    }
+    "$out>"
+}
+
+/// Writes a report as a PDF. It has no links, scripts or forms. `made` is the time as
+/// 20060102150405. The same report at the same time gives the same file.
+pub fn pdf(d: [Block], made: str) -> Vec<u8> {
+    let p = Paper {}
+    p.new_page()
+    let title = "Report"
+    for x in d {
+        if x.kind is .Title { title = one_line(x.text) }
+        p.block(x)
+    }
+    let fonts = "<< /N 4 0 R /B 5 0 R >>"
+    let objects: Vec<Vec<u8>> = [
+        words.to_bytes("<< /Type /Catalog /Pages 2 0 R /Lang (en) >>"),
+        words.to_bytes("<< /Type /Pages /Count ${p.pages.len()} /Kids [${std.text.join(["${6 + 2 * i} 0 R" for i in 0..p.pages.len()], " ")}] >>"),
+        words.to_bytes("<< /Title ${property(title)} /Producer (Rogue) /CreationDate (D:${made}Z) /ModDate (D:${made}Z) >>"),
+        words.to_bytes("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"),
+        words.to_bytes("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"),
+    ]
+    for i in 0..p.pages.len() {
+        p.font(false, 8.0, "0.43 g")
+        let number = words.to_bytes("${i + 1}")
+        let at = PAGE_W - MARGIN - p.width(number)
+        p.pages[i].push("BT /N 8 Tf 0.43 g ${round(at)} 28 Td (${i + 1}) Tj ET\n")
+        objects.push(words.to_bytes("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${round(PAGE_W)} ${round(PAGE_H)}] /Resources << /Font $fonts >> /Contents ${7 + 2 * i} 0 R >>"))
+        let packed = std.compress.deflate.deflate_zlib(words.to_bytes(p.pages[i]))
+        let stream = words.to_bytes("<< /Filter /FlateDecode /Length ${packed.len()} >>\nstream\n")
+        stream.append_copy(packed)
+        stream.append_copy(words.to_bytes("\nendstream"))
+        objects.push(stream)
+    }
+    let out = words.to_bytes("%PDF-1.4\n%")
+    for c in [0xE2u8, 0xE3, 0xCF, 0xD3] { out.push(c) } // says that the file is not plain text
+    out.push('\n')
+    let places = ""
+    for i in 0..objects.len() {
+        std.text.push_u64_pad_start(mut places, out.len(), 10, std.text.Char('0'))
+        places.push(" 00000 n \n")
+        out.append_copy(words.to_bytes("${i + 1} 0 obj\n"))
+        out.append_copy(objects[i])
+        out.append_copy(words.to_bytes("\nendobj\n"))
+    }
+    let start = out.len()
+    out.append_copy(words.to_bytes("xref\n0 ${objects.len() + 1}\n0000000000 65535 f \n${places}trailer\n<< /Size ${objects.len() + 1} /Root 1 0 R /Info 3 0 R >>\nstartxref\n$start\n%%EOF\n"))
+    out
+}

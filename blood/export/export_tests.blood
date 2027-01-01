@@ -1,0 +1,203 @@
+namespace export
+
+const MADE: str = "20261227120000"
+
+/// What a target could send.
+fn hostile() -> Vec<str> {
+    ["\u{1b}[2J\u{1b}]0;owned\u{7}", "<script>alert(1)</script>", "\"><img src=x onerror=alert(1)>", "[click](http://evil.test/)", "![x](http://evil.test/x.png)",
+        "http://evil.test/ www.evil.test someone@evil.test", "\u{202e}gnp.exe", "a|b\n| - | - |\n# big\n---\n> x", "```\n~~~", "1. one", "&lt;b&gt; &#60;", "W".repeat(5000),
+        "中文 😀 عربي", "=1+1", "-- \n<!--", "\\", "$$x^2$$", "\u{fffd}\u{fffd}", "a) Tj ET (b", "\u{2028}x\u{200b}y"]
+}
+
+fn everywhere(s: str) -> Vec<Block> {
+    [Block { kind: .Title, text: s.clone() }, Block { kind: .Heading, text: s.clone() }, Block { kind: .Smaller, text: s.clone() }, Block { kind: .Warning, text: s.clone() },
+        Block { kind: .Text, text: s.clone() }, Block { kind: .List, rows: [[s.clone()], [s.clone()]] }, Block { kind: .Facts, rows: [["Name", s.clone()]] },
+        Block { kind: .Table, head: ["A", s.clone()], rows: [[s.clone(), s.clone()], ["b", s.clone()]] }]
+}
+
+fn no_control(b: str) -> bool { for c in b.chars() { if c != '\n' && words.hidden(c) { return false } }; true }
+
+test "what people write has only paragraphs and lists" {
+    let d = prose("One\ntwo\n\n\n- a\n  more\n- b\nthree\n\nfour\n- c")
+    assert d.len() == 4
+    assert d[0].text == "One\ntwo" && d[1].rows == [["a more"], ["b three"]] && d[2].text == "four" && d[3].rows == [["c"]]
+    assert prose(" \n\n").is_empty()
+}
+
+test "the web page is only text" {
+    provide { digest.Sys } {
+        let own = rule("^<(?:!doctype html|html lang=\"en\"|meta [a-z-]+=\"[^\"]*\"(?: content=\"[^\"]*\")?|p class=\"warning\"|/?(?:html|head|title|style|body|h1|h2|h3|p|br|ul|li|dl|dt|dd|table|thead|tbody|tr|th|td))>$$")?
+        for s in hostile() {
+            let b = html(everywhere(s))
+            assert no_control(b)
+            let parts = std.text.split(b, "<")
+            for i in 1..parts.len() {
+                let (tag, _) = words.cut(parts[i], ">") ?? ("nothing ends it", "")
+                assert own.matches("<$tag>")
+            }
+        }
+        let b = html([Block { kind: .Title, text: "Hello" }])
+        for want in ["default-src 'none'", "style-src 'sha256-", "form-action 'none'", "<title>Hello</title>"] { assert b.replace("&#39;", "'").contains(want) }
+        assert !b.contains("<script") && !b.contains("://") && !b.contains("url(")
+    }
+}
+
+test "markdown is only text" {
+    let bare = rule("(?:^|[^\\\\])(?:\\\\\\\\)*[\\[\\]<`*_|~$$@]")?
+    let begins = rule("^(?:[-+=]|#|[0-9]+[.)])")?
+    for s in hostile() {
+        let b = markdown(everywhere(s))
+        assert no_control(b) && !b.contains("://") && !std.text.ascii_lower_str(b).contains("www.")
+        for l in std.text.split(b, "\n") {
+            let line = words.without_start(words.without_start(words.without_start(l, "> **Warning:** "), "- **Name:** "), "- ")
+            while line.starts_with("#") { line = line[1..].clone() }
+            line = words.trim(line)
+            if line.starts_with("|") {
+                line = line.replace("\\|", "")
+                assert std.text.split(line, "|").len() == 4
+                line = line.replace("|", "")
+                if line.replace("-", "").is_empty() { continue }
+            }
+            assert !bare.matches(line) && !begins.matches(words.trim(line))
+        }
+    }
+    assert markdown([Block { kind: .Text, text: "1. one\n- two\n<b>" }]) == "1\\. one  \n\\- two  \n\\<b\\>\n"
+}
+
+test "formulas stay out of cells" {
+    for s in ["=1+1", "+1", "-1", "@SUM(A1)", "\t=1", "\r=1", "  =1", "\"=1\"", " \" +1", "'=1", "\n=1", "\u{a0}=1", "\u{feff}=1", "＝1", "%0A=1", "|x"] { assert cell(s).starts_with("'") }
+    for s in ["", "F-001", "10.0.0.5:80/tcp", "a = b", "medium"] { assert cell(s) == s }
+    for s in hostile() {
+        let b = Findings { log: s.clone(), findings: [Finding { id: "F-001", title: s.clone(), summary: s.clone(), where_: s.clone(), evidence: [s.clone()] }], left_out: ["F-002"] }.csv()
+        assert no_control(b)
+        // Quotes come in pairs, and only line ends outside them end a row.
+        let (rows, inside) = (0u64, false)
+        for c in b.chars() { if c == '"' { inside = !inside } else if c == '\n' && !inside { rows += 1 } }
+        assert rows == 4 && !inside
+    }
+}
+
+test "the findings as JSON come back the same" {
+    let all = hostile()
+    all.push("\u{e0001} tag")
+    for s in all {
+        let b = Findings { findings: [Finding { id: "F-001", title: s.clone() }] }.json()
+        assert no_control(b)
+        let back: Findings = json.decode(b)?
+        assert back.findings[0].title == s
+    }
+}
+
+test "evidence is plain text, or it stays out" {
+    let got = checkable("a\tb\r\nx\r\n\u{1b}]52;c;eA==\u{7} \u{202e}gnp.exe\n")
+    assert got is .Ok(s) && shown(s) == "a\tb\nx\n\\u001b]52;c;eA==\\u0007 \\u202egnp.exe\n"
+    let noise: [u8] = [255, 254, 253, 252]
+    let picture: [u8] = [0x89, 'P', 'N', 'G', 0, 0]
+    let wide: [u8] = ['p', 0, 'a', 0]
+    let big = words.to_bytes("x".repeat(MOST_CHECKED + 1))
+    for b in [noise.to_vec(), picture.to_vec(), wide.to_vec(), big] { assert checkable(b) is .Err(_) }
+    let old = words.to_bytes("a caf")
+    old.push(0xE9)
+    old.append_copy(words.to_bytes(" in the old part of the town"))
+    assert checkable(old) is .Ok(s) && s.contains("caf\u{fffd} in")
+}
+
+test "nothing is ever replaced, and nothing is left half written" {
+    provide { casefile.System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let dir = "${t.path()}/exports"
+        for want in ["report.pdf", "report-2.pdf", "report-3.pdf"] {
+            assert save(dir, "report.pdf", words.to_bytes(want))? == want
+            assert std.sys.Fs.read_text("$dir/$want")? == want && files.mode("$dir/$want") == 0o600
+        }
+        for name in ["", "../x", "a/b", "/etc/x", ".hidden", "a\\b", "c:x", "a\u{1b}", " x"] { assert (try save(dir, name, words.to_bytes("x"))) is .Err(_) }
+        assert std.sys.Fs.list(dir)?.len() == 3
+        std.sys.Fs.write("$dir/${UNFINISHED}123", words.to_bytes("half"))?
+        sweep(dir)?
+        sweep("$dir/nowhere")?
+        assert std.sys.Fs.list(dir)?.len() == 3
+        std.sys.Fs.create_dir("${t.path()}/other")?
+        std.sys.Fs.symlink("${t.path()}/other", "${t.path()}/link")?
+        assert (try save("${t.path()}/link", "x", words.to_bytes("x"))) is .Err(_)
+        assert std.sys.Fs.list("${t.path()}/other")?.is_empty()
+    }
+}
+
+test "a bundle says what is in it" {
+    provide { digest.Sys } {
+        let m = Manifest { workspace: "acme\u{202e}", log: "abc" }
+        let b = Bundle {}
+        b.add(mut m, "report.md", words.to_bytes("hello"), "")?
+        b.add(mut m, "evidence/E-001.txt", words.to_bytes("[hidden]"), digest.of(words.to_bytes("secret")))?
+        b.add(mut m, "evidence/E-002.txt", words.to_bytes("same"), digest.of(words.to_bytes("same")))?
+        for name in ["../../etc/passwd", "/etc/passwd", "evidence/../../x", "..\\x", "C:x", "a//b", "a/./b", "x\n", "manifest.json", "", "report.md"] {
+            assert (try b.add(mut m, name, [], "")) is .Err(_)
+        }
+        let z = zip.Archive.from_bytes(b.finish(m)?)?
+        assert z.entries().len() == 4
+        for e in z.entries() { assert e.external_attrs >> 16 == 0o100600 }
+        let text = std.text.from_utf8(z.bytes("manifest.json", zip.Options {})?)?
+        assert no_control(text)
+        let back: Manifest = json.decode(text)?
+        assert back.files.len() == 3 && back.log == "abc"
+        for e in back.files {
+            let held = z.bytes(e.name, zip.Options {})?
+            assert e.sha256 == digest.of(held) && e.size == held.len() && e.differs_from_original == (e.name == "evidence/E-001.txt")
+        }
+    }
+}
+
+test "a PDF holds all of the text and nothing else" {
+    for s in hostile() {
+        let b = words.lossy(pdf(everywhere(s), MADE))
+        assert b.starts_with("%PDF-") && b.ends_with("%%EOF\n")
+        for bad in ["/JavaScript", "/JS", "/URI", "/Launch", "/OpenAction", "/Filespec", "/AcroForm"] { assert !b.contains(bad) }
+    }
+    let d = everywhere("Привет, 中 café (a) \\")
+    d.append_move(everywhere("long words and more ".repeat(400)))
+    let a = pdf(d, MADE)
+    assert a == pdf(d, MADE)
+    let text = std.text.join(words.fields(text_of(a)?), " ")
+    for want in ["\\u041f\\u0440", "café", "\\u4e2d", "(a) \\", "long words"] { assert text.contains(want) }
+    assert std.text.split(text, "long words and more").len() > 2 * 2000
+}
+
+/// The text of a PDF made here.
+pub fn text_of(b: [u8]) -> str fails { std.compress.deflate.Error } {
+    let out = ""
+    let i: u64 = 0
+    while i + 8 < b.len() {
+        if b[i..i + 7] != std.bytes.of_str("stream\n") || b[i - 1] != '\n' { i += 1; continue }
+        let page: Vec<u8> = []
+        let _ = std.compress.deflate.inflate_zlib_prefix_into(b[i + 7..], std.compress.deflate.Options.default(), mut page)?
+        for l in std.text.split(words.lossy(page), "\n") {
+            if words.cut(l, " Td (") is .Some((_, s)) { unescape(mut out, words.without_end(s, ") Tj ET")); out.push(" ") }
+        }
+        i += 7
+    }
+    out
+}
+
+fn unescape(mut out: str, s: str) {
+    let b: [u8] = s
+    let i: u64 = 0
+    while i < b.len() {
+        if b[i] != '\\' { words.add_byte(mut out, b[i]); i += 1; continue }
+        if b[i + 1] < '0' || b[i + 1] > '7' { words.add_byte(mut out, b[i + 1]); i += 2; continue }
+        let c = (b[i + 1].to_u32() - 48) * 64 + (b[i + 2].to_u32() - 48) * 8 + b[i + 3].to_u32() - 48
+        out.push_char(std.text.Char.check(c) ?? '?')
+        i += 4
+    }
+}
+
+test "text keeps to its column" {
+    let p = Paper { bold: true, size: 9.0 }
+    for s in ["W".repeat(300), "a b c ".repeat(99), "", "one"] { for l in p.wrap(printable(s), 50.0) { assert p.width(l) <= 50.0 } }
+    let letters: Vec<(u32, bool)> = [('a', true), ('é', true), ('•', true), ('–', true), ('€', true), ('Ж', false), ('中', false)]
+    for (c, want) in letters { assert (letter(c) != 0) == want }
+}
+
+fn rule(pattern: str) -> regex.Matcher fails { words.Problem } {
+    regex.Matcher.compile(words.pattern(pattern), regex.CompileOptions { budget: .Runtime }) catch { _ => fail words.problem("the rule $pattern cannot be read") }
+}

@@ -1,0 +1,57 @@
+namespace export
+
+/// What is in a bundle, what is not, and why.
+@derive(std.Json)
+pub struct Manifest {
+    pub workspace: str = ""
+    pub made: str = ""
+    /// The latest hash, or that it was changed.
+    pub log: str = ""
+    pub passwords_and_keys_hidden: bool = false
+    pub names_replaced: bool = false
+    pub notes: Vec<str> = []
+    pub files: Vec<Entry> = []
+    pub deleted_evidence: Vec<Missing> = []
+    pub left_out: Vec<Missing> = []
+}
+
+/// One file in the manifest.
+@derive(std.Json)
+pub struct Entry {
+    pub name: str
+    pub size: u64
+    pub sha256: str
+    /// Of what it was made from, before anything was hidden.
+    @std.Json(omit_empty) pub original_sha256: str = ""
+    pub differs_from_original: bool = false
+}
+
+/// Something that is not in the bundle.
+@derive(std.Json)
+pub struct Missing { pub what: str, pub why: str }
+
+/// Files that go out together, as a zip with manifest.json at the end.
+pub struct Bundle { archive: zip.Archive = zip.Archive.new() }
+
+/// Adds a file such as evidence/E-001.txt. `original` is the SHA-256 of what it was made
+/// from, or "".
+pub fn Bundle.add(mut b: Bundle, mut m: Manifest, name: str, data: [u8], original: str) needs { digest.Sys } fails { words.Problem } {
+    if name == "manifest.json" || m.files.any(|f| f.name == name) { fail words.problem("$name would be in the zip twice") }
+    b.put(name, data)?
+    let sum = digest.of(data)
+    m.files.push(Entry { name: name.clone(), size: data.len(), differs_from_original: !original.is_empty() && original != sum, sha256: sum, original_sha256: original.clone() })
+}
+
+fn Bundle.put(mut b: Bundle, name: str, data: [u8]) fails { words.Problem } {
+    if !safe(name) { fail words.problem("${words.quote_ascii(name)}: the name of the file is not safe") }
+    b.archive.put_entry(zip.Entry {
+        path: name.clone(), method: .Deflated, crc32: std.hash.crc32(data), uncompressed_size: data.len(), raw_compressed: std.compress.deflate.deflate(data),
+        version_made_by: 0x0314, external_attrs: 0o100600u32 << 16, // only the operator may read it, also where it is unpacked
+    }) catch { _ => fail words.problem("$name does not fit in the zip") }
+}
+
+/// The finished zip.
+pub fn Bundle.finish(move b: Bundle, m: Manifest) -> Vec<u8> fails { words.Problem } {
+    b.put("manifest.json", words.to_bytes(as_json(m)))?
+    b.archive.to_bytes()
+}

@@ -1,21 +1,11 @@
 /// Links the screens and the command line to the engine.
 namespace app
 
-/// Characters that nobody sees, but that change what is shown: control characters,
-/// and those that turn the direction of the text around.
-pub fn hidden(c: u32) -> bool { c < 32 || c >= 127 && c < 160 || c == 0x2028 || c == 0x2029 || words.invisible(c) }
-
-fn push_code(mut out: str, c: u32) {
-    out.push("\\u")
-    let digits: u32 = if c > 0xFFFF { 5 } else { 4 }
-    for i in 0..digits { out.push_byte("0123456789abcdef".byte(((c >> (4 * (digits - 1 - i))) & 15).to_u64())) }
-}
-
 /// Makes hidden characters visible, for text on one line.
 pub fn escape(s: str) -> str {
     let out = ""
     for c in s.chars() {
-        if c == '\n' { out.push("\\n") } else if hidden(c) { push_code(mut out, c) } else { out.push_char(c) }
+        if c == '\n' { out.push("\\n") } else if words.hidden(c) { export.code(mut out, c) } else { out.push_char(c) }
     }
     out
 }
@@ -46,26 +36,9 @@ pub fn Cleaner.add(mut s: Cleaner, text: str) -> str {
     for i in end..b.len() { s.rest.push(b[i]) }
     let out = ""
     for c in words.lossy(b[0..end]).chars() {
-        if c == '\n' || c == '\t' || !hidden(c) { out.push_char(c) }
+        if c == '\n' || c == '\t' || !words.hidden(c) { out.push_char(c) }
     }
     out
-}
-
-/// Takes the colours out of what a tool printed.
-pub fn no_colours(s: str) -> str {
-    let b: [u8] = s
-    let out = std.bytes.Bytes.new()
-    let i: u64 = 0
-    while i < b.len() {
-        if b[i] == 27 && i + 1 < b.len() && b[i + 1] == '[' {
-            let to = i + 2
-            while to < b.len() && (b[to] >= '0' && b[to] <= '9' || b[to] == ';' || b[to] == ':') { to += 1 }
-            if to < b.len() && (b[to] == 'm' || b[to] == 'K') { i = to + 1; continue }
-        }
-        out.push_byte(b[i])
-        i += 1
-    }
-    words.lossy(out.view_of())
 }
 
 /// Takes out the colours of pasted output, and every hidden character except line
@@ -74,20 +47,11 @@ pub fn no_colours(s: str) -> str {
 pub fn plain_text(s: str) -> (str, bool) {
     let given = words.without_start(s.replace("\r\n", "\n"), "\u{FEFF}")
     let out = ""
-    for c in no_colours(given).chars() {
-        if c == '\n' || c == '\t' || !hidden(c) { out.push_char(c) }
+    for c in export.no_colours(given).chars() {
+        if c == '\n' || c == '\t' || !words.hidden(c) { out.push_char(c) }
     }
     let changed = out != given
     (out, changed)
-}
-
-/// Makes what is hidden in JSON visible, for a terminal.
-pub fn visible_json(s: str) -> str {
-    let out = ""
-    for c in s.chars() {
-        if c != '\n' && hidden(c) { push_code(mut out, c) } else { out.push_char(c) }
-    }
-    out
 }
 
 pub fn count(n: i64, one: str, many: str) -> str { if n == 1 { "1 $one" } else { "$n $many" } }

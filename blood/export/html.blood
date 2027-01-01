@@ -1,0 +1,47 @@
+namespace export
+
+const STYLE: str = "body{font:16px/1.5 system-ui,sans-serif;color:#18181b;background:#fff;max-width:56rem;margin:2rem auto;padding:0 1rem;overflow-wrap:anywhere}
+h1{font-size:1.8rem;line-height:1.2}h2{margin-top:2.5rem;border-bottom:1px solid #d4d4d8}h3{margin-top:1.8rem}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;padding:.35rem .6rem;border-bottom:1px solid #e4e4e7}th{color:#52525b}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:.2rem 1rem}dt{color:#52525b}dd{margin:0}
+.warning{border:2px solid #b91c1c;color:#b91c1c;padding:.6rem 1rem;font-weight:bold}
+@media print{body{margin:0;max-width:none}}"
+
+fn escape_html(s: str) -> str { s.replace("&", "&amp;").replace("'", "&#39;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&#34;") }
+
+/// Lets the page load nothing and run nothing. Only the style above counts.
+fn policy() -> str needs { digest.Sys } {
+    "default-src 'none'; style-src 'sha256-${std.enc.base64_str(digest.bytes(words.to_bytes(STYLE)), .Standard)}'; base-uri 'none'; form-action 'none'"
+}
+
+/// Writes a report as one page. It has no scripts and no links, and loads nothing from
+/// anywhere.
+pub fn html(d: [Block]) -> str needs { digest.Sys } {
+    let title = "Report"
+    for x in d { if x.kind is .Title { title = one_line(x.text); break } }
+    let b = "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"${escape_html(policy())}\">\n"
+    b.push("<meta name=\"viewport\" content=\"width=device-width\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<title>${escape_html(title)}</title>\n<style>$STYLE</style>\n</head>\n<body>\n")
+    for x in d {
+        let text = safe_html(x.text)
+        b.push(match x.kind {
+            .Title => "<h1>$text</h1>", .Heading => "<h2>$text</h2>", .Smaller => "<h3>$text</h3>", .Warning => "<p class=\"warning\">$text</p>",
+            .Text | .Written => "<p>${text.replace("\n", "<br>\n")}</p>",
+            .List => "<ul>\n${all_rows(x.rows, |r| "<li>${safe_html(r[0])}</li>\n")}</ul>",
+            .Facts => "<dl>\n${all_rows(x.rows, |r| "<dt>${safe_html(r[0])}</dt><dd>${safe_html(r[1])}</dd>\n")}</dl>",
+            .Table => "<table>\n<thead>\n${table_row("th", x.head)}</thead>\n<tbody>\n${all_rows(x.rows, |r| table_row("td", r))}</tbody>\n</table>",
+        })
+        b.push("\n")
+    }
+    b.push("</body>\n</html>\n")
+    b
+}
+
+fn safe_html(s: str) -> str { escape_html(visible(s)) }
+
+fn all_rows(rows: [Vec<str>], by: [str] -> str) -> str {
+    let out = ""
+    for r in rows { out.push(by(r)) }
+    out
+}
+
+fn table_row(tag: str, cells: [str]) -> str { "<tr>${std.text.join(["<$tag>${safe_html(c)}</$tag>" for c in cells], "")}</tr>\n" }

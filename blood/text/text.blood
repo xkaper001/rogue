@@ -228,9 +228,19 @@ pub fn invisible(c: u32) -> bool {
         c >= 0xE0020 && c <= 0xE007F
 }
 
+/// Characters that nobody sees, but that change what is shown: control characters,
+/// and those that turn the direction of the text around.
+pub fn hidden(c: u32) -> bool { c < 32 || c >= 127 && c < 160 || c == 0x2028 || c == 0x2029 || invisible(c) }
+
 /// Adds a byte that is plain ASCII. Any other becomes the mark for a letter that
 /// cannot be read.
 pub fn add_byte(mut s: str, c: u8) { if c < 128 { s.push_byte(c) } else { s.push("\u{FFFD}") } }
+
+pub fn hex(b: [u8]) -> str {
+    let out = ""
+    for c in b { add_hex(mut out, c, "0123456789abcdef") }
+    out
+}
 
 pub fn add_hex(mut s: str, c: u8, digits: str) {
     add_byte(mut s, digits.byte((c >> 4).to_u64()))

@@ -1,0 +1,32 @@
+namespace export
+
+/// The largest file that is searched for passwords.
+pub const MOST_CHECKED: u64 = 4 << 20
+
+/// What a tool printed or a file held, as text that can be cleaned, or why it must stay
+/// out.
+pub fn checkable(b: [u8]) -> Result<str, str> {
+    if b.len() > MOST_CHECKED { return .Err("it is too big to check for passwords and names") }
+    if !is_text(b) { return .Err("it is not text, so it cannot be checked for passwords and names") }
+    .Ok(words.lossy(b).replace("\r\n", "\n"))
+}
+
+/// Cleaned evidence, without anything hidden in it.
+pub fn shown(cleaned: str) -> str {
+    let parts = std.text.split(cleaned, "\t")
+    std.text.join([visible(p) for p in parts], "\t")
+}
+
+/// Allows a few bytes that are not UTF-8, as old web servers send.
+fn is_text(b: [u8]) -> bool {
+    if words.has(b, 0) { return false }
+    // Each byte that cannot be read becomes a mark.
+    (marks(words.to_bytes(words.lossy(b))) - marks(b)) * 20 <= b.len()
+}
+
+/// How often the mark for an unreadable letter is in a text.
+fn marks(s: [u8]) -> u64 {
+    let n: u64 = 0
+    for i in 2..s.len() { if s[i - 2] == 0xEF && s[i - 1] == 0xBF && s[i] == 0xBD { n += 1 } }
+    n
+}

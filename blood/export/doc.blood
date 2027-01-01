@@ -1,0 +1,47 @@
+namespace export
+
+/// How a block looks.
+@derive(Copy, Eq, Show)
+pub enum Kind {
+    Title
+    Heading
+    /// A heading below a heading.
+    Smaller
+    Text
+    /// `rows` holds one cell each.
+    List
+    /// `head` and `rows`.
+    Table
+    /// `rows` holds a name and a value each.
+    Facts
+    /// Must not be missed.
+    Warning
+    /// A section as somebody wrote it. It is only for the preview: no export knows it.
+    Written
+}
+
+/// One piece of a report.
+@derive(Eq, Show)
+pub struct Block { pub kind: Kind, pub text: str = "", pub head: Vec<str> = [], pub rows: Vec<Vec<str>> = [] }
+
+/// Turns what a person wrote into blocks. An empty line starts a new paragraph, and
+/// lines that begin with "- " are a list. Nothing else means anything, so text that came
+/// from a target cannot change the report.
+pub fn prose(text: str) -> Vec<Block> {
+    let out: Vec<Block> = []
+    let lines: Vec<str> = []
+    let list = false
+    for l in std.text.split("$text\n\n", "\n") {
+        let line = words.trim(l.replace("\t", " "))
+        let item = line.starts_with("- ")
+        if !lines.is_empty() && (line.is_empty() || item && !list) {
+            out.push(if list { Block { kind: .List, rows: [[x.clone()] for x in lines] } } else { Block { kind: .Text, text: std.text.join(lines, "\n") } })
+            lines.clear()
+        }
+        if line.is_empty() { list = false; continue }
+        if item { list = true; lines.push(words.trim(line[2..])) }
+        else if list { let last = lines.len() - 1; lines[last].push(" $line") } // it goes on
+        else { lines.push(line) }
+    }
+    out
+}
