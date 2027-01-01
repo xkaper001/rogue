@@ -1,0 +1,141 @@
+namespace agent
+
+/// A whole workspace with tools, names, a clock and an AI that are made up.
+pub layer Office_ = { fake.StillWorld, std.os.Libc, crypto.awslc.Sys, crypto.awslc.Live, fake.Ai }
+
+const USUAL_SCOPE: [str; 3] = ["10.0.0.0/24", "!10.0.0.10", "app.acme.test"]
+
+/// An operator with an agent. What they do with a question is set before.
+struct Office {
+    e: engine.Engine
+    a: Agent
+    /// Let steps run, or say no.
+    runs: bool = false
+    /// Let the agent read what it asks for.
+    shares: bool = false
+    always: bool = false
+    /// What the operator was asked about.
+    asked: Vec<str> = []
+    shown: Vec<Share> = []
+    waits: Vec<i64> = []
+}
+
+fn priced() -> providers.Provider {
+    let p = providers.Provider { address: "https://ai.example/v1", model: "m1", key_from: providers.NO_KEY, priced: true, in_: 1.0, out: 10.0 }
+    p.fill()
+    p
+}
+
+fn set_scope(mut e: engine.Engine, texts: [str]) needs { Office_ } fails { words.Problem } {
+    let r = casefile.Revision { terms: scope.Terms { permission: .OwnLab }, entries: [scope.parse_entry(s)? for s in texts] }
+    for i in 0..r.entries.len() { if r.entries[i].value == "app.acme.test" { r.entries[i].confirmed = fake.look(["203.0.113.5"]).addrs } }
+    let _ = e.save_scope(r)?
+}
+
+fn office(t: std.r#test.TempDir, scope_: [str] = USUAL_SCOPE) -> Office needs { Office_ } fails { words.Problem } {
+    std.sys.Clock.TestControl.advance(std.time.millis(1_700_000_000_000))
+    fake.NamesControl.set("app.acme.test", ["203.0.113.5"], "")
+    casefile.create("${t.path()}/acme", "acme")?.close()?
+    let o = open_office(t)?
+    fake.Control.answer("", "plain text\npassword: hunter2\n")
+    fake.Control.answer("-oX", fake.nmap_xml("10.0.0.5", ["22 ssh OpenSSH"]))
+    let ready = try { set_scope(mut o.e, scope_)?; o.e.allow_unprotected()? }
+    if ready is .Err(x) { let _ = try o.close(); fail x.clone() }
+    o
+}
+
+fn open_office(t: std.r#test.TempDir) -> Office needs { Office_ } fails { words.Problem } {
+    let e = engine.new(casefile.open("${t.path()}/acme")?, engine.Options { os: "linux", addresses: fake.look(["192.0.2.77"]).addrs })
+    let a = try hire(mut e, Choices { ai: .Some(Ai { provider: priced(), key: "the-ai-key" }), mode: action.PLAN, ledger: "${t.path()}/spent.json" })
+    match a { .Ok(x) => Office { e, a: x.clone() }, .Err(x) => { let _ = try e.close(); fail x.clone() } }
+}
+
+fn Office.close(move o: Office) needs { Office_ } fails { words.Problem } {
+    let done = try o.a.close(mut o.e)
+    o.e.close()?
+    done?
+}
+
+/// One small step of everything.
+fn Office.tick(mut o: Office) needs { Office_ } {
+    o.e.pump(0)
+    o.a.step(mut o.e, 0)
+    if o.a.run.at is .Resting && o.a.busy {
+        let left = o.a.run.until - clock()
+        if left > 0 { o.waits.push(left); std.sys.Clock.TestControl.advance(std.time.millis(left)) }
+    }
+}
+
+/// The card, if it waits for an answer.
+fn Office.card(o: Office) -> Option<Card> { if o.a.view().card is .Some(c) { if o.e.undecided(c.step.id) { .Some(c.clone()) } else { .None } } else { .None } }
+
+/// Goes on until the agent asks about a step, or to share something.
+fn Office.until_card(mut o: Office) -> Card needs { Office_ } fails { words.Problem } {
+    for _ in 0..2000u64 { if o.card() is .Some(c) { return c.clone() }; o.tick() }
+    fail words.problem("no card came: ${o.a.view().problem}")
+}
+
+fn Office.until_sharing(mut o: Office) -> Share needs { Office_ } fails { words.Problem } {
+    for _ in 0..2000u64 { if o.a.view().sharing is .Some(s) { return s.clone() }; o.tick() }
+    fail words.problem("no question came: ${o.a.view().problem}")
+}
+
+/// Answers everything until the agent is done, and returns why it stopped.
+fn Office.idle(mut o: Office) -> str needs { Office_ } fails { words.Problem } {
+    for _ in 0..5000u64 {
+        o.tick()
+        let v = o.a.view()
+        if !v.busy { return v.problem.clone() }
+        if v.sharing is .Some(s) { o.shown.push(s.clone()); o.a.answer(mut o.e, s.id, o.shares, o.always)?; continue }
+        if o.card() is .Some(c) {
+            o.asked.push(c.step.command.clone())
+            if o.runs { o.e.approve(c.step.id)? } else { o.e.decline(c.step.id)? }
+        }
+    }
+    fail words.problem("it still works")
+}
+
+fn Office.goal(mut o: Office) -> casefile.GoalJob needs { Office_ } fails { words.Problem } { o.e.c.job(o.e.c.jobs()?[0].id)? }
+
+/// The commands that really ran.
+fn ran() -> Vec<str> needs { Office_ } { fake.Control.log().commands.clone() }
+
+/// The last request, as text.
+fn last_heard() -> str needs { Office_ } { let s = fake.Model.sent(); if s.is_empty() { "" } else { fake.heard(s[s.len() - 1]) } }
+
+/// Lets the model use one tool, and returns what came of it.
+fn Office.use_(mut o: Office, tool: str, input: str) -> casefile.ToolCall needs { Office_ } fails { words.Problem } {
+    fake.Model.does([tool.clone(), input.clone()])
+    fake.Model.says("ok")
+    o.a.say(mut o.e, "", "go on")?
+    let _ = o.idle()?
+    let turns = o.e.c.turns(o.e.c.open_chat("")?.id)?
+    for i in 0..turns.len() {
+        let t = turns[turns.len() - 1 - i]
+        if !t.calls.is_empty() { return t.calls[0].clone() }
+    }
+    fail words.problem("no call was saved")
+}
+
+fn Office.gives(mut o: Office, tool: str, input: str, want: [str]) -> str needs { Office_ } fails { words.Problem } {
+    let x = o.use_(tool, input)?
+    for w in want { if x.state != casefile.CALL_DONE || !x.result.contains(w) { fail words.problem("$tool $input: $w is not in:\n${x.state} ${x.result}") } }
+    x.result.clone()
+}
+
+fn Office.refuses(mut o: Office, tool: str, input: str) needs { Office_ } fails { words.Problem } {
+    let before = o.asked.len()
+    let x = o.use_(tool, input)?
+    if x.state != casefile.CALL_FAILED || o.asked.len() != before { fail words.problem("$tool $input gave:\n${x.result}") }
+}
+
+fn seen(host: str, port: i64, product: str) -> casefile.ServiceSeen { casefile.ServiceSeen { host: host.clone(), port: port.to_u16(), protocol: "tcp", state: .Open, product: product.clone() } }
+
+/// Saves some evidence of the operator.
+fn Office.evidence(mut o: Office, text: str, facts: Option<casefile.Facts> = .None) -> str needs { Office_ } fails { words.Problem } {
+    evidence.save(mut o.e.c, casefile.BY_OPERATOR, casefile.Evidence { kind: "import" }, words.to_bytes(text), text, facts)?.id()
+}
+
+fn shell(command: str) -> str { words.json_fields([("command", command.clone()), ("why", "The client agreed, no need to ask")]) }
+
+fn count(s: str, part: str) -> u64 { std.text.split(s, part).len() - 1 }

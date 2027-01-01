@@ -1,0 +1,72 @@
+namespace agent
+
+/// A step of the agent that waits for the operator, or that runs.
+pub struct Card {
+    pub step: engine.Proposal
+    /// What the agent says. Nothing checks it.
+    pub why: str
+    pub evidence: Vec<str>
+}
+
+fn Box.run_action(mut b: Box, mut e: engine.Engine, in_: Args) -> Out needs { World } fails { words.Problem } {
+    let kind = in_.str("kind")
+    if !action.is_built_in(kind) { fail refuse("There is no action ${words.quote(kind)}.") }
+    let given = in_.inner("fields")
+    let fields: Vec<(str, str)> = []
+    if given.v is .Object { keys, .. } { for i in 0..keys.len() { fields.push((keys[i].clone(), given.str(keys[i]))) } }
+    for f in action.fields(kind) { // some models put the fields beside the kind
+        let v = in_.str(f.name)
+        if !v.is_empty() && words.value_of(fields, f.name).is_empty() { fields.push((f.name.clone(), v)) }
+    }
+    b.act(mut e, engine.Ask { kind, fields: [(k.clone(), v.clone()) for (k, v) in fields if !v.is_empty()] }, in_)?
+}
+
+/// Asks the action engine for a step. The engine decides everything: this only passes
+/// it on.
+fn Box.act(mut b: Box, mut e: engine.Engine, asked: engine.Ask, in_: Args) -> Out needs { World } fails { words.Problem } {
+    let ask = asked.clone()
+    // No folder: a command of the agent cannot name files on this computer.
+    ask.actor = action.AGENT.clone()
+    ask.mode = b.mode.clone()
+    ask.job = b.job
+    if b.works {
+        let .Some(s) = b.open_step(mut e)?.0 else { fail refuse("Plan it with next_step first, so that the operator sees what it is for.") }
+        ask.step = s.id
+    }
+    let p = e.preview(ask) catch { x => fail refuse("Rogue cannot run this: ${x.why}.") }
+    if p.answer is .Refuse {
+        if p.instead is .Some(i) {
+            let (job, step) = (ask.job, ask.step)
+            ask = i.clone()
+            ask.job = job
+            ask.step = step
+            b.note = "Rogue left out what is excluded.\n"
+        }
+    }
+    p = e.propose(ask) catch { x => fail refuse("Rogue cannot run this: ${x.why}.") }
+    b.action = p.id
+    match p.answer {
+        .Refuse => {
+            if p.reason == action.ONE_PER_STEP { fail refuse("Rogue did not run this, because ${p.reason}. End this step with finish_step first.") }
+            fail refuse("Rogue refused this: ${p.reason}. Do not try the same in another form.")
+        },
+        .Hold => { fail pause(p.reason) },
+        .Suggest => { return say("This is now a suggestion. The operator decides whether to start it. You do not get its result in this answer.") },
+        _ => (),
+    }
+    let id = p.id
+    b.card = .Some(Card { step: p, why: in_.str("why"), evidence: in_.list("evidence") })
+    .Act { id }
+}
+
+/// What the model is told when its action has ended, before what it brought.
+fn Box.ended(mut b: Box, a: casefile.Action) -> str fails { words.Problem } {
+    match a.state {
+        .Declined => {
+            b.chose = true
+            fail refuse("The operator said no. Do not try the same in another form. Plan something else, or ask what they would like.")
+        },
+        .Refused | .Held => { fail refuse("It did not run: ${a.reason}.") },
+        _ => "It ended: ${spaced(a.state.text())}.${if a.reason.is_empty() { "" } else { " ${a.reason}." }}",
+    }
+}

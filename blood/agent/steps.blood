@@ -1,0 +1,152 @@
+namespace agent
+
+// A plan that grows has no end of its own. What is here ends the work when it stops
+// leading anywhere, instead of letting it use up the limits.
+
+const MOST_STEPS: u64 = 50 // of one goal
+const MOST_FAILS: i64 = 6 // things in a row that did not work
+const MOST_WITHOUT: i64 = 4 // steps in a row that brought nothing new
+
+/// What one stretch of work has brought so far.
+struct Progress {
+    /// What the case knew after the last step.
+    known: str = ""
+    /// What tools printed, without what changes each time.
+    texts: std.BTreeSet<str> = std.BTreeSet.new()
+    /// Steps in a row that brought nothing new.
+    without: i64 = 0
+    /// The last step brought something.
+    news: bool = false
+}
+
+/// The step that the agent works on, if there is one, and how many there are.
+fn Box.open_step(b: Box, mut e: engine.Engine) -> (Option<casefile.Step>, u64) needs { World } fails { words.Problem } {
+    let plan = e.c.job(b.job)?.plan
+    let open = plan.find(|s| !s.state.ended())
+    (if open is .Some(s) { .Some(s.clone()) } else { .None }, plan.len())
+}
+
+fn Box.next_step(mut b: Box, mut e: engine.Engine, in_: Args) -> Out needs { World } fails { words.Problem } {
+    let (open, count) = b.open_step(mut e)?
+    if open is .Some(s) { fail refuse("The step ${words.quote(s.what)} is still open. End it with finish_step first.") }
+    if count >= MOST_STEPS { fail refuse("This goal has had $MOST_STEPS steps, which is the most. Call finish_goal, and say what is left.") }
+    let _ = e.c.add_step(casefile.BY_AGENT, b.job, one_line(in_.str("what")), one_line(in_.str("why"))) catch { x => fail refuse("The step was not saved: ${x.why}.") }
+    b.chose = false
+    say("The step is open.")
+}
+
+fn Box.finish_step(mut b: Box, mut e: engine.Engine, in_: Args) -> Out needs { World } fails { words.Problem } {
+    let (open, _) = b.open_step(mut e)?
+    let .Some(s) = open else { fail refuse("No step is open.") }
+    let result = one_line(in_.str("result"))
+    let reason = one_line(in_.str("reason"))
+    let state: casefile.StepState = match in_.str("state") { "done" => .Done, "skipped" => .Skipped, "failed" => .Failed, _ => fail refuse("A step ends as done, skipped or failed.") }
+    if state is .Done && result.is_empty() { fail refuse("Say in \"result\" what the step showed, in one line.") }
+    if !(state is .Done) && reason.is_empty() { reason = result.clone() }
+    all_there(mut e, "$result $reason")?
+    e.c.move_step(casefile.BY_AGENT, s.id, state, result, reason) catch { x => fail refuse("The step was not changed: ${x.why}.") }
+    say("Saved.${b.learned(mut e, s)?}")
+}
+
+fn Box.finish_goal(mut b: Box, mut e: engine.Engine, in_: Args) -> Out needs { World } fails { words.Problem } {
+    let (open, _) = b.open_step(mut e)?
+    if open is .Some(s) { fail refuse("The step ${words.quote(s.what)} is not over yet. Finish it, or skip it with a reason.") }
+    all_there(mut e, in_.str("summary"))?
+    b.finished = in_.str("summary")
+    say("The operator reads your summary now.")
+}
+
+fn all_there(mut e: engine.Engine, text: str) needs { World } fails { words.Problem } {
+    let gone = missing(mut e.c, text)?
+    if !gone.is_empty() { fail refuse("There is no ${std.text.join(gone, " or ")}. Name only evidence that exists.") }
+}
+
+/// Lists the evidence IDs in a text that do not exist in the case.
+pub fn missing(mut c: casefile.Case, text: str) -> Vec<str> needs { casefile.System } fails { words.Problem } {
+    let named = evidence_ids(text)
+    if named.is_empty() { return [] }
+    let have: std.BTreeSet<i64> = std.BTreeSet.new()
+    for x in c.evidence_list()? { let _ = have.insert(x.evidence.number) }
+    for x in c.deleted_evidence()? { let _ = have.insert(x.number) }
+    let out: Vec<str> = []
+    for (id, n) in named { if !have.contains(n) && !out.contains(id) { out.push(id.clone()) } }
+    out
+}
+
+/// What the case knows. Seeing the same port again adds nothing.
+fn known(mut c: casefile.Case) -> str needs { casefile.System } fails { words.Problem } {
+    let about = ["${p.host} ${p.port} ${p.protocol} ${p.state.text()} ${p.product} ${p.version}" for p in c.services()?]
+    about.sort()
+    "${std.text.join(about, "\n")} ${c.pages()?.len()} ${c.leads()?.len()} ${c.assets()?.len()} ${c.findings()?.len()}"
+}
+
+/// Looks at what a step brought, once it is over. It returns what to tell the model if
+/// nothing new came for a while.
+fn Box.learned(mut b: Box, mut e: engine.Engine, step: casefile.Step) -> str needs { World } fails { words.Problem } {
+    let now = known(mut e.c)?
+    b.progress.news = now != b.progress.known
+    b.progress.known = now
+    for n in step.evidence {
+        let content = e.content(n)?
+        if content.facts is .Some(_) { continue } // counted above
+        let made = e.c.evidence(n)?.action
+        // A page that repeats the address it was asked for says nothing new.
+        let text = content.text.clone()
+        for w in own_words(e.c.action(made)?.command) { text = text.replace(w, "") }
+        text = std.text.join(words.fields(without_digits(text)), " ")
+        if text.is_empty() { continue }
+        if b.progress.texts.insert(digest.of(words.to_bytes(text))) { b.progress.news = true }
+    }
+    // When somebody is there and steers, the next step has something to go on.
+    if b.progress.news { b.progress.without = 0 } else if !b.chose { b.progress.without += 1 }
+    if b.progress.without != MOST_WITHOUT - 1 { return "" }
+    " The last ${MOST_WITHOUT - 1} steps brought nothing new. If the next one does not either, the work stops. If nothing sensible is left, call finish_goal."
+}
+
+/// Words of a command that are long enough to mean something.
+fn own_words(command: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let b: [u8] = command
+    let i: u64 = 0
+    while i < b.len() {
+        if !std.text.is_ascii_alpha(b[i]) { i += 1; continue }
+        let end = i
+        while end < b.len() && (in_word(b[end]) || b[end] == '-') { end += 1 }
+        if end - i >= 4 { out.push(command[i..end].clone()) }
+        i = end
+    }
+    out
+}
+
+fn without_digits(s: str) -> str {
+    let out = ""
+    let from: u64 = 0
+    let b: [u8] = s
+    for i in 0..b.len() { if b[i] >= '0' && b[i] <= '9' { out.push(s[from..i]); from = i + 1 } }
+    out.push(s[from..b.len()])
+    out
+}
+
+/// What a result says apart from the IDs of evidence and how long ago things were.
+fn lasting(result: str) -> str {
+    let out = result.clone()
+    for (id, _) in evidence_ids(result) { out = out.replace(id, "") }
+    let parts = std.text.split(out, " ago")
+    let kept: Vec<str> = []
+    for p in parts {
+        let w = p.clone()
+        for unit in [" min", " h", " days"] {
+            if w.ends_with(unit) {
+                let n = w.len() - unit.len()
+                while n > 0 && w.byte(n - 1) >= '0' && w.byte(n - 1) <= '9' { n -= 1 }
+                w = w[0..n].clone()
+                break
+            }
+        }
+        kept.push(w)
+    }
+    std.text.join(kept, "")
+}
+
+/// Whether a tool can reach a target.
+fn reaches(name: str) -> bool { name == "run_action" || name == "shell" }

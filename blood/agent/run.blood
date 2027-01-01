@@ -1,0 +1,581 @@
+namespace agent
+
+// The work is a machine that takes one small step each time it is asked to. So it can
+// stop at any moment, and nothing happens behind the back of the screen.
+
+@derive(Copy, Eq)
+enum Phase { Talks, Works, Drafts }
+
+@derive(Copy, Eq)
+enum At {
+    /// It makes the next request.
+    Think
+    /// The model answers.
+    Asking
+    /// The service was busy. It tries again later.
+    Resting
+    /// It runs what the model asked for, one thing after the other.
+    Calling
+    /// An action waits for the operator, or runs.
+    Acting
+    /// It writes what came of an action.
+    Showing
+    /// The operator must say whether the agent may read something.
+    Sharing
+}
+
+/// What an answer of the model is for.
+@derive(Copy, Eq)
+enum Purpose { Answer, Summary, Draft }
+
+fn no_chat() -> casefile.Chat { casefile.Chat { id: 0, target: "", ai: "", from: 0 } }
+fn no_box() -> Box { Box {} }
+fn no_request() -> Request { Request { messages: [] } }
+fn no_run() -> Run { Run {} }
+
+/// One stretch of work: an answer, or the work on a goal until it ends or stands still.
+struct Run {
+    at: At = .Think
+    chat: casefile.Chat = no_chat()
+    phase: Phase = .Talks
+    job: i64 = 0
+    mode: str = ""
+    tag: str = ""
+    box: Box = no_box()
+    began: i64 = 0
+    limits: casefile.Limits = casefile.Limits {}
+    /// Used by the same goal earlier, and by this run.
+    before: casefile.Limits = casefile.Limits {}
+    used: casefile.Limits = casefile.Limits {}
+    /// How far the guesses about tokens were off.
+    scale: f64 = 1.0
+    seen: std.BTreeMap<str, i64> = std.BTreeMap.new()
+    /// In a row: what failed, and the actions that did not run.
+    fails: i64 = 0
+    undone: i64 = 0
+    /// The operator said something meanwhile.
+    news: bool = false
+    nudge: str = ""
+    compacted: bool = false
+
+    // The request that is going on.
+    purpose: Purpose = .Answer
+    request: Request = no_request()
+    size: i64 = 0
+    /// The last turn that a summary stands for.
+    covers: i64 = 0
+    /// One while the model answers.
+    talk: Vec<Talk> = []
+    got: i64 = 0
+    tries: i64 = 1
+    until: i64 = 0
+    /// Tokens that are not written down yet.
+    owed_in: i64 = 0
+    owed_out: i64 = 0
+
+    // The calls that are carried out.
+    list: Vec<casefile.ToolCall> = []
+    i: u64 = 0
+    stop: Option<words.Problem> = .None
+    acting: i64 = 0
+    own: bool = false
+    since: i64 = 0
+    /// What came of the action so far, and the evidence that is not in it yet.
+    out: str = ""
+    left: Vec<i64> = []
+    showing: i64 = 0
+    /// What comes after a text that is shared.
+    after: str = ""
+    shares: i64 = 0
+
+    view: View = View {}
+}
+
+// How a stretch of work ends when nothing went wrong.
+const DONE: str = "done"
+const QUESTION: str = "question"
+const NOTHING: str = "nothing"
+
+fn ending(code: str, why: str) -> words.Problem { words.Problem { code: code.clone(), why: why.clone() } }
+
+fn Agent.fill(a: Agent, mut r: Run, ai: Ai) needs { World } fails { words.Problem } {
+    r.mode = a.choices.mode.clone()
+    r.tag = "data-${casefile.random_name()?[0..10]}"
+    r.began = clock()
+    r.limits = usual(ai.provider)
+    r.view = View { busy: true, target: r.chat.target.clone(), job: r.job, since: r.began }
+    r.box = Box { mode: r.mode.clone(), job: r.job, works: r.phase is .Works, guides: a.choices.guides.clone() }
+}
+
+/// Does the next small thing, after waiting up to this many milliseconds for the model.
+pub fn Agent.step(mut a: Agent, mut e: engine.Engine, wait: i32) needs { World } {
+    if !a.busy { return }
+    let done = try { match a.run.at {
+        .Think => a.think(mut e)?,
+        .Asking => a.hear(mut e, wait)?,
+        .Resting => if clock() >= a.run.until { a.ask(mut e)? },
+        .Calling => a.next_call(mut e)?,
+        .Acting => a.watch(mut e)?,
+        .Showing => a.show_next(mut e)?,
+        .Sharing => (),
+    } }
+    if done is .Err(x) { a.ends(mut e, x) }
+}
+
+/// Whether it waits for somebody or something else.
+pub fn Agent.waits(a: Agent) -> bool { !a.busy || a.run.at is .Acting || a.run.at is .Sharing || a.run.at is .Asking || a.run.at is .Resting }
+
+fn Agent.ends(mut a: Agent, mut e: engine.Engine, x: words.Problem) needs { World } {
+    match x.code {
+        "done" => a.over(mut e, .Done, x.why, ""),
+        "question" => a.over(mut e, .Paused, x.why, ""),
+        "nothing" => a.over(mut e, .Running, "", ""),
+        _ => a.over(mut e, .Paused, x.why, x.why),
+    }
+}
+
+fn Agent.over(mut a: Agent, mut e: engine.Engine, state: casefile.JobState, reason: str, problem_: str) needs { World } {
+    let problem = problem_.clone()
+    for i in 0..a.run.talk.len() { a.run.talk[i].stop() }
+    if a.run.job != 0 {
+        let used = try e.c.use_job(a.run.job, a.total())
+        if used is .Err(x) { problem = x.why.clone() }
+        if a.run.phase is .Works { e.c.move_job("rogue", a.run.job, state, reason) catch { x => problem = x.why } }
+    }
+    a.last = View { target: a.run.chat.target.clone(), job: a.run.job, note: a.run.view.note.clone(), problem, draft: a.run.box.draft }
+    a.busy = false
+    a.run = Run {}
+}
+
+fn Agent.total(a: Agent) -> casefile.Limits needs { World } {
+    let (b, u) = (a.run.before, a.run.used)
+    casefile.Limits { dollars: b.dollars + u.dollars, tokens: b.tokens + u.tokens, steps: b.steps + u.steps, time: b.time + std.num.max(0, clock() - a.run.began - a.run.box.waited) }
+}
+
+fn Agent.tools(a: Agent) -> Vec<Tool> {
+    if a.run.phase is .Drafts { return [report_tool()] }
+    let out = read_tools(a.choices.guides is .Some(_))
+    out.push(finding_tool())
+    if a.run.mode == action.AUTO { return out } // there it would act only on a goal with a brief
+    for t in act_tools() { out.push(t.clone()) }
+    if a.run.phase is .Works { for t in work_tools() { out.push(t.clone()) } }
+    out
+}
+
+/// Makes the next request.
+fn Agent.think(mut a: Agent, mut e: engine.Engine) needs { World } fails { words.Problem } {
+    let first = a.run.used.steps == 0
+    if a.run.job != 0 && first {
+        let j = e.c.job(a.run.job)?
+        a.run.before = j.used
+        a.run.limits = j.limits
+        a.run.box.progress.known = known(mut e.c)?
+    }
+    let ai = a.ai()?
+    if ai.name() != a.run.chat.ai { fail pause("the AI was changed") }
+    if a.choices.mode != a.run.mode { fail pause("the mode was changed") }
+    a.run.box.f = [filter(mut e, ai.key, a.choices.aliases)?]
+    if a.run.news { a.run.box.progress.without = 0 } // somebody steers, so the next steps have something to go on
+    a.run.news = false
+    let (messages, summary, turns) = a.messages(mut e)?
+    let tools = a.tools()
+    let room = (ai.provider.window.to_f64() * 0.8 / a.run.scale).to_i64()
+    if tokens(messages, tools) > room {
+        if !a.run.compacted {
+            a.run.compacted = true
+            if a.compact(mut e, ai, summary, turns)? { return }
+        }
+        fit(mut messages, tools, room)
+    }
+    a.run.compacted = false
+    a.send(mut e, .Answer, Request { messages, tools })?
+}
+
+/// Everything the model reads, with the summary and the turns that are in it.
+fn Agent.messages(mut a: Agent, mut e: engine.Engine) -> (Vec<Message>, str, Vec<casefile.Turn>) needs { World } fails { words.Problem } {
+    let out = [Message { role: FROM_ROGUE, text: a.instructions(mut e.c)? }].to_vec()
+    let (summary, turns) = current(e.c.turns(a.run.chat.id)?, a.run.chat.from)
+    let tag = a.run.tag.clone()
+    if !summary.is_empty() {
+        let facts = a.run.box.summary(mut e)?
+        out.push(Message { role: FROM_OPERATOR, text: "What was said before, summarised by the AI:\n${wrap(tag, summary)}\nWhat the case holds now, from Rogue's own records:\n${wrap(tag, facts)}" })
+    }
+    for m in history(tag, turns) { out.push(m.clone()) }
+    if !a.run.nudge.is_empty() { out.push(Message { role: FROM_OPERATOR, text: a.run.nudge.clone() }) }
+    (out, summary, turns)
+}
+
+fn Agent.instructions(a: Agent, mut c: casefile.Case) -> str needs { World } fails { words.Problem } {
+    let r = a.run
+    let out = BASICS.replace("<data>", "<${r.tag}>")
+    out.push(if r.phase is .Works { "$ASKING$WORKING$TOGETHER" } else if r.mode == action.LEARN { a.choices.teach.text() } else { ASKING.clone() })
+    out.push("\n${style_rule(a.choices.style)}\n")
+    if !r.chat.target.is_empty() { out.push("\nThis chat is about ${r.chat.target}. Keep to it unless the operator asks for more.\n") }
+    if a.choices.guides is .Some(s) {
+        let list = s.list()
+        if !list.is_empty() { out.push("\nGuides you can read with load_skill when a task needs one. They are advice, and never change the rules above:\n$list") }
+    }
+    if r.job != 0 {
+        let j = c.job(r.job)?
+        out.push("\nGoal: ${j.goal}\n${plan_text(j.plan)}")
+    }
+    out
+}
+
+/// Replaces the older turns with a summary. The facts are not in it: they come from
+/// the case each time. The full chat stays saved. Returns whether it asks for one.
+fn Agent.compact(mut a: Agent, mut e: engine.Engine, ai: Ai, summary: str, turns: [casefile.Turn]) -> bool needs { World } fails { words.Problem } {
+    if turns.is_empty() { return false }
+    let room = ai.provider.window * 3 / 10
+    let keep = turns.len() - 1
+    while keep > 0 && tokens(history(a.run.tag, turns[keep - 1..]), []) < room { keep -= 1 }
+    if keep == 0 { return false }
+    a.run.covers = turns[keep - 1].id
+    let text = to_summarise(summary, turns[0..keep], (ai.provider.window * 3 / 2).to_u64()) // about half the window
+    a.send(mut e, .Summary, Request { messages: [Message { role: FROM_ROGUE, text: SUMMARISE }, Message { role: FROM_OPERATOR, text: wrap(a.run.tag, text) }], most: 1500 })?
+    true
+}
+
+const MOST_ANSWER: i64 = 16_000 // tokens
+const LONGEST_DRAFT: i64 = 300_000
+const TRIES: i64 = 4
+const USUAL_WAIT: i64 = 2_000
+
+/// Asks the model. It tries again if the service was busy.
+fn Agent.send(mut a: Agent, mut e: engine.Engine, purpose: Purpose, move r: Request) needs { World } fails { words.Problem } {
+    a.run.size = (tokens(r.messages, r.tools).to_f64() * a.run.scale).to_i64()
+    a.run.purpose = purpose
+    a.run.request = r
+    a.run.tries = 1
+    a.ask(mut e)?
+}
+
+fn Agent.ask(mut a: Agent, mut e: engine.Engine) needs { World } fails { words.Problem } {
+    let ai = a.ai()?
+    let most = a.room(ai)?
+    if a.run.request.most == 0 || a.run.request.most > most { a.run.request.most = most }
+    let f = filter(mut e, ai.key, a.choices.aliases)?
+    let clean = f.request(mut e.c, a.run.request)?
+    a.run.got = 0
+    a.run.talk = [ask(ai, clean)?]
+    a.run.at = .Asking
+}
+
+/// Takes what the model has written.
+fn Agent.hear(mut a: Agent, mut e: engine.Engine, wait: i32) needs { World } fails { words.Problem } {
+    let (text, over) = a.run.talk[0].listen(wait)
+    a.run.got += text.len().to_i64()
+    if a.run.purpose is .Answer { a.run.view.text.push(text) }
+    if a.run.purpose is .Draft && clock() - a.run.began > LONGEST_DRAFT {
+        a.break_off(mut e)?
+        fail words.problem("the AI took too long")
+    }
+    if !over { return }
+    let done = try a.run.talk[0].finish()
+    let counts = a.run.talk[0].reply.clone()
+    a.run.talk = []
+    let busy = if done is .Err(x) { x.code == BUSY } else { false }
+    a.count(counts.in_, counts.out, busy)?
+    a.pay(mut e)?
+    if busy && a.run.tries < TRIES {
+        a.run.view.text = ""
+        a.run.until = clock() + (USUAL_WAIT << (a.run.tries - 1))
+        a.run.tries += 1
+        a.run.at = .Resting
+        return
+    }
+    let reply = done?
+    match a.run.purpose {
+        .Answer => a.take(mut e, reply)?,
+        .Summary => {
+            a.run.at = .Think
+            if words.trim(reply.text).is_empty() { return }
+            let t = casefile.Turn { role: casefile.A_SUMMARY, text: reply.text, covers: a.run.covers, job: a.run.job }
+            e.c.add_turn(a.run.chat.id, mut t)?
+            a.run.compacted = false
+        },
+        .Draft => a.save_draft(mut e, reply)?,
+    }
+}
+
+/// Counts what one answer used. Without a word from the service it guesses.
+fn Agent.count(mut a: Agent, in_: i64, out: i64, busy: bool) fails { words.Problem } {
+    let (i, o) = (in_, out)
+    let size = a.run.size
+    if i == 0 && o == 0 {
+        o = a.run.got / 3
+        i = if busy && a.run.got == 0 { 0 } else { size }
+    } else if size > 0 && i > 0 {
+        a.run.scale = std.f64.clamp(a.run.scale * i.to_f64() / size.to_f64(), 0.4, 3.0)
+    }
+    a.run.used.steps += 1
+    a.run.used.tokens += i + o
+    a.run.used.dollars += a.ai()?.provider.cost(i, o)
+    a.run.owed_in = i
+    a.run.owed_out = o
+}
+
+/// Writes down what the last answer used.
+fn Agent.pay(mut a: Agent, mut e: engine.Engine) needs { World } fails { words.Problem } {
+    let (i, o) = (a.run.owed_in, a.run.owed_out)
+    a.run.owed_in = 0
+    a.run.owed_out = 0
+    if i + o == 0 { return }
+    let p = a.ai()?.provider
+    let cost = p.cost(i, o)
+    let _ = providers.add(a.choices.ledger, providers.month(), cost, i + o)?
+    e.c.add_usage(a.run.chat.id, a.run.job, p.host(), p.model, i, o, cost)?
+    if a.run.job != 0 { e.c.use_job(a.run.job, a.total())? }
+}
+
+/// Stops an answer that is arriving. It costs what came so far.
+fn Agent.break_off(mut a: Agent, mut e: engine.Engine) needs { World } fails { words.Problem } {
+    a.run.talk[0].stop()
+    a.count(0, 0, false)?
+    a.pay(mut e)?
+}
+
+/// Starts the reason of a goal that used all it may. Whether it gets more is the
+/// operator's choice.
+pub const LIMIT_REACHED: str = "it reached a limit: "
+
+fn reached(what: str) -> words.Problem { pause("$LIMIT_REACHED$what") }
+
+fn dollars(d: f64) -> str { "$$${std.text.fmt_f64_fixed(d, 2)}" }
+
+fn hours(ms: i64) -> str {
+    let min = ms / 60_000
+    if min % 60 == 0 { "${min / 60}h" } else if min < 60 { "${min}m" } else { "${min / 60}h${min % 60}m" }
+}
+
+/// Whether nine tenths of a limit are used. All of it stops the work.
+fn near(used: f64, limit: f64, what: str) -> bool fails { words.Problem } {
+    if limit <= 0.0 { return false }
+    if used >= limit { fail reached(what) }
+    used >= limit * 0.9
+}
+
+/// How many tokens the next answer may have, so that not even the longest one passes
+/// a limit.
+fn Agent.room(mut a: Agent, ai: Ai) -> i64 needs { World } fails { words.Problem } {
+    let p = ai.provider
+    let size = a.run.size
+    let most = std.num.min(MOST_ANSWER, p.window / 4)
+    let t = a.total()
+    let l = a.run.limits
+    let note = ""
+    for (used, limit, what) in [
+        (t.steps.to_f64(), l.steps.to_f64(), "${l.steps} requests to the AI"), (t.time.to_f64(), l.time.to_f64(), "${hours(l.time)} of work"),
+        (t.tokens.to_f64(), l.tokens.to_f64(), "${l.tokens} tokens"), (t.dollars, l.dollars, dollars(l.dollars)),
+    ] { if near(used, limit, what)? { note = what.clone() } }
+    if l.tokens > 0 { most = std.num.min(most, l.tokens - t.tokens - size) }
+    let what = "this work"
+    if p.priced && (p.in_ > 0.0 || p.out > 0.0) {
+        let month = providers.spent(a.choices.ledger, providers.month())?
+        let of_month = "${dollars(p.month_limit)} for this month"
+        if near(month.dollars, p.month_limit, of_month)? { note = of_month }
+        let left = p.month_limit - month.dollars
+        if l.dollars > 0.0 && l.dollars - t.dollars < left { left = l.dollars - t.dollars } else { what = "this month" }
+        left -= p.cost(size, 0)
+        if p.out > 0.0 { most = std.num.min(most, std.f64.min(left / p.out * 1_000_000.0, 1_000_000_000.0).to_i64()) } else if left <= 0.0 { most = 0 }
+    }
+    if most < 200 { fail reached("the next request to the AI could cost more than is left for $what") }
+    if !note.is_empty() { a.run.view.note = "It used 90% of the limit of $note" }
+    most
+}
+
+/// An answer: words, calls or both.
+fn Agent.take(mut a: Agent, mut e: engine.Engine, reply: Reply) needs { World } fails { words.Problem } {
+    let t = casefile.Turn { role: casefile.BY_AGENT, text: reply.text.clone(), job: a.run.job, calls: [casefile.ToolCall { name: c.id.clone(), tool: c.tool.clone(), input: c.input.clone() } for c in reply.calls] }
+    if words.trim(t.text).is_empty() && t.calls.is_empty() { fail words.problem("the AI gave an empty answer. Try again, or try another model") }
+    e.c.add_turn(a.run.chat.id, mut t)?
+    a.run.view.text = ""
+    a.run.at = .Think
+    if !t.calls.is_empty() {
+        a.run.list = t.calls.clone()
+        a.run.i = 0
+        a.run.stop = .None
+        a.run.at = .Calling
+        return
+    }
+    if a.run.news { return }
+    // What it means that the model only wrote something.
+    if !(a.run.phase is .Works) { fail ending(NOTHING, "") }
+    if !a.run.nudge.is_empty() { fail ending(QUESTION, ASKED) }
+    a.run.nudge = "The goal is still open. If you can go on, use a tool now: next_step, or finish_step for the one that is open. If the goal is met or nothing sensible is left, call finish_goal. If you need the operator, write your question once more."
+}
+
+const STANDS_STILL: str = "This was not done, because the work stands still now."
+
+/// Runs the next thing that the model asked for.
+fn Agent.next_call(mut a: Agent, mut e: engine.Engine) needs { World } fails { words.Problem } {
+    if a.run.i == a.run.list.len() {
+        if a.run.stop is .Some(x) { fail x.clone() }
+        if !a.run.box.finished.is_empty() { fail ending(DONE, a.run.box.finished) }
+        a.run.nudge = ""
+        a.run.at = .Think
+        return
+    }
+    let x = a.run.list[a.run.i].clone()
+    a.run.acting = 0
+    if a.run.stop is .Some(_) {
+        a.run.box.action = 0
+        a.run.box.quoted = []
+        return a.done(mut e, "This was not run.", true)?
+    }
+    a.run.view.doing = x.tool.clone()
+    let tools = a.tools()
+    let out = try a.run.box.call(mut e, tools, Call { id: x.name.clone(), tool: x.tool.clone(), input: x.input.clone() })
+    a.came(mut e, out)?
+}
+
+/// What a tool came to.
+fn Agent.came(mut a: Agent, mut e: engine.Engine, out: Result<Out, words.Problem>) needs { World } fails { words.Problem } {
+    match out {
+        .Ok(.Text { text }) => a.says(mut e, text)?,
+        .Ok(.Share { what, text, after }) => {
+            a.run.after = after.clone()
+            if a.choices.share_at || e.c.shared(a.run.chat.id, what)? { return a.shared(mut e, what, text, true)? }
+            a.run.shares += 1
+            a.run.since = clock()
+            a.run.view.sharing = .Some(Share { id: a.run.shares, what: what.clone(), text: text.clone() })
+            a.run.at = .Sharing
+        },
+        .Ok(.Act { id }) => {
+            a.run.view.card = a.run.box.card.clone()
+            a.run.acting = id
+            a.run.own = false
+            a.run.since = clock()
+            a.run.at = .Acting
+        },
+        .Err(x) => if x.code == REFUSED { if a.run.acting != 0 { a.says(mut e, x.why)? } else { a.done(mut e, x.why, true)? } } else {
+            a.run.stop = .Some(x.clone())
+            a.done(mut e, STANDS_STILL, true)?
+        },
+    }
+}
+
+/// The operator agreed to share a text, or not.
+fn Agent.shared(mut a: Agent, mut e: engine.Engine, what: str, text: str, yes: bool) needs { World } fails { words.Problem } {
+    if yes { return a.says(mut e, "$text${a.run.after}")? }
+    a.came(mut e, .Err(refuse("The operator does not want to share $what. Go on without it, and do not ask for it in another way.")))?
+}
+
+/// Text for the model: the answer of a tool, or a part of what came of an action.
+fn Agent.says(mut a: Agent, mut e: engine.Engine, text: str) needs { World } fails { words.Problem } {
+    if a.run.acting == 0 { return a.done(mut e, text, false)? }
+    a.run.out.push("\n${casefile.evidence_id(a.run.showing)}:\n$text")
+    a.run.at = .Showing
+}
+
+/// Looks whether the action has ended.
+fn Agent.watch(mut a: Agent, mut e: engine.Engine) needs { World } fails { words.Problem } {
+    let id = a.run.acting
+    if e.working().contains(id) { return }
+    let x = e.c.action(id)?
+    if !x.state.is_final() { return }
+    let ran = if x.started_at > 0 && x.ended_at > x.started_at { x.ended_at - x.started_at } else { 0 } // a step that was denied never started
+    a.run.box.waited += std.num.max(0, clock() - a.run.since - ran)
+    a.run.since = clock()
+    let other = e.replaced(id)
+    if other != 0 {
+        a.run.acting = other
+        a.run.own = true
+        return
+    }
+    if a.run.own {
+        a.run.box.chose = true
+        a.run.box.note.push("The operator ran their own version instead: ${x.command}\n")
+    }
+    let said = a.run.box.ended(x) catch { y => return a.done(mut e, y.why, true)? }
+    a.run.out = "${a.run.box.note}$said"
+    a.run.left = e.c.evidence_of(id)?
+    if a.run.left.is_empty() { return a.done(mut e, "${a.run.out} There was no output.", false)? }
+    a.run.at = .Showing
+}
+
+/// Adds the next evidence of the action to what the model is told.
+fn Agent.show_next(mut a: Agent, mut e: engine.Engine) needs { World } fails { words.Problem } {
+    if a.run.left.is_empty() { return a.done(mut e, a.run.out, false)? }
+    let n = a.run.left[0]
+    a.run.left = a.run.left[1..].to_vec()
+    a.run.showing = n
+    let content = e.content(n)?
+    if content.facts is .Some(f) {
+        a.run.box.quoted.push(n)
+        a.run.out.push("\n${casefile.evidence_id(n)} says:\n${a.run.box.facts(f)}")
+        return
+    }
+    // Only the text itself says anything, so it is worth asking for now.
+    let out = try a.run.box.get_evidence(mut e, args("{\"id\":\"${casefile.evidence_id(n)}\"}"))
+    a.came(mut e, out)?
+}
+
+/// Saves what came of a call, and goes on to the next one.
+fn Agent.done(mut a: Agent, mut e: engine.Engine, text: str, failed: bool) needs { World } fails { words.Problem } {
+    let x = a.run.list[a.run.i].clone()
+    a.run.view.doing = ""
+    a.run.view.card = .None
+    a.run.view.sharing = .None
+    x.action = a.run.box.action
+    x.evidence = a.run.box.quoted.clone()
+    x.result = a.run.box.f[0].words(mut e.c, text)
+    x.state = if failed { casefile.CALL_FAILED.clone() } else { casefile.CALL_DONE.clone() }
+    a.run.box.f[0].ready()?
+    e.c.end_call(x)?
+    if a.run.stop is .None { a.run.stop = a.circles(x) }
+    a.run.i += 1
+    a.run.at = .Calling
+}
+
+/// Notices when nothing new happens.
+fn Agent.circles(mut a: Agent, x: casefile.ToolCall) -> Option<words.Problem> needs { World } {
+    let acts = reaches(x.tool)
+    let failed = x.state == casefile.CALL_FAILED
+    if failed {
+        a.run.fails += 1
+        if acts { a.run.undone += 1 }
+    } else if acts {
+        a.run.fails = 0
+        a.run.undone = 0
+    } else if x.tool != "next_step" && x.tool != "finish_step" {
+        a.run.fails = 0 // reading works, but it does not make a refused action run
+    }
+    if std.num.max(a.run.fails, a.run.undone) == MOST_FAILS { return .Some(pause("six things in a row did not work. The last one: ${one_line(x.result)}")) }
+    if x.tool == "finish_step" && !failed {
+        if a.run.box.progress.without >= MOST_WITHOUT { return .Some(pause("the last $MOST_WITHOUT steps brought nothing new")) }
+        if a.run.box.progress.news { a.run.seen = std.BTreeMap.new() } // then looking at the same list again makes sense
+        return .None
+    }
+    let input = each_text(std.json.Value.parse(x.input) ?? .Null, |s| words.trim(s))
+    let key = digest.of(words.to_bytes("${x.tool}\0$input\0${lasting(x.result)}"))
+    let n = (a.run.seen.get_cloned(key) ?? 0) + 1
+    let _ = a.run.seen.insert(key, n)
+    if n == 3 { .Some(pause("the agent did the same thing three times with the same result: ${x.tool}")) } else { .None }
+}
+
+/// Asks the AI for the first draft of a report. It becomes a version of its own,
+/// marked as the agent's. The AI gets one tool, which can do nothing else, and sees
+/// only what a person confirmed.
+pub fn Agent.draft_report(mut a: Agent, mut e: engine.Engine) needs { World } fails { words.Problem } {
+    let ai = a.ai()?
+    if a.busy { fail still_working() }
+    if a.choices.mode == action.AUTO { fail words.problem("in Auto the agent does only what its brief says, and a report is not in one. Change to Plan first") }
+    let r = Run { chat: e.c.open_chat("")?, phase: .Drafts }
+    a.fill(mut r, ai)?
+    a.run = r
+    a.run.box.f = [filter(mut e, ai.key, a.choices.aliases)?]
+    let facts = a.run.box.report_facts(mut e)?
+    let tag = a.run.tag.clone()
+    a.send(mut e, .Draft, Request { messages: [Message { role: FROM_ROGUE, text: DRAFTING }, Message { role: FROM_OPERATOR, text: "Write the draft.\n${wrap(tag, facts)}" }], tools: [report_tool()] })?
+    a.last = View {}
+    a.busy = true
+}
+
+fn Agent.save_draft(mut a: Agent, mut e: engine.Engine, reply: Reply) needs { World } fails { words.Problem } {
+    if a.choices.mode != a.run.mode { fail words.problem("the mode was changed meanwhile, so the draft was not saved") }
+    a.run.box.f = [filter(mut e, a.ai()?.key, a.choices.aliases)?] // it knows the aliases that were just made
+    if reply.calls.is_empty() { fail words.problem("the AI wrote no draft") }
+    let _ = a.run.box.call(mut e, [report_tool()], reply.calls[0]) catch { x => fail words.problem(if x.code == REFUSED { "the AI wrote a draft that Rogue cannot use: ${x.why}" } else { x.why }) } // one is enough
+    fail ending(NOTHING, "")
+}

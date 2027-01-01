@@ -1,0 +1,400 @@
+namespace agent
+
+/// The first step the made-up model plans.
+const LOOK: str = "{\"what\":\"Scan the host\",\"why\":\"to see what runs\"}"
+const SCAN_FIVE: str = "{\"kind\":\"service_scan\",\"fields\":{\"target\":\"10.0.0.5\"},\"why\":\"see what runs\"}"
+
+fn done(result: str) -> str { words.json_fields([("state", "done"), ("result", result.clone())]) }
+fn skipped(reason: str) -> str { words.json_fields([("state", "skipped"), ("reason", reason.clone())]) }
+fn summary(text: str) -> str { words.json_fields([("summary", text.clone())]) }
+fn plan(what: str) -> str { words.json_fields([("what", what.clone()), ("why", "x")]) }
+fn code<T>(r: Result<T, words.Problem>) -> str { match r { .Ok(_) => "", .Err(x) => if x.code.is_empty() { x.why.clone() } else { x.code.clone() } } }
+
+test "a goal from start to end" {
+    provide { Office_ } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let o = office(t)?
+        defer o.close()?
+        fake.Model.does(["run_action", SCAN_FIVE]) // before next_step: refused
+        fake.Model.does(["next_step", LOOK, "run_action", SCAN_FIVE])
+        fake.Model.does(["finish_goal", summary("done"), "next_step", plan("Another")]) // too early, both
+        fake.Model.does(["finish_step", done("SSH is open E-099"), "finish_step", "{\"state\":\"done\"}"])
+        fake.Model.does(["finish_step", done("SSH is open E-001"), "next_step", plan("Look at the version"), "finish_step", done("nothing else")])
+        fake.Model.does(["finish_goal", summary("One open port E-001. Nothing is left.")])
+        o.a.set_goal(mut o.e, "", "look at 10.0.0.5")?
+        let c = o.until_card()?
+        assert c.why == "see what runs" && ran().is_empty()
+        let j = o.goal()?
+        assert j.plan.len() == 1 && j.plan[0].what == "Scan the host" && j.plan[0].state is .Running
+        o.e.approve(c.step.id)?
+        assert o.idle()? == ""
+        j = o.goal()?
+        assert j.state is .Done && j.reason == "One open port E-001. Nothing is left." && j.plan.len() == 2 && j.used.steps == 6
+        assert j.plan[0].result == "SSH is open E-001" && j.plan[0].evidence.len() == 1
+        let last = last_heard()
+        for want in ["Plan it with next_step first", "\"Scan the host\" is not over yet", "\"Scan the host\" is still open", "There is no E-099", "Say in \"result\"", "22/tcp open OpenSSH", "[done] Scan the host"] { assert last.contains(want) }
+        assert o.e.c.chat_usage(1)?.tokens == 6 * 1100
+    }
+}
+
+// The second step is planned from the result of the first, and nothing reaches a
+// target before its own yes.
+test "one step at a time" {
+    provide { Office_ } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let o = office(t)?
+        defer o.close()?
+        fake.Model.does(["next_step", LOOK])
+        fake.Model.does(["run_action", SCAN_FIVE])
+        fake.Model.does(["finish_step", done("SSH E-001"), "next_step", plan("Look at the web page")])
+        fake.Model.does(["shell", shell("curl http://10.0.0.5/")])
+        fake.Model.does(["finish_step", done("a page E-002")])
+        fake.Model.does(["finish_goal", summary("Done.")])
+        o.a.set_goal(mut o.e, "", "look at 10.0.0.5")?
+        let first = o.until_card()?
+        assert ran().is_empty() && o.goal()?.plan.len() == 1
+        o.e.approve(first.step.id)?
+        while fake.Model.sent().len() < 3 { o.tick() }
+        assert o.goal()?.plan.len() == 1 && ran().len() == 1 && last_heard().contains("22/tcp open OpenSSH")
+        let second = o.until_card()?
+        let j = o.goal()?
+        assert second.step.command.contains("curl") && ran().len() == 1
+        assert j.plan.len() == 2 && j.plan[0].state is .Done && j.plan[1].state is .Running
+        o.runs = true
+        o.shares = true
+        assert o.idle()? == "" && ran().len() == 2 && o.goal()?.state is .Done && o.shown.len() == 1
+    }
+}
+
+test "a no leads to another step" {
+    provide { Office_ } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let o = office(t)?
+        defer o.close()?
+        fake.Model.does(["next_step", LOOK, "run_action", SCAN_FIVE, "run_action", SCAN_FIVE, "shell", shell("nmap 10.0.0.6")])
+        fake.Model.does(["finish_step", skipped("the operator said no"), "next_step", plan("The same again"), "run_action", SCAN_FIVE])
+        fake.Model.does(["finish_step", skipped("refused"), "next_step", plan("Another host"), "shell", shell("nmap 10.0.0.6")])
+        fake.Model.does(["finish_step", skipped("the operator said no"), "finish_goal", summary("Nothing was allowed.")])
+        o.a.set_goal(mut o.e, "", "look")?
+        let _ = o.idle()?
+        assert o.asked.len() == 2 && o.asked[0].contains("10.0.0.5") && o.asked[1].contains("10.0.0.6") && ran().is_empty()
+        let j = o.goal()?
+        assert j.state is .Done && j.plan.len() == 3
+    }
+}
+
+test "goals belong to their mode" {
+    provide { Office_ } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let o = office(t)?
+        defer o.close()?
+        for _ in 0..2u64 { fake.Model.says("Which port?") }
+        o.a.set_goal(mut o.e, "", "look at 10.0.0.5")?
+        let _ = o.idle()?
+        for mode in [action.LEARN, action.BY_HAND, "direct", action.AUTO] {
+            o.a.choices.mode = mode.clone()
+            assert !code(try o.a.resume(mut o.e, false)).is_empty() && !code(try o.a.set_goal(mut o.e, "", "x")).is_empty()
+        }
+        o.a.choices.mode = action.PLAN.clone()
+        assert code(try o.a.set_goal(mut o.e, "", "x")) == OTHER_GOAL
+        o.a.end_goal(mut o.e)?
+        assert fake.Model.sent().len() == 2 && o.goal()?.state is .Stopped
+    }
+}
+
+test "questions and answers" {
+    provide { Office_ } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let o = office(t)?
+        defer o.close()?
+        for _ in 0..2u64 { fake.Model.says("Which port do you mean?") }
+        o.a.set_goal(mut o.e, "", "look at 10.0.0.5")?
+        assert o.idle()? == ""
+        let j = o.goal()?
+        assert j.state is .Paused && j.reason == ASKED
+        fake.Model.does(["finish_goal", summary("Stopped as you said.")])
+        o.a.say(mut o.e, "", "None. Stop here.")?
+        let _ = o.idle()?
+        j = o.goal()?
+        assert j.state is .Done && j.reason == "Stopped as you said."
+    }
+}
+
+// After Rogue closed in the middle of a step, nothing runs until the operator says so,
+// and the same step is asked about again.
+test "after a crash" {
+    provide { Office_ } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let first = office(t)?
+        fake.Control.hold(true)
+        fake.Model.does(["next_step", LOOK, "run_action", SCAN_FIVE, "list_ports", "{}"])
+        let begun = try {
+            first.a.set_goal(mut first.e, "", "look at 10.0.0.5")?
+            let c = first.until_card()?
+            first.e.approve_always(c.step.id)?
+            for _ in 0..20u64 { first.tick() }
+        }
+        first.close()?
+        if begun is .Err(x) { fail x.clone() }
+        fake.Control.hold(false)
+        let o = open_office(t)?
+        defer o.close()?
+        let j = o.goal()?
+        assert j.state is .Interrupted && j.plan[0].state is .Interrupted && !o.a.view().busy && ran().len() == 1
+        fake.Model.does(["run_action", SCAN_FIVE]) // the yes of that step is used up
+        fake.Model.does(["finish_step", words.json_fields([("state", "failed"), ("reason", "it was cut off")]), "next_step", LOOK, "run_action", SCAN_FIVE])
+        for _ in 0..2u64 { fake.Model.says("ok") }
+        o.a.resume(mut o.e, false)?
+        let c = o.until_card()? // even though it is always allowed
+        assert count(last_heard(), CUT_OFF) == 2
+        o.e.decline(c.step.id)?
+        let _ = o.idle()?
+        assert ran().len() == 1
+    }
+}
+
+test "sharing evidence" {
+    provide { Office_ } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let o = office(t)?
+        defer o.close()?
+        let _ = o.evidence("the page says hello\n")?
+        let read = "{\"id\":\"E-001\"}"
+        fake.Model.does(["get_evidence", read.clone()])
+        fake.Model.says("I cannot read it.")
+        o.a.say(mut o.e, "", "what does it say?")?
+        let s = o.until_sharing()?
+        assert s.text.contains("the page says hello") && !last_heard().contains("hello")
+        o.a.answer(mut o.e, s.id, false, false)?
+        let _ = o.idle()?
+        assert (try o.a.answer(mut o.e, s.id, true, true)) is .Err(_) // an old question
+        assert !last_heard().contains("hello\n") && last_heard().contains("does not want to share E-001")
+        fake.Model.does(["get_evidence", read.clone()])
+        fake.Model.does(["get_evidence", "{\"id\":\"E-001\",\"search\":\"hello\"}"])
+        fake.Model.says("It says hello E-001.")
+        o.a.say(mut o.e, "", "you may read it now")?
+        o.shares = true
+        o.always = true
+        let _ = o.idle()?
+        assert o.shown.len() == 1 && last_heard().contains("1: the page says hello") // the second time there was no question
+        // Deleting evidence also takes it out of what the model reads.
+        evidence.delete(mut o.e.c, 1, casefile.BY_OPERATOR, "client asked")?
+        fake.Model.says("ok")
+        o.a.say(mut o.e, "", "thanks")?
+        let _ = o.idle()?
+        assert !last_heard().contains("the page says hello")
+    }
+}
+
+test "limits" {
+    provide { Office_ } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let o = office(t)?
+        defer o.close()?
+        let ai = Ai { provider: priced() }
+        ai.provider.job_limit = 0.01 // a request costs $$0.002, and less than 200 tokens are left after some
+        o.a.choices.ai = .Some(ai.clone())
+        for i in 0..20u64 { fake.Model.does(["list_ports", "{\"host\":\"10.0.0.$i\"}"]) }
+        o.a.set_goal(mut o.e, "", "look at 10.0.0.5")?
+        let problem = o.idle()?
+        let j = o.goal()?
+        assert j.state is .Paused && j.reason.starts_with(LIMIT_REACHED) && j.used.dollars <= 0.01 && problem == j.reason
+        let before = fake.Model.sent().len()
+        o.a.resume(mut o.e, false)?
+        let _ = o.idle()?
+        assert fake.Model.sent().len() == before
+        o.a.resume(mut o.e, true)?
+        let _ = o.idle()?
+        assert fake.Model.sent().len() > before
+        for s in fake.Model.sent() {
+            let v = std.json.Value.parse(fake.body(s))?
+            let most = if v.get_first_view("max_tokens") is .Some(n) { n.as_i64() ?? 0 } else { 0 }
+            assert most > 0 && most <= 1000 // not even the longest answer passes the limit
+        }
+        ai.provider.month_limit = 0.001
+        o.a.choices.ai = .Some(ai.clone())
+        o.a.say(mut o.e, "10.0.0.5", "hi")?
+        assert o.idle()?.contains("month")
+    }
+}
+
+test "going in circles" {
+    provide { Office_ } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let o = office(t)?
+        defer o.close()?
+        for _ in 0..3u64 { fake.Model.does(["list_ports", "{ \"host\": \"10.0.0.5\" }"]) }
+        o.a.say(mut o.e, "", "go")?
+        assert o.idle()?.contains("three times") && fake.Model.sent().len() == 3
+        set_scope(mut o.e, ["10.0.0.0/24", "!192.0.2.0/24"])?
+        for i in 0..9u64 { fake.Model.does(["shell", shell("nmap 192.0.2.$i")]) }
+        o.a.say(mut o.e, "", "go")?
+        assert o.idle()?.contains("six things") && ran().is_empty() && fake.Model.sent().len() == 9
+    }
+}
+
+// Steps that bring nothing new end the work, unless the operator steers.
+test "nothing new" {
+    provide { Office_ } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let o = office(t)?
+        defer o.close()?
+        o.runs = true
+        o.shares = true
+        fake.Control.answer("curl", "the same empty page")
+        for i in 1..9u64 {
+            fake.Model.does(["next_step", plan("Look at $i"), "shell", shell("curl http://10.0.0.5/$i")])
+            fake.Model.does(["finish_step", done("an empty page $i")])
+        }
+        o.a.set_goal(mut o.e, "", "look at 10.0.0.5")?
+        let why = o.idle()?
+        assert why.contains("nothing new") && o.goal()?.plan.len() == MOST_WITHOUT.to_u64() + 1
+        assert last_heard().contains("the work stops")
+    }
+}
+
+test "a busy service is tried again" {
+    provide { Office_ } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let o = office(t)?
+        defer o.close()?
+        for _ in 0..2u64 { fake.Model.fails(429) }
+        fake.Model.says("hello")
+        o.a.say(mut o.e, "", "hi")?
+        assert o.idle()? == "" && o.waits == [2000i64, 4000].to_vec()
+        fake.Model.fails(401)
+        o.a.say(mut o.e, "", "hi")?
+        assert o.idle()?.contains("did not accept the key") && fake.Model.sent().len() == 4
+        for _ in 0..9u64 { fake.Model.fails(429) }
+        o.a.say(mut o.e, "", "hi")?
+        assert o.idle()?.contains("busy") && fake.Model.sent().len() == 8
+    }
+}
+
+test "long chats are summarised" {
+    provide { Office_ } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let o = office(t)?
+        defer o.close()?
+        let ai = Ai { provider: priced() }
+        ai.provider.window = 12_000
+        o.a.choices.ai = .Some(ai.clone())
+        let _ = o.evidence("x", .Some(casefile.Facts { services: [seen("10.0.0.5", 22, "OpenSSH")] }))?
+        for i in 0..3u64 {
+            let long = "answer $i${" word".repeat(2000)}"
+            fake.Model.raw(["{\"choices\":[{\"index\":0,\"delta\":{\"content\":${words.json_string(long)}},\"finish_reason\":\"stop\"}]}"], false) // this service does not count
+            o.a.say(mut o.e, "", "question $i")?
+            assert o.idle()? == ""
+        }
+        fake.Model.says("The operator asked three questions.")
+        fake.Model.says("fine")
+        o.a.say(mut o.e, "", "the last question")?
+        assert o.idle()? == ""
+        let got = last_heard()
+        for want in ["The operator asked three questions.", "22/tcp open OpenSSH", "the last question"] { assert got.contains(want) }
+        let sent = fake.Model.sent()
+        assert !got.contains("answer 0") && !fake.body(sent[sent.len() - 2]).contains("\"tools\"")
+        let turns = o.e.c.turns(1)?
+        assert turns.len() == 9 && turns[1].text.starts_with("answer 0") // the full chat stays
+    }
+}
+
+test "another AI" {
+    provide { Office_ } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let o = office(t)?
+        defer o.close()?
+        for _ in 0..3u64 { fake.Model.says("hello") }
+        o.a.say(mut o.e, "", "OLD WORDS")?
+        let _ = o.idle()?
+        let ai = Ai { provider: priced() }
+        ai.provider.model = "m2"
+        o.a.choices.ai = .Some(ai.clone())
+        assert code(try o.a.say(mut o.e, "", "hi")) == OTHER_AI
+        o.a.share_chat(mut o.e, "", false)?
+        o.a.say(mut o.e, "", "NEW WORDS")?
+        let _ = o.idle()?
+        assert !last_heard().contains("OLD WORDS") && last_heard().contains("NEW WORDS")
+        ai.provider.model = "m3"
+        o.a.choices.ai = .Some(ai.clone())
+        o.a.share_chat(mut o.e, "", true)?
+        o.a.say(mut o.e, "", "hi")?
+        let _ = o.idle()?
+        // What one AI was not shown does not reach the next either.
+        assert !last_heard().contains("OLD WORDS") && last_heard().contains("NEW WORDS")
+    }
+}
+
+test "stopping and steering" {
+    provide { Office_ } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let o = office(t)?
+        defer o.close()?
+        fake.Model.says("first")
+        fake.Model.says("second")
+        fake.Model.wait(true)
+        o.a.say(mut o.e, "", "one")?
+        for _ in 0..5u64 { o.tick() }
+        o.a.say(mut o.e, "", "and also two")?
+        assert code(try o.a.say(mut o.e, "10.0.0.5", "x")) == WORKING_NOW
+        fake.Model.wait(false)
+        let _ = o.idle()?
+        assert fake.Model.sent().len() == 2 && last_heard().contains("and also two")
+        // Stopping an answer that is arriving ends its request, and counts it.
+        fake.Model.wait(true)
+        let before = o.e.c.chat_usage(1)?.tokens
+        o.a.say(mut o.e, "", "three")?
+        for _ in 0..5u64 { o.tick() }
+        o.a.stop(mut o.e)?
+        assert fake.Model.stopped() == 1 && !o.a.view().busy && o.e.c.chat_usage(1)?.tokens > before
+        fake.Model.wait(false)
+        fake.Model.does(["next_step", LOOK, "shell", shell("nmap 10.0.0.5")])
+        o.a.set_goal(mut o.e, "", "look at 10.0.0.5")?
+        let id = o.until_card()?.step.id
+        o.a.stop(mut o.e)?
+        assert o.e.c.action(id)?.state is .Cancelled
+        let j = o.goal()?
+        assert j.state is .Paused && j.plan[0].state is .NeedsYou && o.a.view().problem == ""
+    }
+}
+
+// In Learn the person starts each step.
+test "Learn only suggests" {
+    provide { Office_ } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let o = office(t)?
+        defer o.close()?
+        o.a.choices.mode = action.LEARN.clone()
+        o.a.choices.teach = Teach { level: "coached", platform: true }
+        fake.Model.does(["run_action", SCAN_FIVE, "shell", shell("nmap 10.0.0.5"), "shell", shell("nmap 192.0.2.1")])
+        fake.Model.says("What would you look at first?")
+        o.a.say(mut o.e, "", "teach me")?
+        assert o.idle()? == "" && o.asked.is_empty() && ran().is_empty()
+        let first = fake.heard(fake.Model.sent()[0])
+        assert first.contains("their coach") && first.contains("Never give flags") && first.contains("ask open questions")
+        assert count(last_heard(), "This is now a suggestion") == 2 && last_heard().contains("Rogue refused this")
+        assert (try o.a.set_goal(mut o.e, "", "scan")) is .Err(_)
+    }
+}
+
+test "the coach asks for thinking" {
+    let text = Teach {}.text().lower()
+    for want in ["what they would do here, and why", "one question at a time", "what do you expect to see before you run it", "what would prove you wrong", "never ask those", "a good reason for an unusual choice is right",
+        "gets a short \"why?\"", "first ask what they notice in it and whether it fits what they expected", "they start every action", "only if they ask to be shown", "cannot change the lesson"] { assert text.contains(want) }
+    assert Teach { client: true }.text().contains("do not suggest any action")
+}

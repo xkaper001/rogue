@@ -1,0 +1,271 @@
+namespace agent
+
+/// The operator's choices about the agent. Whoever owns the agent keeps them up to
+/// date, also while it works.
+pub struct Choices {
+    /// The service that is used, or why there is none.
+    pub ai: Option<Ai> = .None
+    pub no_ai: str = "no AI is set up yet"
+    /// The mode of the workspace.
+    pub mode: str = ""
+    /// One of STYLES.
+    pub style: str = ""
+    /// Replace names, such as 10.0.0.5 with HOST-1.
+    pub aliases: bool = false
+    /// Share evidence and files without asking first.
+    pub share_at: bool = false
+    pub teach: Teach = Teach {}
+    /// The file with what every workspace used this month.
+    pub ledger: str = ""
+    pub guides: Option<skills.Store> = .None
+}
+
+/// Works on one thing at a time in one workspace.
+pub struct Agent {
+    pub choices: Choices
+    priv busy: bool = false
+    priv run: Run = no_run()
+    /// How the last work ended.
+    priv last: View = View {}
+}
+
+/// What the screen shows of the agent.
+pub struct View {
+    pub busy: bool = false
+    /// Of the chat it works in.
+    pub target: str = ""
+    pub job: i64 = 0
+    pub since: i64 = 0
+    /// What it is writing.
+    pub text: str = ""
+    /// The tool it uses.
+    pub doing: str = ""
+    /// The step it asked for.
+    pub card: Option<Card> = .None
+    /// What it wants to read.
+    pub sharing: Option<Share> = .None
+    /// Such as a limit that is near.
+    pub note: str = ""
+    /// Why the last work stopped.
+    pub problem: str = ""
+    /// The version of the report it wrote.
+    pub draft: i64 = 0
+}
+
+/// What the agent wants to send, and the operator must agree to.
+pub struct Share { pub id: i64, pub what: str, pub text: str }
+
+// Problems a screen has an answer to.
+pub const WORKING_NOW: str = "working"
+pub const OTHER_AI: str = "other_ai"
+pub const NO_GOAL_MODE: str = "no_goal_mode"
+pub const OTHER_GOAL: str = "other_goal"
+
+fn still_working() -> words.Problem { casefile.coded(WORKING_NOW, "the agent is still working. Stop it first, or wait") }
+
+/// Why a job stands still when the agent wants an answer. The answer lets it go on.
+pub const ASKED: str = "the agent has a question for you"
+
+/// Makes the agent of a workspace. What was running when Rogue closed is marked as
+/// interrupted, and waits for the operator.
+pub fn hire(mut e: engine.Engine, choices: Choices) -> Agent needs { World } fails { words.Problem } {
+    e.c.interrupt_jobs()?
+    Agent { choices: choices.clone() }
+}
+
+fn Agent.ai(a: Agent) -> Ai fails { words.Problem } {
+    let .Some(ai) = a.choices.ai else { fail words.problem(a.choices.no_ai) }
+    ai.clone()
+}
+
+/// The one goal that has not ended.
+pub fn goal(mut c: casefile.Case) -> Option<casefile.GoalJob> needs { casefile.System } fails { words.Problem } {
+    for j in c.jobs()? { if !j.state.ended() { return .Some(c.job(j.id)?) } }
+    .None
+}
+
+/// Only Plan has goals. Auto would work on one alone, and that cannot start here.
+fn Agent.has_goals(a: Agent) fails { words.Problem } {
+    if a.choices.mode == action.AUTO { fail casefile.no_auto() }
+    if a.choices.mode != action.PLAN { fail casefile.coded(NO_GOAL_MODE, "the agent works on goals only in Plan") }
+}
+
+/// Gives the agent a message. If it is working in this chat, it reads the message
+/// before its next step.
+pub fn Agent.say(mut a: Agent, mut e: engine.Engine, target: str, said: str) needs { World } fails { words.Problem } {
+    let text = words.trim(said)
+    if text.is_empty() { fail words.problem("type a message first") }
+    let chat = e.c.open_chat(target)?
+    if a.busy {
+        if a.run.chat.id != chat.id { fail still_working() }
+        let t = casefile.Turn { role: casefile.BY_OPERATOR, text, job: a.run.job }
+        e.c.add_turn(chat.id, mut t)?
+        a.run.news = true
+        return
+    }
+    let r = Run { chat }
+    if goal(mut e.c)? is .Some(g) {
+        // The message is the answer that the goal waits for.
+        if g.chat == r.chat.id && (try a.has_goals()) is .Ok(_) && g.state is .Paused && g.reason == ASKED { r.phase = .Works; r.job = g.id }
+    }
+    a.start(mut e, r, text)?
+}
+
+/// Lets the agent work on a goal, one step at a time. The operator still sees each
+/// action that reaches a target first, and says yes or no.
+pub fn Agent.set_goal(mut a: Agent, mut e: engine.Engine, target: str, text: str) needs { World } fails { words.Problem } {
+    a.has_goals()?
+    if a.busy { fail still_working() }
+    if goal(mut e.c)? is .Some(_) { fail casefile.coded(OTHER_GOAL, "there is already a goal. Finish it or end it first") }
+    let ai = a.ai()?
+    let chat = e.c.open_chat(target)?
+    reader(mut e.c, mut chat, ai)?
+    let said = words.trim(text)
+    let id = e.c.add_job(casefile.BY_OPERATOR, casefile.GoalJob { chat: chat.id, goal: said.clone(), mode: action.PLAN, limits: usual(ai.provider) })?
+    a.start(mut e, Run { chat, phase: .Works, job: id }, said)?
+}
+
+const USUAL_STEPS: i64 = 100
+const USUAL_TIME: i64 = 7_200_000
+
+/// What one goal, or one question, may use.
+fn usual(p: providers.Provider) -> casefile.Limits {
+    let l = casefile.Limits { steps: USUAL_STEPS, time: USUAL_TIME }
+    if p.priced { l.dollars = p.job_limit } else { l.tokens = p.job_tokens }
+    l
+}
+
+/// Goes on with a goal that stands still. With more, it may use as much again as it
+/// could at first.
+pub fn Agent.resume(mut a: Agent, mut e: engine.Engine, more: bool) needs { World } fails { words.Problem } {
+    if a.busy { fail still_working() }
+    let .Some(g) = goal(mut e.c)? else { fail words.problem("there is no goal") }
+    a.has_goals()?
+    if more { e.c.raise_limits(casefile.BY_OPERATOR, g.id, usual(a.ai()?.provider))? }
+    let said = "Go on with the goal."
+    if g.plan.any(|s| s.state is .NeedsYou || s.state is .Interrupted) { said.push(" The step that is open was cut off, so look at what it already did.") }
+    for c in e.c.chats()? { if c.id == g.chat { return a.start(mut e, Run { chat: c.clone(), phase: .Works, job: g.id }, said)? } }
+    fail words.problem("the chat of this goal was deleted. End the goal and set a new one")
+}
+
+/// Gives up a goal. What was found stays in the case.
+pub fn Agent.end_goal(mut a: Agent, mut e: engine.Engine) needs { World } fails { words.Problem } {
+    a.stop(mut e)?
+    if goal(mut e.c)? is .Some(g) { e.c.move_job(casefile.BY_OPERATOR, g.id, .Stopped, "you stopped it")? }
+}
+
+/// Makes sure that the AI may read a chat.
+fn reader(mut c: casefile.Case, mut chat: casefile.Chat, ai: Ai) needs { casefile.System } fails { words.Problem } {
+    if chat.ai == ai.name() { return }
+    if !chat.ai.is_empty() { fail casefile.coded(OTHER_AI, "another AI has read this chat until now. Say what the new one may see") }
+    chat.ai = ai.name()
+    c.share_chat(casefile.BY_OPERATOR, chat.id, chat.ai, 0)?
+}
+
+/// Lets the AI that is chosen now read a chat: all of it, or only what is said from
+/// now on.
+pub fn Agent.share_chat(mut a: Agent, mut e: engine.Engine, target: str, earlier: bool) needs { World } fails { words.Problem } {
+    if a.busy { fail still_working() }
+    let ai = a.ai()?
+    let chat = e.c.open_chat(target)?
+    let from = chat.from
+    if !earlier { for t in e.c.turns(chat.id)? { from = t.id + 1 } }
+    e.c.share_chat(casefile.BY_OPERATOR, chat.id, ai.name(), from)?
+}
+
+fn Agent.start(mut a: Agent, mut e: engine.Engine, move r: Run, said: str) needs { World } fails { words.Problem } {
+    let ai = a.ai()?
+    let run = r
+    reader(mut e.c, mut run.chat, ai)?
+    a.fill(mut run, ai)?
+    if run.phase is .Works { e.c.move_job(casefile.BY_OPERATOR, run.job, .Running)? }
+    let t = casefile.Turn { role: casefile.BY_OPERATOR, text: said.clone(), job: run.job }
+    e.c.add_turn(run.chat.id, mut t)?
+    a.run = run
+    a.last = View {}
+    a.busy = true
+}
+
+/// What the agent does now, or how the last work ended.
+pub fn Agent.view(a: Agent) -> View { if a.busy { a.run.view.clone() } else { a.last.clone() } }
+
+pub fn Agent.working(a: Agent) -> bool { a.busy }
+
+/// Ends what the agent does. A goal then stands still. A tool it started is stopped
+/// too.
+pub fn Agent.stop(mut a: Agent, mut e: engine.Engine) needs { World } fails { words.Problem } { a.halt(mut e, false)? }
+
+/// Stops the agent because Rogue closes. It must come before the engine closes.
+pub fn Agent.close(mut a: Agent, mut e: engine.Engine) needs { World } fails { words.Problem } { a.halt(mut e, true)? }
+
+fn Agent.halt(mut a: Agent, mut e: engine.Engine, closing: bool) needs { World } fails { words.Problem } {
+    if !a.busy { return }
+    let done = try a.cut_off(mut e, closing)
+    a.over(mut e, if closing { .Interrupted } else { .Paused }, if closing { "Rogue was closed" } else { "you paused it" }, "")
+    done?
+}
+
+fn Agent.cut_off(mut a: Agent, mut e: engine.Engine, closing: bool) needs { World } fails { words.Problem } {
+    match a.run.at {
+        .Asking => a.break_off(mut e)?,
+        .Acting | .Showing | .Sharing => {
+            // The engine knows what may go on without Rogue.
+            if a.run.at is .Acting && !closing { e.cancel(a.run.acting) catch { x => if x.code != casefile.WRONG_STATE { fail x } } }
+            a.run.list[a.run.i].action = a.run.box.action
+            a.run.list[a.run.i].evidence = a.run.box.quoted.clone()
+            a.run.list[a.run.i].result = CUT_OFF.clone()
+            a.run.list[a.run.i].state = casefile.CALL_FAILED.clone()
+            e.c.end_call(a.run.list[a.run.i])?
+        },
+        _ => (), // what was not run stays open, which says that it was cut off
+    }
+}
+
+/// Says whether the agent may read what it asked for. With always, it may read the
+/// same thing in this chat from now on, also other parts of it.
+pub fn Agent.answer(mut a: Agent, mut e: engine.Engine, id: i64, yes: bool, always: bool) needs { World } fails { words.Problem } {
+    let .Some(s) = a.run.view.sharing.clone() else { fail words.problem("the agent no longer asks for this") }
+    if !a.busy || s.id != id { fail words.problem("the agent no longer asks for this") }
+    a.run.view.sharing = .None
+    a.run.box.waited += clock() - a.run.since
+    let size = s.text.len().to_i64()
+    let done = try {
+        e.c.answer_share(casefile.BY_OPERATOR, a.run.chat.id, s.what, size, yes, always)?
+        a.shared(mut e, s.what, s.text, yes)?
+    }
+    if done is .Err(x) { a.ends(mut e, x) }
+}
+
+/// Puts the real names back into something the agent wrote.
+pub fn real_names(mut c: casefile.Case, text: str) -> str needs { casefile.System } fails { words.Problem } { alias.names(mut c, [], false)?.back(text) }
+
+/// What the AI would be sent if the operator said something in a chat now. Nothing is
+/// sent. It also works before there is a key.
+pub fn Agent.preview(a: Agent, mut e: engine.Engine, target: str) -> str needs { World } fails { words.Problem } {
+    let ai = a.ai() catch { _ => Ai { provider: providers.Provider {} } }
+    let chat = e.c.open_chat(target)?
+    let other = Agent { choices: a.choices.clone() }
+    let r = Run { chat }
+    other.fill(mut r, ai)?
+    other.run = r
+    other.run.box.f = [filter(mut e, ai.key, a.choices.aliases)?]
+    let (messages, _, _) = other.messages(mut e)?
+    let f = filter(mut e, ai.key, a.choices.aliases)?
+    let out = ""
+    for m in f.request(mut e.c, Request { messages })?.messages {
+        if !m.text.is_empty() { out.push("[${m.role}]\n${m.text}\n\n") }
+        for c in m.calls { out.push("[asks for ${c.tool}] ${c.input}\n\n") }
+        for x in m.results { out.push("[result]\n${x.text}\n\n") }
+    }
+    out
+}
+
+/// What the AI would be sent if it read all of one evidence. The real tool makes the
+/// text, so this cannot differ from it.
+pub fn Agent.see_evidence(a: Agent, mut e: engine.Engine, id: str) -> str needs { World } fails { words.Problem } {
+    let key = if a.choices.ai is .Some(ai) { ai.key.clone() } else { "" }
+    let b = Box { f: [filter(mut e, key, a.choices.aliases)?] }
+    let out = b.get_evidence(mut e, args("{\"id\":${words.json_string(id)}}")) catch { x => { if x.code == REFUSED { return x.why }; fail x } }
+    b.f[0].ready()?
+    if out is .Share { text, .. } { text.clone() } else { "" }
+}

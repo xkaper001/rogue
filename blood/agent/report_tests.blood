@@ -1,0 +1,70 @@
+namespace agent
+
+fn Office.finding(mut o: Office, title: str, confirm: bool) needs { Office_ } fails { words.Problem } {
+    let n = o.e.c.add_finding(casefile.BY_OPERATOR, casefile.FindingText { title: title.clone(), summary: "About $title", severity: "low", host: "10.0.0.5", evidence: [1] })?
+    if confirm { o.e.c.move_finding(casefile.BY_OPERATOR, n, .Confirmed, 0)? }
+}
+
+/// Asks for a draft, and returns its version, or why there is none.
+fn Office.draft(mut o: Office) -> i64 needs { Office_ } fails { words.Problem } {
+    o.a.draft_report(mut o.e)?
+    let why = o.idle()?
+    if !why.is_empty() { fail words.problem(why) }
+    o.a.view().draft
+}
+
+test "the first draft of a report" {
+    provide { Office_ } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let o = office(t)?
+        defer o.close()?
+        o.a.choices.aliases = true
+        let _ = o.evidence("x", .Some(casefile.Facts { services: [seen("10.0.0.5", 22, "OpenSSH"), seen("10.0.0.10", 23, "secret telnet")] }))?
+        o.finding("Old SSH", true)?
+        o.finding("Only a guess", false)?
+        o.finding("Seen on 10.0.0.10 too", true)?
+        fake.Model.does(["write_report_draft", "{\"summary\":\"We tested HOST-2.\",\"method\":\"By hand.\\n\\n- one\"}"])
+        assert o.draft()? == 1
+        let list = o.e.c.reports()?
+        assert list.len() == 1 && list[0].who == "agent" && list[0].text.summary == "We tested 10.0.0.5." && list[0].text.method == "By hand.\n\n- one"
+        let got = last_heard()
+        for hidden in ["10.0.0.5", "10.0.0.10", "secret telnet", "Only a guess", "Seen on"] { assert !got.contains(hidden) }
+        for want in ["HOST-2", "Old SSH", "OpenSSH"] { assert got.contains(want) }
+        let body = fake.body(fake.Model.sent()[0])
+        assert count(body, "\"type\":\"function\"") == 1 && body.contains("write_report_draft")
+    }
+}
+
+// Whatever the model answers, what a person wrote and decided stays as it is.
+test "the draft changes nothing of a person" {
+    provide { Office_ } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let o = office(t)?
+        defer o.close()?
+        let _ = o.evidence("x", .Some(casefile.Facts { services: [seen("10.0.0.5", 22, "OpenSSH")] }))?
+        o.finding("Old SSH", true)?
+        o.finding("Only a guess", false)?
+        let _ = o.e.c.save_report(casefile.BY_OPERATOR, casefile.ReportText { title: "Mine", summary: "My words" })?
+        o.e.c.save_report_draft(casefile.ReportText { title: "Mine", summary: "Not saved yet" })?
+        for (tool, input) in [
+            ("shell", shell("nmap 10.0.0.5")), ("propose_finding", "{\"title\":\"x\",\"summary\":\"y\",\"severity\":\"high\",\"evidence\":[\"E-001\"]}"), ("export_report", "{}"), ("write_report_draft", "{\"summary\":\"\",\"method\":\"\"}"),
+            ("write_report_draft", "summary"), ("write_report_draft", "{\"summary\":\"a\\u001b[2Jb\",\"method\":\"m\"}"), ("write_report_draft", "{\"summary\":\"a\\u202eb\",\"method\":\"m\"}"),
+            ("write_report_draft", "{\"summary\":\"${"a".repeat(casefile.MOST_REPORT + 1)}\",\"method\":\"m\"}"),
+        ] {
+            fake.Model.does([tool.clone(), input.clone()])
+            assert (try o.draft()) is .Err(_)
+        }
+        // More fields than it may fill change nothing.
+        fake.Model.does(["write_report_draft", "{\"summary\":\"Its words\",\"method\":\"m\",\"title\":\"Its title\",\"who\":\"operator\",\"version\":1,\"number\":1,\"finding\":\"F-002\",\"state\":\"confirmed\",\"paths\":[{\"text\":\"x\"}]}"])
+        assert o.draft()? == 2
+        let list = o.e.c.reports()?
+        assert list.len() == 2 && list[0].who == "agent" && list[0].text.summary == "Its words" && list[0].text.title == "" && list[0].text.paths.is_empty()
+        assert list[1].who == casefile.BY_OPERATOR && list[1].text.summary == "My words" && list[1].text.title == "Mine"
+        let .Some((mine, _)) = o.e.c.report_draft()? else { fail words.problem("what a person is writing is gone") }
+        assert mine.summary == "Not saved yet"
+        let found = o.e.c.findings()?
+        assert found.len() == 2 && found.any(|f| f.text.title == "Only a guess" && f.state is .NeedsReview) && ran().is_empty()
+    }
+}

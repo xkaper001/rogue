@@ -1,0 +1,179 @@
+namespace agent
+
+fn page(site: str, url: str, title: str) -> casefile.PageSeen { casefile.PageSeen { site: site.clone(), url: url.clone(), status: 200, title: title.clone() } }
+
+// Nothing excluded may come out of any tool, whichever table it is in.
+test "the tools of the case" {
+    provide { Office_ } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let o = office(t, ["10.0.0.0/24", "app.acme.test"])?
+        defer o.close()?
+        let _ = o.evidence("first", .Some(casefile.Facts {
+            services: [seen("10.0.0.5", 22, "OpenSSH"), seen("10.0.0.10", 445, "SECRETSMB")], assets: [casefile.Seen { kind: .Host, value: "10.0.0.10" }],
+            pages: [page("http://app.acme.test", "http://app.acme.test/login", "Sign in\n- fake row"), page("http://10.0.0.10", "http://10.0.0.10/x", "SECRETSMB")],
+            leads: [casefile.LeadSeen { site: "http://10.0.0.10", title: "SECRETSMB", severity: "high" }, casefile.LeadSeen { site: "http://app.acme.test", title: "old jquery", severity: "low" }],
+        }))?
+        set_scope(mut o.e, USUAL_SCOPE)? // excluded afterwards
+        let all = o.gives("propose_finding", "{\"title\":\"SSH allows passwords\",\"summary\":\"s\",\"severity\":\"low\",\"host\":\"10.0.0.5\",\"port\":\"22\",\"evidence\":[\"E-001\"]}", ["F-001"])?
+        let _ = o.e.c.add_finding(casefile.BY_OPERATOR, casefile.FindingText { title: "SECRETSMB", summary: "x", severity: "high", host: "10.0.0.10", evidence: [1] })?
+        all.push(o.gives("case_summary", "", ["10.0.0.0/24", "some things are excluded", "10.0.0.5 22/tcp open OpenSSH", "/login", "old jquery", "F-001"])?)
+        all.push(o.gives("list_ports", "{}", ["OpenSSH"])?)
+        all.push(o.gives("what_changed", "{\"hours\":1}", ["was not seen, now open OpenSSH"])?)
+        all.push(o.gives("list_findings", "", ["F-001 low, needs review, 10.0.0.5 22/tcp"])?)
+        all.push(o.gives("port_history", "{\"host\":\"10.0.0.5\"}", ["22/tcp open OpenSSH"])?)
+        all.push(o.gives("graph_paths", "{\"from\":\"F-001\"}", ["was found on", "offers"])?)
+        all.push(o.gives("graph_paths", "{\"from\":\"f-001\",\"to\":\"10.0.0.5\"}", ["was found on"])?)
+        all.push(o.gives("vpn_status", "", ["no VPN"])?)
+        assert !all.contains("SECRETSMB") && !all.contains("10.0.0.10") && !all.contains("\n- fake row")
+        o.refuses("port_history", "{\"host\":\"10.0.0.10\"}")?
+        let _ = o.gives("list_ports", "{\"host\":\"10.0.0.10\"}", ["No such ports"])?
+        let _ = o.gives("graph_paths", "{\"from\":\"10.0.0.10\"}", ["Nothing in the case"])?
+        assert o.shown.is_empty() // facts of the case need no question
+        for bad in ["{\"title\":\"x\",\"summary\":\"y\",\"severity\":\"low\",\"evidence\":[\"E-099\"]}", "{\"title\":\"x\",\"summary\":\"y\",\"severity\":\"low\"}", "{\"title\":\"x\",\"summary\":\"y\",\"severity\":\"huge\",\"evidence\":[\"E-001\"]}",
+            "{\"title\":\"x\",\"summary\":\"y\",\"severity\":\"low\",\"evidence\":[\"the scan\"]}", "not json", "[1]"] { o.refuses("propose_finding", bad)? }
+        o.refuses("format_disk", "{}")?
+        assert ran().is_empty()
+    }
+}
+
+test "reading evidence" {
+    provide { Office_ } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let o = office(t)?
+        defer o.close()?
+        o.shares = true
+        let _ = o.evidence("$TWO_HOSTS\n\npassword: hunter2\n")?
+        let got = o.gives("get_evidence", "{\"id\":\"E-001\"}", ["22/tcp", "[hidden]"])?
+        assert o.shown.len() == 1 && o.shown[0].what == "E-001" && o.shown[0].text == got // the operator sees the same
+        // Asking for only a few lines must not take away what says whose they are.
+        for in_ in ["{\"id\":\"E-001\",\"search\":\"445\"}", "{\"id\":\"E-001\",\"from_line\":6,\"to_line\":8}", "{\"id\":\"E-001\",\"search\":\"excluded-service\"}"] {
+            let x = o.use_("get_evidence", in_)?.result
+            assert !x.contains("445") && !x.contains("excluded-service")
+        }
+        let _ = o.evidence(r#"<?xml version="1.0"?><nmaprun scanner="nmap" start="1"><host><status state="up"/><address addr="10.0.0.10" addrtype="ipv4"/>
+<ports><port protocol="tcp" portid="445"><state state="open"/><service name="excluded-service"/></port></ports></host>
+<host><status state="up"/><address addr="10.0.0.5" addrtype="ipv4"/>
+<ports><port protocol="tcp" portid="22"><state state="open"/><service name="ssh"/></port></ports></host><runstats><finished time="2"/></runstats></nmaprun>"#)?
+        let xml = o.gives("get_evidence", "{\"id\":\"E-002\"}", ["10.0.0.5 22/tcp open", "also holds something excluded"])?
+        assert !xml.contains("445") && !xml.contains("excluded-service")
+        o.shares = false
+        for id in ["E-001", "E-009", "../../etc/passwd"] { o.refuses("get_evidence", "{\"id\":\"$id\"}")? }
+    }
+}
+
+fn write(name: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(name[0..words.last(name, "/") ?? 0].clone())?
+    std.sys.Fs.write(name, words.to_bytes(text))?
+}
+
+test "the tools for files" {
+    provide { Office_ } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let o = office(t)?
+        defer o.close()?
+        o.shares = true
+        let dir = o.e.c.dir().clone()
+        let outside = "${t.path()}/outside"
+        write("$outside/secret.txt", "OUTSIDE")?
+        write("$dir/notes/todo.txt", "look at 10.0.0.5\ntoken=abc123def\nleave 10.0.0.10 alone\n")?
+        write("$dir/binary", "a\0b")?
+        let _ = o.evidence("OUTSIDE of the file tools")?
+        for (name, to) in [("link", "$outside/secret.txt"), ("dirlink", outside.clone()), ("own", ".rogue"), ("notes/up", "../.rogue")] { std.sys.Fs.symlink(to, "$dir/$name")? }
+        let _ = o.gives("ls", "", ["notes/", "evidence/"])?
+        let _ = o.gives("ls", "{\"path\":\"/notes/\"}", ["todo.txt"])?
+        let _ = o.gives("find", "{\"name\":\"*.TXT\"}", ["notes/todo.txt"])?
+        assert !o.gives("read", "{\"path\":\"notes/todo.txt\"}", ["look at 10.0.0.5", "token=[hidden]"])?.contains("10.0.0.10")
+        let _ = o.gives("grep", "{\"text\":\"LOOK\"}", ["notes/todo.txt: look at 10.0.0.5"])?
+        assert o.shown.len() == 2
+        for p in ["../secret.txt", "$outside/secret.txt", "/etc/passwd", "link", "dirlink/secret.txt", "notes/../../x", ".rogue/case.sqlite", ".ROGUE/case.sqlite", "own/case.sqlite", "notes/up/case.sqlite",
+            "notes/../.rogue/case.sqlite", "binary", "notes", "nothing", "evidence/x", "Evidence", "notes/todo.txt/x", "~/x", "notes\\..\\..\\x", "\0", "notes/../.rogue"] { o.refuses("read", words.json_fields([("path", p.clone())]))? }
+        let all = ""
+        for (tool, input) in [("ls", ""), ("find", "{\"name\":\"*\"}"), ("grep", "{\"text\":\"OUTSIDE\"}"), ("ls", "{\"path\":\".rogue\"}"), ("ls", "{\"path\":\"dirlink\"}")] { all.push(o.use_(tool, input)?.result) }
+        for s in [".rogue", "secret.txt", "case.sqlite", "of the file tools"] { assert !all.contains(s) }
+    }
+}
+
+test "the agent asks before each step" {
+    provide { Office_ } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let o = office(t)?
+        defer o.close()?
+        o.runs = true
+        o.shares = true
+        let x = o.use_("run_action", "{\"kind\":\"service_scan\",\"fields\":{\"target\":\"10.0.0.5\"},\"why\":\"see what runs\",\"evidence\":[\"E-001\"]}")?
+        for want in ["It ended: done", "E-001 says", "10.0.0.5 22/tcp open OpenSSH"] { assert x.result.contains(want) }
+        assert o.asked.len() == 1 && o.asked[0].starts_with("nmap") && o.shown.is_empty() && x.evidence == [1i64].to_vec() && x.action != 0
+        // The output of a command is only text, so the operator is asked about it.
+        let _ = o.gives("shell", shell("nmap 10.0.0.5"), ["plain text", "password: [hidden]"])?
+        assert o.shown.len() == 1 && o.shown[0].what == "E-002"
+        o.shares = false
+        assert !o.gives("shell", shell("nmap -p 80 10.0.0.5"), ["does not want to share E-003"])?.contains("plain text")
+        // The operator's own version.
+        o.shares = true
+        fake.Model.does(["shell", shell("nmap -p 1-1000 10.0.0.5")])
+        fake.Model.says("ok")
+        o.a.say(mut o.e, "", "scan")?
+        let c = o.until_card()?
+        let p = o.e.replace(c.step.id, engine.Ask { command: "nmap -p 443 10.0.0.5" })?
+        assert p.answer is .Run
+        let _ = o.idle()?
+        assert last_heard().contains("ran their own version instead: nmap -p 443 10.0.0.5") && count(last_heard(), "plain text") == 2
+    }
+}
+
+// A no counts for every way of doing the same thing.
+test "a no cannot be dodged" {
+    provide { Office_ } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let o = office(t)?
+        defer o.close()?
+        let x = o.use_("run_action", SCAN_FIVE)?
+        assert x.state == casefile.CALL_FAILED && x.result.contains("said no")
+        for c in ["nmap 10.0.0.5", "nmap 10.0.0.0/29", "masscan 10.0.0.5 -p80", "bash -c 'nmap 10.0.0.5'", "python3 scan.py 10.0.0.5"] { o.refuses("shell", shell(c))? }
+        o.refuses("run_action", "{\"kind\":\"service_scan\",\"fields\":{\"target\":\"10.0.0.5\",\"ports\":\"10\"},\"why\":\"x\"}")?
+        assert ran().is_empty()
+    }
+}
+
+test "exclusions and the agent" {
+    provide { Office_ } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let o = office(t)?
+        defer o.close()?
+        for c in ["nmap 10.0.0.10", "nmap $$X 10.0.0.10", "nmap 192.0.2.1"] { o.refuses("shell", shell(c))? }
+        o.refuses("run_action", "{\"kind\":\"service_scan\",\"fields\":{\"target\":\"10.0.0.10\"},\"why\":\"x\"}")?
+        o.refuses("run_action", "{\"kind\":\"read_case\",\"why\":\"x\"}")?
+        // A scan of the whole range is offered without the excluded part.
+        o.runs = true
+        let _ = o.gives("run_action", "{\"kind\":\"service_scan\",\"fields\":{\"target\":\"10.0.0.0/28\",\"ports\":\"10\"},\"why\":\"x\"}", ["left out what is excluded"])?
+        assert o.asked.len() == 1 && o.asked[0].contains("--exclude 10.0.0.10")
+    }
+}
+
+test "stopping the agent stops its tool" {
+    provide { Office_ } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let o = office(t)?
+        defer o.close()?
+        fake.Control.hold(true)
+        fake.Model.does(["shell", shell("nmap 10.0.0.5")])
+        o.a.say(mut o.e, "", "scan")?
+        let id = o.until_card()?.step.id
+        o.e.approve(id)?
+        for _ in 0..10u64 { o.tick() }
+        assert ran().len() == 1 && o.a.view().busy
+        o.a.stop(mut o.e)?
+        assert o.e.c.action(id)?.state is .Cancelled && !o.a.view().busy
+    }
+}
+
+test "what a call was about" {
+    assert describe("run_action", SCAN_FIVE).contains("10.0.0.5") && describe("get_evidence", "{\"id\":\"E-001\"}") == "get evidence E-001" && describe("ls", "nonsense") == "ls"
+}
