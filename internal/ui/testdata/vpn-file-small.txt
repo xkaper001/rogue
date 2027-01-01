@@ -1,5 +1,5 @@
-  💀 ROGUE                                     1 of 3 File
-────────────────────────────────────────────────────────────
+  💀 ROGUE                                    1 of 3  FILE
+
 
 
   Use training-lab.ovpn for this workspace?
@@ -16,5 +16,5 @@
 
 
 
-────────────────────────────────────────────────────────────
+
   enter save and continue             ? explain   esc back

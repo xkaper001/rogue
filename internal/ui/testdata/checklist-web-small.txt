@@ -1,20 +1,20 @@
-  💀 ROGUE  acme-external              not enforced   Plan
-────────────────────────────────────────────────────────────
-  Checklist‹  Web app               app.acme.test  0 of 17
-────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external              not enforced   PLAN
 
-  Look around                                       0 of 4
+  CHECKLIST   ‹ WEB APP             app.acme.test  0 of 17
+                ━━━━━━━
+
+  LOOK AROUND                                       0 of 4
   › ○ Address looked up                            not yet
     ○ First page saved                             not yet
     ○ Technologies identified                      not yet
     ○ Pages that aren’t linked looked for          not yet
 
-  Understand the app                                0 of 3
+  UNDERSTAND THE APP                                0 of 3
     ○ Sign-in and roles written down
     ○ Forms and inputs listed
     ○ Other services it talks to listed
 
-  Check for problems                                0 of 7
+  CHECK FOR PROBLEMS                                0 of 7
     ○ Encryption settings reviewed
-────────────────────────────────────────────────────────────
+
   ↑↓ move   space tick    ^K search   ? explain   esc back

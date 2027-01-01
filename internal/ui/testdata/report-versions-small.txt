@@ -1,7 +1,7 @@
-  💀 ROGUE  acme-external              not enforced   Plan
-────────────────────────────────────────────────────────────
-  Report   Write   Preview   Versions            Version 1
-────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external              not enforced   PLAN
+
+  REPORT   WRITE   PREVIEW   VERSIONS            Version 1
+           ─────   ───────   ━━━━━━━━
 
   › Version 1  by you                                10:24
 
@@ -16,5 +16,5 @@
 
 
 
-────────────────────────────────────────────────────────────
+
   ↑↓ move   enter read    ^K search   ? explain   esc back

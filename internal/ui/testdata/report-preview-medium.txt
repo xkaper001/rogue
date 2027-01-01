@@ -1,19 +1,19 @@
-  💀 ROGUE  acme-external                                    ● this computer   not enforced   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────
-  Report   Write   Preview   Versions                                    Version 1  saved just now
-────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                     ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                               ━━━━   ─────   ────
+  REPORT   WRITE   PREVIEW   VERSIONS                                    Version 1  saved just now
+           ─────   ━━━━━━━   ────────
   Security test of Acme's public systems
 
   Prepared for Acme, 1 January 2000
 
   Summary
-  ────────────────────────────────────────────────────────────────────────────────────────────────
+
 
   We tested one system. No serious problems: h, l, p and v.
   Pasted red text
 
   Scope and method
-  ────────────────────────────────────────────────────────────────────────────────────────────────
+
 
   Permission  The owner of the lab, who did the test
   Tested      1 January 2000
@@ -25,6 +25,6 @@
   10.0.0.10      must not be touched
 
   Findings
-  ────────────────────────────────────────────────────────────────────────────────────────────────
-────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
   ↑↓ scroll   p write   v versions   ^S save version              ^K search   ? explain   esc back

@@ -1,22 +1,22 @@
-  💀 ROGUE  acme-external                                    ● this computer   not enforced   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────
-  Report   Write   Preview   Versions                                    Version 1  saved just now
-────────────────────────────────────────────────────────────────────────────────────────────────────
- Sections                     │  Before you send it
-    Summary                   │  ✓ Every finding has evidence
+  💀 ROGUE  acme-external                     ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                               ━━━━   ─────   ────
+  REPORT   WRITE   PREVIEW   VERSIONS                                    Version 1  saved just now
+           ━━━━━   ───────   ────────
+ SECTIONS                     │  BEFORE YOU SEND IT
+  › Summary                   │  ✓ Every finding has evidence
     Scope and method   empty  │  ✓ Scope and dates are included
     Findings               1  │  ! 1 item is left out
     What went well     empty  │    F-001 still needs review
     Evidence list          1  │  ! 2 sections are empty
                               │    Scope and method and What went well
- Saved versions               │
-   Version 1            10:24 │  Export as
+ SAVED VERSIONS               │
+   Version 1            10:24 │  EXPORT AS
                               │     ( ) PDF
                               │     ( ) Web page
                               │     (•) Markdown
                               │     ( ) Everything, as a zip
                               │
-                              │  Privacy
+                              │  PRIVACY
                               │     [x] Hide passwords and keys
                               │   › [x] Replace names with aliases
                               │  Aliases are not a guarantee: a name that is written in an unusual
@@ -26,5 +26,5 @@
                               │
                               │
                               │
-────────────────────────────────────────────────────────────────────────────────────────────────────
+
   tab next pane   ↑↓ move   enter choose   ^E export              ^K search   ? explain   esc back

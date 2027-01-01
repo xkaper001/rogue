@@ -1,7 +1,7 @@
-  💀 ROGUE  acme-external              not enforced   Plan
-────────────────────────────────────────────────────────────
-  Report   Write   Preview   Versions                Draft
-────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external              not enforced   PLAN
+
+  REPORT   WRITE   PREVIEW   VERSIONS                Draft
+           ─────   ───────   ━━━━━━━━
 
   › Version 1  by the agent                          10:24
 

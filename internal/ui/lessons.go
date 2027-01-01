@@ -323,7 +323,7 @@ func (s *lessons) drawOne(m *Model, w int) []string {
 		return append(out, wrap("This lesson is still being written.", w, l.dim)...)
 	}
 	add(wrap(x.Summary, w, l.plain)...)
-	add("", l.dim.Render("You’ll practise"))
+	add("", l.label("You’ll practise"))
 	for _, k := range x.Skills {
 		add("  " + k)
 	}

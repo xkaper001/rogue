@@ -1,7 +1,7 @@
-  💀 ROGUE  acme-external              not enforced   Plan
-────────────────────────────────────────────────────────────
-  Chat   10.0.0.5   Whole engagement
-────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external              not enforced   PLAN
+
+  CHAT   10.0.0.5   WHOLE ENGAGEMENT
+         ━━━━━━━━   ────────────────
 
   You     Read the scan
 
@@ -13,8 +13,8 @@
 
 
 
-  ╭──────────────────────────────────────────────────────╮
-  │ Ask something, or tell the agent what to do          │
-  ╰──────────────────────────────────────────────────────╯
-────────────────────────────────────────────────────────────
+
+  › Ask something, or tell the agent what to do
+
+
   enter send   tab other chat         ^K search   esc back

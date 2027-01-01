@@ -1,17 +1,17 @@
-  💀 ROGUE  acme-external              not enforced   Plan
-────────────────────────────────────────────────────────────
-  Checklist   Network   Web app          10.0.0.5  3 of 13
-────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external              not enforced   PLAN
+
+  CHECKLIST   NETWORK   WEB APP          10.0.0.5  3 of 13
+              ━━━━━━━   ───────
     ✓ First scan saved                               E-001
     ○ DNS checked                                  not yet
     ○ All ports covered                            not yet
 
-  Understand the services                           1 of 3
+  UNDERSTAND THE SERVICES                           1 of 3
     ✓ Versions identified                            E-001
     ○ Web servers fingerprinted                     0 of 1
     ○ Every open port looked at                     0 of 2
 
-  Check for problems                                0 of 4
+  CHECK FOR PROBLEMS                                0 of 4
     ○ Encryption settings reviewed
     ○ Known issues reviewed                        not yet
     ○ Findings confirmed                          none yet

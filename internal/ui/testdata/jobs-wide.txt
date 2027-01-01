@@ -1,19 +1,19 @@
-  💀 ROGUE  acme-external                                                                                                ● this computer   not enforced   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  Jobs                                                                                                                                    0 running, 0 waiting
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                                                                                 ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                                                                                           ━━━━   ─────   ────
+  JOBS                                                                                                                                    0 running, 0 waiting
+
                                                                                │
   › ! Find live hosts on 10.0.0.0/24                                cancelled  │  Find live hosts on 10.0.0.0/24
                                                                                │  nmap -n --privileged --max-rate 300 -sn --exclude 10.0.0.10 -oX -
                                                                                │  10.0.0.0/24
                                                                                │
-                                                                               │  Started by    you
-                                                                               │  Runs on       this computer
-                                                                               │  State         cancelled
+                                                                               │  started by    you
+                                                                               │  runs on       this computer
+                                                                               │  state         cancelled
                                                                                │  The operator stopped it
-                                                                               │  Reaches       10.0.0.0/24 in scope
-                                                                               │  Time          5s of at most 10m 00s
-                                                                               │  Evidence      E-001
+                                                                               │  reaches       10.0.0.0/24 in scope
+                                                                               │  time          5s of at most 10m 00s
+                                                                               │  evidence      E-001
                                                                                │
                                                                                │
                                                                                │
@@ -41,5 +41,5 @@
                                                                                │
                                                                                │
   3 can run at once on this computer                                           │
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
   ↑↓ choose   enter evidence   r run again                                                                                    ^K search   ? explain   esc back

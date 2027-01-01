@@ -1,19 +1,19 @@
-  💀 ROGUE  acme-external                                                                                  ● kali-cloud   firewall on   VPN 10.10.14.37   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  VPN   Status   Log                                                                                                                   for this workspace only
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                                                                   ● kali-cloud   firewall on   VPN 10.10.14.37   PLAN   LEARN   AUTO
+                                                                                                                                           ━━━━   ─────   ────
+  VPN   STATUS   LOG                                                                                                                   for this workspace only
+        ━━━━━━   ───
                                                                                                │
- training-lab.ovpn                                                                             │  About this file
- OpenVPN, runs on kali-cloud                                                                   │  Connects to   vpn.lab.test, port 1194, UDP
+ training-lab.ovpn                                                                             │  ABOUT THIS FILE
+ OpenVPN, runs on kali-cloud                                                                   │  connects to   vpn.lab.test, port 1194, UDP
                                                                                                │  Rogue left out 2 lines that could run programs or change the
- State         ● connected                                                                     │  tools host:
- Up for        1h 06m                                                                          │  up, script-security
- Your address  10.10.14.37                                                                     │
- Reaches       10.10.10.0/24, 10.10.11.0/24                                                    │  Sign-in
+ state         ● connected                                                                     │  tools host:
+ up for        1h 06m                                                                          │  up, script-security
+ your address  10.10.14.37                                                                     │
+ reaches       10.10.10.0/24, 10.10.11.0/24                                                    │  SIGN-IN
                                                                                                │  Signs in as ana. The password is in your keychain.
  Being reachable doesn’t put something in scope.                                               │
-                                                                                               │  Only for this workspace
- Safety                                                                                        │  Other workspaces can use their own VPN at the same time.
+                                                                                               │  ONLY FOR THIS WORKSPACE
+ SAFETY                                                                                        │  Other workspaces can use their own VPN at the same time.
   › If the VPN drops                                                          hold everything  │  Clients’ networks never mix.
     Nothing goes out over the normal network                                                   │
     Connect when I open this workspace                                                     on  │
@@ -41,5 +41,5 @@
                                                                                                │
                                                                                                │
                                                                                                │
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
   d disconnect   r reconnect   o use another file   x remove   enter change                                                   ^K search   ? explain   esc back

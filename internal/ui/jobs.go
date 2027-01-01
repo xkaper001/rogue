@@ -167,7 +167,7 @@ func (j *jobs) drawJob(m *Model, x app.Job, w, h int) []string {
 		out = append(out, l.fact(w, "Evidence", span{strings.Join(x.Evidence, ", "), l.plain}))
 	}
 	if tail := m.work.tails[x.ID]; len(tail) > 0 && isBusy(x) {
-		out = append(out, l.rule(w), l.bold.Render("Latest output"))
+		out = append(out, l.rule(w), l.label("Latest output"))
 		room := max(1, h-len(out)-1)
 		for _, line := range tail[max(0, len(tail)-room):] {
 			out = append(out, paint(w, nil, span{line, l.plain}))

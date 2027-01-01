@@ -283,14 +283,14 @@ func (e *evidence) drawList(m *Model, list []app.Evidence, w, h int) []string {
 	l := m.look
 	out := []string{"", e.filter.draw(l, w, "newest first"), ""}
 	if len(m.work.snap.Evidence) == 0 {
-		return append(append(out, l.bold.Render("No evidence yet")), wrap("Scan results appear here. Press i to import a scan.", w, l.dim)...)
+		return append(append(out, l.bold.Render("No evidence yet")), l.help("Scan results appear here. Press i to import a scan.", w)...)
 	}
 	at := e.at(list)
 	room := max(1, (h-len(out)+1)/3)
 	e.top = window(e.top, at, len(list), room)
 	for i := e.top; i < min(len(list), e.top+room); i++ {
 		x := list[i]
-		out = append(out, l.row(w, i == at, []span{{x.Title, l.plain}}, []span{{x.ID, l.dim}}))
+		out = append(out, l.rowIn(w, i == at, !e.inText, []span{{x.Title, l.plain}}, []span{{x.ID, l.dim}}))
 		about := x.About
 		if x.Deleted {
 			about = "deleted"

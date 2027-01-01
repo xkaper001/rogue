@@ -1,30 +1,30 @@
-  💀 ROGUE  acme-external                                    ● this computer   not enforced   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────
-  Checklist   Network   Web app                                             10.0.0.5  3 of 13 done
-────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                     ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                               ━━━━   ─────   ────
+  CHECKLIST   NETWORK   WEB APP                                             10.0.0.5  3 of 13 done
+              ━━━━━━━   ───────
                                                            │
-  Look around                                      1 of 3  │  Password testing
+  LOOK AROUND                                      1 of 3  │  Password testing
     ✓ First scan saved                              E-001  │
     ○ DNS checked                                 not yet  │  Trying passwords can lock people
     ○ All ports covered                           not yet  │  out, so it needs the client’s clear
                                                            │  permission. If there is none, skip
-  Understand the services                          1 of 3  │  this and write that down as the
+  UNDERSTAND THE SERVICES                          1 of 3  │  this and write that down as the
     ✓ Versions identified                           E-001  │  reason.
-    ○ Web servers fingerprinted                    0 of 1  │  ────────────────────────────────────
-    ○ Every open port looked at                    0 of 2  │  Skipped by you
+    ○ Web servers fingerprinted                    0 of 1  │
+    ○ Every open port looked at                    0 of 2  │  SKIPPED BY YOU
                                                            │  Not allowed by the client
-  Check for problems                               0 of 4  │  ────────────────────────────────────
-    ○ Encryption settings reviewed                         │  How it gets ticked
+  CHECK FOR PROBLEMS                               0 of 4  │
+    ○ Encryption settings reviewed                         │  HOW IT GETS TICKED
     ○ Known issues reviewed                       not yet  │  Only you can tick this. No saved
     ○ Findings confirmed                         none yet  │  fact can prove it.
   › – Password testing          Not allowed by the client  │
                                                            │
-  Finish up                                        1 of 3  │
+  FINISH UP                                        1 of 3  │
     ○ Every finding has evidence                 none yet  │
     ✓ Anything we created is removed    you: Nothing was…  │
     ○ Report saved                                not yet  │
                                                            │
-                                                           │  ────────────────────────────────────
+                                                           │
                                                            │  s take it back
   ✓ Rogue ticked this from E-001.
   ↑↓ move   space tick   s skip, with a reason                    ^K search   ? explain   esc back

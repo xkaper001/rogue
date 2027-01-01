@@ -67,7 +67,7 @@ func TestFromEmptyHomeToConfirmedFinding(t *testing.T) {
 		d.sees("Run tools in this workspace without the gateway?")
 		d.picture("gateway")
 		d.press("y")
-		d.sees("Run on 10.0.0.0/24", "Blocked:", "10.0.0.10 is excluded", "Run this instead", "Nothing was sent.")
+		d.sees("Run on 10.0.0.0/24", "Blocked:", "10.0.0.10 is excluded", "RUN THIS INSTEAD", "Nothing was sent.")
 		d.picture("run-instead")
 		d.press("enter")
 		if len(d.world.Started()) != 0 {
@@ -100,7 +100,7 @@ func TestFromEmptyHomeToConfirmedFinding(t *testing.T) {
 		d.sees("Ready to save")
 		d.picture("finding-review")
 		d.press("ctrl+s")
-		d.sees("Needs review", "F-001", "Does the evidence support this?")
+		d.sees("needs review", "F-001", "Does the evidence support this?")
 		d.picture("findings")
 		d.press("enter")
 		d.sees("Does the evidence support this?", "Yes, confirm it")
@@ -193,7 +193,7 @@ func TestClosingAtEveryQuestion(t *testing.T) {
 			t.Fatalf("a draft contacted something: %q", got)
 		}
 		d.press("ctrl+s")
-		d.sees("Targets", "10.0.0.0/24")
+		d.sees("TARGETS", "10.0.0.0/24")
 		d.exit()
 		d.launch("")
 		d.hides("Finish setting up")

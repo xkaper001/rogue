@@ -1,25 +1,25 @@
-  💀 ROGUE  acme-external                                                                                                ● this computer   not enforced   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  Report   Write   Preview   Versions                                                                                                              Not started
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- Sections                       │  Security test: acme-external                                                    │  Before you send it
+  💀 ROGUE  acme-external                                                                                 ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                                                                                           ━━━━   ─────   ────
+  REPORT   WRITE   PREVIEW   VERSIONS                                                                                                              Not started
+           ━━━━━   ───────   ────────
+ SECTIONS                       │  Security test: acme-external                                                    │  BEFORE YOU SEND IT
   › Summary              empty  │  1 January 2000                                                                  │  ! No finding is in it
     Scope and method     empty  │                                                                                  │    Only findings that you confirmed go
     Findings                 0  │  Summary                                                                         │    in.
     What went well       empty  │  In two or three sentences: what was tested, and how bad is it? Someone without  │  ✓ Scope and dates are included
-    Evidence list            0  │  technical knowledge reads this first. Press enter to write.                     │  ! 2 items are left out
+    Evidence list            0  │  technical knowledge reads this first. ▸ press enter to write.                   │  ! 2 items are left out
                                 │                                                                                  │    F-001 and F-002 still need review
- Saved versions                 │                                                                                  │  ! 3 sections are empty
+ SAVED VERSIONS                 │                                                                                  │  ! 3 sections are empty
    None yet. ^S saves one.      │                                                                                  │    Summary, Scope and method and What
                                 │                                                                                  │    went well
                                 │                                                                                  │
-                                │                                                                                  │  Export as
+                                │                                                                                  │  EXPORT AS
                                 │                                                                                  │     (•) PDF
                                 │                                                                                  │     ( ) Web page
                                 │                                                                                  │     ( ) Markdown
                                 │                                                                                  │     ( ) Everything, as a zip
                                 │                                                                                  │
-                                │                                                                                  │  Privacy
+                                │                                                                                  │  PRIVACY
                                 │                                                                                  │     [x] Hide passwords and keys
                                 │                                                                                  │     [ ] Replace names with aliases
                                 │                                                                                  │
@@ -41,5 +41,5 @@
                                 │                                                                                  │
                                 │                                                                                  │
                                 │                                                                                  │
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
   tab next pane   enter edit   a ask for a draft   ^S save version   ^E export   p preview   v versions   ^O open in editor   ^K search   ? explain   esc back

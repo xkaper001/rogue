@@ -1,7 +1,7 @@
-  💀 ROGUE  acme-external               firewall on   Plan
-────────────────────────────────────────────────────────────
-  Jobs                                0 running, 0 waiting
-────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external               firewall on   PLAN
+
+  JOBS                                0 running, 0 waiting
+
 
   › ✓ Find live hosts on 10.0.0.0/24                    0s
 
@@ -16,5 +16,5 @@
 
 
   3 can run at once on this computer
-────────────────────────────────────────────────────────────
+
   ↑↓ choose               ^K search   ? explain   esc back

@@ -1,25 +1,25 @@
-  💀 ROGUE  acme-external                                                                                                ● this computer   not enforced   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  Checklist   Network   Web app                                                                                                         10.0.0.5  3 of 13 done
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                                                                                 ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                                                                                           ━━━━   ─────   ────
+  CHECKLIST   NETWORK   WEB APP                                                                                                         10.0.0.5  3 of 13 done
+              ━━━━━━━   ───────
                                                                                                │
-  Look around                                                                          1 of 3  │  Password testing
+  LOOK AROUND                                                                          1 of 3  │  Password testing
     ✓ First scan saved                                                                  E-001  │
     ○ DNS checked                                                                     not yet  │  Trying passwords can lock people out, so it needs the
     ○ All ports covered                                                               not yet  │  client’s clear permission. If there is none, skip this and
                                                                                                │  write that down as the reason.
-  Understand the services                                                              1 of 3  │  ────────────────────────────────────────────────────────────
-    ✓ Versions identified                                                               E-001  │  Skipped by you
+  UNDERSTAND THE SERVICES                                                              1 of 3  │
+    ✓ Versions identified                                                               E-001  │  SKIPPED BY YOU
     ○ Web servers fingerprinted                                                        0 of 1  │  Not allowed by the client
-    ○ Every open port looked at                                                        0 of 2  │  ────────────────────────────────────────────────────────────
-                                                                                               │  How it gets ticked
-  Check for problems                                                                   0 of 4  │  Only you can tick this. No saved fact can prove it.
+    ○ Every open port looked at                                                        0 of 2  │
+                                                                                               │  HOW IT GETS TICKED
+  CHECK FOR PROBLEMS                                                                   0 of 4  │  Only you can tick this. No saved fact can prove it.
     ○ Encryption settings reviewed                                                             │
     ○ Known issues reviewed                                                           not yet  │
     ○ Findings confirmed                                                             none yet  │
   › – Password testing                                              Not allowed by the client  │
                                                                                                │
-  Finish up                                                                            1 of 3  │
+  FINISH UP                                                                            1 of 3  │
     ○ Every finding has evidence                                                     none yet  │
     ✓ Anything we created is removed                                 you: Nothing was created  │
     ○ Report saved                                                                    not yet  │
@@ -39,7 +39,7 @@
                                                                                                │
                                                                                                │
                                                                                                │
-                                                                                               │  ────────────────────────────────────────────────────────────
+                                                                                               │
                                                                                                │  s take it back
   ✓ Rogue ticked this from E-001.
   ↑↓ move   space tick   s skip, with a reason   t change target   tab other list                                             ^K search   ? explain   esc back

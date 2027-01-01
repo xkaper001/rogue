@@ -1,7 +1,7 @@
-  💀 ROGUE  acme-external                                                                                                ● this computer   not enforced   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  Scope   Current   History                                                                                                               Version 2   any time
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                                                                                 ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                                                                                           ━━━━   ─────   ────
+  SCOPE   CURRENT   HISTORY                                                                                                               Version 2   any time
+          ───────   ━━━━━━━
 
   Version 2                                                                                                                           by you, 1 Jan 2000 10:24
     added 10.0.0.7 (never touch)

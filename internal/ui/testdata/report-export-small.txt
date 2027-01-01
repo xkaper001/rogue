@@ -1,14 +1,14 @@
-  💀 ROGUE  acme-external              not enforced   Plan
-────────────────────────────────────────────────────────────
-  Report   Write   Preview   Versions            Version 1
-────────────────────────────────────────────────────────────
-  Export as
+  💀 ROGUE  acme-external              not enforced   PLAN
+
+  REPORT   WRITE   PREVIEW   VERSIONS            Version 1
+           ━━━━━   ───────   ────────
+  EXPORT AS
      ( ) PDF
      ( ) Web page
      (•) Markdown
      ( ) Everything, as a zip
 
-  Privacy
+  PRIVACY
      [x] Hide passwords and keys
    › [x] Replace names with aliases
   Aliases are not a guarantee: a name that is written in
@@ -16,5 +16,5 @@
   away.
 
    ^E  Export
-────────────────────────────────────────────────────────────
+
   tab next pane           ^K search   ? explain   esc back
