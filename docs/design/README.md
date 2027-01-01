@@ -18,11 +18,11 @@ These are pictures of terminal screens, drawn in HTML. Build them with Bubble Te
 | [AiCheck.html](AiCheck.html) | AI, check |
 | [Engagement.html](Engagement.html) | First workspace |
 | [Home.html](Home.html) | Home, choose a workspace |
-| [Main.html](Main.html) | Direct mode |
-| [Learn.html](Learn.html) | Learn mode |
-| [Plan.html](Plan.html) | Approve the agent's plan |
-| [Assist.html](Assist.html) | Assist mode |
-| [Autonomous.html](Autonomous.html) | Autonomous mode |
+| [Main.html](Main.html) | Plan, working by hand without an AI |
+| [Learn.html](Learn.html) | Learn |
+| [Plan.html](Plan.html) | Plan, between two steps |
+| [Assist.html](Assist.html) | Plan, a step waits for a yes |
+| [Autonomous.html](Autonomous.html) | Auto at work |
 | [RunAction.html](RunAction.html) | Run an action |
 | [Search.html](Search.html) | Search everything |
 | [Explain.html](Explain.html) | Explain anything |
@@ -46,11 +46,11 @@ These are pictures of terminal screens, drawn in HTML. Build them with Bubble Te
 | [WsExcludeMore.html](WsExcludeMore.html) | New workspace, other addresses of an excluded machine |
 | [WsVpn.html](WsVpn.html) | New workspace, whether it needs a VPN |
 | [WsReview.html](WsReview.html) | New workspace, review |
-| [BriefGoal.html](BriefGoal.html) | Autonomous brief, goal |
-| [BriefTime.html](BriefTime.html) | Autonomous brief, time |
-| [BriefSpend.html](BriefSpend.html) | Autonomous brief, spending |
-| [BriefAllowed.html](BriefAllowed.html) | Autonomous brief, what is allowed |
-| [Brief.html](Brief.html) | Autonomous brief, review |
+| [BriefGoal.html](BriefGoal.html) | Start of Auto, goal |
+| [BriefTime.html](BriefTime.html) | Start of Auto, time, opened from the review |
+| [BriefSpend.html](BriefSpend.html) | Start of Auto, spending, opened from the review |
+| [BriefAllowed.html](BriefAllowed.html) | Start of Auto, what is allowed, opened from the review |
+| [Brief.html](Brief.html) | Start of Auto, review |
 | [Scope.html](Scope.html) | Scope editor |
 | [VPN.html](VPN.html) | VPN |
 | [Lessons.html](Lessons.html) | Lesson list |
