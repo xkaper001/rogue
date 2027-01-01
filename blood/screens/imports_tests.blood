@@ -1,0 +1,39 @@
+namespace screens
+
+// Blood has no imports. The screens may name what `app` shows them, which are kinds of
+// data, constants and small questions about those. They never name what works on a case.
+test "the screens talk only to app" {
+    provide { World } {
+        let fine = [
+            "action.PASSIVE", "action.ACTIVE", "askpass.CANCELLED", "askpass.TERMINAL", "askpass.Question", "askpass.Secret", "askpass.check", "askpass.empty",
+            "casefile.GoalJob", "casefile.ReportText", "casefile.Step", "casefile.StepState", "casefile.evidence_id", "engine.CallShown", "export.Block", "hosts.Answer", "hosts.RUNNER_DIR",
+            "learn.Line", "providers.Model", "providers.Provider", "scope.Addr", "scope.Lookup", "servers.BURP", "servers.OTHER", "servers.PRESETS", "servers.LOWER", "servers.Server", "servers.Tool", "servers.about", "skills.Listed",
+        ]
+        let others = ["action", "agent", "alias", "askpass", "burp", "casefile", "cmdscan", "digest", "dns", "engine", "evidence", "export", "files", "graph", "helper", "hosts", "lab", "learn", "mcplink", "method", "parse", "providers", "redact", "runner", "servers", "scope", "skills", "vault", "web", "bsqlite", "std.os", "std.process", "std.net", "std.http"]
+        let seen: u64 = 0
+        for name in [f.name.clone() for f in std.sys.Fs.list("screens")?] {
+            if !name.ends_with(".blood") || name.contains("_tests") { continue }
+            for l in std.text.split(words.lossy(files.read("screens/$name")?), "\n") {
+                if words.trim(l).starts_with("//") { continue }
+                for part in parts_of(l) {
+                    for o in others {
+                        if !part.starts_with("$o.") || part == "$o." || fine.any(|f| part == f || part.starts_with("$f.")) { continue }
+                        let _ = dbg("$name names $part")
+                        seen += 1
+                    }
+                }
+            }
+        }
+        assert seen == 0
+    }
+}
+
+/// The names in a line of code, each with its dots.
+fn parts_of(line: str) -> Vec<str> {
+    let (out, now) = (Vec.new<str>(), "")
+    for b in words.to_bytes(line) {
+        if b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' || b == '.' { now.push(words.lossy([b])) } else { out.push(now); now = "" }
+    }
+    out.push(now)
+    out
+}
