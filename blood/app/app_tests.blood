@@ -82,7 +82,7 @@ test "the whole case at one moment" {
         let t = std.r#test.TempDir.new()?
         defer t.close_quiet()
         let w = lab(t.path())?
-        try {
+        let done = try {
             let names = targets_of(w.load()?)
             assert names.len() == 3 && names.contains("10.0.0.0/24 in scope") && names[2] == "10.0.0.10 excluded"
             fake.Control.answer("nmap", fake.nmap_xml("10.0.0.5", ["22 ssh OpenSSH", "3306 mysql MySQL"]))
@@ -125,6 +125,7 @@ test "the whole case at one moment" {
             assert end.scope.pending.is_empty() && targets_of(end).contains("10.0.4.23 excluded")
         }
         w.close()?
+        done?
     }
 }
 
@@ -133,7 +134,7 @@ test "start runs only what was shown" {
         let t = std.r#test.TempDir.new()?
         defer t.close_quiet()
         let w = lab(t.path())?
-        try {
+        let done = try {
             assert failed(try w.start(w.check("command", [], "nmap 10.0.0.10")?, "10.0.0.10", true))
             let outside = w.check("command", [], "nmap 10.9.9.9")?
             assert outside.answer is .TypeHost && !outside.reaches[0].in_scope
@@ -157,6 +158,7 @@ test "start runs only what was shown" {
             assert fake.Control.log().commands.len() == 1
         }
         w.close()?
+        done?
     }
 }
 
@@ -165,7 +167,7 @@ test "the screens hear what a tool says and how it ends" {
         let t = std.r#test.TempDir.new()?
         defer t.close_quiet()
         let w = lab(t.path())?
-        try {
+        let done = try {
             fake.Control.answer("nmap", "line one\nbad \u{1b}[2Jline\nthree")
             fake.Control.hold(true)
             w.start(w.check("command", [], "nmap 10.0.0.5")?, "", true)?
@@ -184,6 +186,7 @@ test "the screens hear what a tool says and how it ends" {
             assert !j.running && j.state == "cancelled"
         }
         w.close()?
+        done?
     }
 }
 
@@ -193,11 +196,12 @@ test "tools start only while the terminal is free" {
         defer t.close_quiet()
         fresh(t.path())
         let w = made(Draft { name: "acme", targets: rules(["10.0.0.5"]) })?
-        try {
+        let done = try {
             w.begin("service_scan", "target", "10.0.0.5")?
             assert w.load()?.jobs[0].state == "failed" && fake.Control.log().commands.is_empty()
         }
         w.close()?
+        done?
     }
 }
 
@@ -206,7 +210,7 @@ test "the scope editor" {
         let t = std.r#test.TempDir.new()?
         defer t.close_quiet()
         let w = lab(t.path())?
-        try {
+        let done = try {
             assert failed(try w.add_to_scope("10.0.0.0/24"))
             assert failed(try w.add_to_scope("not a target!"))
             fake.NamesControl.set("app.acme.test", ["203.0.113.5"], "")
@@ -221,6 +225,7 @@ test "the scope editor" {
             for i in 0..4 { assert s.history[i].changes.contains(want[i]) }
         }
         w.close()?
+        done?
     }
 }
 
@@ -230,7 +235,7 @@ test "looking at a file and importing it" {
         defer t.close_quiet()
         let dir = t.path().clone()
         let w = lab(dir)?
-        try {
+        let done = try {
             let file = "$dir/my scan.xml"
             put(file, fake.nmap_xml("10.7.7.7", ["80 http nginx"]))?
             let got = w.look_at("${file.replace(" ", "\\ ")} ")?
@@ -238,6 +243,7 @@ test "looking at a file and importing it" {
             assert w.import_file("'$file'")?.evidence == "E-001"
         }
         w.close()?
+        done?
     }
 }
 
@@ -246,7 +252,7 @@ test "an unfinished finding is kept" {
         let t = std.r#test.TempDir.new()?
         defer t.close_quiet()
         let w = lab(t.path())?
-        try {
+        let done = try {
             fake.Control.answer("nmap", fake.nmap_xml("10.0.0.5", ["8080 http Tomcat"]))
             w.begin("service_scan", "target", "10.0.0.5")?
             let d = FindingDraft { step: "severity", title: "Admin page", severity: "medium", host: "10.0.0.5", port: 8080, protocol: "tcp", evidence: [1] }
@@ -259,6 +265,7 @@ test "an unfinished finding is kept" {
             assert f.state == 1 && f.by == "you" && f.id == "F-001"
         }
         w.close()?
+        done?
     }
 }
 
@@ -274,8 +281,9 @@ test "Auto cannot be chosen, and a saved Auto case opens but starts nothing" {
         let w = made(Draft { name: "old", targets: rules(["10.0.0.5"]) })?
         assert w.mode == PLAN
         let folder = w.folder.clone()
-        try { w.e.c.set_setting(action.OPERATOR, MODE_SETTING, "Autonomous")? }
+        let done = try { w.e.c.set_setting(action.OPERATOR, MODE_SETTING, "Autonomous")? }
         w.close()?
+        done?
         let again = open(folder, [])?
         { assert again.mode == AUTO && again.busy() == 0 && again.next(1).tails.is_empty() && fake.Control.log().commands.is_empty() }
         again.close()?
@@ -344,9 +352,9 @@ test "editing some text leaves nothing behind" {
         defer t.close_quiet()
         let dir = t.path().clone()
         let w = lab(dir)?
-        try {
+        let done = try {
             std.sys.Env.TestControl.set("PATH", "/usr/bin:/bin")
-            put("$dir/ed.sh", "printf 'more\\033[2J\\n\\n' >> \"$$1\"\n")?
+            put("$dir/ed.sh", "printf 'more\\033[31m\\n\\n' >> \"$$1\"\n")?
             set_editor("sh $dir/ed.sh")?
             let got = w.edit("first\n")?
             assert got.cleaned && got.text == "first\nmore"
@@ -357,19 +365,20 @@ test "editing some text leaves nothing behind" {
             for e in std.sys.Fs.list("${w.folder}/.rogue") ?? [] { assert !e.name.starts_with(EDITING) }
         }
         w.close()?
+        done?
     }
 }
 
 test "no text can control the terminal" {
     let nasty = ["a\u{1b}[2J\u{202e}\n", "\u{1b}]0;x\u{7}b", "\u{9b}31mred", "\r\u{8}x", "\u{200b}\u{feff}é漢", "\u{1b}", "\u{1b}[", "tab\there", "\u{fffd}\u{e0041}"]
     for s in nasty {
-        for c in escape(s).chars() { assert !hidden(c) }
+        for c in escape(s).chars() { assert !words.hidden(c) }
         for at in 0..s.len() + 1 {
             let b = words.to_bytes(s)
             let c = Cleaner {}
             // A piece may end in the middle of a character.
             let out = "${c.add(words.lossy(b[0..at]))}${c.add(words.lossy(b[at..]))}"
-            for x in out.chars() { assert x == '\n' || x == '\t' || !hidden(x) }
+            for x in out.chars() { assert x == '\n' || x == '\t' || !words.hidden(x) }
         }
     }
 }

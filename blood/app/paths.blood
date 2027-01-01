@@ -74,7 +74,7 @@ fn names_like(dir: str, start: str, only_folders: bool) -> (Vec<str>, bool) need
         // Looking at every one could take long.
         if e.kind is .Symlink && links < SHOWN {
             links += 1
-            is_folder = try { std.sys.Fs.stat("$dir/${e.name}")?.kind is .Dir } catch { _ => false }
+            is_folder = files.about("$dir/${e.name}") is .Some(x) && x.kind is .Dir
         }
         if is_folder { names.push("${e.name}/") } else if !only_folders { names.push(e.name.clone()) }
     }
@@ -91,7 +91,7 @@ fn certain(names: [str], kind: PathKind) -> str {
     }
     let out = ""
     for c in same.chars() {
-        if hidden(c) || c == '\\' || c == 0xfffd || kind is .Command && (c == ' ' || c == '\'' || c == '"') { break }
+        if words.hidden(c) || c == '\\' || c == 0xfffd || kind is .Command && (c == ' ' || c == '\'' || c == '"') { break }
         out.push_char(c)
     }
     out

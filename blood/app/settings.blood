@@ -88,8 +88,7 @@ pub fn editor_command() -> (str, str) needs { std.sys.Env, std.sys.Fs } {
 }
 
 fn can_run(p: str) -> bool needs { std.sys.Fs } {
-    let s = try std.sys.Fs.stat(p)
-    if s is .Ok(x) { x.kind is .File && x.mode & 0o111 != 0 } else { false }
+    if files.about(p) is .Some(x) { x.kind is .File && x.mode & 0o111 != 0 } else { false }
 }
 
 /// Where a program is, or None.

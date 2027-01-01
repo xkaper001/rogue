@@ -62,4 +62,7 @@ pub fn sync_dir(path: str) needs { std.sys.Fs } fails { words.Problem } {
     std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(path)) catch { e => fail fault(e) }
 }
 
+/// What is at a path, or at the end of the links there.
+pub fn about(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } { try { .Some(std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?) } catch { _ => .None } }
+
 pub fn mode(path: str) -> u32 needs { std.sys.Fs } { try { std.sys.Fs.stat(path)?.mode.to_u32() & 0o777 } catch { _ => 0 } }
