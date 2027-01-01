@@ -1,0 +1,156 @@
+namespace askpass
+
+layer Here = { runner.Root, std.sys.Unix.Live }
+
+/// A password nobody uses, in parts because every commit is searched for real ones.
+fn made() -> str { std.text.join(["correct", "horse", "9"], " ") }
+
+fn sign_in() -> Question { Question { program: "ssh", host: "kali", why: "to sign in" } }
+
+fn bytes(s: str) -> Vec<u8> { words.to_bytes(s) }
+
+/// Asks like a helper does, and lets the desk hear it.
+fn ring(mut d: Desk, token: str, kind: u8, said: str) -> i32 needs { Here } {
+    let fd = call("${d.folder}/ask", token, kind, said) ?? -1
+    for _ in 0..5u64 { d.turn() }
+    fd
+}
+
+fn code(p: Option<words.Problem>) -> str { if p is .Some(x) { x.code.clone() } else { "" } }
+
+fn asked(d: Desk) -> Question { d.asks() ?? Question { program: "nothing" } }
+
+/// What the helper would print, or none.
+fn heard(fd: i32) -> Option<str> needs { Here } {
+    let got = take(fd)
+    let _ = runner.Own.close(fd)
+    let .Some(s) = got else { return .None }
+    let out = words.lossy(s.view())
+    s.wipe()
+    .Some(out)
+}
+
+test "askpass: a question and an answer" {
+    provide { Here } {
+        let d = open(sign_in())?
+        let token = d.token.clone()
+        let folder = d.folder.clone()
+        assert "$folder/ask".len() < 100
+        assert (try std.sys.Fs.stat(folder)) is .Ok(x) && x.mode & 0o777 == 0o700
+        assert d.env("SSH_ASKPASS")[0] == "SSH_ASKPASS=$folder/rogue-askpass"
+        for (text, again) in [("key: ", false), ("me@kali's password: ", false), ("me@kali's password: ", true)] {
+            let said = text.clone()
+            let fd = ring(mut d, token, WANTS_ANSWER, said)
+            assert d.asks() == .Some(Question { said, again, ..sign_in() })
+            d.answer(bytes(made()))
+            assert heard(fd) == .Some("${made()}\n")
+            assert d.asks() is .None
+        }
+        assert d.given.clean("one\nit said ${made()}!\ntwo") == "one\n${HIDDEN_LINE}two"
+        d.own = "Rogue: "
+        let fd = ring(mut d, token, WANTS_ANSWER, "Rogue: ")
+        assert d.asks() == .Some(sign_in())
+        let _ = runner.Own.close(fd)
+        assert d.close() is .None
+        assert files.about(folder) is .None
+    }
+}
+
+test "askpass: without the token nobody is asked" {
+    provide { Here } {
+        let other = open(sign_in()) catch { _ => return }
+        let d = open(sign_in()) catch { _ => { let _ = other.close(); return } }
+        let right = d.token.clone()
+        for token in ["", "0".repeat(64), other.token.clone(), right[..10].clone()] {
+            let fd = ring(mut d, token, WANTS_ANSWER, "password".repeat(20))
+            assert d.asks() is .None && d.failed is .None
+            if token.len() == 64 { assert heard(fd) is .None } else { let _ = runner.Own.close(fd) }
+        }
+        assert other.close() is .None
+        assert d.close() is .None
+    }
+}
+
+test "askpass: a cancelled question" {
+    provide { Here } {
+        let d = open(sign_in())?
+        let token = d.token.clone()
+        let fd = ring(mut d, token, WANTS_ANSWER, "password: ")
+        d.cancel()
+        assert heard(fd) is .None
+        // The second time nobody is asked.
+        let fd = ring(mut d, token, WANTS_ANSWER, "password: ")
+        assert d.asks() is .None && heard(fd) is .None
+        assert code(d.close()) == CANCELLED
+    }
+}
+
+test "askpass: what only the terminal may ask" {
+    provide { Here } {
+        for (said, kind) in [("The authenticity of host 'jump (192.0.2.1)' can't be established.\nAre you sure you want to continue connecting (yes/no/[fingerprint])? ", WANTS_ANSWER), ("Allow shared connection to kali? ", WANTS_YES)] {
+            let d = open(sign_in())?
+            let token = d.token.clone()
+            let fd = ring(mut d, token, kind, said)
+            assert d.asks() is .None && heard(fd) is .None
+            assert code(d.close()) == TERMINAL
+        }
+    }
+}
+
+test "askpass: a question ends with whoever asked" {
+    provide { Here } {
+        let d = open(sign_in())?
+        let token = d.token.clone()
+        // ssh says that a key wants to be touched, and ends the helper after that.
+        let fd = ring(mut d, token, WANTS_NONE, "Confirm user presence")
+        assert asked(d).notice
+        // A second one waits for its turn.
+        let next = ring(mut d, token, WANTS_ANSWER, "password: ")
+        assert asked(d).notice
+        let _ = runner.Own.close(fd)
+        d.turn()
+        d.turn()
+        assert d.failed is .None && asked(d).said == "password: "
+        // The desk closes with it open, which is no reason of the operator.
+        assert d.close() is .None
+        assert heard(next) is .None
+    }
+}
+
+test "askpass: answers that would not arrive" {
+    check(bytes("a".repeat(LONGEST)))?
+    for s in ["a".repeat(LONGEST + 1), "a\nb", "a\r", "a\0b"] { assert (try check(bytes(s))) is .Err(_) }
+    provide { Here } {
+        let d = open(sign_in())?
+        let token = d.token.clone()
+        let fd = ring(mut d, token, WANTS_ANSWER, "p".repeat(3 * MOST_SAID))
+        assert asked(d).said.len() == MOST_SAID
+        d.answer(bytes("a".repeat(LONGEST)))
+        assert (heard(fd) ?? "").len() == LONGEST + 1
+        let fd = ring(mut d, token, WANTS_ANSWER, "more: ")
+        d.answer(bytes("a\nb"))
+        assert heard(fd) is .None
+        assert d.close() is .Some(_)
+    }
+}
+
+test "askpass: what is typed" {
+    let s = empty()
+    s.add(bytes("añb"))
+    assert s.letters() == 3 && s.len() == 4
+    s.back()
+    s.back()
+    assert words.lossy(s.view()) == "a"
+    s.add(bytes("x".repeat(LONGEST + 20)))
+    assert s.len() == LONGEST + 1 && (try check(s.view())) is .Err(_)
+    s.clear()
+    s.back()
+    assert s.len() == 0
+    s.wipe()
+}
+
+test "askpass: the last words of a program" {
+    assert last("one\n\n two \r\nthree\nfour\n") == "two / three / four"
+    assert last("ü".repeat(5000)).len() <= 410
+    assert wants_terminal("sudo: a terminal is required to read the password") && !wants_terminal("Sorry, try again.")
+}

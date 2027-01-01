@@ -117,4 +117,10 @@ pub fn Fds.one(fd: i32) -> Fds {
     out
 }
 
+pub fn Fds.two(a: i32, b: i32) -> Fds {
+    let out = Fds.one(a)
+    out.items[1] = std.os.PollFd { fd: b, events: READABLE, revents: 0 }
+    out
+}
+
 pub fn Fds.ready(f: Fds) -> bool { f.items[0].revents != 0 }

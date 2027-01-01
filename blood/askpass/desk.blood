@@ -1,0 +1,228 @@
+namespace askpass
+
+/// Answers the questions of one run of ssh or sudo. Both start a helper when they
+/// need an answer. The helper is Rogue's own program, and reaches the desk through a
+/// socket that only this user can open, with a token that is good for this one run.
+///
+/// It waits for nothing by itself: whoever owns it calls `turn` again and again.
+pub linear struct Desk {
+    /// The prompt that Rogue itself set, which says nothing new.
+    pub own: str
+    /// What was typed so far.
+    pub given: Given
+    /// Why a question got no answer. Then the program has to end.
+    pub failed: Option<words.Problem>
+    priv question: Question
+    priv folder: str
+    priv token: str
+    priv listener: i32
+    priv calls: Vec<Call>
+    priv seen: Vec<str>
+}
+
+/// A helper that is connected.
+struct Call { fd: i32, began: u64, have: Vec<u8> = [], asks: Option<Question> = .None }
+
+const TOKEN: u64 = 64 // letters
+const MOST_SAID: u64 = 4096
+const PATIENCE: u64 = 5_000_000_000 // nanoseconds, for a helper to say who it is
+const MOST_CALLS: u64 = 8
+
+const HELPER: str = "rogue-askpass"
+const SOCKET_VAR: str = "ROGUE_ASKPASS_SOCKET"
+const TOKEN_VAR: str = "ROGUE_ASKPASS_TOKEN"
+
+// What a helper asks for, and what it gets.
+const WANTS_ANSWER: u8 = 'q'
+const WANTS_YES: u8 = 'c' // a permission, which Rogue never gives
+const WANTS_NONE: u8 = 'n' // only a notice
+const ANSWERED: u8 = '+'
+
+/// Makes a desk. `question` is in Rogue's words, and each one gets what the program
+/// said added. Close it once the program has ended.
+pub fn open(question: Question) -> Desk needs { runner.Root, std.sys.Unix } fails { words.Problem } {
+    let token = random(32)?
+    // The path of a socket may be only about 100 characters long, and the usual
+    // temporary folder of a Mac is too long.
+    let folder = "/tmp/rogue-${random(6)?}"
+    std.sys.Fs.create_dir_mode(folder, 0o700) catch { e => fail files.fault(e) }
+    let made = try {
+        let self_ = runner.itself()?
+        std.sys.Fs.symlink(self_, "$folder/$HELPER") catch { e => fail files.fault(e) }
+        let fd = std.sys.Unix.listen_with_mode("$folder/ask", 8, 0o600) catch { e => fail files.fault(e) }
+        let raw = std.os.into_raw(move fd)
+        std.os.fcntl_nonblocking(raw, true) ?? ()
+        raw
+    }
+    match made {
+        .Ok(listener) => Desk { own: "", given: nothing_given(), failed: .None, question: question.clone(), folder, token, listener, calls: [], seen: [] },
+        .Err(e) => { std.sys.Fs.remove_tree(folder) ?? (); fail e.clone() },
+    }
+}
+
+/// Letters nobody can guess.
+pub fn random(bytes: u64) -> str needs { std.sys.Random } fails { words.Problem } {
+    let b = std.sys.Random.bytes(bytes) catch { _ => fail words.problem("this computer gave no random number") }
+    words.hex(b)
+}
+
+/// The variables for the program that may ask. `named` is the one that it reads the
+/// helper from. ssh and sudo take only the path of a helper, without arguments, so
+/// its name says what it is for.
+pub fn Desk.env(d: Desk, named: str) -> Vec<str> { ["$named=${d.folder}/$HELPER", "$SOCKET_VAR=${d.folder}/ask", "$TOKEN_VAR=${d.token}"] }
+
+/// The question that waits for an answer.
+pub fn Desk.asks(d: Desk) -> Option<Question> { for c in d.calls { if c.asks is .Some(q) { return .Some(q.clone()) } }; .None }
+
+/// Passes an answer on to whoever asked.
+pub fn Desk.answer(mut d: Desk, typed: [u8]) needs { runner.Root } {
+    if (try check(typed)) is .Err(e) { d.refuse(e); return }
+    for i in 0..d.calls.len() {
+        if d.calls[i].asks is .None { continue }
+        d.given.add(typed)
+        let fd = d.calls[i].fd
+        runner.write_all(fd, [ANSWERED]) ?? ()
+        runner.write_all(fd, typed) ?? ()
+        d.hang_up(i)
+        return
+    }
+}
+
+/// The operator closed the question.
+pub fn Desk.cancel(mut d: Desk) needs { runner.Own } { d.refuse(cancelled()) }
+
+/// After one answer that did not come, the rest get none either.
+fn Desk.refuse(mut d: Desk, why: words.Problem) needs { runner.Own } {
+    if d.failed is .None { d.failed = .Some(why.clone()) }
+    while !d.calls.is_empty() { d.hang_up(0) }
+}
+
+fn Desk.hang_up(mut d: Desk, i: u64) needs { runner.Own } {
+    if (try d.calls.remove(i)) is .Ok(c) { let _ = runner.Own.close(c.fd) }
+}
+
+/// Takes what the helpers said since the last time. It does not wait.
+pub fn Desk.turn(mut d: Desk) needs { runner.Root, std.sys.Unix } {
+    while d.calls.len() < MOST_CALLS {
+        let fds = runner.Fds.one(d.listener)
+        let _ = runner.Own.poll(mut fds, 1, 0)
+        if !fds.ready() { break }
+        let l = std.os.from_raw(d.listener)
+        let got = try std.sys.Unix.accept(l)
+        let _ = std.os.into_raw(move l)
+        let .Ok(fd) = move got else { break }
+        d.calls.push(Call { fd: std.os.into_raw(move fd), began: std.sys.Clock.now() })
+    }
+    let i: u64 = 0
+    while i < d.calls.len() { if d.hear(i) { i += 1 } else if i < d.calls.len() { d.hang_up(i) } }
+}
+
+/// Listens to one helper. It returns false when that is over.
+fn Desk.hear(mut d: Desk, i: u64) -> bool needs { runner.Root } {
+    let fds = runner.Fds.one(d.calls[i].fd)
+    let _ = runner.Own.poll(mut fds, 1, 0)
+    if fds.ready() {
+        let buf = Vec.filled(1024, 0u8)
+        let n = std.os.Libc.read(d.calls[i].fd, mut buf[..]) ?? 0
+        // ssh ends the helper when it needs it no more, and then nobody waits.
+        if n <= 0 || d.calls[i].asks is .Some(_) { return false }
+        for b in buf.view_of()[0..n.to_u64()] { d.calls[i].have.push(b) }
+    }
+    if d.calls[i].asks is .Some(_) { return true }
+    let have = d.calls[i].have.clone()
+    let head = TOKEN + 3
+    if have.len() < head { return std.sys.Clock.now() - d.calls[i].began < PATIENCE }
+    // Somebody else is told nothing and shown to nobody.
+    if !same(have[..TOKEN], words.to_bytes(d.token)) { return false }
+    let size = std.num.min(have[TOKEN + 1].to_u64() * 256 + have[TOKEN + 2].to_u64(), MOST_SAID)
+    if have.len() < head + size { return std.sys.Clock.now() - d.calls[i].began < PATIENCE }
+    // One question at a time. This one is looked at again after the other.
+    if d.asks() is .Some(_) { return true }
+    d.ask(i, have[TOKEN], words.lossy(have[head..head + size]))
+}
+
+fn Desk.ask(mut d: Desk, i: u64, kind: u8, said: str) -> bool needs { runner.Own } {
+    if d.failed is .Some(_) { return false }
+    let q = Question { said: if said == d.own { "" } else { said.clone() }, notice: kind == WANTS_NONE, ..d.question.clone() }
+    if !q.notice {
+        q.again = d.seen.contains(said)
+        d.seen.push(said.clone())
+    }
+    // Rogue shows the key of a tools host itself, and never answers for another one.
+    if kind == WANTS_YES { d.refuse(needs_terminal("${q.program} asks for a permission that Rogue cannot show")); return false }
+    if q.said.contains("(yes/no") || q.said.contains("authenticity of host") {
+        d.refuse(needs_terminal("${q.program} asks about the key of a machine on the way that you have not confirmed yet, and Rogue never answers that"))
+        return false
+    }
+    d.calls[i].asks = .Some(q)
+    true
+}
+
+/// Compares without telling by its time how much was right.
+fn same(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() { return false }
+    let differs: u8 = 0
+    for i in 0..a.len() { differs = differs | (a[i] ^ b[i]) }
+    differs == 0
+}
+
+/// Takes back a question that is still open, and says why one got no answer.
+pub fn Desk.close(move d: Desk) -> Option<words.Problem> needs { runner.Root } {
+    for c in d.calls { let _ = runner.Own.close(c.fd) }
+    let Desk { given, failed, listener, folder, .. } = move d
+    given.wipe()
+    let _ = runner.Own.close(listener)
+    std.sys.Fs.remove_tree(folder) ?? ()
+    failed
+}
+
+/// Whether ssh or sudo started this program as their helper.
+pub fn called() -> bool needs { std.sys.Env } {
+    let name = if std.sys.Env.arg0_bytes() is .Some(b) { words.lossy(b.view_of()) } else { "" }
+    (name == HELPER || name.ends_with("/$HELPER")) && std.sys.Env.var(SOCKET_VAR) is .Some(_)
+}
+
+/// What the helper does. It passes on one question and one answer, and knows nothing
+/// else. It returns false if there was none.
+pub fn help() -> bool needs { std.sys.Env, runner.Root, std.sys.Unix } {
+    let said: Vec<str> = []
+    while std.sys.Env.arg(said.len()) is .Some(a) { said.push(a) }
+    let kind = match std.sys.Env.var("SSH_ASKPASS_PROMPT") ?? "" { "confirm" => WANTS_YES, "none" => WANTS_NONE, _ => WANTS_ANSWER } // ssh says so
+    let .Ok(fd) = (try call(std.sys.Env.var(SOCKET_VAR) ?? "", std.sys.Env.var(TOKEN_VAR) ?? "", kind, std.text.join(said, " "))) else { return false }
+    let s = take(fd)
+    let _ = runner.Own.close(fd)
+    let .Some(got) = s else { return false }
+    let fine = (try runner.write_all(1, got.view())) is .Ok(_)
+    got.wipe()
+    fine
+}
+
+/// Asks a desk.
+fn call(socket: str, token: str, kind: u8, said: str) -> i32 needs { runner.Root, std.sys.Unix } fails { words.Problem } {
+    let fd = std.os.into_raw(std.sys.Unix.connect(socket) catch { e => fail files.fault(e) })
+    let text = words.to_bytes(said)
+    let n = std.num.min(text.len(), MOST_SAID)
+    let all = words.to_bytes(token)
+    for b in [kind, (n / 256).to_u8(), (n % 256).to_u8()] { all.push(b) }
+    for b in text[..n] { all.push(b) }
+    runner.write_all(fd, all)?
+    fd
+}
+
+/// Waits for the answer, and returns it with a line break behind it, as ssh and sudo
+/// want.
+fn take(fd: i32) -> Option<Secret> needs { runner.Root } {
+    let s = Secret { bytes: Vec.with_capacity_u8(LONGEST + 64) }
+    let first = true
+    let fine = false
+    loop {
+        let b: [u8; 1] = [0]
+        if (std.os.Libc.read(fd, mut b) ?? 0) != 1 { break }
+        if first { first = false; fine = b[0] == ANSWERED; if !fine { break } } else { s.bytes.push(b[0]) }
+        b[0] = 0
+        if s.bytes.len() > LONGEST { fine = false; break }
+    }
+    if !fine { s.wipe(); return .None }
+    s.bytes.push('\n')
+    .Some(move s)
+}

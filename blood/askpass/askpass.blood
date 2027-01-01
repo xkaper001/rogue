@@ -1,0 +1,133 @@
+/// Brings a question of ssh or sudo to Rogue's screens, and the answer back. It
+/// keeps no answer longer than the program that asked runs.
+namespace askpass
+
+/// What ssh or sudo wants to know. All but `said` is in Rogue's words.
+@derive(std.Json, Show, Eq)
+pub struct Question {
+    /// ssh or sudo
+    pub program: str
+    /// The tools host this is about, or empty for this computer.
+    pub host: str = ""
+    /// What Rogue is doing.
+    pub why: str = ""
+    /// Its own words, or empty. A hostile machine may have written them.
+    pub said: str = ""
+    /// It asks a second time.
+    pub again: bool = false
+    /// It only says something, and wants no answer.
+    pub notice: bool = false
+}
+
+// Codes of problems that the screens treat in their own way.
+/// The operator closed the question.
+pub const CANCELLED: str = "closed_question"
+/// Something was asked that Rogue cannot show. The operator can go on in the
+/// terminal, if they want to.
+pub const TERMINAL: str = "needs_terminal"
+
+pub fn cancelled() -> words.Problem { words.Problem { why: "you closed the question, so nothing was started", code: CANCELLED } }
+
+pub fn needs_terminal(why: str) -> words.Problem { words.Problem { why: why.clone(), code: TERMINAL } }
+
+/// The longest answer in bytes. ssh and sudo cut what is longer than 1023, without
+/// a word.
+pub const LONGEST: u64 = 1000
+
+const HIDDEN_LINE: str = "[a line that held what you typed]\n"
+
+/// An answer. Nothing can print it, because it has no way to become text, and the
+/// compiler refuses code that lets go of it without wiping it.
+pub linear struct Secret { priv bytes: Vec<u8> }
+
+/// All the room it may ever need is taken at once: a list that grows leaves a copy
+/// behind.
+pub fn empty() -> Secret { Secret { bytes: Vec.with_capacity_u8(LONGEST + 64) } }
+
+pub fn Secret.len(s: Secret) -> u64 { s.bytes.len() }
+
+/// Adds what was typed. What no longer fits stays away, and `check` says so.
+pub fn Secret.add(mut s: Secret, more: [u8]) { for b in more { if s.bytes.len() <= LONGEST { s.bytes.push(b) } } }
+
+/// Takes the last letter away.
+pub fn Secret.back(mut s: Secret) {
+    let n = s.bytes.len()
+    while n > 0 && s.bytes[n - 1] & 0xC0 == 0x80 { n -= 1 }
+    s.bytes.truncate_zeroize(if n > 0 { n - 1 } else { 0 })
+}
+
+pub fn Secret.clear(mut s: Secret) { s.bytes.truncate_zeroize(0) }
+
+/// How many letters it has, for the dots.
+pub fn Secret.letters(s: Secret) -> u64 {
+    let n: u64 = 0
+    for b in s.bytes { if b & 0xC0 != 0x80 { n += 1 } }
+    n
+}
+
+/// For the one place that passes it on.
+pub fn Secret.view(s: Secret) -> [u8] { s.bytes.view_of() }
+
+pub fn Secret.wipe(move s: Secret) {
+    let Secret { bytes } = move s
+    bytes.zeroize()
+}
+
+/// Refuses what would not arrive as it was typed.
+pub fn check(typed: [u8]) fails { words.Problem } {
+    if typed.len() > LONGEST { fail words.problem("this is longer than ssh and sudo can take, which is $LONGEST letters") }
+    if typed.any(|b| b == '\n' || b == '\r' || b == 0) { fail words.problem("a password cannot hold a line break") }
+}
+
+/// Holds what was typed for as long as the program that got it runs, so that it can
+/// be taken out of what the program says.
+pub linear struct Given { priv list: Vec<Vec<u8>> }
+
+pub fn nothing_given() -> Given { Given { list: [] } }
+
+pub fn Given.add(mut g: Given, s: [u8]) {
+    let kept: Vec<u8> = Vec.with_capacity_u8(s.len())
+    for b in s { kept.push(b) }
+    g.list.push(kept)
+}
+
+/// Takes out every line that holds a secret. Only a part would tell the rest where a
+/// short one was.
+pub fn Given.clean(g: Given, text: str) -> str {
+    let out = ""
+    for line in lines(text) { out.push(if g.list.any(|s| holds(line, s)) { HIDDEN_LINE } else { line }) }
+    out
+}
+
+fn holds(line: str, s: [u8]) -> bool {
+    let b: [u8] = line
+    if s.is_empty() || s.len() > b.len() { return false }
+    for i in 0..b.len() - s.len() + 1 { if b[i..i + s.len()] == s { return true } }
+    false
+}
+
+/// The lines, each with its line break.
+fn lines(text: str) -> Vec<str> {
+    let parts = std.text.split(text, "\n")
+    let out: Vec<str> = []
+    for i in 0..parts.len() { if i + 1 < parts.len() { out.push("${parts[i]}\n") } else if !parts[i].is_empty() { out.push(parts[i].clone()) } }
+    out
+}
+
+pub fn Given.wipe(move g: Given) {
+    let Given { list } = move g
+    for i in 0..list.len() { list[i].zeroize() }
+}
+
+/// The end of what a program said, as one line for an error.
+pub fn last(text: str) -> str {
+    let all = [words.trim(l) for l in std.text.split(text, "\n") if !words.trim(l).is_empty()]
+    let line = std.text.join(all[if all.len() > 3 { all.len() - 3 } else { 0 }..].to_vec(), " / ")
+    if line.len() > 400 { "${line[..line.floor_char_boundary(400)]}…" } else { line }
+}
+
+/// Whether sudo refused to ask outside a terminal, or does not know how to ask in
+/// another way.
+pub fn wants_terminal(said: str) -> bool {
+    ["must have a tty", "a terminal is required", "no tty present", "usage: sudo", "invalid option", "unrecognized option"].any(|w| said.contains(w))
+}

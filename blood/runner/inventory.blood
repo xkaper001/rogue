@@ -13,7 +13,7 @@ fn Server.find(s: Server, name: str) -> Option<(Tool, str)> needs { Root } {
     .None
 }
 
-fn sum_of(path: str) -> str needs { Root } fails { words.Problem } {
+pub fn sum_of(path: str) -> str needs { Root } fails { words.Problem } {
     let fd = std.sys.Fs.open(path, .Read) catch { e => fail files.fault(e) }
     defer std.sys.Fs.close_quiet(move fd)
     let sum = digest.start()

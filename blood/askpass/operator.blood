@@ -1,0 +1,50 @@
+namespace askpass
+
+/// What the operator did with a question.
+pub enum Heard { Nothing, Typed, Closed, Left }
+
+/// Whoever can answer. Only work that the operator just started has one, so nothing in
+/// the background can ask.
+pub shareable service Operator {
+    fn show(q: Question)
+    /// Nobody waits for the answer any more.
+    fn hide()
+    /// What the operator did since the last time. What was typed goes into `typed`.
+    fn heard(mut typed: Secret) -> Heard
+}
+
+/// For work that may not ask, or that asks in the terminal by itself.
+pub layer Nobody(): Operator {
+    fn show(q: Question) { let _ = q }
+    fn hide() {}
+    fn heard(mut typed: Secret) -> Heard { let _ = typed.len(); .Closed }
+}
+
+/// Carries questions of a desk to the operator, and answers back.
+pub struct Talk { asked: Option<Question> = .None }
+
+/// Returns false once the operator has left, and then the program has to end.
+pub fn Talk.turn(mut t: Talk, mut d: Desk) -> bool needs { runner.Root, std.sys.Unix, Operator } {
+    d.turn()
+    let now = d.asks()
+    if now != t.asked {
+        if now is .Some(q) { Operator.show(q) } else { Operator.hide() }
+        t.asked = now.clone()
+    }
+    let typed = empty()
+    let heard = Operator.heard(mut typed)
+    if t.asked is .Some(q) {
+        let done = true
+        match heard {
+            .Typed => d.answer(typed.view()),
+            .Closed => if q.notice { done = false } else { d.cancel() },
+            _ => { done = false },
+        }
+        if done { t.asked = .None }
+    }
+    typed.wipe()
+    !(heard is .Left) && d.failed is .None
+}
+
+/// The program has ended, so nobody waits for an answer.
+pub fn Talk.end(mut t: Talk) needs { Operator } { if t.asked is .Some(_) { Operator.hide(); t.asked = .None } }
