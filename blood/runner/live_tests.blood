@@ -1,0 +1,172 @@
+/// These tests start and stop real programs as root. They run only on the throwaway
+/// machines that check every push, never on a person's own computer, and need the
+/// built app: ROGUE_LIVE_TESTS=1 CI=true ROGUE_BINARY=/path/to/rogue blood test runner_live
+namespace runner_live
+
+fn binary() -> Option<str> needs { std.sys.Env, runner.Root } {
+    if std.sys.Env.var("ROGUE_LIVE_TESTS") != .Some("1") || std.sys.Env.var("CI") != .Some("true") || runner.Own.geteuid() != 0 { return .None }
+    std.sys.Env.var("ROGUE_BINARY")
+}
+
+fn connect(b: str) -> runner.Client needs { runner.Root } fails { words.Problem } {
+    let c = runner.connect([b.clone(), "runner"])?
+    c.greet()?
+    c
+}
+
+fn bash(script: str) -> runner.Start {
+    runner.Start { argv: ["bash", "--noprofile", "--norc", "-c", script.clone()], unprotected: true, time_limit: 20_000_000_000 }
+}
+
+struct Got { out: str, err: str, end: Option<runner.End>, said: str }
+
+/// Runs one action, and asks for its end once it has written something if `stop`
+/// says so.
+fn run(mut c: runner.Client, id: str, st: runner.Start, stop: bool) -> Got needs { runner.Root } fails { words.Problem } {
+    c.send(runner.Message { type: "start", action: id.clone(), start: .Some(st.clone()) })?
+    let g = Got { out: "", err: "", end: .None, said: "" }
+    let sums = [digest.start(), digest.start()]
+    let asked = false
+    loop {
+        for m in c.next(30_000)? {
+            g.said.push("${m.type} ${m.code} ${m.text};")
+            if m.type == "output" {
+                let data = runner.from_base64(m.data)?
+                if m.stream == runner.STDOUT { g.out.push(words.lossy(data)); sums[0].add(data) } else { g.err.push(words.lossy(data)); sums[1].add(data) }
+                if stop && !asked { asked = true; c.send(runner.Message { type: "cancel", action: id.clone() })? }
+            }
+            if m.type == "error" || m.type == "status" { return g }
+            if m.type == "ended" {
+                let .Some(end) = m.end else { fail words.problem("no end") }
+                let outs = (end.output.get(runner.STDOUT) ?? runner.Sums { size: 0, sha256: "" }, end.output.get(runner.STDERR) ?? runner.Sums { size: 0, sha256: "" })
+                if outs.0.sha256 != sums[0].hex() || outs.1.sha256 != sums[1].hex() { fail words.problem("part of the output is missing") }
+                g.end = .Some(end.clone())
+                return g
+            }
+        }
+    }
+}
+
+fn reason(g: Got) -> str { if g.end is .Some(e) { "${e.reason} ${e.exit}" } else { g.said.clone() } }
+
+fn user_gone(user: str) -> bool needs { runner.Root } {
+    let uid = (std.num.parse_u64(words.trim(user)) ?? 0).to_u32()
+    if !runner.is_tool_user(uid) { let _ = dbg(user.clone()); return false }
+    for _ in 0..200u64 {
+        if runner.processes(uid) is .Some(p) { if p.is_empty() { return true } }
+        std.sys.Clock.sleep(std.time.millis(20))
+    }
+    false
+}
+
+// A tool that starts a session of its own leaves its process group, so only the
+// user ID still finds it.
+const ESCAPE: str = r#"python3 -c 'import os,time
+pid = os.fork()
+if pid: print(os.getuid(), flush=True); os._exit(0)
+os.setsid(); os.close(1); os.close(2); time.sleep(100)'; "#
+
+test "live: a run collects everything" {
+    provide { runner.Root, std.sys.SystemEnv } {
+        let .Some(b) = binary() else { return }
+        let c = connect(b)?
+        defer c.close()
+        let st = bash(r#"echo out; echo err >&2; cat words.txt; pwd; env | cut -d= -f1 | sort | tr '\n' ' '; cat; ls /proc/self/fd | wc -l; grep -c NoNewPrivs:.1 /proc/self/status; exit 3"#)
+        st.files.insert("words.txt", runner.to_base64("admin\n"))
+        st.env.insert("TOKEN", "x")
+        let g = run(mut c, "a-1", st, false)?
+        assert reason(g) == "exited 3"
+        assert g.err == "err\n"
+        let lines = std.text.split(g.out, "\n")
+        assert lines[0] == "out" && lines[1] == "admin" && lines[2].ends_with("/home")
+        assert lines[3].starts_with("HOME LANG PATH PWD SHLVL TERM TMPDIR TOKEN _ ")
+        // What the runner has open stays there: 0, 1, 2, and the folder that ls reads.
+        assert lines[3].ends_with("4") && lines[4] == "1"
+        assert reason(run(mut c, "a-1", bash("true"), false)?).starts_with("started ;") == false // the same action never runs twice
+        c.send(runner.Message { type: "delete", action: "a-1" })?
+        assert c.next(5000)?[0].type == "deleted"
+        assert run(mut c, "a-1", bash("true"), false)?.said.contains("status")
+    }
+}
+
+test "live: much output" {
+    provide { runner.Root, std.sys.SystemEnv } {
+        let .Some(b) = binary() else { return }
+        let c = connect(b)?
+        defer c.close()
+        let g = run(mut c, "big", bash("head -c 5000000 /dev/zero"), false)?
+        assert reason(g) == "exited 0" && g.out.len() == 5_000_000
+    }
+}
+
+test "live: stopping stops the whole tree" {
+    provide { runner.Root, std.sys.SystemEnv } {
+        let .Some(b) = binary() else { return }
+        let c = connect(b)?
+        defer c.close()
+        for (id, script, stop, want) in [("polite", "id -u; sleep 100 & wait", true, "cancelled -1"), ("stubborn", "trap '' TERM; id -u; (while :; do sleep 0.1; done) & while :; do sleep 0.1; done", true, "cancelled -1"),
+            ("left", "sleep 100 >/dev/null 2>&1 & id -u", false, "exited 0"), ("escapes", ESCAPE, false, "exited 0"), ("escapes-stopped", "${ESCAPE}sleep 100", true, "cancelled -1")] {
+            let g = run(mut c, id, bash(script), stop)?
+            if reason(g) != want { let _ = dbg(reason(g)) }
+            assert reason(g) == want
+            assert user_gone(g.out)
+        }
+    }
+}
+
+test "live: time limits" {
+    provide { runner.Root, std.sys.SystemEnv } {
+        let .Some(b) = binary() else { return }
+        let c = connect(b)?
+        defer c.close()
+        let st = bash("echo partial; sleep 100")
+        st.time_limit = 1_000_000_000
+        let g = run(mut c, "length", st, false)?
+        assert reason(g) == "time_limit -1" && g.out == "partial\n"
+        st.time_limit = 20_000_000_000
+        st.ends_at = std.time.format_rfc3339(std.time.Timestamp { ns: std.sys.Clock.wall().ns + 1_500_000_000 })
+        let g = run(mut c, "clock", st, false)?
+        assert reason(g) == "time_limit -1" && g.out == "partial\n"
+    }
+}
+
+test "live: each tool is its own user" {
+    provide { runner.Root, std.sys.SystemEnv } {
+        let .Some(b) = binary() else { return }
+        let c = connect(b)?
+        defer c.close()
+        let secret = "/tmp/rogue-live-secret"
+        std.sys.Fs.write(secret, words.to_bytes("hunter2"))?
+        defer std.sys.Fs.remove(secret) ?? ()
+        let _ = runner.Own.chmod(runner.for_c(secret), 0o600)?
+        let st = bash("id -u; id -G; cat words.txt; echo x > mine && echo wrote; cat $secret; ls ../..; ls ..; echo x > ../stdout; echo x > ../new; sudo -n true && echo root; grep CapEff /proc/self/status")
+        st.files.insert("words.txt", runner.to_base64("admin\n"))
+        let users: Vec<str> = []
+        for id in ["one", "two"] {
+            let g = run(mut c, id, st, false)?
+            let lines = std.text.split(words.trim(g.out), "\n")
+            if lines.len() != 5 { let _ = dbg((g.out.clone(), g.err.clone(), reason(g))) }
+            assert lines.len() == 5 && lines[2] == "admin" && lines[3] == "wrote" && lines[1] == lines[0] && lines[4].ends_with("0000000000000000")
+            assert runner.is_tool_user((std.num.parse_u64(lines[0]) ?? 0).to_u32()) && !users.contains(lines[0])
+            users.push(lines[0].clone())
+        }
+        // The built-in nmap gets the one right to send raw packets.
+        st.raw_sockets = true
+        assert run(mut c, "raw", st, false)?.out.contains("0000000000002000")
+    }
+}
+
+test "live: tools end with the runner" {
+    provide { runner.Root, std.sys.SystemEnv } {
+        let .Some(b) = binary() else { return }
+        for how in ["killed", "closed"] {
+            let c = connect(b)?
+            c.send(runner.Message { type: "start", action: "x", start: .Some(bash("${ESCAPE}sleep 100")) })?
+            let user = ""
+            while user.is_empty() { for m in c.next(10_000)? { if m.type == "output" { user = words.lossy(runner.from_base64(m.data)?) } } }
+            if how == "killed" { let _ = std.sys.ProcSys.kill(c.pid, 9) } // the watcher does it
+            c.close()
+            assert user_gone(user)
+        }
+    }
+}

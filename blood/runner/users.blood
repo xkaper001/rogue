@@ -1,0 +1,82 @@
+namespace runner
+
+// Users of tools have no account. systemd's list of user IDs marks this range as
+// unused, and nothing on a Mac hands it out.
+const FIRST_UID: u32 = 1879048192
+const LAST_UID: u32 = 2147483000
+
+/// Whether a user ID is one the runner hands out. Nothing that belongs to anyone
+/// else is ever signalled.
+fn is_tool_user(uid: u32) -> bool { uid >= FIRST_UID && uid <= LAST_UID }
+
+/// Turns a process ID into the number that means its whole group. It refuses 0
+/// and 1, which would mean the runner's own group, or every process.
+fn group_of(pid: i32) -> Option<i32> { if pid > 1 { .Some(0 - pid) } else { .None } }
+
+fn random_uid() -> u32 needs { std.sys.Random } fails { words.Problem } {
+    let b = std.sys.Random.bytes(4) catch { e => fail errno("making a user ID", e) }
+    let n: u32 = 0
+    for x in b { n = (n << 8) | x.to_u32() }
+    FIRST_UID + n % (LAST_UID - FIRST_UID - 1_000_000)
+}
+
+/// The live processes of a user. None if nobody can tell.
+fn processes(uid: u32) -> Option<Vec<i32>> needs { std.sys.Fs, std.sys.Process, std.os.Libc } {
+    if !std.os.linux() { return from_ps(uid) }
+    let .Ok(all) = (try std.sys.Fs.list("/proc")) else { return .None }
+    let out: Vec<i32> = []
+    for e in all {
+        if !words.only(e.name, "0123456789") { continue }
+        let pid = std.num.parse_i64(e.name) ?? 0
+        // The folder's own owner is not enough: it becomes root for some processes.
+        let (owner, ended) = status(e.name)
+        let .Ok(st) = (try std.os.lstat("/proc/${e.name}")) else { continue }
+        if (std.sys.stat_uid(st) == uid || owner == .Some(uid)) && !ended { out.push(pid.to_i32()) }
+    }
+    .Some(out)
+}
+
+/// The real user of a process, and whether it has already ended.
+fn status(pid: str) -> (Option<u32>, bool) needs { std.sys.Fs } {
+    let text = try { std.sys.Fs.read_text("/proc/$pid/status")? } catch { _ => return (.None, true) }
+    let owner: Option<u32> = .None
+    let ended = false
+    for line in std.text.split(text, "\n") {
+        let f = words.fields(line)
+        if f.len() < 2 { continue }
+        if f[0] == "State:" { ended = f[1] == "Z" || f[1] == "X" }
+        if f[0] == "Uid:" { owner = .Some((std.num.parse_u64(f[1]) ?? 0).to_u32()) }
+    }
+    (owner, ended)
+}
+
+/// On a Mac there is no /proc, and the program that comes with it knows.
+fn from_ps(uid: u32) -> Option<Vec<i32>> needs { std.sys.Process } {
+    let cmd = std.sys.Command { program: "/bin/ps", args: ["-axo", "pid=,uid=,ruid=,state="], cwd: "/", stdout: .Capture, stderr: .Capture, timeout_ns: 10_000_000_000 }
+    let .Ok(got) = (try std.sys.Process.run_status(cmd)) else { return .None }
+    let out: Vec<i32> = []
+    for line in std.text.split(got.stdout, "\n") {
+        let f = words.fields(line)
+        if f.len() == 4 && (f[1] == "$uid" || f[2] == "$uid") && !f[3].starts_with("Z") { out.push((std.num.parse_i64(f[0]) ?? 0).to_i32()) }
+    }
+    .Some(out)
+}
+
+/// Signals every process of a tool's user, and returns how many it found. None if
+/// nobody can tell.
+fn signal_user(uid: u32, sig: i32) -> Option<u64> needs { std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.os.Libc } {
+    if !is_tool_user(uid) { return .Some(0) }
+    let .Some(pids) = processes(uid) else { return .None }
+    for p in pids { if p > 1 { let _ = std.sys.ProcSys.kill(p, sig) } }
+    .Some(pids.len())
+}
+
+/// Ends every process of a tool's user. Each round first freezes what it finds, so
+/// that a tool cannot outrun it by starting copies of itself.
+fn kill_user(uid: u32) needs { std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.os.Libc, std.sys.Clock } {
+    for _ in 0..200u64 {
+        if signal_user(uid, SIGSTOP) == .Some(0) { return }
+        let _ = signal_user(uid, SIGKILL)
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+}

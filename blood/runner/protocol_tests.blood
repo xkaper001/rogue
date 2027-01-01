@@ -1,0 +1,115 @@
+namespace runner_tests
+
+fn bash(script: str) -> runner.Start {
+    runner.Start { argv: ["bash", "--noprofile", "--norc", "-c", script.clone()], unprotected: true, time_limit: 20_000_000_000 }
+}
+
+fn refuses(change: (mut runner.Start) -> ()) -> bool {
+    let s = bash("true")
+    change(mut s)
+    (try s.check()) is .Err(_)
+}
+
+test "hostile starts are refused" {
+    bash("true").check()?
+    assert refuses(|mut s| { s.argv = [] })
+    assert refuses(|mut s| { s.argv[0] = "/bin/bash" })
+    assert refuses(|mut s| { s.argv[0] = "../bin/bash" })
+    assert refuses(|mut s| { s.time_limit = 0 })
+    assert refuses(|mut s| { s.time_limit = -1 })
+    assert refuses(|mut s| { s.time_limit = 48 * 3_600_000_000_000 })
+    assert refuses(|mut s| { s.rate = .Some(301) })
+    assert refuses(|mut s| { s.rate = .Some(-1) })
+    assert refuses(|mut s| { s.ends_at = "tomorrow" })
+    assert refuses(|mut s| { s.argv.push("a\0b") })
+    for name in ["../x", ".curlrc", "", "a/b"] { assert refuses(|mut s| { s.files.insert(name.clone(), "") }) }
+    for name in ["PATH", "LD_PRELOAD", "BASH_ENV", "a=b", "", "1a", "PYTHONPATH", "IFS"] { assert refuses(|mut s| { s.env.insert(name.clone(), "x") }) }
+    assert refuses(|mut s| { s.env.insert("TOKEN", "a\0b") })
+}
+
+const HELLO: str = "{\"type\":\"hello\",\"version\":5}\n"
+
+/// A runner that has no folder to find tools in, so it can start nothing.
+fn idle(name: str) -> runner.Server needs { runner.Root } {
+    let root = "/tmp/rogue-runner-test-$name"
+    std.sys.Fs.remove_tree(root) ?? ()
+    std.sys.Fs.create_dir_mode(root, 0o700) ?? ()
+    runner.Server { root, nobody: true, limit: 1000, path: [] }
+}
+
+fn answers(text: str, name: str) -> Vec<str> needs { runner.Root } fails { words.Problem } {
+    let s = idle(name)
+    defer s.finish()
+    s.feed(words.to_bytes(text))?
+    let lines = runner.Lines {}
+    lines.add(s.take())
+    let out: Vec<str> = []
+    while lines.next()? is .Some(line) {
+        let m = runner.decode(line)?
+        out.push("${m.type}:${m.code}")
+    }
+    out
+}
+
+test "hostile messages end the connection" {
+    provide { runner.Root } {
+        let long = std.text.repeat("a", (9 << 20))
+        for (name, text) in [
+            ("not JSON", "${HELLO}hi\n"), ("unknown field", "$HELLO{\"type\":\"status\",\"x\":1}\n"),
+            ("a field twice", "$HELLO{\"type\":\"status\",\"type\":\"status\"}\n"),
+            ("two objects", "$HELLO{\"type\":\"status\"}{\"type\":\"status\"}\n"), ("a path as ID", "$HELLO{\"type\":\"delete\",\"action\":\"../../etc\"}\n"),
+            ("no hello", "{\"type\":\"status\"}\n"), ("another version", "{\"type\":\"hello\",\"version\":1}\n"), ("no version", "{\"type\":\"hello\"}\n"),
+            ("endless line", "$HELLO$long")] {
+            let got = try answers(text, "hostile")
+            if got is .Ok(_) { let _ = dbg(name.clone()) }
+            assert got is .Err(_)
+        }
+    }
+}
+
+test "answers without tools" {
+    provide { runner.Root } {
+        let got = answers(r#"{"type":"hello","version":5}
+{"type":"start","action":"a","start":{"argv":["nmap"],"time_limit":1000}}
+{"type":"start","action":"b","start":{"argv":["nmap"],"time_limit":1000,"unprotected":true}}
+{"type":"start","action":"d","start":{"argv":["nmap"],"time_limit":1000,"unprotected":true,"ends_at":"2020-01-01T00:00:00Z"}}
+{"type":"start","start":{"argv":["nmap"],"time_limit":1000,"unprotected":true}}
+{"type":"start","action":"e"}
+{"type":"cancel","action":"c"}
+{"type":"delete","action":"c"}
+{"type":"status"}
+{"type":"nonsense"}
+"#, "answers")?
+        assert std.text.join(got, " ") == "hello: error:no_gateway error:no_tool error:too_late error:refused error:refused error:unknown_action error:unknown_action status: error:unknown"
+        assert !files.exists("/tmp/rogue-runner-test-answers") // the runner left its folder behind
+    }
+}
+
+// These numbers decide what may be killed, so they are checked without killing
+// anything.
+test "only the users of tools may be signalled" {
+    for (uid, want) in [(0u32, false), (501, false), (1000, false), (65534, false), (4294967294, false), (1879048191, false), (1879048192, true), (2147483000, true), (2147483001, false)] {
+        assert runner.is_tool_user(uid) == want
+    }
+    for (pid, want) in [(-5i32, 0i32), (0, 0), (1, 0), (2, -2)] { assert (runner.group_of(pid) ?? 0) == want }
+    provide { runner.Root } {
+        for _ in 0..100u64 {
+            let uid = runner.random_uid()?
+            assert runner.is_tool_user(uid) && runner.is_tool_user(uid + 1_000_000)
+        }
+    }
+}
+
+test "broken messages never do harm" {
+    provide { runner.Root } {
+        let seeds = ["{\"type\":\"start\",\"action\":\"a\",\"start\":{\"argv\":[\"x\"],\"unprotected\":true,\"time_limit\":1}}\n",
+            "{\"type\":\"delete\",\"action\":\"a\"}\n{\"type\":\"cancel\",\"action\":\"a\"}\n", "{\"type\":\"inventory\"}\n"]
+        for i in 0..600u64 {
+            let bytes = words.to_bytes(seeds[i % 3])
+            let r = std.rand.splitmix_word(7, i)
+            for k in 0..3u64 { bytes[(r >> (k * 16)) % bytes.len()] = ((r >> (k * 8 + 3)) & 127).to_u8() }
+            let _ = try answers("$HELLO${words.lossy(bytes)}", "fuzz")
+            assert !files.exists("/tmp/rogue-runner-test-fuzz")
+        }
+    }
+}

@@ -1,0 +1,111 @@
+namespace runner
+
+/// What Blood has no call for.
+pub shareable extern service Own {
+    fn setuid(uid: u32) -> i32 fails { std.os.Errno } = "setuid"
+    fn setgid(gid: u32) -> i32 fails { std.os.Errno } = "setgid"
+    fn setgroups(n: u64, @ptr list: Option<[u32]>) -> i32 fails { std.os.Errno } = "setgroups"
+    fn geteuid() -> u32 = "geteuid"
+    fn lchown(@ptr path: [u8], uid: u32, gid: u32) -> i32 fails { std.os.Errno } = "lchown"
+    fn chmod(@ptr path: [u8], mode: u32) -> i32 fails { std.os.Errno } = "chmod"
+    fn chdir(@ptr path: [u8]) -> i32 fails { std.os.Errno } = "chdir"
+    fn close(fd: i32) -> i32 = "close"
+    fn poll(mut fds: Fds, n: u64, timeout_ms: i32) -> i32 = "poll"
+    fn prctl(option: i32, a: u64, b: u64, c: u64, d: u64) -> i32 fails { std.os.Errno } = "prctl" // Linux only
+    fn capset(mut header: CapHeader, data: CapData) -> i32 fails { std.os.Errno } = "capset" // Linux only
+}
+
+@repr(C)
+pub struct Fds { items: [std.os.PollFd; 64] }
+
+@repr(C)
+pub struct CapHeader { version: u32, pid: i32 }
+
+@repr(C)
+pub struct CapData { effective: u32, permitted: u32, inheritable: u32, high: [u32; 3] }
+
+const READABLE: i16 = 1
+const WRITABLE: i16 = 4
+const F_DUPFD_CLOEXEC: i32 = if std.os.linux() { 1030 } else { 67 }
+const SIGHUP: i32 = 1
+const SIGINT: i32 = 2
+const SIGKILL: i32 = 9
+const SIGPIPE: i32 = 13
+const SIGTERM: i32 = 15
+const SIGSTOP: i32 = if std.os.linux() { 19 } else { 17 }
+const CAP_NET_RAW: u64 = 13
+
+fn closed(mut fd: i32) needs { Own } {
+    if fd >= 0 { let _ = Own.close(fd) }
+    fd = -1
+}
+
+fn errno(what: str, e: std.os.Errno) -> words.Problem { words.problem("$what: ${e.message()}") }
+
+/// A path as C reads it.
+fn for_c(path: str) -> Vec<u8> {
+    let out = words.to_bytes(path)
+    out.push(0)
+    out
+}
+
+fn interrupted(e: std.os.Errno) -> bool { e.code == 4 }
+
+fn would_block(e: std.os.Errno) -> bool { e.code == if std.os.linux() { 11i32 } else { 35i32 } }
+
+/// A pipe whose ends no tool inherits by accident.
+fn pipe() -> std.sys.PipePair needs { Own, std.sys.ProcSys, std.os.Libc } fails { words.Problem } {
+    let p = std.sys.PipePair { read: -1, write: -1 }
+    std.sys.ProcSys.pipe2(mut p, std.os.O_CLOEXEC) catch { e => fail errno("making a pipe", e) }
+    p
+}
+
+/// Starts this program again, in a session of its own: no terminal to read from,
+/// and Ctrl-C in Rogue's terminal does not reach it. It inherits no variables.
+fn spawn_self(args: [str], fds: [i32]) -> i32 needs { Own, std.sys.ProcSys, std.os.Libc, std.sys.Process } fails { words.Problem } {
+    let argv: Vec<str> = [itself()?]
+    for a in args { argv.push(a.clone()) }
+    spawn(argv, [], fds, std.sys.SPAWN_SETSID)?
+}
+
+fn itself() -> str needs { std.sys.Process } fails { words.Problem } { std.sys.Process.self_path() catch { e => fail files.fault(e) } }
+
+/// Starts a program. The files become 0, 1, 2 and so on, and it gets no others.
+fn spawn(argv: Vec<str>, env: Vec<str>, fds: [i32], flags: i16) -> i32 needs { Own, std.sys.ProcSys, std.os.Libc } fails { words.Problem } {
+    // A file that already has the number it should get would be closed on the way.
+    let high: Vec<i32> = []
+    defer { for i in 0..high.len() { let _ = Own.close(high[i]) } }
+    for f in fds { high.push(std.os.Libc.fcntl(f, F_DUPFD_CLOEXEC, 20) catch { e => fail errno("starting ${argv[0]}", e) }) }
+    let actions = std.sys.SpawnActions { words: [0; 12] }
+    let _ = std.sys.ProcSys.actions_init(mut actions)
+    defer { let _ = std.sys.ProcSys.actions_destroy(mut actions) }
+    for i in 0..high.len() { let _ = std.sys.ProcSys.actions_dup(mut actions, high[i], i.to_i32()) }
+    let attrs = std.sys.SpawnAttrs { words: [0; 48] }
+    let _ = std.sys.ProcSys.attrs_init(mut attrs)
+    defer { let _ = std.sys.ProcSys.attrs_destroy(mut attrs) }
+    let _ = std.sys.ProcSys.attrs_flags(mut attrs, flags)
+    let pid = std.sys.SpawnPid { value: 0 }
+    let code = std.sys.ProcSys.spawn_attrs(mut pid, argv[0], .Some(actions), .Some(attrs), argv, env) catch { e => fail errno("starting ${argv[0]}", e) }
+    if code != 0 { fail errno("starting ${argv[0]}", std.os.Errno { code }) }
+    pid.value
+}
+
+fn write_all(fd: i32, data: [u8]) needs { std.os.Libc } fails { words.Problem } {
+    let at: u64 = 0
+    while at < data.len() {
+        let n = std.os.Libc.write(fd, data[at..]) catch { e => { if interrupted(e) { continue }; fail errno("writing", e) } }
+        at += n.to_u64()
+    }
+}
+
+/// Everything up to the end.
+fn read_all(fd: i32, most: u64) -> std.bytes.Bytes needs { std.os.Libc } fails { words.Problem } {
+    let out = std.bytes.Bytes.new()
+    let buf = Vec.filled(PIECE, 0u8)
+    while out.len() <= most {
+        let n = std.os.Libc.read(fd, mut buf[..]) catch { e => { if interrupted(e) { continue }; fail errno("reading", e) } }
+        if n == 0 { return out }
+        out.push_bytes(buf.view_of()[0..n.to_u64()])
+    }
+    fail words.problem("there is too much to read")
+}

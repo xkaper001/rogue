@@ -12,6 +12,8 @@ Package {
         Dep { name: "xml", source: .Blood }
     ]
     ffi: Ffi {
-        symbols: ["anomaly_awslc_SHA256_Init", "anomaly_awslc_SHA256_Update", "anomaly_awslc_SHA256_Final"]
+        symbols: ["anomaly_awslc_SHA256_Init", "anomaly_awslc_SHA256_Update", "anomaly_awslc_SHA256_Final",
+            // The runner, which starts each tool as its own user.
+            "setuid", "setgid", "setgroups", "geteuid", "lchown", "chmod", "chdir", "close", "poll", "prctl", "capset"]
     }
 }

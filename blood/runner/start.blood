@@ -1,0 +1,135 @@
+/// The ways the runner starts: `rogue runner`, and the two helpers it starts from
+/// its own program.
+namespace runner
+
+// The folder survives a restart of the computer, so output is not lost.
+const ROOT_PARENT: str = "/var/tmp"
+const ROOT_PREFIX: str = "rogue-runner-"
+
+/// `rogue runner`. It must run as root.
+pub fn serve() needs { Root } fails { words.Problem } {
+    if Own.geteuid() != 0 { fail words.problem("the runner needs root, so that it can start each tool as another user") }
+    // Ctrl-C in Rogue's terminal, or Rogue closing, must not stop the runner
+    // halfway. It ends when the connection closes. Tools get their signals back.
+    for sig in [SIGINT, SIGHUP, SIGPIPE] { let _ = std.sys.ProcSys.signal(sig, 1) }
+    let watch = start_watcher()?
+    remove_leftovers()
+    let (root, _lock) = make_root()?
+    std.os.fcntl_nonblocking(1, true) catch { e => fail errno("the output", e) }
+    let s = Server { root, path: TOOL_PATH.to_vec(), watch, uid: random_uid()? }
+    s.serve(0, 1)?
+}
+
+fn make_root() -> (str, i32) needs { Root } fails { words.Problem } {
+    let b = std.sys.Random.bytes(8) catch { e => fail errno("making a folder", e) }
+    let root = "$ROOT_PARENT/$ROOT_PREFIX"
+    for x in b { words.add_hex(mut root, x, "0123456789abcdef") }
+    std.sys.Fs.create_dir_mode(root, 0o700) catch { e => fail files.fault(e) }
+    let .Some(lock) = lock_root(root) else { fail words.problem("$root is in use") }
+    // Others may pass through, to reach their home, but not look around.
+    let _ = Own.chmod(for_c(root), 0o711) catch { e => fail errno(root, e) }
+    (root, lock)
+}
+
+/// None while another runner holds it. It is let go when this process ends.
+fn lock_root(root: str) -> Option<i32> needs { Root } {
+    let .Ok(fd) = (try std.sys.Fs.open_mode_os(std.path.OsPath.from_str("$root/lock"), .ReadWriteCreateNoFollow, 0o600)) else { return .None }
+    let raw = std.os.into_raw(move fd)
+    if (try std.os.Libc.flock(raw, 6)) is .Err(_) { let _ = Own.close(raw); return .None } // exclusive, without waiting
+    .Some(raw)
+}
+
+/// Cleans up after runners that were stopped by force. Anyone can write in the
+/// parent folder, so it only touches folders that root made.
+fn remove_leftovers() needs { Root } {
+    let .Ok(all) = (try std.sys.Fs.list(ROOT_PARENT)) else { return }
+    for e in all {
+        if !e.name.starts_with(ROOT_PREFIX) { continue }
+        let dir = "$ROOT_PARENT/${e.name}"
+        let .Ok(about) = (try std.sys.Fs.lstat(dir)) else { continue }
+        let .Ok(st) = (try std.os.lstat(dir)) else { continue }
+        // A new one may not have its lock yet.
+        if !(about.kind is .Dir) || std.sys.stat_uid(st) != 0 || now_ms() - about.modified.ns / 1_000_000 < 60_000 { continue }
+        let .Some(lock) = lock_root(dir) else { continue }
+        let .Ok(users) = (try std.sys.Fs.list(dir)) else { continue }
+        for u in users { kill_user(uid_of(u.name)) }
+        std.sys.Fs.remove_tree(dir) ?? ()
+        let _ = Own.close(lock)
+    }
+}
+
+/// The user with this number, or 0, whose processes are never touched.
+fn uid_of(text: str) -> u32 {
+    let n = std.num.parse_u64(text) ?? 0
+    if n <= LAST_UID.to_u64() { n.to_u32() } else { 0 }
+}
+
+/// Starts a second process that outlives the runner. It holds the other end of a
+/// pipe. When the runner is gone, however that happened, the watcher ends every
+/// tool the runner started.
+fn start_watcher() -> i32 needs { Root } fails { words.Problem } {
+    let give = pipe()?
+    let said = pipe()?
+    let pid = spawn_self(["runner", "watch"], [give.read, said.write, 2])?
+    for f in [give.read, said.write] { let _ = Own.close(f) }
+    defer { let _ = Own.close(said.read) }
+    let b: [u8; 1] = [0]
+    if (std.os.Libc.read(said.read, mut b) ?? 0) != 1 || pid <= 1 { fail words.problem("the watcher did not start") }
+    give.write
+}
+
+/// `rogue runner watch`. Each line names a user.
+pub fn watch() needs { Root } fails { words.Problem } {
+    if Own.geteuid() != 0 { fail words.problem("the watcher is started by the runner") }
+    for sig in [SIGINT, SIGHUP, SIGPIPE] { let _ = std.sys.ProcSys.signal(sig, 1) }
+    let _ = Own.chdir(for_c("/")) catch { e => fail errno("/", e) }
+    write_all(1, words.to_bytes("\n"))?
+    for f in [1i32, 2] { let _ = Own.close(f) } // or whoever waits for the runner's output waits for this as well
+    let all = read_all(0, 1 << 30)?
+    for line in std.text.split(words.lossy(all), "\n") { kill_user(uid_of(line)) }
+}
+
+/// `rogue runner tool`. It becomes the tool: first another user, for good, and then
+/// the other program. The order comes through the input, because everyone can read
+/// arguments. The fourth file says why it did not work.
+pub fn become() needs { Root } {
+    let _ = std.os.Libc.fcntl(3, 2, 1) ?? 0 // closed when the tool starts, which is how the runner knows
+    let why = try { become_tool()?; "" } catch { e => e.why }
+    write_all(3, words.to_bytes(why)) ?? ()
+}
+
+fn become_tool() needs { Root } fails { words.Problem } {
+    let order = try { std.json.decode_bytes<Order>(read_all(0, 2 * MAX_MESSAGE)?)? } catch { std.json.Bad => fail words.problem("the order cannot be read"), e => fail e }
+    let _ = Own.close(0)
+    if (std.os.Libc.open("/dev/null", 0, 0) ?? -1) != 0 { fail words.problem("there is no empty input") }
+    if order.uid is .Some(uid) { change_user(uid, order.raw)? }
+    if std.os.linux() {
+        // Nothing it starts gains rights, for example through a program that always
+        // runs as root. And it ends with the runner.
+        let _ = Own.prctl(38, 1, 0, 0, 0) catch { e => fail errno("giving up rights", e) }
+        let _ = Own.prctl(1, SIGKILL.to_u64(), 0, 0, 0) catch { e => fail errno("tying the tool to the runner", e) }
+    }
+    let _ = Own.chdir(for_c(order.home)) catch { e => fail errno(order.home, e) }
+    for sig in [SIGINT, SIGHUP, SIGPIPE, SIGTERM] { let _ = std.sys.ProcSys.signal(sig, 0) }
+    let env: Vec<str> = []
+    for (name, value) in order.env.entries() { env.push("$name=$value") }
+    let _ = std.sys.ProcSys.execve(order.path, order.argv, env) catch { e => fail errno(order.path, e) }
+}
+
+fn no_user(e: std.os.Errno) -> words.Problem { errno("becoming the user of the tool", e) }
+
+fn change_user(uid: u32, raw: bool) needs { Root } fails { words.Problem } {
+    if !is_tool_user(uid) { fail words.problem("this is not a user for tools") }
+    let keep = raw && std.os.linux()
+    if std.os.linux() && keep { let _ = Own.prctl(8, 1, 0, 0, 0) catch { e => fail no_user(e) } } // keep the rights until they are cut down below
+    let _ = Own.setgroups(0, .None) catch { e => fail no_user(e) }
+    let _ = Own.setgid(uid) catch { e => fail no_user(e) }
+    let _ = Own.setuid(uid) catch { e => fail no_user(e) }
+    if Own.geteuid() != uid { fail words.problem("the user did not change") }
+    if std.os.linux() && keep {
+        // Only the one right to send raw packets, for the built-in nmap.
+        let bit = 1u32 << CAP_NET_RAW.to_u32()
+        let _ = Own.capset(mut CapHeader { version: 0x20080522, pid: 0 }, CapData { effective: bit, permitted: bit, inheritable: bit, high: [0; 3] }) catch { e => fail no_user(e) }
+        let _ = Own.prctl(47, 2, CAP_NET_RAW, 0, 0) catch { e => fail no_user(e) } // and what it starts has it too
+    }
+}

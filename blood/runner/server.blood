@@ -1,0 +1,373 @@
+namespace runner
+
+// What the runner needs of the computer.
+pub layer Root = { std.sys.SystemFs, std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemProcess, std.os.Libc, std.sys.ProcSys, Own, digest.Sys }
+
+const MAX_RUNNING: u64 = 16
+const MAX_OUTPUT: u64 = 512 << 20
+const GENTLE: u64 = 3_000_000_000 // between asking a tool to stop and making it
+const MAX_WAITING: u64 = 1 << 20 // output that Rogue has not read yet
+const TICK: i32 = 50 // milliseconds
+
+/// Where tools are looked for, whatever the caller's own PATH says.
+pub const TOOL_PATH: [str; 8] = ["/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin", "/usr/local/sbin", "/usr/sbin", "/sbin", "/snap/bin"]
+
+/// One running copy of the runner. It does one thing at a time.
+struct Server {
+    root: str // private folder
+    path: Vec<str>
+    watch: i32 = -1 // tells the watcher which users to clean up after
+    nobody: bool = false // tests only: run tools as the current user
+    limit: u64 = MAX_OUTPUT
+    uid: u32 = FIRST_UID
+
+    lines: Lines = Lines {}
+    out: std.bytes.Bytes = std.bytes.Bytes.new()
+    greeted: bool = false
+    running: Vec<Running> = []
+    ended: Vec<Ended> = [] // kept, so that nothing can ever run twice
+}
+
+struct Ended { id: str, end: End, folder: str }
+
+struct Running {
+    id: str
+    uid: u32
+    pid: i32
+    folder: str
+    began: u64
+    limit: u64
+    ends_at: Option<i64>
+    streams: [Stream; 2]
+    stop: str = "" // why it has to end
+    asked: Option<u64> = .None // when it was asked to
+    exit: Option<std.sys.Exit> = .None
+}
+
+struct Stream { name: str, pipe: i32, file: i32, size: u64 = 0, sum: digest.State, drop: bool = false }
+
+fn Server.tell(mut s: Server, m: Message) { s.out.push_bytes(encode(m)) }
+
+fn Server.fail_(mut s: Server, action: str, code: str, text: str) { s.tell(Message { type: "error", action: action.clone(), code: code.clone(), text: text.clone() }) }
+
+/// What has to be written to Rogue.
+fn Server.take(mut s: Server) -> std.bytes.Bytes { std.mem.replace(mut s.out, std.bytes.Bytes.new()) }
+
+/// Handles what Rogue sent. After a bad message nothing that follows can be
+/// trusted, so that is an error and ends the connection.
+fn Server.feed(mut s: Server, data: [u8]) needs { Root } fails { words.Problem } {
+    s.lines.add(data)
+    while s.lines.next()? is .Some(line) { s.answer(decode(line)?)? }
+}
+
+fn Server.answer(mut s: Server, m: Message) needs { Root } fails { words.Problem } {
+    if !s.greeted {
+        if m.type != "hello" || m.version != .Some(VERSION) {
+            s.tell(Message { type: "error", code: "version", text: "this runner does not match this version of Rogue" })
+            fail words.problem("the versions differ")
+        }
+        s.greeted = true
+        s.tell(Message { type: "hello", version: .Some(VERSION), text: "this app has none" })
+        return
+    }
+    if !m.action.is_empty() && !is_action_id(m.action) { fail words.problem("an action ID is malformed") }
+    match m.type {
+        "start" => s.start(m),
+        "cancel" => s.cancel(m.action),
+        "status" => s.tell(Message { type: "status", known: s.known("") }),
+        "delete" => s.delete(m.action),
+        "inventory" => s.tell(Message { type: "inventory", tools: s.inventory() }),
+        _ => s.fail_(m.action, "unknown", "the runner does not know the message ${words.quote(m.type)}"),
+    }
+}
+
+fn Server.known(s: Server, only: str) -> Vec<Finished> {
+    let out: Vec<Finished> = []
+    for r in s.running { if only.is_empty() || r.id == only { out.push(Finished { action: r.id.clone() }) } }
+    for e in s.ended { if only.is_empty() || e.id == only { out.push(Finished { action: e.id.clone(), end: .Some(e.end.clone()) }) } }
+    out
+}
+
+fn Server.start(mut s: Server, m: Message) needs { Root } {
+    let id = m.action.clone()
+    if id.is_empty() { s.fail_(id, "refused", "the action has no ID"); return }
+    let known = s.known(id)
+    if !known.is_empty() { s.tell(Message { type: "status", action: id, known }); return } // never run twice
+    let .Some(st) = m.start else { s.fail_(id, "refused", "there is no command"); return }
+    if (try st.check()) is .Err(e) { s.fail_(id, "refused", e.why); return }
+    if !st.unprotected { s.fail_(id, "no_gateway", "this app has no network gateway, and nobody allowed running without it"); return }
+    let ends_at = try { st.end_time()? } catch { _ => .None }
+    if ends_at is .Some(at) { if now_ms() >= at { s.fail_(id, "too_late", "the time allowed for testing is over"); return } }
+    let .Some((tool, real)) = s.find(st.argv[0]) else { s.fail_(id, "no_tool", "${st.argv[0]} is not installed on the tools host"); return }
+    if s.running.len() >= MAX_RUNNING { s.fail_(id, "busy", "too many actions are running"); return }
+    let uid = s.uid
+    s.uid += 1
+    let folder = "${s.root}/$uid"
+    let home = try { s.prepare(folder, uid, st.files)? } catch { e => {
+        s.forget(id, folder)
+        s.fail_(id, "disk", "the runner could not make a folder for the tool: ${e.why}")
+        return
+    } }
+    try { s.launch(id, folder, home, uid, tool.path, st, ends_at)? } catch { e => {
+        s.forget(id, folder)
+        s.fail_(id, "start", "${tool.name} did not start: ${e.why}")
+        return
+    } }
+    let _ = real
+    s.tell(Message { type: "started", action: id, tool: .Some(tool) })
+}
+
+/// Notes an action that never ran, so that its ID cannot be used again.
+fn Server.forget(mut s: Server, id: str, folder: str) { s.ended.push(Ended { id: id.clone(), end: End { reason: SAVE_FAILED }, folder: folder.clone() }) }
+
+/// Makes the folder a tool runs in. The tool owns its home and nothing else: its
+/// output is kept beside it, where it cannot change what it wrote.
+fn Server.prepare(s: Server, folder: str, uid: u32, given: Map<str, str>) -> str needs { Root } fails { words.Problem } {
+    if !s.nobody {
+        if !is_tool_user(uid) || is_taken(uid) { fail words.problem("the user ID for this tool is taken") }
+        write_all(s.watch, words.to_bytes("$uid\n"))?
+    }
+    // Others may pass through, to reach the home, but not look around.
+    folder_for(folder, 0o711)?
+    let home = "$folder/home"
+    folder_for(home, 0o700)?
+    for (name, content) in given.entries() {
+        let p = "$home/$name"
+        let data = from_base64(content)?
+        let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(p), .CreateNew, 0o600) catch { e => fail files.fault(e) }
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, data) catch { e => fail files.fault(e) }
+        if !s.nobody { let _ = Own.lchown(for_c(p), uid, uid) catch { e => fail errno(p, e) } }
+    }
+    // Last, so that nobody else could change it meanwhile.
+    if !s.nobody { let _ = Own.lchown(for_c(home), uid, uid) catch { e => fail errno(home, e) } }
+    home
+}
+
+fn folder_for(path: str, mode: u32) needs { Root } fails { words.Problem } {
+    std.sys.Fs.create_dir_mode(path, mode) catch { e => fail files.fault(e) }
+    let _ = Own.chmod(for_c(path), mode) catch { e => fail errno(path, e) } // whatever the mask of this process
+}
+
+/// Whether the user has an account.
+fn is_taken(uid: u32) -> bool needs { Root } {
+    let all = try { std.sys.Fs.read_text("/etc/passwd")? } catch { _ => return false }
+    std.text.split(all, "\n").any(|line| { let f = std.text.split(line, ":"); f.len() > 2 && f[2] == "$uid" })
+}
+
+/// What the second copy of this program needs to become the tool. Without a user it
+/// stays the same one, which is for tests.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct Order { uid: Option<u32>, raw: bool, home: str, path: str, argv: Vec<str>, env: Map<str, str> }
+
+fn Server.launch(mut s: Server, id: str, folder: str, home: str, uid: u32, path: str, st: Start, ends_at: Option<i64>) needs { Root } fails { words.Problem } {
+    let env = st.env.clone()
+    for (name, value) in [("PATH", std.text.join(s.path, ":")), ("HOME", home.clone()), ("TMPDIR", home.clone()), ("LANG", "C.UTF-8"), ("TERM", "dumb")] { env.insert(name.clone(), value.clone()) }
+    let order = Order { uid: if s.nobody { .None } else { .Some(uid) }, raw: st.raw_sockets && !s.nobody, home: home.clone(), path: path.clone(), argv: st.argv.clone(), env }
+    let ours: Vec<i32> = [] // closed again if it does not start
+    let theirs: Vec<i32> = []
+    let started = false
+    defer { close_all(theirs) }
+    defer { if !started { close_all(ours) } }
+    let give = pipe()?
+    theirs.push(give.read)
+    let to_it = give.write
+    defer closed(mut to_it)
+    let out = pipe()?
+    theirs.push(out.write)
+    ours.push(out.read)
+    let err = pipe()?
+    theirs.push(err.write)
+    ours.push(err.read)
+    let said = pipe()?
+    theirs.push(said.write)
+    let from_it = said.read
+    defer closed(mut from_it)
+    for name in [STDOUT, STDERR] { ours.push(new_file("$folder/$name")?) }
+
+    let pid = spawn_self(["runner", "tool"], [give.read, out.write, err.write, said.write])?
+    close_all(theirs)
+    theirs.clear()
+    // It says nothing once it has become the tool, and why if it could not.
+    let why = try {
+        write_all(to_it, words.to_bytes(std.json.encode(order)))?
+        closed(mut to_it)
+        words.lossy(read_all(from_it, 10_000)?)
+    } catch { e => e.why }
+    if !why.is_empty() {
+        if group_of(pid) is .Some(_) { let _ = std.sys.ProcSys.kill(pid, SIGKILL) }
+        let status = std.sys.SpawnStatus { value: 0 }
+        let _ = std.sys.ProcSys.wait(pid, mut status, 0) ?? 0
+        fail words.problem(why)
+    }
+    started = true
+    s.running.push(Running { id: id.clone(), uid, pid, folder: folder.clone(), began: std.sys.Clock.now(), limit: st.time_limit.to_u64(), ends_at,
+        streams: [Stream { name: STDOUT, pipe: ours[0], file: ours[2], sum: digest.start() }, Stream { name: STDERR, pipe: ours[1], file: ours[3], sum: digest.start() }] })
+}
+
+fn close_all(fds: [i32]) needs { Own } { for f in fds { let _ = Own.close(f) } }
+
+fn new_file(path: str) -> i32 needs { Root } fails { words.Problem } {
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, 0o600) catch { e => fail files.fault(e) }
+    std.os.into_raw(move fd)
+}
+
+fn now_ms() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }
+
+fn Server.cancel(mut s: Server, id: str) {
+    for i in 0..s.running.len() {
+        if s.running[i].id == id {
+            s.running[i].end_for(CANCELLED)
+            return // "ended" follows once it has really stopped
+        }
+    }
+    if !s.ended.any(|e| e.id == id) { s.fail_(id, "unknown_action", "the runner has not seen this action") }
+}
+
+fn Running.end_for(mut r: Running, why: str) { if r.stop.is_empty() && r.exit is .None { r.stop = why.clone() } }
+
+/// Removes collected output. The action stays known, so that it can never run
+/// twice.
+fn Server.delete(mut s: Server, id: str) needs { Root } {
+    for e in s.ended {
+        if e.id == id {
+            if (try std.sys.Fs.remove_tree(e.folder)) is .Err(_) { s.fail_(id, "disk", "the output could not be removed") }
+            else { s.tell(Message { type: "deleted", action: id.clone() }) }
+            return
+        }
+    }
+    s.fail_(id, "unknown_action", "the runner has no finished action with this ID")
+}
+
+/// Takes what a tool wrote. It returns false once the tool closed its side.
+fn Server.collect(mut s: Server, i: u64, k: u64) -> bool needs { Root } {
+    let buf = Vec.filled(PIECE, 0u8)
+    let n = try { std.os.Libc.read(s.running[i].streams[k].pipe, mut buf[..])?.to_u64() } catch { e => if interrupted(e) { return true } else { 0 } }
+    if n == 0 { return false }
+    if s.running[i].streams[k].drop { return true } // it may end by itself
+    let size = s.running[i].streams[k].size
+    if size + n > s.limit {
+        s.running[i].streams[k].drop = true
+        s.running[i].end_for(TOO_MUCH)
+        return true
+    }
+    let data = buf.view_of()[0..n]
+    if (try write_all(s.running[i].streams[k].file, data)) is .Err(_) {
+        s.running[i].streams[k].drop = true
+        s.running[i].stop = SAVE_FAILED
+        return true
+    }
+    s.running[i].streams[k].sum.add(data)
+    s.running[i].streams[k].size += n
+    let (id, name) = (s.running[i].id.clone(), s.running[i].streams[k].name.clone())
+    s.tell(Message { type: "output", action: id, stream: name, position: .Some(size), data: to_base64(data) })
+    true
+}
+
+/// Looks after the tools: whether they ended, and whether their time is over.
+fn Server.tick(mut s: Server) needs { Root } {
+    let i: u64 = 0
+    while i < s.running.len() {
+        s.running[i].watch(s.nobody)
+        if s.running[i].exit is .Some(_) && s.running[i].streams.all(|x| x.pipe < 0) {
+            if (try s.running.remove(i)) is .Ok(r) { s.close_one(r) }
+        } else { i += 1 }
+    }
+}
+
+fn Running.watch(mut r: Running, nobody: bool) needs { Root } {
+    if r.exit is .Some(_) { return }
+    let status = std.sys.SpawnStatus { value: 0 }
+    let got = std.sys.ProcSys.wait(r.pid, mut status, std.sys.WNOHANG) ?? r.pid
+    if got == r.pid {
+        r.exit = .Some(std.sys.wait_exit(status.value))
+        r.kill_all(nobody) // whatever the tool left running ends with it
+        return
+    }
+    let now = std.sys.Clock.now()
+    // Both the length and the clock on the wall, which keeps going while a
+    // computer sleeps.
+    if now - r.began >= r.limit { r.end_for(TIMED_OUT) }
+    if r.ends_at is .Some(at) { if now_ms() >= at { r.end_for(TIMED_OUT) } }
+    if r.stop.is_empty() { return }
+    match r.asked {
+        .None => { r.asked = .Some(now); r.signal(nobody, SIGTERM) }
+        .Some(at) => if now - at >= GENTLE { r.kill_all(nobody) },
+    }
+}
+
+fn Running.signal(r: Running, nobody: bool, sig: i32) needs { Root } {
+    if !nobody { let _ = signal_user(r.uid, sig) }
+    else if group_of(r.pid) is .Some(g) { let _ = std.sys.ProcSys.kill(g, sig) }
+}
+
+fn Running.kill_all(r: Running, nobody: bool) needs { Root } { if nobody { r.signal(true, SIGKILL) } else { kill_user(r.uid) } }
+
+fn Server.close_one(mut s: Server, r: Running) needs { Root } {
+    let end = End { reason: if r.stop.is_empty() { EXITED } else { r.stop.clone() } }
+    if r.exit is .Some(.Code { code }) { end.exit = code.to_i64() }
+    for k in 0..2u64 {
+        let st = r.streams[k].clone()
+        if (try std.os.Libc.fsync(st.file)) is .Err(_) { end.reason = SAVE_FAILED }
+        closed(mut st.file)
+        end.output.insert(st.name.clone(), Sums { size: st.size, sha256: st.sum.hex() })
+    }
+    std.sys.Fs.remove_tree("${r.folder}/home") ?? ()
+    s.tell(Message { type: "ended", action: r.id.clone(), end: .Some(end.clone()) })
+    s.ended.push(Ended { id: r.id.clone(), end, folder: r.folder.clone() })
+}
+
+/// Waits up to `wait` milliseconds for something to happen, and deals with it.
+/// The output of tools waits while Rogue does not read what it got already.
+fn Server.turn(mut s: Server, mut input: i32, mut output: i32, wait: i32) needs { Root } fails { words.Problem } {
+    let fds = Fds { items: [std.os.PollFd { fd: -1, events: 0, revents: 0 }; 64] }
+    fds.items[0] = std.os.PollFd { fd: input, events: READABLE, revents: 0 }
+    fds.items[1] = std.os.PollFd { fd: if s.out.is_empty() { -1 } else { output }, events: WRITABLE, revents: 0 }
+    let room = output < 0 || s.out.len() < MAX_WAITING
+    for i in 0..s.running.len() {
+        for k in 0..2u64 { if room { fds.items[2 + i * 2 + k] = std.os.PollFd { fd: s.running[i].streams[k].pipe, events: READABLE, revents: 0 } } }
+    }
+    let _ = Own.poll(mut fds, 2 + s.running.len() * 2, if s.running.is_empty() { wait } else { std.num.min(if wait < 0 { TICK } else { wait }, TICK) })
+    for i in 0..s.running.len() {
+        for k in 0..2u64 {
+            if fds.items[2 + i * 2 + k].revents != 0 && !s.collect(i, k) { closed(mut s.running[i].streams[k].pipe) }
+        }
+    }
+    s.tick()
+    if fds.items[0].revents != 0 {
+        let buf = Vec.filled(PIECE, 0u8)
+        let n = try { std.os.Libc.read(input, mut buf[..])? } catch { e => if interrupted(e) { return } else { 0 } }
+        if n == 0 {
+            input = -1
+            if !s.lines.is_empty() { fail words.problem("a message was cut off") }
+        } else { s.feed(buf.view_of()[0..n.to_u64()])? }
+    }
+    if fds.items[1].revents != 0 {
+        let n = try { std.os.Libc.write(output, s.out.view_of())?.to_u64() } catch { e => if would_block(e) || interrupted(e) { 0 } else { output = -1; 0 } }
+        let rest = s.out.view_of()[n..].to_vec()
+        s.out.clear()
+        s.out.push_bytes(rest)
+    }
+    if output < 0 { s.out.clear() }
+}
+
+/// Stops every tool and removes what the runner made.
+fn Server.finish(mut s: Server) needs { Root } {
+    for i in 0..s.running.len() { s.running[i].end_for(CANCELLED) }
+    let (input, output) = (-1i32, -1i32)
+    while !s.running.is_empty() { s.turn(mut input, mut output, TICK) ?? () }
+    std.sys.Fs.remove_tree(s.root) ?? ()
+}
+
+/// Answers messages until the connection closes. Then it stops every tool and
+/// removes what it made.
+fn Server.serve(mut s: Server, input: i32, output: i32) needs { Root } fails { words.Problem } {
+    defer s.finish()
+    let (from, to) = (input, output)
+    try { while from >= 0 { s.turn(mut from, mut to, -1)? } } catch { e => {
+        // The last answer may say what was wrong.
+        let _ = std.os.Libc.write(to, s.out.view_of()) ?? 0
+        fail e
+    } }
+}

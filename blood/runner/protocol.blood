@@ -1,0 +1,164 @@
+/// Starts tools for Rogue, each as its own user.
+///
+/// It is the only part of Rogue that runs as root, so it does as little as it can
+/// and treats every message as hostile. The messages are those of
+/// docs/12-runner-protocol.md, without the ones about the gateway, the VPN, the
+/// traffic proxy and a runner that stays on another computer.
+namespace runner
+
+/// The version of the messages. Both sides must match.
+pub const VERSION: i64 = 5
+
+const MAX_MESSAGE: u64 = 8 << 20
+const PIECE: u64 = 64 << 10
+const MAX_RATE: i64 = 300 // packets a second, the most a whole workspace may send
+const DAY: i64 = 24 * 3_600_000_000_000
+
+pub const STDOUT: str = "stdout"
+pub const STDERR: str = "stderr"
+
+// Why an action ended.
+pub const EXITED: str = "exited"
+pub const TIMED_OUT: str = "time_limit"
+pub const CANCELLED: str = "cancelled"
+pub const TOO_MUCH: str = "too_much_output"
+pub const SAVE_FAILED: str = "disk"
+
+/// One line in either direction. Each type uses some of the fields.
+@derive(std.Json, Show, Eq)
+@std.Json(deny_unknown_fields)
+pub struct Message {
+    type: str = ""
+    @std.Json(omit_empty) action: str = ""
+    @std.Json(omit_empty) version: Option<i64> = .None // hello
+    @std.Json(omit_empty) start: Option<Start> = .None
+    @std.Json(omit_empty) tool: Option<Tool> = .None // started
+    @std.Json(omit_empty) tools: Vec<Tool> = [] // inventory
+    @std.Json(omit_empty) known: Vec<Finished> = [] // status
+    @std.Json(omit_empty) stream: str = "" // output
+    @std.Json(omit_empty) position: Option<u64> = .None
+    @std.Json(omit_empty) data: str = "" // in base64
+    @std.Json(omit_empty) end: Option<End> = .None
+    @std.Json(omit_empty) code: str = "" // error
+    @std.Json(omit_empty) text: str = ""
+}
+
+/// Asks the runner to run one action.
+@derive(std.Json, Show, Eq)
+@std.Json(deny_unknown_fields)
+pub struct Start {
+    argv: Vec<str> = []
+    @std.Json(omit_empty) files: Map<str, str> = Map.new() // put in the folder the tool runs in, in base64
+    @std.Json(omit_empty) env: Map<str, str> = Map.new()
+    /// Must be set to run without the gateway. Rogue sets it only when the operator
+    /// allowed that.
+    unprotected: bool = false
+    /// How many packets a second the tool may send. Nothing enforces it here.
+    @std.Json(omit_empty) rate: Option<i64> = .None
+    raw_sockets: bool = false // Linux only
+    time_limit: i64 = 0 // in nanoseconds
+    @std.Json(omit_empty) ends_at: str = "" // whichever comes first wins
+}
+
+/// A program on this computer.
+@derive(std.Json, Show, Eq)
+@std.Json(deny_unknown_fields)
+pub struct Tool { name: str, path: str, @std.Json(omit_empty) sha256: str = "" }
+
+/// How an action ended. The exit code is -1 if a signal ended it.
+@derive(std.Json, Show, Eq)
+@std.Json(deny_unknown_fields)
+pub struct End { reason: str, exit: i64 = -1, output: Map<str, Sums> = Map.new() }
+
+/// Lets Rogue check that it has all of a stream.
+@derive(std.Json, Show, Eq)
+@std.Json(deny_unknown_fields)
+pub struct Sums { size: u64, sha256: str }
+
+/// An action the runner has seen. It has no end while it runs.
+@derive(std.Json, Show, Eq)
+@std.Json(deny_unknown_fields)
+pub struct Finished { action: str, @std.Json(omit_empty) end: Option<End> = .None }
+
+const LOWER: str = "abcdefghijklmnopqrstuvwxyz0123456789"
+const NAME: str = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_"
+
+fn is_action_id(id: str) -> bool { id.len() <= 64 && words.only(id, "$LOWER-") && !id.is_empty() && !id.starts_with("-") }
+
+fn is_file_name(s: str) -> bool { !s.is_empty() && s.len() <= 100 && words.only(s, "$NAME.-") && words.only(s[0..1], NAME) }
+
+fn is_env_name(s: str) -> bool { !s.is_empty() && s.len() <= 100 && words.only(s, NAME) && !words.only(s[0..1], "0123456789") }
+
+/// Variables that change which program runs, or what it loads.
+fn is_reserved(s: str) -> bool {
+    ["PATH", "HOME", "TMPDIR", "SHELLOPTS", "BASHOPTS", "ENV", "IFS", "PS4", "GCONV_PATH"].any(|x| x == s)
+        || ["BASH_", "LD_", "DYLD_", "PYTHON", "RUBY", "PERL", "NMAP"].any(|x| s.starts_with(x))
+}
+
+/// Refuses anything malformed before the runner acts on it.
+pub fn Start.check(s: Start) fails { words.Problem } {
+    if s.argv.is_empty() || s.argv.len() > 10000 { fail words.problem("there is no command") }
+    if !is_file_name(s.argv[0]) { fail words.problem("name the program without a path") }
+    if s.time_limit <= 0 || s.time_limit > DAY { fail words.problem("the time limit is missing or too long") }
+    let rate = s.rate ?? 0
+    if rate < 0 || rate > MAX_RATE { fail words.problem("the traffic limit makes no sense") }
+    if s.files.len() > 16 || s.env.len() > 64 { fail words.problem("there are too many files or variables") }
+    if s.argv.any(|a| a.contains("\0")) { fail words.problem("the command holds a hidden character") }
+    for (name, _) in s.files.entries() { if !is_file_name(name) { fail words.problem("${words.quote(name)} is not a plain file name") } }
+    for (name, value) in s.env.entries() {
+        if !is_env_name(name) || is_reserved(name) || value.contains("\0") { fail words.problem("the variable ${words.quote(name)} may not be set") }
+    }
+    if !s.ends_at.is_empty() { let _ = s.end_time()? }
+}
+
+/// When the time allowed for testing is over, in milliseconds.
+fn Start.end_time(s: Start) -> Option<i64> fails { words.Problem } {
+    if s.ends_at.is_empty() { return .None }
+    let t = try { std.time.parse_rfc3339(s.ends_at)? } catch { _ => fail words.problem("the end time cannot be read") }
+    .Some(t.ns / 1_000_000)
+}
+
+pub fn encode(m: Message) -> Vec<u8> {
+    let out = words.to_bytes(std.json.encode(m))
+    out.push('\n')
+    out
+}
+
+pub fn decode(line: [u8]) -> Message fails { words.Problem } {
+    try { std.json.decode_bytes<Message>(line)? } catch { e => fail words.problem("a message could not be read: ${e.format()}") }
+}
+
+pub fn to_base64(b: [u8]) -> str { std.enc.base64_str(b, .Standard) }
+
+pub fn from_base64(s: str) -> Vec<u8> fails { words.Problem } {
+    try { std.enc.base64_decode_vec(std.bytes.of_str(s), .Standard)? } catch { _ => fail words.problem("this is not base64") }
+}
+
+/// Cuts what arrives into lines. It never keeps more than one message in memory,
+/// besides what came with it.
+pub struct Lines { buf: std.bytes.Bytes = std.bytes.Bytes.new(), from: u64 = 0, seen: u64 = 0 }
+
+pub fn Lines.add(mut l: Lines, data: [u8]) { l.buf.push_bytes(data) }
+
+pub fn Lines.is_empty(l: Lines) -> bool { l.buf.len() == l.from }
+
+pub fn Lines.next(mut l: Lines) -> Option<Vec<u8>> fails { words.Problem } {
+    let b = l.buf.view_of()
+    let i = l.seen
+    while i < b.len() {
+        if b[i] == '\n' {
+            let line = b[l.from..i].to_vec()
+            l.from = i + 1
+            l.seen = i + 1
+            return .Some(move line)
+        }
+        i += 1
+    }
+    let rest = b[l.from..].to_vec()
+    if rest.len() > MAX_MESSAGE { fail words.problem("a message is too long") }
+    l.buf.clear()
+    l.buf.push_bytes(rest)
+    l.from = 0
+    l.seen = rest.len()
+    .None
+}

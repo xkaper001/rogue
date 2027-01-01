@@ -1,0 +1,81 @@
+namespace runner
+
+/// Rogue's side of the connection.
+pub struct Client { pid: i32, to: i32, from: i32, err: i32, lines: Lines = Lines {}, said: str = "", met: bool = false }
+
+const PROMPT: str = "Rogue starts each tool as its own user, which needs your password: "
+
+/// The command that starts the runner on this computer. sudo asks for the password
+/// in the terminal.
+pub fn sudo_command() -> Vec<str> needs { std.sys.Process } fails { words.Problem } { ["sudo", "-p", PROMPT.clone(), "--", itself()?, "runner"] }
+
+/// The runner stopped answering.
+pub const GONE: str = "the runner stopped"
+
+/// Starts the runner and waits for its first answer, however long the password
+/// takes.
+pub fn connect(command: Vec<str>) -> Client needs { Root } fails { words.Problem } {
+    std.sys.Process.ignore_sigpipe()
+    let give = pipe()?
+    let out = pipe()?
+    let err = pipe()?
+    defer close_all([give.read, out.write, err.write])
+    let pid = spawn(command, std.sys.inherited_env(), [give.read, out.write, err.write], 0) catch { e => { close_all([give.write, out.read, err.read]); fail e } }
+    Client { pid, to: give.write, from: out.read, err: err.read }
+}
+
+/// Says hello. What the runner and sudo write before that goes to the terminal, and
+/// nothing after it, because that would land in the middle of the screens.
+pub fn Client.greet(mut c: Client) needs { Root } fails { words.Problem } {
+    let m = try {
+        c.send(Message { type: "hello", version: .Some(VERSION) })?
+        let got = c.next(-1)?
+        while got.is_empty() { got = c.next(-1)? }
+        got[0].clone()
+    } catch { e => {
+        c.close()
+        fail words.problem("the runner did not start, so no tool can run: ${e.why}")
+    } }
+    c.met = true
+    if m.type == "hello" && m.version == .Some(VERSION) { return }
+    c.close()
+    fail words.problem("the runner did not start, so no tool can run: ${if m.text.is_empty() { "the runner is another version" } else { m.text.clone() }}")
+}
+
+pub fn Client.send(c: Client, m: Message) needs { Root } fails { words.Problem } {
+    (write_all(c.to, encode(m))) catch { _ => fail words.problem(GONE) }
+}
+
+/// What the runner said, after waiting up to `wait` milliseconds for something. It
+/// waits for ever if that is negative.
+pub fn Client.next(mut c: Client, wait: i32) -> Vec<Message> needs { Root } fails { words.Problem } {
+    let out: Vec<Message> = []
+    while c.lines.next()? is .Some(line) { out.push(decode(line)?) }
+    if !out.is_empty() { return out }
+    if c.from < 0 { fail words.problem(GONE) }
+    let fds = Fds { items: [std.os.PollFd { fd: -1, events: 0, revents: 0 }; 64] }
+    fds.items[0] = std.os.PollFd { fd: c.from, events: READABLE, revents: 0 }
+    fds.items[1] = std.os.PollFd { fd: c.err, events: READABLE, revents: 0 }
+    let _ = Own.poll(mut fds, 2, wait)
+    let buf = Vec.filled(PIECE, 0u8)
+    if fds.items[1].revents != 0 {
+        let n = std.os.Libc.read(c.err, mut buf[..]) ?? 0
+        if n <= 0 { closed(mut c.err) } else if !c.met { write_all(2, buf.view_of()[0..n.to_u64()]) ?? () }
+    }
+    if fds.items[0].revents == 0 { return [] }
+    let n = std.os.Libc.read(c.from, mut buf[..]) ?? 0
+    if n <= 0 { closed(mut c.from) } else { c.lines.add(buf.view_of()[0..n.to_u64()]) }
+    while c.lines.next()? is .Some(line) { out.push(decode(line)?) }
+    out
+}
+
+/// Ends the connection. The runner then stops every tool, and this waits for it.
+pub fn Client.close(mut c: Client) needs { Root } {
+    closed(mut c.to)
+    loop { if (try c.next(-1)) is .Err(_) { break } }
+    closed(mut c.from)
+    closed(mut c.err)
+    let status = std.sys.SpawnStatus { value: 0 }
+    if c.pid > 0 { let _ = std.sys.ProcSys.wait(c.pid, mut status, 0) ?? 0 }
+    c.pid = 0
+}

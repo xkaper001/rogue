@@ -1,0 +1,44 @@
+namespace runner
+
+/// Finds a program, and the file behind its name.
+fn Server.find(s: Server, name: str) -> Option<(Tool, str)> needs { Root } {
+    for dir in s.path {
+        let path = "$dir/$name"
+        let .Ok(real) = (try std.sys.Fs.resolve(path)) else { continue }
+        let .Ok(st) = (try std.sys.Fs.stat(real)) else { continue }
+        if !(st.kind is .File) || st.mode & 0o111 == 0 { continue }
+        let .Ok(sum) = (try sum_of(real)) else { return .None }
+        return .Some((Tool { name: name.clone(), path, sha256: sum }, real))
+    }
+    .None
+}
+
+fn sum_of(path: str) -> str needs { Root } fails { words.Problem } {
+    let fd = std.sys.Fs.open(path, .Read) catch { e => fail files.fault(e) }
+    defer std.sys.Fs.close_quiet(move fd)
+    let sum = digest.start()
+    let buf = std.bytes.Bytes.new()
+    loop {
+        buf.clear()
+        let n = std.sys.Fs.read_some(fd, mut buf) catch { e => fail files.fault(e) }
+        if n == 0 { return sum.hex() }
+        sum.add(buf.view_of())
+    }
+}
+
+/// The tools Rogue knows, and how each tells its version.
+const KNOWN_TOOLS: [(str, str); 7] = [("bash", "--version"), ("curl", "--version"), ("dig", "-v"), ("ffuf", "-V"), ("nmap", "--version"), ("nuclei", "-version"), ("whatweb", "--version")]
+
+fn Server.inventory(s: Server) -> Vec<Tool> needs { Root } {
+    let out: Vec<Tool> = []
+    for (name, _) in KNOWN_TOOLS { if s.find(name) is .Some((t, _)) { out.push(t) } }
+    out
+}
+
+pub fn tool_names() -> Vec<str> { [n.clone() for (n, _) in KNOWN_TOOLS] }
+
+/// The command that shows a tool's version. Empty if Rogue does not know it.
+pub fn version_command(tool: str) -> Vec<str> {
+    for (n, flag) in KNOWN_TOOLS { if n == tool { return [n.clone(), flag.clone()] } }
+    []
+}
