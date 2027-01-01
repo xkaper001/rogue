@@ -9,6 +9,12 @@ const PROMPT: str = "Rogue starts each tool as its own user, which needs your pa
 /// in the terminal.
 pub fn sudo_command() -> Vec<str> needs { std.sys.Process } fails { words.Problem } { ["sudo", "-p", PROMPT.clone(), "--", itself()?, "runner"] }
 
+/// Whether sudo asks for nothing here. -k ignores a password typed a moment ago.
+pub fn without_password() -> bool needs { std.sys.Process } {
+    let end = try std.sys.Process.run_status(std.sys.Command { program: "sudo", args: ["-k", "-n", "true"], cwd: "", stdout: .Null, stderr: .Null, timeout_ns: 0 })
+    if end is .Ok(x) { x.status is .Code(0) } else { false }
+}
+
 /// The runner stopped answering.
 pub const GONE: str = "the runner stopped"
 

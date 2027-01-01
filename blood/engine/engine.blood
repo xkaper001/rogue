@@ -28,6 +28,8 @@ const BY_SCOPE: str = "the scope got smaller"
 
 /// Starts tools: see namespace runner.
 pub shareable service Tools {
+    /// Whether that needs no password.
+    fn free() -> bool
     /// Starts the runner. It may ask for a password, and then waits for it.
     fn begin() fails { words.Problem }
     fn send(m: runner.Message) fails { words.Problem }
@@ -41,6 +43,7 @@ fn no_clients() -> std.sync.Shared<std.sync.Mutex<Vec<runner.Client>>> { std.syn
 
 pub layer ThisComputer(): Tools needs { runner.Root } {
     let clients: std.sync.Shared<std.sync.Mutex<Vec<runner.Client>>> = no_clients()
+    fn free() -> bool { runner.without_password() }
     fn begin() fails { words.Problem } {
         let c = runner.connect(runner.sudo_command()?)?
         c.greet()?
@@ -73,6 +76,11 @@ pub struct Options {
     pub addresses: Vec<scope.Addr> = []
     /// Accepted nuclei templates.
     pub templates: str = ""
+    /// Only `prepare` may start the runner, because the terminal is not free for a
+    /// password at any other time.
+    pub only_prepared: bool = false
+    /// Nothing starts before `prepare`, so that someone can say first why sudo asks.
+    pub wait_for_prepare: bool = false
     /// Milliseconds to add to the clock. Only tests do that.
     later: i64 = 0
 }

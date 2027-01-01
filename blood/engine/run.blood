@@ -30,6 +30,7 @@ struct Output { name: str, path: str, size: u64 = 0, sum: digest.State, shown: r
 
 /// Starts queued actions, in order, while there is room.
 fn Engine.start_next(mut e: Engine) needs { World } {
+    if e.opts.wait_for_prepare && !e.up { return }
     while !e.queue.is_empty() {
         let busy: u64 = 0
         let rate: i64 = 0
@@ -63,6 +64,7 @@ fn Engine.begin(mut e: Engine, i: u64) -> (casefile.State, str) needs { World } 
     e.jobs[i].request = c.request.clone()
     let values = e.credentials()?
     let st = e.start_for(c, values)?
+    if e.opts.only_prepared && !e.up { fail words.problem("the part that starts tools has stopped. Run the action again to start it") }
     e.prepare()?
     let run = Run { id: job.id, key: "a-${job.id}", hider: redact.Hider.new(values), plan: c.plan.clone(), out: [] }
     for name in [runner.STDOUT, runner.STDERR] {
@@ -191,6 +193,7 @@ fn append(path: str, data: [u8]) needs { std.sys.Fs } fails { words.Problem } {
 }
 
 const LONGEST_VERSION: u64 = 200
+const VERSION_LIMIT: i64 = 10_000_000_000 // nanoseconds
 
 fn Version.hear(mut v: Version, m: runner.Message) {
     let text = words.lossy(runner.from_base64(m.data) ?? [])
@@ -215,7 +218,7 @@ fn Engine.ask_version(mut e: Engine, k: u64) needs { World } {
     // A new name each time, because the runner never runs the same one twice.
     let key = "v-${std.text.ascii_lower_str(name)}"
     e.runs[k].version.key = key.clone()
-    let st = runner.Start { argv, unprotected: true, time_limit: 10_000_000_000 }
+    let st = runner.Start { argv, unprotected: true, time_limit: VERSION_LIMIT }
     if (try Tools.send(runner.Message { type: "start", action: key, start: .Some(st) })) is .Err(_) { e.lost() }
 }
 

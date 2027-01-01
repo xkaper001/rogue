@@ -7,15 +7,24 @@ pub layer World = {
     Runner, Names, Keys,
 }
 
+/// The same with a clock that stands still until a test moves it.
+pub layer StillWorld = {
+    std.sys.SystemFs, std.sys.Clock.Test, std.sys.Random.Live, std.sys.SystemProcess, std.sys.Env.Test, digest.Sys,
+    Runner, Names, Keys,
+}
+
 pub struct Log {
     pub order: Vec<str> = []
     pub starts: std.BTreeMap<str, runner.Start> = std.BTreeMap.new()
     pub deleted: Vec<str> = []
     pub closed: bool = false
     pub begun: u64 = 0
+    /// Every tool that Rogue knows is installed, not only nmap.
+    pub all: bool = false
+    pub commands: Vec<str> = []
 }
 
-struct State { log: Log = Log {}, does: str = "", says: Vec<runner.Message> = [], open: Vec<str> = [], gone: bool = false }
+struct State { log: Log = Log {}, answers: Vec<(str, str)> = [], hold: bool = false, held: std.BTreeMap<str, str> = std.BTreeMap.new(), failing: str = "", does: str = "", says: Vec<runner.Message> = [], open: Vec<str> = [], gone: bool = false }
 
 fn new_state() -> std.sync.Shared<std.sync.Mutex<State>> { std.sync.Shared.new_mutex<State>(State {}) }
 
@@ -25,6 +34,12 @@ pub shareable service Control {
     fn does(what: str)
     fn log() -> Log
     fn break_()
+    /// Makes every command that holds `part` print `text`. The last one wins.
+    fn answer(part: str, text: str)
+    /// Keeps every tool running from now on, or lets them all end.
+    fn hold(on: bool)
+    /// What starting the runner answers, or "".
+    fn failing(why: str)
 }
 
 fn said(mut s: State, id: str, pieces: [str], reason: str, exit: i64) needs { digest.Sys } {
@@ -45,13 +60,14 @@ fn said(mut s: State, id: str, pieces: [str], reason: str, exit: i64) needs { di
 
 fn take(mut s: State, m: runner.Message) needs { digest.Sys } {
     let id = m.action
-    if m.type == "inventory" { s.says.push(runner.Message { type: "inventory", tools: [runner.Tool { name: "nmap", path: "/usr/bin/nmap", sha256: "a".repeat(64) }] }) }
+    if m.type == "inventory" { s.says.push(runner.Message { type: "inventory", tools: [runner.Tool { name: n.clone(), path: "/usr/bin/$n", sha256: "a".repeat(64) } for n in ["nmap", "dig", "curl", "ffuf", "whatweb"] if s.log.all || n == "nmap"] }) }
     if m.type == "delete" { s.log.deleted.push(id.clone()) }
     if m.type == "cancel" {
         if !s.open.contains(id) { return }
         s.open = [x.clone() for x in s.open if x != id]
         let end = runner.End { reason: runner.CANCELLED }
-        end.output.insert(runner.STDOUT.clone(), runner.Sums { size: 7, sha256: digest.of(words.to_bytes("partial")) })
+        let so_far = words.to_bytes(s.held.get_cloned(id) ?? "partial")
+        end.output.insert(runner.STDOUT.clone(), runner.Sums { size: so_far.len(), sha256: digest.of(so_far) })
         end.output.insert(runner.STDERR.clone(), runner.Sums { size: 0, sha256: digest.of([]) })
         s.says.push(runner.Message { type: "ended", action: id.clone(), end: .Some(end) })
     }
@@ -61,6 +77,15 @@ fn take(mut s: State, m: runner.Message) needs { digest.Sys } {
     if id.starts_with("v-") { said(mut s, id, ["\n$tool version 1\nmore\n"], runner.EXITED, 0); return }
     s.log.order.push(id.clone())
     s.log.starts.insert(id.clone(), st.clone())
+    let command = std.text.join(st.argv, " ")
+    s.log.commands.push(command.clone())
+    if s.log.all {
+        let text = ""
+        for (part, says) in s.answers { if command.contains(part) { text = says.clone() } }
+        said(mut s, id, [text.clone()], if s.hold { "" } else { runner.EXITED.clone() }, 0)
+        if s.hold { s.open.push(id.clone()); s.held.insert(id.clone(), text) }
+        return
+    }
     let does = s.does.clone()
     match does {
         "" => said(mut s, id, ["output of $id"], runner.EXITED, 0),
@@ -75,9 +100,23 @@ fn take(mut s: State, m: runner.Message) needs { digest.Sys } {
     }
 }
 
+fn let_go(mut s: State) needs { digest.Sys } {
+    for id in std.mem.replace(mut s.open, []) {
+        let b = words.to_bytes(s.held.get_cloned(id) ?? "")
+        let end = runner.End { reason: runner.EXITED }
+        end.output.insert(runner.STDOUT.clone(), runner.Sums { size: b.len(), sha256: digest.of(b) })
+        end.output.insert(runner.STDERR.clone(), runner.Sums { size: 0, sha256: digest.of([]) })
+        s.says.push(runner.Message { type: "ended", action: id.clone(), end: .Some(end) })
+    }
+}
+
 pub layer Runner(): engine.Tools, Control needs { digest.Sys } {
     let st: std.sync.Shared<std.sync.Mutex<State>> = new_state()
-    fn begin() fails { words.Problem } { std.sync.Shared.with_mutex<State, ()>(st, |mut s: State| { s.log.begun += 1; s.gone = false }) }
+    fn free() -> bool { true }
+    fn begin() fails { words.Problem } {
+        let why = std.sync.Shared.with_mutex<State, str>(st, |mut s: State| { s.log.begun += 1; s.gone = false; s.failing.clone() })
+        if !why.is_empty() { fail words.problem(why) }
+    }
     fn send(m: runner.Message) fails { words.Problem } { std.sync.Shared.with_mutex<State, ()>(st, |mut s: State| { take(mut s, m) }) }
     fn next(wait: i32) -> Vec<runner.Message> fails { words.Problem } {
         let (got, gone) = std.sync.Shared.with_mutex<State, (Vec<runner.Message>, bool)>(st, |mut s: State| (std.mem.replace(mut s.says, []), s.gone))
@@ -88,6 +127,9 @@ pub layer Runner(): engine.Tools, Control needs { digest.Sys } {
     fn does(what: str) { std.sync.Shared.with_mutex<State, ()>(st, |mut s: State| { s.does = what.clone() }) }
     fn log() -> Log { std.sync.Shared.with_mutex<State, Log>(st, |mut s: State| s.log.clone()) }
     fn break_() { std.sync.Shared.with_mutex<State, ()>(st, |mut s: State| { s.gone = true }) }
+    fn answer(part: str, text: str) { std.sync.Shared.with_mutex<State, ()>(st, |mut s: State| { s.log.all = true; s.answers.push((part.clone(), text.clone())) }) }
+    fn hold(on: bool) { std.sync.Shared.with_mutex<State, ()>(st, |mut s: State| { s.hold = on; if !on { let_go(mut s) } }) }
+    fn failing(why: str) { std.sync.Shared.with_mutex<State, ()>(st, |mut s: State| { s.failing = why.clone() }) }
 }
 
 struct Known { asked: Vec<str> = [], leads: std.BTreeMap<str, scope.Lookup> = std.BTreeMap.new() }
@@ -132,4 +174,16 @@ pub layer Keys(): vault.Keys, KeysControl {
         std.sync.Shared.with_mutex<Chain, ()>(st, |mut s: Chain| { s.values.insert(reference.clone(), value.clone()) })
     }
     fn lock(on: bool) { std.sync.Shared.with_mutex<Chain, ()>(st, |mut s: Chain| { s.locked = on }) }
+}
+
+/// Made-up output of a scan of one host with these open ports, such as "22 ssh OpenSSH".
+pub fn nmap_xml(host: str, ports: [str]) -> str {
+    let b = "<?xml version=\"1.0\"?><nmaprun scanner=\"nmap\" start=\"1\"><host><status state=\"up\"/><address addr=\"$host\" addrtype=\"ipv4\"/><ports>"
+    for p in ports {
+        let (number, rest) = words.cut(p, " ") ?? ("", "")
+        let (name, product) = words.cut(rest, " ") ?? ("", "")
+        b.push("<port protocol=\"tcp\" portid=\"$number\"><state state=\"open\"/><service name=\"$name\" product=\"$product\"/></port>")
+    }
+    b.push("</ports></host><runstats><finished time=\"2\"/></runstats></nmaprun>")
+    b
 }

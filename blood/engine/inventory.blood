@@ -1,0 +1,45 @@
+namespace engine
+
+/// A tool, and what it says its version is.
+pub struct Installed { pub tool: runner.Tool, pub version: str = "" }
+
+/// Starts the runner only to ask which tools there are.
+pub fn inventory() -> Vec<Installed> needs { World } fails { words.Problem } {
+    Tools.begin()?
+    let out = try take_inventory()
+    Tools.finish()
+    out?
+}
+
+fn take_inventory() -> Vec<Installed> needs { World } fails { words.Problem } {
+    Tools.send(runner.Message { type: "inventory" })?
+    let found: Option<Vec<runner.Tool>> = .None
+    for _ in 0..150 {
+        for m in Tools.next(200)? { if m.type == "inventory" { found = .Some(m.tools.clone()) } }
+        if found is .Some(_) { break }
+    }
+    let .Some(tools) = found else { fail words.problem("the tools host did not say which tools it has") }
+    let out: Vec<Installed> = []
+    for t in tools { out.push(Installed { tool: t.clone(), version: version_of(t)? }) }
+    out
+}
+
+/// What a tool says about itself, or "".
+fn version_of(t: runner.Tool) -> str needs { World } fails { words.Problem } {
+    let argv = runner.version_command(t.name)
+    if argv.is_empty() { return "" }
+    let key = "v-${std.text.ascii_lower_str(casefile.random_name()?)}"
+    Tools.send(runner.Message { type: "start", action: key.clone(), start: .Some(runner.Start { argv, unprotected: true, time_limit: VERSION_LIMIT }) })?
+    let v = Version {}
+    for _ in 0..100 {
+        for m in Tools.next(200)? {
+            if m.action != key { continue }
+            if m.type == "output" { v.hear(m) }
+            if m.type == "ended" || m.type == "error" {
+                forget_output(key)
+                return v.line()
+            }
+        }
+    }
+    ""
+}
