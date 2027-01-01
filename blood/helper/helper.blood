@@ -1,0 +1,139 @@
+/// Second copies of Rogue that do one thing and end: they talk to an AI service or
+/// fetch guides. The screens never wait for a network that way, and stopping one is
+/// ending a process. It knows nothing but its order, which comes through its input
+/// because everyone can read arguments.
+namespace helper
+
+/// What a helper said.
+pub enum Piece {
+    /// The service answered with this code.
+    Status { code: i64 }
+    Data { bytes: Vec<u8> }
+    /// It could not do its work, in plain words. Nothing follows.
+    Failed { why: str }
+    /// Nothing follows.
+    Done
+}
+
+pub shareable service Helpers {
+    /// Starts a part of Rogue, such as "web", with its order.
+    fn begin(part: str, order: str) -> i64 fails { words.Problem }
+    /// What it said, after waiting up to this many milliseconds for something.
+    fn next(id: i64, wait: i32) -> Vec<Piece>
+    /// Ends it. Nothing happens if it has ended.
+    fn stop(id: i64)
+}
+
+const CUT_OFF: str = "the connection was cut off"
+const HEAD: u64 = 5
+const MOST: u64 = 1 << 26
+
+/// A process that was started and is not over.
+struct Child { id: i64, pid: i32, from: i32, have: std.bytes.Bytes = std.bytes.Bytes.new() }
+
+struct Open { last: i64 = 0, all: Vec<Child> = [] }
+
+fn nothing_open() -> std.sync.Shared<std.sync.Mutex<Open>> { std.sync.Shared.new_mutex<Open>(Open {}) }
+
+pub layer Processes(): Helpers needs { runner.Root } {
+    let open: std.sync.Shared<std.sync.Mutex<Open>> = nothing_open()
+    fn begin(part: str, order: str) -> i64 fails { words.Problem } {
+        let (pid, from) = start(part, order)?
+        std.sync.Shared.with_mutex<Open, i64>(open, |mut o: Open| {
+            o.last += 1
+            o.all.push(Child { id: o.last, pid, from })
+            o.last
+        })
+    }
+    fn next(id: i64, wait: i32) -> Vec<Piece> {
+        std.sync.Shared.with_mutex<Open, Vec<Piece>>(open, |mut o: Open| {
+            for i in 0..o.all.len() {
+                if o.all[i].id != id { continue }
+                let out = o.all[i].read(wait)
+                if out.any(|p| p is .Failed { .. } || p is .Done) { o.all[i].end(); let _ = try o.all.remove(i) }
+                return out
+            }
+            []
+        })
+    }
+    fn stop(id: i64) {
+        std.sync.Shared.with_mutex<Open, ()>(open, |mut o: Open| {
+            for i in 0..o.all.len() { if o.all[i].id == id { o.all[i].end(); let _ = try o.all.remove(i); return } }
+        })
+    }
+}
+
+fn start(part: str, order: str) -> (i32, i32) needs { runner.Root } fails { words.Problem } {
+    std.sys.Process.ignore_sigpipe()
+    let give = runner.pipe()?
+    let said = runner.pipe()?
+    defer { runner.closed(mut give.read); runner.closed(mut said.write); runner.closed(mut give.write) }
+    let pid = runner.spawn_self(["helper", part.clone()], [give.read, said.write]) catch { e => { runner.closed(mut said.read); fail e } }
+    // It may end before it has read everything, and then says why.
+    runner.write_all(give.write, words.to_bytes(order)) catch { _ => () }
+    (pid, said.read)
+}
+
+fn Child.read(mut c: Child, wait: i32) -> Vec<Piece> needs { runner.Root } {
+    let fds = runner.Fds.one(c.from)
+    let _ = runner.Own.poll(mut fds, 1, wait)
+    if !fds.ready() { return [] }
+    let buf = Vec.filled(1 << 16, 0u8)
+    let n = std.os.Libc.read(c.from, mut buf[..]) ?? 0
+    if n > 0 { c.have.push_bytes(buf.view_of()[0..n.to_u64()]) }
+    let out: Vec<Piece> = []
+    while c.piece() is .Some(p) { out.push(p) }
+    if n <= 0 && !out.any(|p| p is .Failed { .. } || p is .Done) { out.push(.Failed { why: CUT_OFF.clone() }) }
+    out
+}
+
+/// The next whole piece: a letter, its length in four bytes, and the bytes.
+fn Child.piece(mut c: Child) -> Option<Piece> {
+    let b = c.have.view_of()
+    if b.len() < HEAD { return .None }
+    let size: u64 = 0
+    for i in 1..HEAD { size = size * 256 + b[i].to_u64() }
+    if size > MOST { return .Some(.Failed { why: CUT_OFF.clone() }) }
+    if b.len() < HEAD + size { return .None }
+    let data = b[HEAD..HEAD + size].to_vec()
+    let kind = b[0]
+    let rest = std.bytes.Bytes.new()
+    rest.push_bytes(b[HEAD + size..])
+    c.have = rest
+    .Some(match kind {
+        's' => .Status { code: std.num.parse_i64(words.lossy(data)) ?? 0 },
+        'd' => .Data { bytes: data },
+        'z' => .Done,
+        _ => .Failed { why: words.lossy(data) },
+    })
+}
+
+fn Child.end(mut c: Child) needs { runner.Root } {
+    runner.closed(mut c.from)
+    let _ = std.sys.Process.kill(c.pid.to_u64(), runner.SIGKILL) catch { _ => () }
+    let status = std.sys.SpawnStatus { value: 0 }
+    let _ = std.sys.ProcSys.wait(c.pid, mut status, 0) ?? 0
+}
+
+/// Where a helper writes what it says.
+pub shareable service Says { fn say(p: Piece) }
+
+pub layer Output(): Says needs { std.os.Libc } {
+    fn say(p: Piece) {
+        let (kind, data): (u8, Vec<u8>) = match p {
+            .Status { code } => ('s', words.to_bytes("$code")),
+            .Data { bytes } => ('d', bytes.clone()),
+            .Failed { why } => ('e', words.to_bytes(why)),
+            .Done => ('z', []),
+        }
+        let out: Vec<u8> = [kind]
+        let size = data.len()
+        for shift in [24u64, 16, 8, 0] { out.push(((size >> shift) & 255).to_u8()) }
+        for b in data { out.push(b) }
+        // Nobody listens any more, so there is nothing left to do.
+        runner.write_all(1, out) catch { _ => () }
+    }
+}
+
+/// The order of a helper, from its input.
+pub fn order() -> str needs { std.os.Libc } fails { words.Problem } { words.lossy(runner.read_all(0, MOST)?) }

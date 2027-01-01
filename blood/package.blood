@@ -7,11 +7,19 @@ Package {
         Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] }
         Dep { name: "crypto", source: .Blood }
         Dep { name: "crypto.awslc", source: .Blood, caps: [.Random], allow_ffi: true }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "http.tls", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "regex", source: .Blood }
         Dep { name: "terminal", source: .Blood, caps: [.Env], allow_ffi: true }
         Dep { name: "time", source: .Blood, caps: [.Fs] }
+        Dep { name: "tls", source: .Blood, caps: [.Fs] }
+        Dep { name: "tls.awslc", source: .Blood, caps: [.Fs, .Random], allow_ffi: true }
         Dep { name: "ui.tokens", source: .Blood }
         Dep { name: "xml", source: .Blood }
+    ]
+    grants: [
+        Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] }
+        Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }
     ]
     ffi: Ffi {
         symbols: ["anomaly_awslc_SHA256_Init", "anomaly_awslc_SHA256_Update", "anomaly_awslc_SHA256_Final",

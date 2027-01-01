@@ -1,0 +1,80 @@
+#!/bin/bash
+# Tests what talks to websites against made-up services on this computer.
+set -euo pipefail
+cd "$(dirname "$0")"
+work=$(mktemp -d)
+server=
+trap '[ -z "$server" ] || kill "$server"; rm -rf "$work"' EXIT
+echo "subjectAltName=DNS:localhost" >"$work/name"
+make() { # a name, and how many days it is good for
+  openssl req -new -newkey rsa:2048 -nodes -keyout "$work/$1.key" -subj "/CN=$1" -out "$work/$1.csr" 2>/dev/null
+  openssl x509 -req -in "$work/$1.csr" -signkey "$work/$1.key" -days "$2" -extfile "$work/name" -out "$work/$1.pem" 2>/dev/null
+}
+make right 2
+make other 2
+make old -1
+python3 -I - "$work" 2>/dev/null <<'P' &
+import ssl, sys, threading, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+work, reached, keys = sys.argv[1], [], []
+
+class Service(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def answer(self, text, code=200):
+        self.send_response(code)
+        self.send_header("Content-Length", str(len(text)))
+        self.end_headers()
+        self.wfile.write(text.encode())
+
+    def do_GET(self):
+        if self.path == "/headers":
+            if isinstance(self.connection, ssl.SSLSocket) and "Authorization" in self.headers:
+                keys.append(1)
+            self.answer("".join(f"{k.lower()}: {v}\n" for k, v in self.headers.items()))
+        elif self.path == "/keys":
+            self.answer(str(len(keys)))
+        elif self.path == "/no":
+            self.answer("made-up-key", 401)
+        elif self.path == "/elsewhere":
+            self.send_response(302)
+            self.send_header("Location", "http://127.0.0.1:18091/there")
+            self.end_headers()
+        elif self.path == "/there":
+            reached.append(1)
+            self.answer("there")
+        elif self.path == "/reached":
+            self.answer("yes" if reached else "no")
+        elif self.path == "/silent":
+            time.sleep(1)
+        else:
+            self.answer("", 404)
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"] or 0)).decode()
+        if self.path == "/echo":
+            return self.answer(body)
+        self.send_response(200)
+        self.end_headers()
+        for word in ["one", "two", "three"]:
+            self.wfile.write(word.encode() + b"\n")
+            self.wfile.flush()
+            time.sleep(0.2)
+
+def serve(port, cert=None):
+    s = ThreadingHTTPServer(("127.0.0.1", port), Service)
+    if cert:
+        c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        c.load_cert_chain(f"{work}/{cert}.pem", f"{work}/{cert}.key")
+        s.socket = c.wrap_socket(s.socket, server_side=True, do_handshake_on_connect=False)
+    threading.Thread(target=s.serve_forever).start()
+
+serve(18092, "right")
+serve(18093, "old")
+serve(18091)
+P
+server=$!
+for _ in $(seq 50); do curl -s -o /dev/null --noproxy '*' http://127.0.0.1:18091/up && break; sleep 0.1; done
+ROGUE_WEB_TEST=$work blood test web_live

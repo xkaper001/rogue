@@ -6,4 +6,5 @@ blood check
 blood lint
 blood test
 ./compare/compare.sh
+./web.sh
 ./live.sh

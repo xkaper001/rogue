@@ -29,13 +29,13 @@ const WRITABLE: i16 = 4
 const F_DUPFD_CLOEXEC: i32 = if std.os.linux() { 1030 } else { 67 }
 const SIGHUP: i32 = 1
 const SIGINT: i32 = 2
-const SIGKILL: i32 = 9
+pub const SIGKILL: i32 = 9
 const SIGPIPE: i32 = 13
 const SIGTERM: i32 = 15
 const SIGSTOP: i32 = if std.os.linux() { 19 } else { 17 }
 const CAP_NET_RAW: u64 = 13
 
-fn closed(mut fd: i32) needs { Own } {
+pub fn closed(mut fd: i32) needs { Own } {
     if fd >= 0 { let _ = Own.close(fd) }
     fd = -1
 }
@@ -54,7 +54,7 @@ fn interrupted(e: std.os.Errno) -> bool { e.code == 4 }
 fn would_block(e: std.os.Errno) -> bool { e.code == if std.os.linux() { 11i32 } else { 35i32 } }
 
 /// A pipe whose ends no tool inherits by accident.
-fn pipe() -> std.sys.PipePair needs { Own, std.sys.ProcSys, std.os.Libc } fails { words.Problem } {
+pub fn pipe() -> std.sys.PipePair needs { Own, std.sys.ProcSys, std.os.Libc } fails { words.Problem } {
     let p = std.sys.PipePair { read: -1, write: -1 }
     std.sys.ProcSys.pipe2(mut p, std.os.O_CLOEXEC) catch { e => fail errno("making a pipe", e) }
     p
@@ -62,7 +62,7 @@ fn pipe() -> std.sys.PipePair needs { Own, std.sys.ProcSys, std.os.Libc } fails 
 
 /// Starts this program again, in a session of its own: no terminal to read from,
 /// and Ctrl-C in Rogue's terminal does not reach it. It inherits no variables.
-fn spawn_self(args: [str], fds: [i32]) -> i32 needs { Own, std.sys.ProcSys, std.os.Libc, std.sys.Process } fails { words.Problem } {
+pub fn spawn_self(args: [str], fds: [i32]) -> i32 needs { Own, std.sys.ProcSys, std.os.Libc, std.sys.Process } fails { words.Problem } {
     let argv: Vec<str> = [itself()?]
     for a in args { argv.push(a.clone()) }
     spawn(argv, [], fds, std.sys.SPAWN_SETSID)?
@@ -90,7 +90,7 @@ fn spawn(argv: Vec<str>, env: Vec<str>, fds: [i32], flags: i16) -> i32 needs { O
     pid.value
 }
 
-fn write_all(fd: i32, data: [u8]) needs { std.os.Libc } fails { words.Problem } {
+pub fn write_all(fd: i32, data: [u8]) needs { std.os.Libc } fails { words.Problem } {
     let at: u64 = 0
     while at < data.len() {
         let n = std.os.Libc.write(fd, data[at..]) catch { e => { if interrupted(e) { continue }; fail errno("writing", e) } }
@@ -99,7 +99,7 @@ fn write_all(fd: i32, data: [u8]) needs { std.os.Libc } fails { words.Problem } 
 }
 
 /// Everything up to the end.
-fn read_all(fd: i32, most: u64) -> std.bytes.Bytes needs { std.os.Libc } fails { words.Problem } {
+pub fn read_all(fd: i32, most: u64) -> std.bytes.Bytes needs { std.os.Libc } fails { words.Problem } {
     let out = std.bytes.Bytes.new()
     let buf = Vec.filled(PIECE, 0u8)
     while out.len() <= most {
@@ -109,3 +109,12 @@ fn read_all(fd: i32, most: u64) -> std.bytes.Bytes needs { std.os.Libc } fails {
     }
     fail words.problem("there is too much to read")
 }
+
+/// Waits for something to read from one file.
+pub fn Fds.one(fd: i32) -> Fds {
+    let out = Fds { items: [std.os.PollFd { fd: -1, events: 0, revents: 0 }; 64] }
+    out.items[0] = std.os.PollFd { fd, events: READABLE, revents: 0 }
+    out
+}
+
+pub fn Fds.ready(f: Fds) -> bool { f.items[0].revents != 0 }

@@ -5,6 +5,12 @@ pub fn main() {
         let args: Vec<str> = []
         while std.sys.Env.arg(args.len()) is .Some(a) { args.push(a) }
         if args.len() > 0 && args[0] == "runner" { runner_part(if args.len() > 1 { args[1] } else { "" }); return }
+        if args.len() > 1 && args[0] == "helper" {
+            provide {
+                helper.Output, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Dns.Live, std.sys.TlsRoots.Live, http.DnsLookup, tls.awslc.Sys, tls.awslc.Live, http.tls.Live,
+            } { helper_part(args[1]) }
+            return
+        }
         provide { std.sys.Net.Live, byhand.World, std.os.ExitCleanup, terminal.HostSys } {
             let own = engine.own_addresses()
             if byhand.for_screens(args) is .Some(workspace) {
@@ -32,4 +38,12 @@ fn runner_part(part: str) needs { runner.Root, std.sys.Stdio } {
     if why.is_empty() { return }
     std.sys.Stdio.eprintln(why)
     std.sys.Process.exit(1)
+}
+
+/// One of the helpers that talk to a website. Rogue starts them too.
+fn helper_part(part: str) needs { std.os.Libc, web.Net, helper.Says } {
+    match part {
+        "web" => web.helper_part(),
+        _ => helper.Says.say(.Failed { why: "there is no helper called $part" }),
+    }
 }

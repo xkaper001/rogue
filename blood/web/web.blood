@@ -1,0 +1,120 @@
+/// Requests to websites that the operator chose. Every one is made by a helper.
+namespace web
+
+/// What a request needs.
+pub layer Net = { http.tls.Live, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Clock.Live, http.DnsLookup }
+
+const LONGEST_CONNECT: u64 = 15_000 // milliseconds
+
+/// One request. The address is checked by whoever makes it.
+@derive(std.Json)
+pub struct Order {
+    pub method: str = "GET"
+    pub url: str
+    /// Sent as "Authorization: Bearer". Empty for none.
+    pub key: str = ""
+    pub body: str = ""
+    pub accept: str = "application/json"
+    /// Milliseconds until the service must have begun to answer, and until it must be done.
+    pub begin: u64 = 30_000
+    pub all: u64 = 30_000
+    /// Bytes of the answer.
+    pub most: u64 = 8_388_608
+}
+
+pub const ELSEWHERE: str = "the service sent Rogue to another address, which it does not follow. Check the address"
+
+/// Carries out an order, and tells each piece of the answer as it arrives. It never
+/// follows a redirect, because that could take the key and the case somewhere else.
+pub fn carry_out(o: Order, tell: helper.Piece -> ()) needs { Net } fails { words.Problem } {
+    let r = http.ClientRequest.new(if o.method == "POST" { .Post } else { .Get }, o.url)
+        .with_timeout(http.ClientTimeout { connect_ms: LONGEST_CONNECT, headers_ms: o.begin, total_ms: o.all, idle_ms: o.begin })
+    r = r.with_header("User-Agent", "rogue") catch { _ => fail words.problem("this request cannot be sent") }
+    r = r.with_header("Accept", o.accept) catch { _ => fail words.problem("this request cannot be sent") }
+    if !o.key.is_empty() { r = r.with_bearer(o.key) catch { _ => fail words.problem("this key cannot be sent") } }
+    if o.method == "POST" { r = r.with_json_body(o.body) }
+    // Which addresses may do without encryption is decided when one is saved.
+    let s = http.HttpStream.open(r, http.StreamConfig { allow_http: true, allow_private_ips: true, max_body_bytes: .Some(o.most) }) catch { e => fail words.problem(why(e)) }
+    let done = pass_on(mut s, tell)
+    s.close()
+    if done is .Some(problem) { fail words.problem(problem) }
+}
+
+/// Why it stopped early, or None.
+fn pass_on(mut s: http.HttpStream, tell: helper.Piece -> ()) -> Option<str> needs { Net } {
+    if s.is_redirect() { return .Some(ELSEWHERE.clone()) }
+    tell(.Status { code: s.status().to_i64() })
+    loop {
+        let got = try s.next_chunk()
+        if got is .Err(e) { return .Some(why(e)) }
+        if got is .Ok(.Some(data)) { tell(.Data { bytes: data.clone() }) } else { return .None }
+    }
+}
+
+pub const NOT_IN_TIME: str = "the service did not answer in time"
+pub const NO_SUCH_NAME: str = "no computer with that name was found. Check the address and your internet connection"
+
+/// Only what this computer noticed is repeated, never what the service wrote.
+pub fn why(e: http.ClientError) -> str {
+    match e {
+        .Request { kind, .. } => match kind {
+            .Timeout { .. } => NOT_IN_TIME.clone(),
+            .Dns { .. } => NO_SUCH_NAME.clone(),
+            .Tls { kind, .. } => "the service could not be reached: ${trust(kind)}",
+            .Connect { .. } => "the service could not be reached: it does not answer at this address",
+            _ => "the service could not be reached: the connection was lost",
+        },
+        .Response { kind, .. } => if kind is .BodyTooLarge { .. } { "the download is larger than it may be" } else { "the service stopped with an error" },
+    }
+}
+
+fn trust(k: http.TlsErrorKind) -> str {
+    match k {
+        .BadCert | .UnknownCa => "nobody this computer trusts vouches for it",
+        .HostnameMismatch => "it is another service than the address says",
+        .Expired => "its certificate is out of date",
+        _ => "a protected connection was not possible",
+    }
+}
+
+/// The part of Rogue that runs in the helper.
+pub fn helper_part() needs { std.os.Libc, Net, helper.Says } {
+    let done = try {
+        let o = std.json.decode<Order>(helper.order()?) catch { _ => fail words.problem("the order cannot be read") }
+        carry_out(o, |p| { helper.Says.say(p) })?
+    }
+    helper.Says.say(if done is .Err(e) { .Failed { why: e.why.clone() } } else { .Done })
+}
+
+/// An answer that is still arriving.
+pub struct Call {
+    priv id: i64
+    pub status: i64 = 0
+    pub body: Vec<u8> = []
+    /// Why it stopped, once it is over and did not work.
+    pub problem: str = ""
+    pub over: bool = false
+}
+
+pub fn start(o: Order) -> Call needs { helper.Helpers } fails { words.Problem } { Call { id: helper.Helpers.begin("web", std.json.encode(o))? } }
+
+/// Takes what arrived, after waiting up to this many milliseconds. Returns whether
+/// there was something.
+pub fn Call.listen(mut c: Call, wait: i32) -> bool needs { helper.Helpers } {
+    if c.over { return false }
+    let got = helper.Helpers.next(c.id, wait)
+    for p in got {
+        match p {
+            .Status { code } => { c.status = code },
+            .Data { bytes } => { for b in bytes { c.body.push(b) } },
+            .Failed { why } => { c.problem = why.clone(); c.over = true },
+            .Done => { c.over = true },
+        }
+    }
+    !got.is_empty()
+}
+
+pub fn Call.stop(mut c: Call) needs { helper.Helpers } {
+    if !c.over { helper.Helpers.stop(c.id) }
+    c.over = true
+}

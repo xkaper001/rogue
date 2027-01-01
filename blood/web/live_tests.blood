@@ -1,0 +1,79 @@
+/// Against the made-up services that web.sh starts on this computer. It names their
+/// folder in ROGUE_WEB_TEST, and nothing here runs without it.
+namespace web_live
+
+layer Plain = { std.sys.SystemEnv, std.sys.SystemFs, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Clock.Live, std.sys.Random.Live, std.sys.Dns.Live, std.sys.TlsRoots.Test, http.DnsLookup, tls.awslc.Sys, tls.awslc.Live, http.tls.Live }
+
+fn place() -> str needs { std.sys.Env } { std.sys.Env.var("ROGUE_WEB_TEST") ?? "" }
+
+/// The code, the text and the number of pieces, or why it failed.
+fn ask(o: web.Order) -> (i64, str, u64, str) needs { web.Net } {
+    let code: i64 = 0
+    let body: Vec<u8> = []
+    let pieces: u64 = 0
+    let done = try web.carry_out(o, |p| {
+        if p is .Status { code: c } { code = c }
+        if p is .Data { bytes } { pieces += 1; for b in bytes { body.push(b) } }
+    })
+    (code, words.lossy(body), pieces, if done is .Err(e) { e.why.clone() } else { "" })
+}
+
+test "what a service gets, and what comes back" {
+    provide { Plain } {
+        if place().is_empty() { return }
+        let (code, text, _, why) = ask(web.Order { url: "http://127.0.0.1:18091/headers", key: "made-up-key" })
+        assert code == 200 && why.is_empty()
+        assert text.contains("authorization: Bearer made-up-key\n") && text.contains("user-agent: rogue\n")
+        assert !text.contains("openai") && !text.contains("cookie")
+        let (_, said, _, _) = ask(web.Order { method: "POST", url: "http://127.0.0.1:18091/echo", body: "{\"a\":1}" })
+        assert said == "{\"a\":1}"
+        let (refused, _, _, _) = ask(web.Order { url: "http://127.0.0.1:18091/no" })
+        assert refused == 401
+    }
+}
+
+test "an answer arrives piece by piece" {
+    provide { Plain } {
+        if place().is_empty() { return }
+        let (_, text, pieces, _) = ask(web.Order { method: "POST", url: "http://127.0.0.1:18091/stream" })
+        assert text == "one\ntwo\nthree\n" && pieces == 3
+    }
+}
+
+test "redirects are refused" {
+    provide { Plain } {
+        if place().is_empty() { return }
+        let (code, _, _, why) = ask(web.Order { url: "http://127.0.0.1:18091/elsewhere", key: "made-up-key" })
+        assert code == 0 && why == web.ELSEWHERE
+        let (_, reached, _, _) = ask(web.Order { url: "http://127.0.0.1:18091/reached" })
+        assert reached == "no"
+    }
+}
+
+test "too much, too slow and nobody there" {
+    provide { Plain } {
+        if place().is_empty() { return }
+        assert ask(web.Order { url: "http://127.0.0.1:18091/headers", most: 5 }).3.contains("larger than it may be")
+        assert ask(web.Order { url: "http://127.0.0.1:18091/silent", begin: 300, all: 300 }).3 == web.NOT_IN_TIME
+        assert ask(web.Order { url: "http://127.0.0.1:1/" }).3.contains("does not answer at this address")
+        assert ask(web.Order { url: "http://nothing.invalid/" }).3 == web.NO_SUCH_NAME
+    }
+}
+
+// Every key and everything the agent knows goes through this.
+test "only a certificate that this computer trusts is good enough" {
+    provide { Plain } {
+        if place().is_empty() { return }
+        let o = web.Order { url: "https://localhost:18092/headers", key: "made-up-key" }
+        std.sys.TlsRoots.TestControl.set_pem(files.read("${place()}/other.pem")?)
+        assert ask(o).3.contains("nobody this computer trusts")
+        std.sys.TlsRoots.TestControl.set_pem(files.read("${place()}/right.pem")?)
+        let (code, text, _, why) = ask(o)
+        assert code == 200 && text.contains("made-up-key") && why.is_empty()
+        assert ask(web.Order { url: "https://127.0.0.1:18092/headers", key: "made-up-key" }).3.starts_with("the service could not be reached: ") // it has another name
+        std.sys.TlsRoots.TestControl.set_pem(files.read("${place()}/old.pem")?)
+        assert ask(web.Order { url: "https://localhost:18093/headers", key: "made-up-key" }).3.starts_with("the service could not be reached: ")
+        let (_, seen, _, _) = ask(web.Order { url: "http://127.0.0.1:18091/keys" })
+        assert seen == "1" // the refused ones got nothing
+    }
+}
