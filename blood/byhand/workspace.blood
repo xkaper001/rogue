@@ -3,7 +3,7 @@ namespace byhand
 /// `own` are the addresses of this computer.
 fn open(name: str, own: [scope.Addr] = []) -> engine.Engine needs { World } fails { words.Problem } {
     let dir = app.folder(name)?
-    engine.open(dir, engine.Options { addresses: [a for a in own], wait_for_prepare: true }) catch { x => fail if x.code == casefile.NOT_WORKSPACE { words.problem("there is no workspace at $dir. Make one with: rogue new") } else { x } }
+    engine.open(dir, engine.Options { addresses: [a for a in own], wait_for_prepare: true, remote: app.remote_of(dir)? }) catch { x => fail if x.code == casefile.NOT_WORKSPACE { words.problem("there is no workspace at $dir. Make one with: rogue new") } else { x } }
 }
 
 @derive(std.Json)
@@ -22,7 +22,7 @@ fn create(l: Line) needs { World } fails { words.Problem } {
     if l.has("without-gateway") {
         let e = open(dir)?
         let allowed = try e.allow_unprotected()
-        e.close()?
+        app.shut(move e)?
         if allowed is .Err(x) { fail x.clone() }
     }
     if l.json { put_json(Created { name: app.base(dir), folder: dir }); return }
@@ -135,7 +135,7 @@ fn ports(list: [casefile.Service]) needs { std.sys.Stdio } {
 fn show(name: str, json: bool) needs { World } fails { words.Problem } {
     let e = open(name)?
     let done = try print_case(mut e, json)
-    e.close()?
+    app.shut(move e)?
     if done is .Err(x) { fail x.clone() }
 }
 
@@ -176,7 +176,7 @@ fn import_file(l: Line) needs { World } fails { words.Problem } {
             say("Saved as ${got.evidence}.")
         }
     }
-    e.close()?
+    app.shut(move e)?
     if done is .Err(x) { fail x.clone() }
 }
 

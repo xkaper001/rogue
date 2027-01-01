@@ -5,7 +5,7 @@ namespace app
 @derive(std.Json)
 pub struct Settings {
     @std.Json(omit_empty) pub theme: str = ""
-    /// How long tools may go on without Rogue. Only the Go app has that.
+    /// How long tools on another computer may go on without Rogue: -1 is until they end.
     @std.Json(omit_empty) pub away_minutes: Option<i64> = .None
     /// How the agent answers.
     @std.Json(omit_empty) pub answers: str = ""

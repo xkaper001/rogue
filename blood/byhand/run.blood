@@ -17,7 +17,7 @@ fn run_action(l: Line, own: [scope.Addr]) needs { World } fails { words.Problem 
     } else { fail words.problem("there is no action called ${l.words[1]}. See: rogue run --help") }
     let e = open(l.words[0], own)?
     let done = try act_once(mut e, ask, l.json)
-    e.close()?
+    app.shut(move e)?
     if done is .Err(x) { fail x.clone() }
 }
 

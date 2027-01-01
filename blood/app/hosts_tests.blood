@@ -1,0 +1,198 @@
+namespace app
+
+/// A password nobody uses, in parts because every commit is searched for real ones.
+fn made_up() -> str { std.text.join(["Mellon", "or", "friend", "9"], " ") }
+
+/// Lets a start go on, and answers its questions in turn. After the last answer it
+/// closes them. It returns the questions, and why it did not start.
+fn Workspace.asked(mut w: Workspace, answers: [str]) -> (Vec<askpass.Question>, str) needs { World } {
+    let seen: Vec<askpass.Question> = []
+    if (try w.begin_start(IN_BOX)) is .Err(x) { return (seen, "${x.code} ${x.why}") }
+    for _ in 0..100u64 {
+        let u = w.next(0)
+        if u.refused is .Some(x) { return (seen, "${x.code} ${x.why}") }
+        if u.started { return (seen, "") }
+        let .Some(q) = w.question() else { continue }
+        seen.push(q)
+        if answers.len() < seen.len() { w.cancel_question() } else { w.reply(words.to_bytes(answers[seen.len() - 1])) }
+    }
+    (seen, "it never ends")
+}
+
+/// A workspace whose runner has not started, on a computer where sudo wants a password.
+fn reopened(dir: str) -> Workspace needs { World, fake.Far, fake.Control, std.sys.Env.TestControl } fails { words.Problem } {
+    fake.arrange(|mut s: fake.Station| { s.here.password = made_up() })
+    fresh(dir)
+    open(create(Draft { name: "acme", permission: "own_lab", targets: [Rule { value: "10.0.0.0/24" }] })?, [])?
+}
+
+test "starting with a password" {
+    provide { fake.StillWhole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = reopened(t.path())?
+        let (cancelled, far) = (w.asked([]), w.asked(["a", "b", "c", "d"]))
+        let not_yet = w.ready()
+        let good = w.asked(["nope", made_up()])
+        let ready = w.ready()
+        let begun = fake.Control.log().begun
+        w.close()?
+        assert cancelled.1.starts_with(askpass.CANCELLED) && cancelled.0.len() == 1
+        assert far.1.contains("3 incorrect") && far.0.len() == 3 && !not_yet
+        assert good.1 == "" && good.0.len() == 2 && ready && begun == 1
+        assert !good.0[0].again && good.0[1].again && good.0[0].host == "" && good.0[0].program == "sudo"
+    }
+}
+
+// Whatever does not come from the operator starts nothing and asks nothing.
+test "nothing in the background asks" {
+    provide { fake.StillWhole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = reopened(t.path())?
+        let done = try {
+            w.allow_without_gateway()?
+            let c = w.check("service_scan", [("target", "10.0.0.5")], "10.0.0.5")?
+            let _ = w.start(c, "", true)?
+            for _ in 0..5u64 { let _ = w.next(0) }
+            (w.ready(), w.question() is .Some(_))
+        }
+        w.close()?
+        let (ready, asks) = done?
+        assert !ready && !asks && fake.Control.log().starts.len() == 0 && fake.Far.station().here.asked.is_empty()
+    }
+}
+
+test "closing while a question is open" {
+    provide { fake.StillWhole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = reopened(t.path())?
+        let begun = try w.begin_start(IN_BOX)
+        let _ = w.next(0)
+        let (asks, ready) = (w.question() is .Some(_), w.ready())
+        w.close()?
+        begun?
+        assert asks && !ready && fake.Model.stopped() > 0 && fake.Control.log().begun == 0
+    }
+}
+
+test "only the terminal will do" {
+    provide { fake.StillWhole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = reopened(t.path())?
+        fake.arrange(|mut s: fake.Station| { s.here.terminal = "sudo wants a terminal" })
+        let (asked, why) = w.asked([made_up()])
+        let done = try w.prepare()
+        let ready = w.ready()
+        w.close()?
+        done?
+        assert why == "${askpass.TERMINAL} sudo wants a terminal" && asked.is_empty() && ready
+    }
+}
+
+/// Lets a step of a host go on, and returns its questions and why it did not work.
+fn HostSetup.asked(mut s: HostSetup, answers: [str]) -> (Vec<askpass.Question>, str) needs { World } {
+    let seen: Vec<askpass.Question> = []
+    for _ in 0..100u64 {
+        match try s.turn(0) { .Ok(true) => return (seen, ""), .Ok(_) => {}, .Err(x) => return (seen, "${x.code} ${x.why}") }
+        let .Some(q) = s.question() else { continue }
+        seen.push(q)
+        if answers.len() < seen.len() { s.cancel() } else { s.reply(words.to_bytes(answers[seen.len() - 1])) }
+    }
+    (seen, "it never ends")
+}
+
+test "a tools host with passwords" {
+    provide { fake.StillWhole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        fresh(t.path())
+        fake.arrange(|mut s: fake.Station| { s.is_ready(); s.names = ["kali", "web"] })
+        assert new_hosts() == ["kali", "web"]
+        let set = set_up_host("kali", "")?
+        set.read_key(IN_BOX)?
+        assert set.asked([]).1 == "" && set.key.fingerprint.starts_with("SHA256:")
+        set.confirm()?
+        fake.arrange(|mut s: fake.Station| { s.login.password = made_up(); s.sudo.password = "${made_up()}s"; s.login.prompt = "me@kali's password: " })
+        set.sign_in(IN_BOX)?
+        assert set.asked([]).1.starts_with(askpass.CANCELLED)
+        set.sign_in(IN_BOX)?
+        let (seen, why) = set.asked([made_up()])
+        assert why == "" && seen.len() == 1 && seen[0].said == "me@kali's password: " && seen[0].host == "kali"
+        assert !set.now.install && !set.now.update && set.now.problem == ""
+        set.save()?
+        set_usual_host("kali")?
+        set.close()
+        assert new_hosts() == ["web"] && usual_host() == "kali" && tools_hosts()?[0].tools.len() == 4
+
+        let w = open(create(Draft { name: "acme", permission: "own_lab", targets: [Rule { value: "10.0.0.0/24" }] })?, [])?
+        let first = w.asked([made_up(), "${made_up()}s"])
+        let (ready, host) = (w.ready(), w.host())
+        // The connection is lost. Rogue looks for it alone, and never asks.
+        let c = fake.Control.cloud()
+        c.link(false)
+        fake.Control.set_cloud(c)
+        let _ = w.next(0)
+        let (lost, asks, trouble) = (!w.ready(), w.question() is .Some(_), w.host().problem)
+        let begun = try w.begin_start(IN_BOX)
+        let _ = w.next(0)
+        let again = w.question()
+        w.reply(words.to_bytes(made_up()))
+        let _ = w.next(0)
+        let back = fake.Control.cloud()
+        back.link(true)
+        fake.Control.set_cloud(back)
+        let u = w.next(0)
+        let hurried = fake.Control.cloud().hurried
+        w.close()?
+        begun?
+        assert first.1 == "" && first.0.len() == 2 && first.0[0].program == "ssh" && first.0[1].program == "sudo" && ready
+        assert host.remote && host.name == "kali" && host.problem == "" && host.stop.starts_with("ssh kali ")
+        assert lost && !asks && trouble != ""
+        assert again is .Some(_) && hurried == 1 && u.started && u.refused is .None
+        remove_host("kali")?
+        assert tools_hosts()?.is_empty() && usual_host() == ""
+    }
+}
+
+// What is said when a case names a host that is not in the list, or whose key changed.
+test "a tools host that is missing or has another key" {
+    provide { fake.StillWhole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        fresh(t.path())
+        write_file(HOSTS, [ToolsHost { name: "kali", usual: .Some(true) }].to_vec())?
+        let dir = create(Draft { name: "acme", permission: "own_lab", targets: [Rule { value: "10.0.0.0/24" }] })?
+        fake.arrange(|mut s: fake.Station| { s.trouble = hosts.Answer { code: hosts.CHANGED_KEY, why: "the key of this host has changed" } })
+        let w = open(dir, [])?
+        let (_, why) = w.asked([])
+        w.close()?
+        assert why.contains("kali: the key of this host has changed. Nothing was sent.")
+        write_file(HOSTS, [h.clone() for h in tools_hosts()? if h.name != "kali"])?
+        let again = open(dir, [])?
+        let (_, gone) = again.asked([])
+        again.close()?
+        assert gone.contains("not in your list of tools hosts any more")
+    }
+}
+
+test "how long tools go on alone" {
+    provide { fake.StillWhole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        fresh(t.path())
+        assert away() == 0
+        set_away(-1)?
+        assert away() == -1
+        set_away(0)?
+        assert away() == 0
+        save_host_draft(HostDraft { name: "kali", step: "key" })?
+        assert host_draft()? == HostDraft { name: "kali", step: "key" }
+    }
+}
+
+test "names of hosts and users" {
+    assert (try check_host("kali.example", "me")) is .Ok(_) && (try check_host("-oProxyCommand=x", "")) is .Err(_) && (try check_host("kali", "-l")) is .Err(_)
+}

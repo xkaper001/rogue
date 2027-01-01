@@ -153,9 +153,6 @@ pub fn Workspace.allow_without_gateway(mut w: Workspace) needs { World } fails {
 /// Whether tools can start without asking for a password.
 pub fn Workspace.ready(w: Workspace) -> bool { w.e.ready() }
 
-/// Starts the part that runs tools. sudo may ask for a password.
-pub fn Workspace.prepare(mut w: Workspace) needs { World } fails { words.Problem } { w.e.prepare()? }
-
 /// Keeps the first password in a command somewhere else, and returns the command with
 /// a placeholder in its place.
 pub fn Workspace.keep_password(mut w: Workspace, c: Check, name: str) -> str needs { World } fails { words.Problem } {

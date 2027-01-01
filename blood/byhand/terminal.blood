@@ -49,6 +49,18 @@ fn enforcement() -> str {
 /// Starts the runner, after saying why it needs sudo.
 fn prepare(mut e: engine.Engine) needs { World } fails { words.Problem } {
     if e.ready() { return }
+    if e.remote() is .Some(r) {
+        if !terminal() { fail words.problem("SSH or sudo may need your password to reach ${r.name}, so run this in a terminal") }
+        let text = e.host_question()?
+        if !text.is_empty() {
+            say(app.escape(text))
+            if !yes("Run the tools of this workspace on ${app.escape(r.name)}?")? { fail words.problem("nothing was run") }
+            e.agree_host()?
+        }
+        say("Connecting to ${app.escape(r.name)}. If SSH or sudo needs a password, it asks you here.")
+        app.start_up(mut e)?
+        return
+    }
     let free = engine.Tools.free()
     if !free && !terminal() { fail words.problem("sudo needs your password to start the runner, so run this in a terminal") }
     say(app.why_sudo(free))

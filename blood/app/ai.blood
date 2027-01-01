@@ -1,7 +1,7 @@
 namespace app
 
 /// What the app needs of the computer once an agent can work in it.
-pub layer World = { agent.World }
+pub layer World = { agent.World, hosts.Computer }
 
 const AI_FILE: str = "ai.json"
 const AI_DRAFT_FILE: str = "new-ai.json"

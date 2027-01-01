@@ -1,0 +1,326 @@
+namespace app
+
+const HOSTS: str = "hosts.json"
+/// The folder of host keys that the operator confirmed.
+const PINS: str = "hosts"
+const HOST_DRAFT: str = "new-host.json"
+
+/// A computer that tools can run on, as it was when Rogue last looked at it.
+@derive(std.Json, Show, Eq)
+pub struct ToolsHost {
+    pub name: str
+    @std.Json(omit_empty) pub user: str = ""
+    /// New workspaces use it.
+    @std.Json(rename: "default", omit_empty) pub usual: Option<bool> = .None
+    pub checked: str = ""
+    pub fingerprint: str = ""
+    @std.Json(omit_empty) pub tools: Vec<str> = []
+    @std.Json(omit_empty) pub address: str = ""
+    /// yes, no or unknown
+    @std.Json(omit_empty) pub encrypted: str = ""
+}
+
+/// The known tools hosts besides this computer.
+pub fn tools_hosts() -> Vec<ToolsHost> needs { std.sys.Env, std.sys.Fs } fails { words.Problem } { read_file<Vec<ToolsHost>>(HOSTS)? ?? [] }
+
+/// The names in the operator's SSH settings that are not tools hosts yet.
+pub fn new_hosts() -> Vec<str> needs { World } {
+    let known = tools_hosts() catch { _ => [] }
+    [n.clone() for n in hosts.Ssh.names() if !known.any(|h| h.name == n)]
+}
+
+/// Who ssh would sign in as.
+pub fn host_user(name: str) -> str needs { World } { hosts.Ssh.user_of(hosts.Host { name: name.clone() }) }
+
+/// Refuses what cannot be the name of a host or a user.
+pub fn check_host(name: str, user: str) fails { words.Problem } { hosts.Host { name: name.clone(), user: user.clone() }.check()? }
+
+/// Where the tools of a new workspace run. Empty means this computer.
+pub fn usual_host() -> str needs { std.sys.Env, std.sys.Fs } {
+    let list = tools_hosts() catch { _ => [] } // a problem shows in Settings, and tools then run here
+    for h in list { if on(h.usual) { return h.name.clone() } }
+    ""
+}
+
+/// Makes new workspaces use a host. Empty means this computer.
+pub fn set_usual_host(name: str) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    let list = tools_hosts()?
+    for i in 0..list.len() { list[i].usual = flag(list[i].name == name) }
+    write_file(HOSTS, list)?
+}
+
+/// Forgets a host and its key. Nothing changes on the host itself.
+pub fn remove_host(name: str) needs { World } fails { words.Problem } {
+    let list = tools_hosts()?
+    for h in list {
+        if h.name != name { continue }
+        let c = reach(h.name, h.user)?
+        let done = try hosts.Ssh.forget(c)
+        hosts.Ssh.close(c)
+        done?
+    }
+    write_file(HOSTS, [h.clone() for h in list if h.name != name])?
+}
+
+fn reach(name: str, user: str) -> hosts.Conn needs { World } fails { words.Problem } { hosts.Ssh.open(hosts.Host { name: name.clone(), user: user.clone() }, "${home()?}/$PINS")? }
+
+/// How long tools on another computer go on without Rogue, in minutes: 0 for the usual
+/// 30, and -1 until they end.
+pub fn away() -> i64 needs { std.sys.Env, std.sys.Fs } { (settings() ?? Settings {}).away_minutes ?? 0 }
+
+/// Changes that for tools that start from now on.
+pub fn set_away(minutes: i64) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } { change_settings(|mut s| { s.away_minutes = if minutes == 0 { .None } else { .Some(minutes) } })? }
+
+/// What was answered so far about a host that is being added.
+@derive(std.Json, Show, Eq)
+pub struct HostDraft {
+    @std.Json(omit_empty) pub name: str = ""
+    @std.Json(omit_empty) pub user: str = ""
+    @std.Json(omit_empty) pub step: str = ""
+}
+
+pub fn host_draft() -> HostDraft needs { std.sys.Env, std.sys.Fs } fails { words.Problem } { read_file<HostDraft>(HOST_DRAFT)? ?? HostDraft {} }
+
+/// Keeps the answers. An empty draft forgets them.
+pub fn save_host_draft(d: HostDraft) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } { write_file(HOST_DRAFT, d)? }
+
+/// Where ssh and sudo may ask for a password: in the terminal, which then has to be
+/// free, or in Rogue's own box.
+pub const IN_TERMINAL: bool = true
+pub const IN_BOX: bool = false
+
+/// Takes a host from its name to one that can run tools. Each step is begun, and then
+/// `turn` is called until it has ended.
+pub struct HostSetup {
+    conn: hosts.Conn
+    pub name: str
+    pub user: str
+    /// What the host showed to prove who it is.
+    pub key: hosts.Key = hosts.Key {}
+    /// What Rogue found on it.
+    pub now: hosts.Answer = hosts.Answer {}
+    work: hosts.Work = hosts.finished(hosts.Answer {})
+    reads_key: bool = false
+}
+
+/// Begins with a host. Close it afterwards.
+pub fn set_up_host(name: str, user: str) -> HostSetup needs { World } fails { words.Problem } { HostSetup { conn: reach(name, user)?, name: name.clone(), user: user.clone() } }
+
+fn HostSetup.begin(mut s: HostSetup, does: str, terminal: bool) needs { World } fails { words.Problem } {
+    s.reads_key = does == "key"
+    let o = hosts.Order { does: does.clone(), conn: .Some(s.conn.clone()), program: s.now.program.clone() }
+    s.work = if terminal { hosts.finished(hosts.Ssh.at_terminal(o)) } else { hosts.begin(o, [])? }
+}
+
+/// Asks the host for its key. A jump host may want a password for that.
+pub fn HostSetup.read_key(mut s: HostSetup, terminal: bool) needs { World } fails { words.Problem } { s.begin("key", terminal)? }
+
+/// Accepts the key that was shown, and from then on only that one.
+pub fn HostSetup.confirm(s: HostSetup) needs { World } fails { words.Problem } { hosts.Ssh.confirm(s.conn, s.key)? }
+
+/// Signs in and looks at the host. It changes nothing there.
+pub fn HostSetup.sign_in(mut s: HostSetup, terminal: bool) needs { World } fails { words.Problem } { s.begin("sign_in", terminal)? }
+
+/// Puts the runner on the host. The operator must have said yes. sudo may want a
+/// password there.
+pub fn HostSetup.install(mut s: HostSetup, terminal: bool) needs { World } fails { words.Problem } { s.begin("install", terminal)? }
+
+/// Lets the step go on. It returns true once it has ended.
+pub fn HostSetup.turn(mut s: HostSetup, wait: i32) -> bool needs { World } fails { words.Problem } {
+    s.work.turn(wait)
+    let .Some(a) = s.work.answer.clone() else { return false }
+    if s.reads_key { s.key = a.key.clone() } else if a.why.is_empty() { s.now = a.clone() }
+    a.check()?
+    true
+}
+
+/// What ssh or sudo wants to know just now.
+pub fn HostSetup.question(s: HostSetup) -> Option<askpass.Question> { s.work.question.clone() }
+pub fn HostSetup.reply(mut s: HostSetup, typed: [u8]) needs { World } { s.work.reply(typed) }
+pub fn HostSetup.cancel(mut s: HostSetup) needs { World } { s.work.cancel() }
+
+/// Adds the host to the list, or saves what was found this time.
+pub fn HostSetup.save(s: HostSetup) needs { World } fails { words.Problem } {
+    let list = tools_hosts()?
+    if !list.any(|h| h.name == s.name) { list.push(ToolsHost { name: s.name.clone() }) }
+    let r = s.now.report.clone()
+    for i in 0..list.len() {
+        if list[i].name != s.name { continue }
+        list[i] = ToolsHost { name: s.name.clone(), user: s.user.clone(), usual: list[i].usual, checked: write_time(now()), fingerprint: s.key.fingerprint.clone(), tools: r.tools.clone(), address: r.address.clone(), encrypted: r.encrypted.clone() }
+    }
+    write_file(HOSTS, list)?
+}
+
+/// Ends the connection, and whatever still runs for it.
+pub fn HostSetup.close(mut s: HostSetup) needs { World } { s.work.stop(); hosts.Ssh.close(s.conn) }
+
+/// The computer that the tools of a case run on, if it is not this one.
+pub fn remote_of(dir: str) -> Option<engine.Remote> needs { World } fails { words.Problem } {
+    let (name, id) = engine.host_of(dir)?
+    if name.is_empty() { return .None }
+    for h in tools_hosts()? {
+        if h.name != name { continue }
+        let c = reach(h.name, h.user)?
+        return .Some(engine.Remote { name, stop: hosts.stop_command(c.host), wire: c.wire(id), away: away(), conn: .Some(c) })
+    }
+    .Some(engine.Remote { name: name.clone(), stop: hosts.stop_command(hosts.Host { name: name.clone() }), missing: "this workspace runs its tools on $name, which is not in your list of tools hosts any more. Add it again, or choose another one" })
+}
+
+/// Closes an engine and the connection that belongs to it.
+pub fn shut(move e: engine.Engine) needs { World } fails { words.Problem } {
+    let r = e.remote()
+    let done = try e.close()
+    if r is .Some(x) { if x.conn is .Some(c) { hosts.Ssh.close(c) } }
+    done?
+}
+
+/// Starting the part that runs tools, here or on a tools host. It may ask for a
+/// password, so only what the operator does begins it.
+pub struct Launch { work: hosts.Work, step: Step, terminal: bool, since: u64 }
+
+enum Step { Here, SignIn, Join, Start, Started, Again, Waiting }
+
+const PATIENCE: u64 = 30_000_000_000 // nanoseconds
+
+pub fn launch(mut e: engine.Engine, terminal: bool) -> Launch needs { World } fails { words.Problem } {
+    let l = Launch { work: hosts.finished(hosts.Answer {}), step: .Here, terminal, since: std.sys.Clock.now() }
+    let .Some(r) = e.remote() else {
+        if terminal { e.prepare()? } else {
+            let (input, output) = e.offer()?
+            l.work = hosts.begin(hosts.Order { does: "here" }, [input, output]) catch { x => { e.withdraw(); fail x } }
+        }
+        return l
+    }
+    if !r.missing.is_empty() { fail words.problem(r.missing) }
+    // A lost connection is looked for all the time, and only needs somebody to sign in.
+    l.step = if e.place() is .Away || e.place() is .Dialing { .Again } else { .SignIn }
+    l.order(e, "reach")?
+    l
+}
+
+fn Launch.order(mut l: Launch, e: engine.Engine, does: str) needs { World } fails { words.Problem } {
+    let .Some(r) = e.remote() else { return }
+    let o = hosts.Order { does: does.clone(), conn: r.conn.clone(), workspace: e.workspace() }
+    l.work = if l.terminal { hosts.finished(hosts.Ssh.at_terminal(o)) } else { hosts.begin(o, [])? }
+}
+
+/// Lets it go on, and returns true once tools can start. Somebody else has to `pump`
+/// the engine meanwhile.
+pub fn Launch.turn(mut l: Launch, mut e: engine.Engine, wait: i32) -> bool needs { World } fails { words.Problem } {
+    let done = try l.go_on(mut e, wait)
+    match done {
+        .Ok(yes) => { if yes { l.work.stop() }; yes },
+        .Err(x) => {
+            l.stop(e)
+            let .Some(r) = e.remote() else { fail x.clone() }
+            let more = if x.code == hosts.CHANGED_KEY { ". Nothing was sent. If you know why, test the host in Settings, Tools hosts" } else { "" }
+            fail words.Problem { why: "${r.name}: ${x.why}$more", code: x.code.clone() }
+        },
+    }
+}
+
+fn Launch.go_on(mut l: Launch, mut e: engine.Engine, wait: i32) -> bool needs { World } fails { words.Problem } {
+    l.work.turn(wait)
+    if l.step is .Here {
+        if l.work.answer is .Some(a) { a.check()? } // why sudo did not start it
+        return e.greeted()?
+    }
+    if e.place() is .Up { return true }
+    if l.step is .SignIn || l.step is .Start || l.step is .Again {
+        let .Some(a) = l.work.answer.clone() else { return false }
+        a.check()?
+        l.since = std.sys.Clock.now()
+        if l.step is .Again { e.hurry(); l.step = .Waiting } else {
+            l.step = if l.step is .SignIn { .Join } else { .Started }
+            e.join()?
+        }
+        return false
+    }
+    let gone = e.place() is .Gone
+    if gone && !(l.step is .Started) { l.step = .Start; l.order(e, "start")?; return false }
+    if gone || e.place() is .Off { fail words.problem(if e.connection().is_empty() { "the tools host does not answer" } else { e.connection() }) }
+    if std.sys.Clock.now() - l.since > PATIENCE { fail words.problem("the tools host does not answer") }
+    false
+}
+
+/// Gives up.
+pub fn Launch.stop(mut l: Launch, e: engine.Engine) needs { World } {
+    l.work.stop()
+    if l.step is .Here { e.withdraw() }
+}
+
+/// Where the tools of a workspace run, and whether Rogue can reach that just now.
+pub struct HostState {
+    pub name: str
+    pub remote: bool = false
+    /// Why there is no connection, or empty.
+    pub problem: str = ""
+    /// The command that stops everything there, from any computer.
+    pub stop: str = ""
+}
+
+pub fn Workspace.host(w: Workspace) -> HostState {
+    let .Some(r) = w.e.remote() else { return HostState { name: casefile.THIS_COMPUTER } }
+    HostState { name: r.name, remote: true, stop: r.stop, problem: w.e.connection() }
+}
+
+/// What the operator must agree to before the first tool runs on another computer, or
+/// nothing.
+pub fn Workspace.host_question(mut w: Workspace) -> str needs { World } fails { words.Problem } { w.e.host_question()? }
+
+/// Saves that agreement.
+pub fn Workspace.agree_host(mut w: Workspace) needs { World } fails { words.Problem } { w.e.agree_host()? }
+
+/// Changes where the tools run, from the next time the workspace opens. Empty means
+/// this computer.
+pub fn Workspace.use_host(mut w: Workspace, name: str) needs { World } fails { words.Problem } { w.e.use_host(name)? }
+
+/// The tools that go on when Rogue closes, and for how many minutes: -1 is until they
+/// end.
+pub fn Workspace.leaving(w: Workspace) -> (u64, i64) needs { World } { (w.e.leaving().len(), if away() == 0 { engine.USUAL_AWAY } else { away() }) }
+
+/// What to say before the terminal asks for a password.
+pub fn Workspace.why_password(w: Workspace) -> str needs { World } {
+    if w.e.remote() is .Some(r) { return "Connecting to ${r.name}. If SSH or sudo needs a password, it asks you here, in the terminal." }
+    why_sudo(engine.Tools.free())
+}
+
+/// Begins to start the part that runs tools. `next` lets it go on, and `Update.ready`
+/// says how it ended.
+pub fn Workspace.begin_start(mut w: Workspace, terminal: bool) needs { World } fails { words.Problem } {
+    w.stop_start()
+    w.launch = [launch(mut w.e, terminal)?]
+}
+
+/// Gives it up.
+pub fn Workspace.stop_start(mut w: Workspace) needs { World } {
+    for i in 0..w.launch.len() { w.launch[i].stop(w.e) }
+    w.launch = []
+}
+
+/// What ssh or sudo wants to know just now.
+pub fn Workspace.question(w: Workspace) -> Option<askpass.Question> { if w.launch.is_empty() { .None } else { w.launch[0].work.question.clone() } }
+pub fn Workspace.reply(mut w: Workspace, typed: [u8]) needs { World } { if !w.launch.is_empty() { w.launch[0].work.reply(typed) } }
+pub fn Workspace.cancel_question(mut w: Workspace) needs { World } { if !w.launch.is_empty() { w.launch[0].work.cancel() } }
+
+fn Workspace.launch_on(mut w: Workspace) needs { World } {
+    if w.launch.is_empty() { return }
+    let got = try w.launch[0].turn(mut w.e, 0)
+    if got is .Ok(false) { return }
+    w.launch = []
+    w.news.started = true
+    if got is .Err(x) { w.news.refused = .Some(x.clone()) }
+}
+
+/// Starts the part that runs tools, and waits for it. The terminal must be free.
+pub fn Workspace.prepare(mut w: Workspace) needs { World } fails { words.Problem } { start_up(mut w.e)? }
+
+/// The same for an engine.
+pub fn start_up(mut e: engine.Engine) needs { World } fails { words.Problem } {
+    if e.ready() { return }
+    let l = launch(mut e, IN_TERMINAL)?
+    while !e.ready() {
+        e.pump(50)
+        if l.step is .Here || l.turn(mut e, 0)? { break }
+    }
+}

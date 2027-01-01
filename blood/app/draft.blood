@@ -170,6 +170,8 @@ pub fn create_in(d: Draft, mode: str) -> str needs { World } fails { words.Probl
     let done = try {
         let _ = c.save_scope(action.OPERATOR, rev)?
         if !d.goal.is_empty() { c.set_setting(action.OPERATOR, GOAL_SETTING, d.goal)? }
+        let host = usual_host()
+        if !host.is_empty() { c.set_setting(action.OPERATOR, engine.HOST_SETTING, host)? }
         if mode != PLAN { c.set_setting(action.OPERATOR, MODE_SETTING, mode)? }
     }
     let closed = try c.close()

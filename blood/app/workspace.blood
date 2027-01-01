@@ -15,6 +15,8 @@ pub linear struct Workspace {
     priv news: Update = Update {}
     /// The step and the answer that the AI judges, if any.
     priv judges: Option<(str, str)> = .None
+    /// The start of the part that runs tools, if that goes on. Never more than one.
+    priv launch: Vec<Launch> = []
 }
 
 /// The last lines of an output, with nothing in them that could control the terminal.
@@ -57,16 +59,19 @@ pub struct Update {
     /// The AI has judged an answer to the coach, or could not, and why.
     pub judged: bool = false
     pub problem: str = ""
+    /// What `begin_start` began is over, and this is why tools cannot start, if so.
+    pub started: bool = false
+    pub refused: Option<words.Problem> = .None
 }
 
-pub fn Update.is_empty(u: Update) -> bool { !u.judged && !u.reload && !u.agent && u.tails.is_empty() && u.notes.is_empty() && u.ended.is_empty() }
+pub fn Update.is_empty(u: Update) -> bool { !u.judged && !u.started && !u.reload && !u.agent && u.tails.is_empty() && u.notes.is_empty() && u.ended.is_empty() }
 
 /// Opens a workspace by name or path. `own` are the addresses of this computer.
 pub fn open(name: str, own: [scope.Addr]) -> Workspace needs { World } fails { words.Problem } {
     let dir = folder(name)?
-    let e = engine.open(dir, engine.Options { addresses: [a for a in own], only_prepared: true }) catch { x => fail if x.code == casefile.NOT_WORKSPACE { words.problem("there is no workspace at $dir") } else { x } }
+    let e = engine.open(dir, engine.Options { addresses: [a for a in own], only_prepared: true, remote: remote_of(dir)? }) catch { x => fail if x.code == casefile.NOT_WORKSPACE { words.problem("there is no workspace at $dir") } else { x } }
     let hired = try agent.hire(mut e, agent.Choices {})
-    let a = match hired { .Ok(a) => a.clone(), .Err(x) => { e.close() catch { _ => () }; fail x.clone() } }
+    let a = match hired { .Ok(a) => a.clone(), .Err(x) => { shut(move e) catch { _ => () }; fail x.clone() } }
     let w = Workspace { e: move e, a, folder: dir.clone(), mode: PLAN }
     let done = try {
         sweep("$dir/.rogue")?
@@ -106,6 +111,7 @@ pub fn Workspace.next(mut w: Workspace, wait: i32) -> Update needs { World } {
     w.a.step(mut w.e, if talks { wait } else { 0 })
     w.look_at_agent()
     w.hear_judge()
+    w.launch_on()
     for ev in w.e.take() { w.take(ev) }
     let u = std.mem.replace(mut w.news, Update {})
     for i in 0..w.tails.len() {
@@ -117,12 +123,13 @@ pub fn Workspace.next(mut w: Workspace, wait: i32) -> Update needs { World } {
 
 /// Stops everything that runs, and closes the workspace.
 pub fn Workspace.close(move w: Workspace) needs { World } fails { words.Problem } {
+    w.stop_start()
     let stopped = try w.a.close(mut w.e)
     let review = w.to_review() catch { _ => 0 }
     let at = write_time(now())
     let kept = try remember(w.folder, |mut r| { r.used = at.clone(); r.to_review = if review > 0 { .Some(review) } else { .None } })
     let Workspace { e, .. } = move w
-    e.close()?
+    shut(move e)?
     stopped?
     if kept is .Err(x) { fail x.clone() }
 }

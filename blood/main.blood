@@ -2,17 +2,19 @@ namespace rogue
 
 pub fn main() {
     provide { runner.Root, std.sys.SystemEnv, std.sys.SystemStdio } {
+        // ssh or sudo started this, because it needs a password.
+        if askpass.called() { provide { std.sys.Unix.Live } { if !askpass.help() { std.sys.Process.exit(1) } }; return }
         let args: Vec<str> = []
         while std.sys.Env.arg(args.len()) is .Some(a) { args.push(a) }
         if args.len() > 0 && args[0] == "runner" { provide { std.sys.Unix.Live, std.sys.Signals.Live } { runner_part(args[1..]) }; return }
         if args.len() > 1 && args[0] == "helper" {
             provide {
                 helper.Output, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Dns.Live, std.sys.TlsRoots.Live, http.DnsLookup, tls.awslc.Sys, tls.awslc.Live, http.tls.Live,
-                digest.Sys, crypto.awslc.Sys, crypto.awslc.Live, skills.Website, lab.Here,
+                digest.Sys, crypto.awslc.Sys, crypto.awslc.Live, skills.Website, lab.Here, std.sys.Unix.Live, hosts.Asks,
             } { helper_part(args[1]) }
             return
         }
-        provide { std.sys.Net.Live, byhand.World, std.os.ExitCleanup, terminal.HostSys } {
+        provide { std.sys.Net.Live, std.sys.Unix.Live, askpass.Nobody, byhand.World, std.os.ExitCleanup, terminal.HostSys } {
             let own = engine.own_addresses()
             if byhand.for_screens(args) is .Some(workspace) {
                 let done = try window.run(workspace, own)
@@ -51,12 +53,13 @@ fn runner_part(args: [str]) needs { runner.Root, std.sys.Env, std.sys.Stdio, std
     std.sys.Process.exit(1)
 }
 
-/// One of the helpers that wait for a website or for Docker. Rogue starts them too.
-fn helper_part(part: str) needs { skills.World, skills.Site, web.Net, lab.Docker, helper.Says } {
+/// One of the helpers that wait for a website, for Docker or for ssh and sudo. Rogue starts them too.
+fn helper_part(part: str) needs { skills.World, skills.Site, web.Net, lab.Docker, hosts.World, askpass.Operator, helper.Says } {
     match part {
         "web" => web.helper_part(),
         "skills" => skills.helper_part(),
         "lab" => lab.helper_part(),
+        "host" => hosts.helper_part(),
         _ => helper.Says.say(.Failed { why: "there is no helper called $part" }),
     }
 }
