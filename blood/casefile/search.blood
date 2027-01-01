@@ -1,0 +1,114 @@
+namespace casefile
+
+// Search works on an index of its own in memory, which the engine does know how to
+// keep. It is made from the texts in the case when it is first needed. After each
+// change its rows are copied into the tables where Go looks for them, in the same
+// step as the change itself.
+
+fn Case.load_index(mut c: Case) needs { System } fails { words.Problem } {
+    if c.indexed { return }
+    let texts = c.rows("SELECT id, c2 FROM search_content ORDER BY id")?
+    let m = nothing()?
+    try {
+        let _ = m.exec("CREATE VIRTUAL TABLE search USING fts5 (kind, record, text); BEGIN")?
+        for r in texts { index_text(mut m, r.int(0), r.text(1))? }
+        let _ = m.exec("COMMIT")?
+    } catch { e => { m.close(); fail words.problem(what(e)) } }
+    release(std.mem.replace(mut c.index, move m))
+    c.indexed = true
+}
+
+fn Case.forget_index(mut c: Case) needs { System } fails { words.Problem } {
+    c.indexed = false
+    release(std.mem.replace(mut c.index, nothing()?))
+}
+
+// The two other columns stay empty, because nobody searches in them. Without that
+// the index would not be the same as the one that Go makes.
+fn index_text(mut m: bsqlite.Database, id: i64, words_of_it: str) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let _ = m.exec_params("INSERT INTO search (rowid, kind, record, text) VALUES (?, '', '', ?)", [int(id), text(words_of_it)])?
+}
+
+fn Case.add_search(mut c: Case, kind: str, record: str, about: str) needs { System } fails { words.Problem } {
+    c.load_index()?
+    let id = c.insert("INSERT INTO search_content (c0, c1, c2) VALUES (?, ?, ?)", [text(kind), text(record), text(about)])?
+    index_text(mut c.index, id, about) catch { e => fail words.problem(what(e)) }
+    c.save_index()?
+}
+
+fn Case.drop_search(mut c: Case, kind: str, record: str) needs { System } fails { words.Problem } {
+    if c.run("DELETE FROM search_content WHERE c0 = ? AND c1 = ?", [text(kind), text(record)])? == 0 { return }
+    c.forget_index()?
+    c.load_index()?
+    c.save_index()?
+}
+
+fn Case.save_index(mut c: Case) needs { System } fails { words.Problem } {
+    c.mirror("search_data", ["id"], "block")?
+    c.mirror("search_idx", ["segid", "term"], "pgno")?
+    c.mirror("search_docsize", ["id"], "sz")?
+    let _ = c.run("UPDATE search_config SET v = 4 WHERE k = 'version'")?
+}
+
+/// Makes one table of the index the same as the one in memory.
+fn Case.mirror(mut c: Case, table: str, keys: Vec<str>, value: str) needs { System } fails { words.Problem } {
+    let columns = "${std.text.join(keys, ", ")}, $value"
+    let order = std.text.join(keys, ", ")
+    let new = c.index.query("SELECT $columns FROM $table ORDER BY $order") catch { e => fail words.problem(what(e)) }
+    let old = c.rows("SELECT $columns FROM $table ORDER BY $order")?
+    let found = "${std.text.join(keys, " = ? AND ")} = ?"
+    let known: Map<str, u64> = Map.new()
+    for i in 0..old.len() { let _ = known.insert(key(old[i].cells, keys.len()), i) }
+    for r in new.rows {
+        let k = key(r.vals, keys.len())
+        let was: Option<u64> = try known.get(k)
+        if was is .Some(i) {
+            let _ = known.remove(k)
+            if same(old[i].cells[keys.len()], r.vals[keys.len()]) { continue }
+        }
+        let marks = std.text.join(["?" for _ in 0..r.vals.len()], ", ")
+        let _ = c.run("INSERT OR REPLACE INTO $table ($columns) VALUES ($marks)", r.vals)?
+    }
+    for i in known.values() { let _ = c.run("DELETE FROM $table WHERE $found", old[i].cells.view_of()[0..keys.len()])? }
+}
+
+fn same(a: bsqlite.OwnedVal, b: bsqlite.OwnedVal) -> bool {
+    match a {
+        .Int(n) => b is .Int(m) && n == m,
+        .Blob(x) => b is .Blob(y) && x == y,
+        _ => false,
+    }
+}
+
+fn key(cells: [bsqlite.OwnedVal], count: u64) -> str {
+    let out = ""
+    for v in cells[0..count] {
+        match v {
+            .Int(n) => out.push("$n "),
+            .Blob(b) | .Text(b) => { for x in b { words.add_hex(mut out, x, "0123456789abcdef") } },
+            _ => out.push("-"),
+        }
+    }
+    out
+}
+
+/// One search result.
+@derive(Eq, Show)
+pub struct Hit { pub kind: str, pub record: str }
+
+/// Finds records holding words that start with each word given.
+pub fn Case.search(mut c: Case, text_: str) -> Vec<Hit> needs { System } fails { words.Problem } {
+    let wanted: Vec<str> = []
+    for w in words.fields(text_) {
+        let b: [u8] = w
+        if b.any(|x| std.text.is_ascii_alnum(x) || x > 127) { wanted.push("\"${w.replace("\"", "\"\"")}\"*") } // quoted, so that no character has a special meaning
+    }
+    if wanted.is_empty() { return [] }
+    c.load_index()?
+    let found = c.index.query_params("SELECT rowid FROM search WHERE search MATCH ? ORDER BY bm25(search), rowid LIMIT 200", [text(std.text.join(wanted, " "))]) catch { e => fail words.problem(what(e)) }
+    let out: Vec<Hit> = []
+    for r in found.rows {
+        if c.row("SELECT c0, c1 FROM search_content WHERE id = ?", [r.vals[0].clone()])? is .Some(x) { out.push(Hit { kind: x.text(0), record: x.text(1) }) }
+    }
+    out
+}
