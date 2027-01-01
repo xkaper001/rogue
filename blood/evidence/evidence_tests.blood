@@ -1,0 +1,135 @@
+namespace evidence
+
+fn new_case(t: std.r#test.TempDir) -> casefile.Case needs { casefile.System } fails { words.Problem } { casefile.create("${t.path()}/acme", "acme")? }
+
+fn output() -> casefile.Evidence { casefile.Evidence { kind: "output" } }
+
+fn code(r: Result<Vec<u8>, words.Problem>) -> str { match r { .Ok(_) => "", .Err(e) => if e.code.is_empty() { e.why.clone() } else { e.code.clone() } } }
+
+fn left(c: casefile.Case) -> str needs { std.sys.Fs } fails { std.sys.IoError } { std.text.join([f.name.clone() for f in std.sys.Fs.list(folder(c))?], " ") }
+
+test "the exact bytes are saved" {
+    provide { casefile.System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close()?
+        let raw = words.to_bytes("\x1b[31mred\x00 password: hunter2\r\n")
+        raw.push(255)
+        let e = save(mut c, "operator", output(), raw)?
+        assert e.id() == "E-001"
+        assert e.sha256 == digest.of(raw)
+        assert e.size == raw.len().to_i64()
+        assert files.mode(place(c, e)) == 0o600
+        assert read(mut c, 1)? == raw
+        let _ = c.verify_log()?
+        assert save(mut c, "operator", casefile.Evidence { kind: "note" }, "")?.id() == "E-002"
+    }
+}
+
+test "a changed file is noticed" {
+    provide { casefile.System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close()?
+        let e = save(mut c, "operator", output(), "original")?
+        files.replace(place(c, e), "0riginal")?
+        assert code(try read(mut c, 1)) == CHANGED
+        files.remove(place(c, e))?
+        assert (try read(mut c, 1)) is .Err(_)
+        // A link to the same content outside is not followed.
+        std.sys.Fs.write("${t.path()}/outside", words.to_bytes("original"))?
+        std.sys.Fs.symlink("${t.path()}/outside", place(c, e))?
+        assert (try read(mut c, 1)) is .Err(_)
+    }
+}
+
+test "a failed save leaves nothing" {
+    provide { casefile.System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close()?
+        let w = start(c)?
+        let _ = try w.add("half")
+        w.drop()
+        assert (try save(mut c, "operator", casefile.Evidence { kind: "rumour" }, "x")) is .Err(_)
+        assert left(c)? == ""
+        let e = save(mut c, "operator", casefile.Evidence { kind: "output", incomplete: true }, "x")?
+        assert e.number == 1
+        assert e.incomplete
+    }
+}
+
+/// Whether any file of the workspace holds a word.
+fn holds(dir: str, word: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    for f in std.sys.Fs.list(dir)? {
+        let path = "$dir/${f.name}"
+        if f.kind is .Dir { if holds(path, word)? { return true } } else if words.index(std.sys.Fs.read(path)?, word, 0) is .Some(_) { return true }
+    }
+    false
+}
+
+test "deleting removes every copy" {
+    provide { casefile.System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close()?
+        let word = "zebracorn"
+        let e = save(mut c, "operator", output(), "raw $word", "found $word here")?
+        files.make_dir("${c.dir()}/.rogue/backups")?
+        files.replace("${c.dir()}/.rogue/backups/case-v1-x.sqlite", word)?
+        assert c.search("zebra")? == [casefile.Hit { kind: "evidence", record: "E-001" }]
+        assert holds(c.dir(), word)?
+        assert (try delete(mut c, 1, "operator", "")) is .Err(_)
+        assert (try delete(mut c, 1, "agent", "because")) is .Err(_)
+        delete(mut c, 1, "operator", "the client asked")?
+        assert !holds(c.dir(), word)?
+        assert c.search("zebra")?.is_empty()
+        let got = c.evidence(1)?
+        assert got.sha256 == e.sha256
+        assert got.deleted_by == "operator" && got.reason == "the client asked" && got.deleted_at > 0
+        assert code(try read(mut c, 1)) == casefile.DELETED
+        assert (try delete(mut c, 1, "operator", "again")) is .Err(_)
+        let _ = c.verify_log()?
+    }
+}
+
+test "cleaning finishes what a crash interrupted" {
+    provide { casefile.System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close()?
+        let keep = save(mut c, "operator", output(), "keep")?
+        let gone = save(mut c, "operator", output(), "gone")?
+        // Rogue stopped after the record was marked, before the file was removed.
+        c.delete_evidence(gone.number, "operator", "asked")?
+        // And while a file was being written.
+        files.replace("${folder(c)}/${TEMP}123", "half")?
+        // A file someone put there on purpose is not ours to remove.
+        files.replace("${folder(c)}/my-notes.txt", "mine")?
+        clean(mut c)?
+        let now = left(c)?
+        assert !now.contains(gone.file) && !now.contains(TEMP)
+        assert now.contains(keep.file) && now.contains("my-notes.txt")
+    }
+}
+
+test "deleting leaves a save in progress alone" {
+    provide { casefile.System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close()?
+        let old = save(mut c, "operator", output(), "old")?
+        let w = start(c)?
+        let _ = try w.add("a long scan")
+        let gone = try delete(mut c, old.number, "operator", "asked")
+        let e = w.keep(mut c, "operator", output())?
+        assert gone is .Ok(_)
+        assert read(mut c, e.number)? == words.to_bytes("a long scan")
+    }
+}

@@ -1,0 +1,104 @@
+/// Saves raw output unaltered, before anything reads it.
+namespace evidence
+
+/// The file no longer matches the hash taken when it was saved.
+pub const CHANGED: str = "changed"
+
+const TEMP: str = ".saving-"
+
+fn folder(c: casefile.Case) -> str { "${c.dir()}/evidence" }
+
+/// A file that is being written. It counts as evidence only after keep.
+pub linear struct Writer {
+    priv folder: str
+    priv name: str
+    priv fd: std.os.Fd
+    priv hash: digest.State
+    pub size: u64 = 0
+}
+
+pub fn start(c: casefile.Case) -> Writer needs { casefile.System } fails { words.Problem } {
+    let name = casefile.random_name()?
+    let fd = files.open("${folder(c)}/$TEMP$name")?
+    Writer { folder: folder(c), name: move name, fd: move fd, hash: digest.start() }
+}
+
+pub fn Writer.add(mut w: Writer, data: [u8]) needs { std.sys.Fs, digest.Sys } fails { words.Problem } {
+    std.sys.Fs.write_all(w.fd, data) catch { e => fail files.fault(e) }
+    w.hash.add(data)
+    w.size = w.size + data.len()
+}
+
+/// Throws away what was written.
+pub fn Writer.drop(move w: Writer) needs { std.sys.Fs } {
+    let Writer { folder, name, fd, .. } = move w
+    std.sys.Fs.close_quiet(move fd)
+    files.remove("$folder/$TEMP$name") catch { _ => () }
+}
+
+/// Makes evidence of what was written, with its SHA-256. If any part fails, nothing
+/// is kept and the error says so. To keep output that was cut off, save what arrived
+/// with `incomplete` set.
+pub fn Writer.keep(move w: Writer, mut c: casefile.Case, actor: str, move e: casefile.Evidence, find: str = "", facts: Option<casefile.Facts> = .None) -> casefile.Evidence needs { casefile.System } fails { words.Problem } {
+    let Writer { folder, name, fd, hash, size } = move w
+    let from = "$folder/$TEMP$name"
+    let sum = hash.hex()
+    let synced = try std.sys.Fs.sync(fd, .Stable)
+    std.sys.Fs.close_quiet(move fd)
+    if synced is .Err(x) {
+        files.remove(from) catch { _ => () }
+        fail files.fault(x)
+    }
+    // The random part keeps two identical results apart.
+    e.file = "${sum[0..16]}-$name.raw"
+    e.sha256 = move sum
+    e.size = size.to_i64()
+    let to = "$folder/${e.file}"
+    std.sys.Fs.rename(from, to) catch { x => { files.remove(from) catch { _ => () }; fail files.fault(x) } }
+    errdefer files.remove(to) catch { _ => () }
+    files.sync_dir(folder)?
+    c.add_evidence(actor, move e, find, facts)?
+}
+
+/// Saves something that is already in memory.
+pub fn save(mut c: casefile.Case, actor: str, move e: casefile.Evidence, data: [u8], find: str = "", facts: Option<casefile.Facts> = .None) -> casefile.Evidence needs { casefile.System } fails { words.Problem } {
+    let w = start(c)?
+    let wrote = try w.add(data)
+    if wrote is .Err(x) { w.drop(); fail x.clone() }
+    w.keep(mut c, actor, move e, find, facts)?
+}
+
+/// The content, after checking it against its hash.
+pub fn read(mut c: casefile.Case, number: i64) -> Vec<u8> needs { casefile.System } fails { words.Problem } {
+    let e = c.evidence(number)?
+    if e.deleted_at != 0 { fail casefile.coded(casefile.DELETED, "the content of this evidence was deleted") }
+    let data = files.read_own(place(c, e))?
+    if digest.of(data) != e.sha256 { fail casefile.coded(CHANGED, "this evidence was changed after it was saved") }
+    data
+}
+
+/// The file of a piece of evidence. A name in the database never leads out of the
+/// folder.
+fn place(c: casefile.Case, e: casefile.Evidence) -> str {
+    let name = if words.last(e.file, "/") is .Some(at) { e.file[at + 1..e.file.len()].clone() } else { e.file.clone() }
+    "${folder(c)}/$name"
+}
+
+/// Removes the content of one piece of evidence, and everything copied from it. The
+/// record stays. Rogue cannot promise the data is gone from the disk itself.
+pub fn delete(mut c: casefile.Case, number: i64, who: str, reason: str) needs { casefile.System } fails { words.Problem } {
+    let e = c.evidence(number)?
+    c.delete_evidence(number, who, reason)?
+    files.remove(place(c, e))?
+    files.sync_dir(folder(c))?
+}
+
+/// Finishes work a crash interrupted: files of deleted evidence, and files that were
+/// only half written. Run it only when a workspace opens, before anything is being
+/// saved.
+pub fn clean(mut c: casefile.Case) needs { casefile.System } fails { words.Problem } {
+    let dir = folder(c)
+    for f in std.sys.Fs.list(dir) catch { e => fail files.fault(e) } { if f.name.starts_with(TEMP) { files.remove("$dir/${f.name}")? } }
+    for e in c.deleted_evidence()? { files.remove(place(c, e))? }
+    files.sync_dir(dir)?
+}
