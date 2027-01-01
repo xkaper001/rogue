@@ -1,0 +1,110 @@
+namespace scope
+
+/// Who allowed the testing: the answers to "Who said you can test this?".
+@derive(Copy, Eq, Show)
+pub enum Permission { Unanswered, OwnLab, Training, Client, Nobody }
+
+/// As it is written in the database.
+pub fn Permission.text(p: Permission) -> str {
+    match p { .Unanswered => "", .OwnLab => "own_lab", .Training => "training", .Client => "client", .Nobody => "none" }
+}
+
+pub fn read_permission(s: str) -> Permission {
+    for p in [Permission.OwnLab, .Training, .Client, .Nobody] { if p.text() == s { return p } }
+    .Unanswered
+}
+
+/// The conditions testing is allowed under. Times are seconds since 1970.
+pub struct Terms {
+    pub permission: Permission = .Unanswered
+    /// The first moment it is no longer allowed.
+    pub expires: Option<i64> = .None
+    /// None means any time.
+    pub hours: Option<Hours> = .None
+}
+
+pub const DAY: i64 = 86400
+
+/// The times of the week when testing is allowed. When `end` is not after
+/// `start`, the hours run past midnight and belong to the day they start.
+pub struct Hours {
+    /// One bit for each day, starting with Sunday.
+    pub days: u8 = 0
+    /// Seconds since midnight, by the clock on the wall.
+    pub start: i64 = 0
+    pub end: i64 = 0
+    pub zone: Option<time.TimeZone> = .None
+}
+
+/// Reports hours that make no sense.
+pub fn Hours.check(h: Hours) fails { words.Problem } {
+    if h.days == 0 || h.days > 127 { fail words.problem("choose at least one day") }
+    if h.zone is .None { fail words.problem("choose a time zone") }
+    if h.start < 0 || h.start >= DAY || h.end < 0 || h.end > DAY || h.start == h.end {
+        fail words.problem("choose a start and an end time")
+    }
+}
+
+/// Whether the hours open on this day, counted since 1970. That was a Thursday.
+fn Hours.opens_on(h: Hours, day: i64) -> bool { (h.days >> (((day + 4) % 7 + 7) % 7).to_u8()) & 1 == 1 }
+
+/// The moment the clock on the wall shows this time. Around a clock change it
+/// picks the same one of two answers as Go does.
+fn Hours.at(h: Hours, day: i64, clock: i64) -> i64 {
+    let wall = day * DAY + clock
+    let .Some(zone) = h.zone else { return wall }
+    let guess = wall - zone.offset_at(wall).offset_secs.to_i64()
+    wall - zone.offset_at(guess).offset_secs.to_i64()
+}
+
+fn day_of(t: i64) -> i64 { (t - ((t % DAY) + DAY) % DAY) / DAY }
+
+fn Hours.today(h: Hours, now: i64) -> i64 {
+    let .Some(zone) = h.zone else { return day_of(now) }
+    day_of(now + zone.offset_at(now).offset_secs.to_i64())
+}
+
+/// When the current opening ends, joining openings that touch. The first None
+/// means it is closed, the second that it never closes.
+fn Hours.closes(h: Hours, now: i64) -> Option<Option<i64>> {
+    let today = h.today(now)
+    let end = now
+    let open = false
+    for day in today - 1..=today + 8 {
+        if !h.opens_on(day) { continue }
+        let start = h.at(day, h.start)
+        let stop = h.at(if h.end <= h.start { day + 1 } else { day }, h.end)
+        if start <= end && stop > end { end = stop; open = true }
+    }
+    if end - now > 7 * DAY { return .Some(.None) }
+    if open { .Some(.Some(end)) } else { .None }
+}
+
+/// Whether anything that reaches a target may run now, and when that ends. None
+/// means there is no end.
+pub fn Terms.allowed(t: Terms, now: i64) -> Option<i64> fails { words.Problem } {
+    if t.permission is .Unanswered || t.permission is .Nobody { fail words.problem("nobody has given permission yet") }
+    if t.expires is .Some(last) && now >= last { fail words.problem("the last day of testing has passed") }
+    let until: Option<i64> = .None
+    if t.hours is .Some(h) {
+        h.check()?
+        let .Some(end) = h.closes(now) else { fail words.problem("this is outside the agreed testing hours") }
+        until = end
+    }
+    if t.expires is .Some(last) && (until is .None || last < (until ?? last)) { until = .Some(last) }
+    until
+}
+
+/// When testing may go on, if only the hours stand in the way now.
+pub fn Terms.opens(t: Terms, now: i64) -> Option<i64> {
+    if (try t.allowed(now)) is .Ok(_) { return .None }
+    let .Some(h) = t.hours else { return .None }
+    if (try h.check()) is .Err(_) { return .None }
+    let today = h.today(now)
+    for day in today..today + 9 {
+        let at = h.at(day, h.start)
+        if !h.opens_on(day) || at <= now { continue }
+        return if (try t.allowed(at)) is .Ok(_) { .Some(at) } else { .None }
+    }
+    .None
+}

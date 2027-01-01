@@ -1,0 +1,95 @@
+namespace scope_when_tests
+
+fn paris() -> time.TimeZone needs { std.sys.Fs } fails { time.TzError, std.sys.IoError } {
+    time.load_system("Europe/Paris")?
+}
+
+/// A moment by the clock in Paris, which is an hour ahead of UTC in winter.
+fn at(s: str) -> i64 {
+    let t = std.time.parse_rfc3339("${words.before(s, " ")}T${s[11..16]}:00+01:00") ?? std.time.Timestamp { ns: 0 }
+    t.ns / 1_000_000_000
+}
+
+const MON: u8 = 2
+const TUE: u8 = 4
+const FRI: u8 = 32
+const SUN: u8 = 1
+
+fn hours(days: u8, start: i64, end: i64, zone: time.TimeZone) -> Option<scope.Hours> {
+    .Some(scope.Hours { days, start: start * 3600, end: end * 3600, zone: .Some(zone.clone()) })
+}
+
+test "when testing is allowed" {
+    let zone = provide { std.sys.SystemFs } { paris()? }
+    let office = hours(MON | FRI, 9, 17, zone)
+    let night = hours(FRI, 22, 6, zone)
+    let always = hours(127, 0, 24, zone)
+    let last: Option<i64> = .Some(at("2027-01-16 00:00")) // the end of 15 January
+    let cases: Vec<(str, scope.Terms, str, bool, str)> = [
+        ("no limits", scope.Terms { permission: .OwnLab }, "2027-01-04 03:00", true, ""),
+        ("no permission", scope.Terms { permission: .Nobody }, "2027-01-04 10:00", false, ""),
+        ("never answered", scope.Terms {}, "2027-01-04 10:00", false, ""),
+        ("before the last day ends", scope.Terms { permission: .Client, expires: last }, "2027-01-15 23:59", true, "2027-01-16 00:00"),
+        ("expired", scope.Terms { permission: .Client, expires: last }, "2027-01-16 00:00", false, ""),
+        ("office hours", scope.Terms { permission: .Client, hours: office.clone() }, "2027-01-04 09:00", true, "2027-01-04 17:00"),
+        ("closing time", scope.Terms { permission: .Client, hours: office.clone() }, "2027-01-04 17:00", false, ""),
+        ("wrong day", scope.Terms { permission: .Client, hours: office.clone() }, "2027-01-05 10:00", false, ""),
+        ("after midnight", scope.Terms { permission: .Client, hours: night.clone() }, "2027-01-09 05:00", true, "2027-01-09 06:00"),
+        ("night before it opens", scope.Terms { permission: .Client, hours: night.clone() }, "2027-01-08 05:00", false, ""),
+        ("expiry inside hours", scope.Terms { permission: .Client, hours: office.clone(), expires: .Some(at("2027-01-04 12:00")) }, "2027-01-04 10:00", true, "2027-01-04 12:00"),
+        ("every hour of every day", scope.Terms { permission: .Client, hours: always.clone() }, "2027-01-04 10:00", true, ""),
+        ("always, with a last day", scope.Terms { permission: .Client, hours: always.clone(), expires: last }, "2027-01-04 10:00", true, "2027-01-16 00:00"),
+    ]
+    for c in cases {
+        let got = match try c.1.allowed(at(c.2)) {
+            .Ok(.Some(t)) => "until $t",
+            .Ok(.None) => "always",
+            .Err(_) => "no",
+        }
+        let want = if !c.3 { "no" } else if c.4.is_empty() { "always" } else { "until ${at(c.4)}" }
+        assert "${c.0}: $got" == "${c.0}: $want"
+    }
+}
+
+test "hours on the day the clock changes" {
+    // Clocks go forward at 02:00 on Sunday 28 March 2027, so 17:00 is 15:00 UTC.
+    let zone = provide { std.sys.SystemFs } { paris()? }
+    let terms = scope.Terms { permission: .Client, hours: hours(SUN, 9, 17, zone) }
+    let now = std.time.parse_rfc3339("2027-03-28T07:30:00Z")?.ns / 1_000_000_000
+    assert terms.allowed(now)? == Option.Some(now + 7 * 3600 + 1800)
+}
+
+test "hours that make no sense" {
+    let utc = time.TimeZone.utc()
+    let ok = scope.Hours { days: MON, start: 9 * 3600, end: 17 * 3600, zone: .Some(utc.clone()) }
+    ok.check()?
+    let bad = [ok.clone(), ok.clone(), ok.clone(), ok.clone(), ok.clone()]
+    bad[0].days = 0
+    bad[1].zone = .None
+    bad[2].end = bad[2].start
+    bad[3].end = 25 * 3600
+    bad[4].start = -3600
+    for h in bad {
+        assert (try h.check()) is .Err(_)
+        let t = scope.Terms { permission: .Client, hours: .Some(h.clone()) }
+        assert (try t.allowed(at("2027-01-04 11:00"))) is .Err(_)
+    }
+}
+
+test "when it opens again" {
+    let monday = std.time.parse_rfc3339("2027-01-04T00:00:00Z")?.ns / 1_000_000_000
+    let terms = scope.Terms { permission: .OwnLab, hours: hours(MON | TUE, 22, 6, time.TimeZone.utc()) }
+    let cases: Vec<(i64, Option<i64>)> = [
+        (12, .Some(22)),
+        (31, .Some(46)), // after Monday's night
+        (80, .Some(7 * 24 + 22)),
+        (23, .None), // open already
+    ]
+    for c in cases {
+        let got: Option<i64> = if terms.opens(monday + c.0 * 3600) is .Some(t) { .Some((t - monday) / 3600) } else { .None }
+        assert got == c.1
+    }
+    terms.expires = .Some(monday + 20 * 3600)
+    assert terms.opens(monday + 12 * 3600) is .None
+    assert scope.Terms { permission: .Nobody }.opens(monday) is .None
+}
