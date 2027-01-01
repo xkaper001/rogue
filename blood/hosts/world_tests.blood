@@ -1,0 +1,43 @@
+/// A made-up operator, and programs that play ssh and sudo.
+namespace operator
+
+struct Person { answers: Vec<str> = [], asked: Vec<askpass.Question> = [], open: bool = false, hidden: u64 = 0, silent: bool = false, left: bool = false, file: str = "" }
+
+fn new_person() -> std.sync.Shared<std.sync.Mutex<Person>> { std.sync.Shared.new_mutex<Person>(Person {}) }
+
+pub shareable service Plays {
+    /// Answers questions in turn, and closes the question once there is no answer left.
+    fn will(answers: [str])
+    /// Never answers, and writes this file once it is asked.
+    fn waits(file: str)
+    fn asked() -> Vec<askpass.Question>
+    /// How often a question went away by itself.
+    fn hidden() -> u64
+    fn leaves()
+}
+
+pub layer Made(): askpass.Operator, Plays needs { std.sys.Fs } {
+    let st: std.sync.Shared<std.sync.Mutex<Person>> = new_person()
+    fn show(q: askpass.Question) {
+        let file = std.sync.Shared.with_mutex<Person, str>(st, |mut p: Person| { p.asked.push(q.clone()); p.open = true; p.file.clone() })
+        if !file.is_empty() { std.sys.Fs.write(file, words.to_bytes("x")) ?? () }
+    }
+    fn hide() { std.sync.Shared.with_mutex<Person, ()>(st, |mut p: Person| { p.open = false; p.hidden += 1 }) }
+    fn heard(mut typed: askpass.Secret) -> askpass.Heard {
+        let (left, open, answer) = std.sync.Shared.with_mutex<Person, (bool, bool, Option<str>)>(st, |mut p: Person| {
+            let open = p.open && !p.silent
+            if open { p.open = false }
+            (p.left, open, if open && !p.answers.is_empty() { .Some(p.answers.remove(0) ?? "") } else { .None })
+        })
+        if left { return .Left }
+        if !open { return .Nothing }
+        let .Some(a) = answer else { return .Closed }
+        typed.add(words.to_bytes(a))
+        .Typed
+    }
+    fn will(answers: [str]) { std.sync.Shared.with_mutex<Person, ()>(st, |mut p: Person| { p.answers = answers.to_vec(); p.asked = []; p.open = false; p.hidden = 0; p.silent = false; p.file = "" }) }
+    fn waits(file: str) { std.sync.Shared.with_mutex<Person, ()>(st, |mut p: Person| { p.asked = []; p.open = false; p.hidden = 0; p.silent = true; p.file = file.clone() }) }
+    fn asked() -> Vec<askpass.Question> { std.sync.Shared.with_mutex<Person, Vec<askpass.Question>>(st, |mut p: Person| p.asked.clone()) }
+    fn hidden() -> u64 { std.sync.Shared.with_mutex<Person, u64>(st, |mut p: Person| p.hidden) }
+    fn leaves() { std.sync.Shared.with_mutex<Person, ()>(st, |mut p: Person| { p.left = true }) }
+}

@@ -1,0 +1,502 @@
+namespace hosts
+
+layer Here = { World, operator.Made, std.sys.SystemEnv }
+
+/// A password nobody uses, in parts because every commit is searched for real ones.
+fn right() -> str { std.text.join(["Tr0ub", "4dor", " & 3"], "") }
+
+/// What ssh starts when it wants an answer. Here it is not Rogue itself, which the tests
+/// do not have, but a few lines that do the same.
+const ASKS: str = r#"#!/usr/bin/env -S python3 -I
+import os, socket, sys
+s = socket.socket(socket.AF_UNIX)
+s.connect(os.environ["ROGUE_ASKPASS_SOCKET"])
+said = " ".join(sys.argv[1:]).encode()
+kind = {"confirm": b"c", "none": b"n"}.get(os.environ.get("SSH_ASKPASS_PROMPT"), b"q")
+s.sendall(os.environ["ROGUE_ASKPASS_TOKEN"].encode() + kind + len(said).to_bytes(2, "big") + said)
+got = b""
+while True:
+    more = s.recv(4096)
+    if not more: break
+    got += more
+if got[:1] != b"+": sys.exit(1)
+sys.stdout.write(got[1:].decode() + "\n")
+"#
+
+/// Runs what would run on the host here, in the way its shell would.
+const LAST: str = "for a; do :; done; exec sh -c \"$$a\""
+
+fn program(path: str, text: str) needs { Here } {
+    std.sys.Fs.write(path, words.to_bytes(text)) ?? ()
+    let _ = runner.Own.chmod(runner.for_c(path), 0o755) ?? 0
+}
+
+/// A connection whose ssh writes down its arguments, and then does what the script says.
+fn plays(dir: str, script: str, host: Host = Host { name: "kali" }) -> Conn needs { Here } fails { words.Problem } {
+    program("$dir/asks", ASKS)
+    let c = Conn { ssh: "$dir/ssh", ..new(host, "$dir/confirmed keys")? }
+    again(dir, script)
+    c
+}
+
+/// Lets ssh do something else from now on.
+fn again(dir: str, script: str) needs { Here } {
+    program("$dir/ssh", "#!/bin/sh\ndir='$dir'\nPATH=\"$$dir:$$PATH\"; export PATH\n[ -z \"$$SSH_ASKPASS\" ] || SSH_ASKPASS=$$dir/asks\n{ for a; do printf '%s\\n' \"$$a\"; done; echo ===; } >>\"$$dir/log\"\n$script")
+}
+
+/// A connection to a host whose key is confirmed.
+fn known(dir: str, script: str) -> Conn needs { Here } fails { words.Problem } {
+    let c = plays(dir, script, Host { name: "kali", user: "me" })?
+    c.confirm(Key { text: "kali ssh-ed25519 AAAA\n" })?
+    c
+}
+
+fn calls(dir: str) -> Vec<Vec<str>> needs { Here } {
+    let text = std.sys.Fs.read_text("$dir/log") ?? ""
+    [std.text.split(words.trim(c), "\n") for c in std.text.split(text, "===\n") if !words.trim(c).is_empty()]
+}
+
+fn read_or(path: str) -> str needs { Here } { std.sys.Fs.read_text(path) ?? "" }
+
+fn code<T>(r: Result<T, words.Problem>) -> str { if r is .Err(e) { if e.code.is_empty() { e.why.clone() } else { e.code.clone() } } else { "" } }
+
+/// Whether one call of ssh begins with what always holds. The first value counts, so
+/// these must come before any other.
+fn holds_always(args: [str]) -> bool {
+    for i in 0..ALWAYS.len() { if args.len() < 2 * i + 2 || args[2 * i] != "-o" || args[2 * i + 1] != ALWAYS[i] { return false } }
+    true
+}
+
+test "hosts: names that could mean something else" {
+    for name in ["kali", "kali-vm.local", "10.0.0.5", "[fe80::1]", "fd00::5", "a_b"] { Host { name: name.clone() }.check()? }
+    for name in ["", "-oProxyCommand=x", "a b", "a;b", "a\nb", "$$(x)", "a@b", "ssh://x", "a/b", "a".repeat(300)] { assert (try Host { name: name.clone() }.check()) is .Err(_) }
+    for user in ["-x", "a b", "$$x", "a;b"] { assert (try Host { name: "kali", user: user.clone() }.check()) is .Err(_) }
+    assert stop_command(Host { name: "kali", user: "me" }) == "ssh me@kali /opt/rogue-blood/rogue runner stop --all"
+}
+
+test "hosts: forwarding is always off" {
+    provide { Here } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = known(t.path(), LAST)?
+        let _ = try c.read_key(.Silent)
+        let _ = try c.sign_in(.Silent)
+        assert c.script(.Nothing, "true", [])? == ""
+        let _ = try c.as_root(.Terminal, "test", ["true"])
+        let _ = try c.as_root(.Box, "test", ["true"])
+        let wire = c.wire("0123456789abcdef")
+        c.close()
+        let all = calls(t.path())
+        all.push(wire[1..].to_vec())
+        assert all.len() >= 6
+        for args in all {
+            assert holds_always(args)
+            let at = args.len() - 2
+            assert args.any(|a| a == "--") && (args[at] == "kali" && args[at - 1] == "--" || args[at + 1] == "kali")
+        }
+        for must in ["ForwardAgent=no", "ForwardX11=no", "ClearAllForwardings=yes", "PermitLocalCommand=no", "UpdateHostKeys=no"] { assert ALWAYS.any(|a| a == must) }
+        assert files.about(c.dir) is .None
+    }
+}
+
+test "hosts: arguments arrive as they are" {
+    provide { Here } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = plays(t.path(), LAST)?
+        std.sys.Fs.write("${t.path()}/in", words.to_bytes("input"))?
+        let odd = ["a b", "it's", "$$(touch /tmp/x)", "`id`", "a\nb", "\\", "\"", "", "*", "; ls"]
+        let out = c.script(.File { path: "${t.path()}/in" }, "cat; for a; do printf '<%s>' \"$$a\"; done", odd)?
+        assert out == "input<${std.text.join(odd.to_vec(), "><")}>"
+        assert c.script(.Nothing, "head -c 3000000 /dev/zero", [])?.len() == 1 << 20
+        c.close()
+    }
+}
+
+test "hosts: looking at a host" {
+    provide { Here } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        // The check of a host must not touch the real sudo of whoever runs the tests.
+        program("${t.path()}/sudo", "#!/bin/sh\nexit 1\n")
+        let c = plays(t.path(), "echo 'Welcome to the host'; $LAST")?
+        let r = c.look()?
+        assert !r.system.is_empty() && !r.kernel.is_empty() && !r.arch.is_empty() && !r.user.is_empty() && r.tools.contains("bash") && !r.no_pass
+        c.close()
+    }
+}
+
+test "hosts: a report from a hostile host" {
+    let r = read_report("rogue:system=Linux\nrogue:kernel=6.1\x1b[2J\nrogue:tool=nmap\nrogue:tool=nmap\nrogue:tool=evil\nrogue:arch=vax\nrogue:encrypted=surely\nrogue:messages=x\nrogue:address=${"1".repeat(500)}\nrogue:system\nuid=0\n", ["nmap"])
+    assert r == Report { system: "Linux", tools: ["nmap"] }
+}
+
+test "hosts: which hosts can be used" {
+    let good = Report { system: "Linux", kernel: "5.15.0-100-generic", arch: "amd64", sudo: true }
+    assert good.problem().is_empty()
+    assert Report { root: true, sudo: false, ..good.clone() }.problem().is_empty()
+    for bad in [Report { system: "Darwin", ..good.clone() }, Report { arch: "", ..good.clone() }, Report { sudo: false, ..good.clone() }] { assert !bad.problem().is_empty() }
+    let p = Program { sha256: "a" }
+    assert Report {}.needs_(p) is .Install
+    assert Report { installed: "a", messages: runner.VERSION - 1 }.needs_(p) is .MustUpdate
+    assert Report { installed: "b", messages: runner.VERSION }.needs_(p) is .MayUpdate
+    assert Report { installed: "a", messages: runner.VERSION }.needs_(p) is .Nothing
+}
+
+test "hosts: what ssh says" {
+    for (said, want) in [("@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\n...\nHost key verification failed.", CHANGED_KEY),
+        ("No ED25519 host key is known for kali and you have requested strict checking.\nHost key verification failed.\n", UNCONFIRMED),
+        ("me@kali: Permission denied (publickey,password).", SIGN_IN), ("ssh: Could not resolve hostname kali: nodename nor servname provided", UNREACHABLE),
+        ("ssh: connect to host 10.0.0.1 port 22: Connection refused", UNREACHABLE), ("ssh: connect to host 10.0.0.1 port 22: Operation timed out\n", UNREACHABLE)] {
+        assert explain(said, said, true, "") is .Some(p) && p.code == want
+    }
+    assert explain("", "", false, "") is .None
+    assert explain("", "", true, "it ended with code 1") is .Some(p) && p.code == SILENT
+}
+
+/// Makes a key pair for a host that does not exist, and returns the public half.
+fn made_up_key(dir: str, name: str) -> str needs { Here } fails { words.Problem } {
+    let _ = std.sys.Process.run_status(std.sys.Command { program: "ssh-keygen", args: ["-q", "-t", "ed25519", "-N", "", "-C", "", "-f", "$dir/$name"], cwd: "", stdout: .Null, stderr: .Null, timeout_ns: 20_000_000_000 }) catch { e => fail files.fault(e) }
+    words.trim(words.lossy(files.read("$dir/$name.pub")?))
+}
+
+/// Plays the ssh that meets a host with this key.
+fn answering(key: str) -> str {
+    std.text.replace(r#"
+file= strict=
+for a; do case $a in
+  UserKnownHostsFile=*) file=$(printf %s "${a#*=}" | tr -d '"') ;;
+  StrictHostKeyChecking=*) strict=${a#*=} ;;
+esac; done
+if [ "$strict" = accept-new ]; then echo "kali KEY" >"$file"
+elif [ -z "$file" ]; then echo 'No ED25519 host key is known for kali and you have requested strict checking.' >&2; exit 255
+elif ! grep -qF "KEY" "$file"; then echo 'WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!' >&2; exit 255
+fi
+echo 'me@kali: Permission denied (publickey).' >&2; exit 255"#, "KEY", key)
+}
+
+test "hosts: the key of a host" {
+    provide { Here } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = plays(t.path(), answering(made_up_key(t.path(), "one")?))?
+        assert code(try c.sign_in(.Silent)) == UNCONFIRMED
+        let k = c.read_key(.Silent)?
+        assert k.fingerprint.starts_with("SHA256:") && k.kind == "ED25519" && !k.known && !k.changed
+        assert !c.confirmed() // looking was not enough to accept it
+        c.confirm(k)?
+        assert files.mode(c.pin()) == 0o600
+        let same = c.read_key(.Silent)?
+        assert same.known && !same.changed
+        again(t.path(), answering(made_up_key(t.path(), "two")?)) // set up again, or someone else
+        assert code(try c.sign_in(.Silent)) == CHANGED_KEY
+        let other = c.read_key(.Silent)?
+        assert other.changed && !other.known && other.fingerprint != k.fingerprint
+        c.forget()?
+        assert !c.confirmed()
+        assert (try c.confirm(Key {})) is .Err(_)
+        c.close()
+    }
+}
+
+test "hosts: names from the SSH settings" {
+    provide { Here } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let dir = "${t.path()}/.ssh"
+        files.make_dirs("$dir/more")?
+        std.sys.Fs.write("$dir/config", words.to_bytes("Include more/*.conf\nHost kali kali-vm # Host fake\n  HostName 10.0.0.5\nHost *.lab !x web?\nhost=cloud\n# Host old\nHost *\n  ForwardAgent yes\nInclude config\n"))?
+        std.sys.Fs.write("$dir/more/a.conf", words.to_bytes("Host \"jump\"\nHost -oProxyCommand=x\n"))?
+        let got: Vec<str> = []
+        names(dir, "config", 0, mut got)
+        assert got == ["jump", "kali", "kali-vm", "cloud"]
+    }
+}
+
+test "hosts: the file of the runner" {
+    provide { Here } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        assert (try program_in(t.path(), "amd64", "")) is .Err(e) && e.why.contains("blood/README.md")
+        std.sys.Fs.write("${t.path()}/rogue", words.to_bytes("y"))?
+        assert program_in(t.path(), "amd64", "${t.path()}/rogue")?.path.ends_with("/rogue")
+        std.sys.Fs.write("${t.path()}/rogue-linux-amd64", words.to_bytes("x"))?
+        assert program_in(t.path(), "amd64", "${t.path()}/rogue")? == Program { path: "${t.path()}/rogue-linux-amd64", sha256: "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881" }
+    }
+}
+
+/// Plays an ssh that wants answers: the password, after what `first` says. It writes the
+/// environment it had to a file.
+fn asks_for(first: str, version: str = "OpenSSH_9.6p1, OpenSSL 3", silent: bool = false) -> str {
+    let text = std.text.replace(std.text.replace(r#"
+case "$*" in
+  -V) echo 'VERSION' >&2; exit 0 ;;
+  *'-O check'*|*'-O exit'*) exit 1 ;;
+  *BatchMode=yes*) [ "$SSH_ASKPASS_REQUIRE" = never ] || exit 9; REFUSES exit 255 ;;
+esac
+[ "$SSH_ASKPASS_REQUIRE" = force ] || exit 9
+env >"$dir/env"
+FIRST
+for i in 1 2 3; do
+  got=$("$SSH_ASKPASS" "me@kali's password: ")
+  [ "$got" = "RIGHT" ] && exit 0
+  echo 'Permission denied, please try again.' >&2
+done
+echo 'me@kali: Permission denied (publickey,password).' >&2; exit 255"#, "VERSION", version), "REFUSES", if silent { "" } else { "echo 'me@kali: Permission denied (publickey,password).' >&2;" })
+    std.text.replace(std.text.replace(text, "RIGHT", right()), "FIRST", first)
+}
+
+test "hosts: signing in through the box" {
+    provide { Here } {
+        let wrong = ["a1", "b2", "c3", "d4"].to_vec()
+        for (answers, want, times) in [([right()].to_vec(), "", 1u64), (["nope", right()].to_vec(), "", 2), (wrong, SIGN_IN, 3), (Vec.new(), askpass.CANCELLED, 1), (["nope"].to_vec(), askpass.CANCELLED, 2)] {
+            let t = std.r#test.TempDir.new()?
+            defer t.close_quiet()
+            let c = known(t.path(), asks_for(""))?
+            operator.Plays.will(answers)
+            assert code(try c.sign_in(.Box)) == want
+            let asked = operator.Plays.asked()
+            assert asked.len() == times
+            for i in 0..asked.len() { assert asked[i] == askpass.Question { program: "ssh", host: "kali", why: "Rogue signs in to kali", said: "me@kali's password: ", again: i > 0 } }
+            for args in calls(t.path()) {
+                assert !args.any(|a| a.contains(right()))
+                assert args[0] == "-V" || holds_always(args) && args.any(|a| a == "StrictHostKeyChecking=yes")
+            }
+            let env = read_or("${t.path()}/env")
+            assert !env.contains(right()) && env.contains("ROGUE_ASKPASS_SOCKET=/tmp/rogue-")
+            c.close()
+        }
+    }
+}
+
+test "hosts: signing in without a password" {
+    provide { Here } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = known(t.path(), "case \"$$*\" in *'-O '*) exit 1 ;; esac; exit 0")?
+        operator.Plays.will([])
+        c.sign_in(.Box)?
+        assert operator.Plays.asked().is_empty()
+        for args in calls(t.path()) { assert args.any(|a| a == "BatchMode=yes") }
+        c.close()
+    }
+}
+
+test "hosts: one sign-in asks several things" {
+    provide { Here } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = known(t.path(), asks_for("\"$$SSH_ASKPASS\" \"me@jump's password: \" >/dev/null\n\"$$SSH_ASKPASS\" \"Enter passphrase for key 'id': \" >/dev/null\n\"$$SSH_ASKPASS\" \"(me@kali) Verification code: \" >/dev/null"))?
+        operator.Plays.will(["for the jump host", "for the key", "123456", right()])
+        c.sign_in(.Box)?
+        let asked = operator.Plays.asked()
+        assert asked.len() == 4 && asked[0].said == "me@jump's password: " && asked[2].said == "(me@kali) Verification code: " && !asked.any(|q| q.again)
+        c.close()
+    }
+}
+
+test "hosts: what only the terminal can do" {
+    provide { Here } {
+        for script in [asks_for("", "OpenSSH_8.3p1"), asks_for("", "SomeSSH 1"), asks_for("\"$$SSH_ASKPASS\" \"Are you sure you want to continue connecting (yes/no/[fingerprint])? \"; sleep 20"),
+            asks_for("SSH_ASKPASS_PROMPT=confirm \"$$SSH_ASKPASS\" \"Allow use of key?\"; sleep 20")] {
+            let t = std.r#test.TempDir.new()?
+            defer t.close_quiet()
+            let c = known(t.path(), script)?
+            operator.Plays.will(["yes"])
+            assert code(try c.sign_in(.Box)) == askpass.TERMINAL
+            assert operator.Plays.asked().is_empty()
+            c.close()
+        }
+    }
+}
+
+fn runs(pid: str) -> bool needs { Here } { !runner.status(words.trim(pid)).1 }
+
+test "hosts: cancelling ends ssh and what it started" {
+    provide { Here } {
+        for leaves in [false, true] {
+            let t = std.r#test.TempDir.new()?
+            defer t.close_quiet()
+            let c = known(t.path(), asks_for("sleep 30 & echo $$! >\"$$dir/child\"; \"$$SSH_ASKPASS\" \"password: \"; sleep 30"))?
+            let begin = std.sys.Clock.now()
+            if leaves { operator.Plays.waits("${t.path()}/open") } else { operator.Plays.will([]) }
+            if leaves { operator.Plays.leaves() }
+            assert code(try c.sign_in(.Box)) == if leaves { LEFT } else { askpass.CANCELLED }
+            assert std.sys.Clock.now() - begin < 10_000_000_000
+            if !leaves { assert !runs(read_or("${t.path()}/child")) }
+            c.close()
+        }
+    }
+}
+
+test "hosts: reading a key behind a jump host" {
+    provide { Here } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let key = made_up_key(t.path(), "one")?
+        let jump = std.text.replace(r#"
+case "$*" in -V) echo 'OpenSSH_9.6p1' >&2; exit 0 ;; *ControlPersist*) exec 3>&2 2>/dev/null ;; *) exec 3>&2 ;; esac
+case "$SSH_ASKPASS_REQUIRE" in force) got=$("$SSH_ASKPASS" "me@jump's password: ") ;; *) got= ;; esac
+if [ "$got" != "RIGHT" ]; then echo 'me@jump: Permission denied (password).' >&2; exit 255; fi
+exec 2>&3
+"#, "RIGHT", right())
+        let c = plays(t.path(), "$jump${answering(key)}")?
+        assert code(try c.read_key(.Silent)) == SIGN_IN
+        operator.Plays.will([right(), right()])
+        let k = c.read_key(.Box)?
+        assert !k.known && operator.Plays.asked().len() == 2
+        c.confirm(k)?
+        // Nothing was compared, so it must not count as confirmed.
+        operator.Plays.will([right(), "wrong"])
+        assert (try c.read_key(.Box)) is .Err(_)
+        operator.Plays.will([right()])
+        assert code(try c.read_key(.Box)) == askpass.CANCELLED
+        again(t.path(), answering(key))
+        operator.Plays.will([])
+        assert c.read_key(.Box)?.known && operator.Plays.asked().is_empty()
+        c.close()
+        // With a shared connection, ssh says nothing about a jump host that refuses.
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = known(t.path(), asks_for("", "OpenSSH_9.6p1", true))?
+        operator.Plays.will([right()])
+        c.sign_in(.Box)?
+        assert operator.Plays.asked().len() == 1
+        c.close()
+    }
+}
+
+test "hosts: a password that ssh also says" {
+    provide { Here } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = known(t.path(), asks_for(""))?
+        operator.Plays.will(["password", "denied", "e"])
+        assert (try c.sign_in(.Box)) is .Err(e) && e.code == SIGN_IN && !e.why.contains("publickey")
+        c.close()
+    }
+}
+
+test "hosts: ssh that ends while it asks" {
+    provide { Here } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = known(t.path(), asks_for("\"$$SSH_ASKPASS\" \"password: \" >/dev/null &\nwhile [ ! -e \"$$dir/open\" ]; do sleep 0.05; done\nkill -KILL $$$$"))?
+        operator.Plays.waits("${t.path()}/open")
+        assert code(try c.sign_in(.Box)) == SILENT
+        assert operator.Plays.hidden() == 1
+        // Reading the key says the same, and nothing about files of Rogue.
+        assert (try c.read_key(.Box)) is .Err(e) && e.code == SILENT && !e.why.contains("/seen")
+        c.close()
+    }
+}
+
+/// Plays a tools host with this sudo, which writes down what it saw. $prompt is what sudo
+/// must ask with, and start begins the command.
+fn sudo_host(dir: str, script: str) -> Conn needs { Here } fails { words.Problem } {
+    let c = plays(dir, "case \"$$*\" in *'-O '*) exit 1 ;; esac; $LAST")?
+    program("$dir/id", "#!/bin/sh\nif [ \"$$1\" = -u ]; then echo 1000; else echo me; fi\n")
+    program("$dir/sudo", std.text.join([std.text.replace(r#"#!/bin/sh
+dir='DIR'
+printf '%s\n' "$@" >"$dir/args"; env >"$dir/env"
+stdin= ignore= prompt=
+while [ "$1" != -- ]; do case $1 in -S) stdin=1 ;; -k) ignore=1 ;; -p) prompt=$2; shift ;; *) echo "usage: sudo" >&2; exit 1 ;; esac; shift; done
+shift
+[ "$stdin$ignore" = 11 ] || exit 8
+start() { exec "$@"; }
+"#, "DIR", dir), script.clone()], ""))
+    c
+}
+
+/// How sudo asks.
+fn thrice() -> str {
+    std.text.replace(r#"
+for i in 1 2 3; do
+  printf %s "$prompt" >&2
+  IFS= read -r got || { echo 'sudo: no password was provided' >&2; exit 1; }
+  [ "$got" = "RIGHT" ] && start "$@"
+  echo 'Sorry, try again.' >&2
+done
+echo 'sudo: 3 incorrect password attempts' >&2; exit 1"#, "RIGHT", right())
+}
+
+/// A command that keeps whatever is left in its input for a while.
+fn reading(dir: str) -> Vec<str> { ["sh", "-c", "echo ran >\"$$1/ran\"; (cat >\"$$1/input\") & sleep 0.7; kill $$! 2>/dev/null; exit 0", "x", dir.clone()] }
+
+test "hosts: sudo on a host" {
+    provide { Here } {
+        let wrong = ["a1", "b2", "c3", "d4"].to_vec()
+        for (answers, ran, want, times) in [([right()].to_vec(), true, "", 1u64), (["nope", right()].to_vec(), true, "", 2), (wrong, false, "3 incorrect password attempts", 3), (Vec.new(), false, askpass.CANCELLED, 1)] {
+            let t = std.r#test.TempDir.new()?
+            defer t.close_quiet()
+            let c = sudo_host(t.path(), thrice())?
+            operator.Plays.will(answers)
+            let got = code(try c.as_root(.Box, "Rogue starts your tools", reading(t.path())))
+            assert if want.is_empty() { got.is_empty() } else { got.contains(want) }
+            assert files.about("${t.path()}/ran") is .Some(_) == ran
+            let asked = operator.Plays.asked()
+            assert asked.len() == times
+            for i in 0..asked.len() { assert asked[i] == askpass.Question { program: "sudo", host: "kali", why: "Rogue starts your tools", again: i > 0 } }
+            for name in ["input", "args", "env"] { assert !read_or("${t.path()}/$name").contains(right()) }
+            assert read_or("${t.path()}/input").is_empty()
+            c.close()
+        }
+    }
+}
+
+// The password must never reach what sudo starts, so where sudo asks nothing, nothing may
+// be sent.
+test "hosts: sudo that needs no password" {
+    provide { Here } {
+        for before in ["", "printf 'Password: ' >&2; echo; printf 'rogue-AAAA: \\n' >&2; exec \"$$@\""] {
+            let t = std.r#test.TempDir.new()?
+            defer t.close_quiet()
+            let c = sudo_host(t.path(), "start \"$$@\"")?
+            operator.Plays.will([right()])
+            let args = if before.is_empty() { [] } else { ["sh", "-c", before.clone(), "x"].to_vec() }
+            args.append_move(reading(t.path()))
+            c.as_root(.Box, "why", args)?
+            assert files.about("${t.path()}/input") is .Some(x) && x.len == 0
+            assert operator.Plays.asked().is_empty()
+            c.close()
+        }
+    }
+}
+
+test "hosts: sudo that wants a terminal" {
+    provide { Here } {
+        for script in ["echo 'sudo: sorry, you must have a tty to run sudo' >&2; exit 1", "echo 'usage: sudo -h' >&2; exit 1", "printf 'Verification code: ' >&2; sleep 30"] {
+            let t = std.r#test.TempDir.new()?
+            defer t.close_quiet()
+            let c = sudo_host(t.path(), script)?
+            operator.Plays.will([right()])
+            assert code(try c.as_root(.Box, "why", reading(t.path()), 300_000_000)) == askpass.TERMINAL
+            assert operator.Plays.asked().is_empty()
+            c.close()
+        }
+    }
+}
+
+test "hosts: the connection ends while sudo asks" {
+    provide { Here } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = sudo_host(t.path(), "printf %s \"$$prompt\" >&2; sleep 0.3; exit 255")?
+        operator.Plays.waits("")
+        assert code(try c.as_root(.Box, "why", reading(t.path()))) == UNREACHABLE
+        assert operator.Plays.hidden() == 1
+        c.close()
+    }
+}
+
+test "hosts: what a host says is cut and cleaned" {
+    provide { Here } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = sudo_host(t.path(), "\nprintf %s \"$$prompt\" >&2; IFS= read -r got\necho \"sudo: sorry\"; echo \"you typed $$got\" >&2\nhead -c 300000 /dev/zero | tr '\\0' x >&2; echo >&2\nexit 3")?
+        operator.Plays.will([right()])
+        let why = code(try c.as_root(.Box, "why", reading(t.path())))
+        assert !why.contains(right()) && why.contains("[a line that held what you typed]") && why.len() < 600
+        c.close()
+    }
+}

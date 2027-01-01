@@ -1,0 +1,203 @@
+namespace hosts
+
+// Where the runner lives on a tools host. Only root can change what is there, and it is
+// always started by its full path. The Go app keeps its runner in /opt/rogue. That one
+// has the gateway, so it must never be replaced by this one, which has none.
+const RUNNER_DIR: str = "/opt/rogue-blood"
+pub const RUNNER_PATH: str = "/opt/rogue-blood/rogue"
+
+/// What Rogue finds out about a host before it is used. Looking changes nothing there.
+@derive(std.Json, Show, Eq)
+pub struct Report {
+    pub system: str = ""
+    pub kernel: str = ""
+    /// As the files of the runner name it, or empty if Rogue has none for it.
+    pub arch: str = ""
+    pub user: str = ""
+    /// Signed in as root, so sudo is not needed.
+    pub root: bool = false
+    pub sudo: bool = false
+    /// sudo asks for no password.
+    pub no_pass: bool = false
+    pub tools: Vec<str> = []
+    /// The address the host uses towards other networks.
+    pub address: str = ""
+    /// yes, no or unknown
+    pub encrypted: str = "unknown"
+    /// The SHA-256 of the runner that is there, or empty.
+    pub installed: str = ""
+    /// The version of the messages it speaks.
+    pub messages: i64 = 0
+}
+
+const LOOK: str = r#"
+say() { printf 'rogue:%s=%s\n' "$1" "$2"; }
+say system "$(uname -s)"
+say kernel "$(uname -r)"
+say arch "$(uname -m)"
+say user "$(id -un)"
+say uid "$(id -u)"
+if command -v sudo >/dev/null 2>&1; then
+  say sudo yes
+  if sudo -k -n true >/dev/null 2>&1; then say nopass yes; fi
+fi
+dirs=$1 runner=$2; shift 2
+for tool; do
+  for d in $(printf %s "$dirs" | tr : ' '); do
+    if [ -x "$d/$tool" ]; then say tool "$tool"; break; fi
+  done
+done
+say address "$(ip route get 192.0.2.1 2>/dev/null | sed -n 's/.* src \([^ ]*\).*/\1/p' | head -n 1)"
+disk=$(findmnt -no SOURCE / 2>/dev/null)
+kinds=$(lsblk -nso TYPE "${disk%%[*}" 2>/dev/null)
+case $kinds in
+  *crypt*) say encrypted yes ;;
+  *disk*) say encrypted no ;;
+esac
+if [ -r "$runner" ]; then
+  say installed "$(sha256sum <"$runner" | cut -c1-64)"
+  say messages "$("$runner" version --json 2>/dev/null | sed -n 's/.*"runner": *"\([0-9]*\)".*/\1/p')"
+fi
+exit 0
+"#
+
+/// Finds out what a host is and has. It needs the shared connection.
+pub fn Conn.look(c: Conn) -> Report needs { World, askpass.Operator } fails { words.Problem } {
+    let names = runner.tool_names()
+    read_report(c.script(.Nothing, LOOK, joined([std.text.join(runner.TOOL_PATH.to_vec(), ":"), RUNNER_PATH], names))?, names)
+}
+
+/// Trusts nothing: the host may be hostile, and its shell may print lines of its own.
+fn read_report(out: str, names: [str]) -> Report {
+    let r = Report {}
+    for line in std.text.split(out, "\n") {
+        let text = words.trim(line)
+        if !text.starts_with("rogue:") || !text.contains("=") { continue }
+        let (name, value) = words.cut(text[6..], "=") ?? ("", "")
+        if value.len() > 100 || !words.only(value, "$LETTERS.:+-") { continue }
+        match name {
+            "system" => { r.system = value.clone() },
+            "kernel" => { r.kernel = value.clone() },
+            "arch" => { r.arch = match value { "x86_64" => "amd64", "aarch64" | "arm64" => "arm64", _ => "" } },
+            "user" => { r.user = value.clone() },
+            "uid" => { r.root = value == "0" },
+            "sudo" => { r.sudo = value == "yes" },
+            "nopass" => { r.no_pass = value == "yes" },
+            "tool" => if names.any(|n| n == value) && !r.tools.contains(value) { r.tools.push(value.clone()) },
+            "address" => { r.address = value.clone() },
+            "encrypted" => if value == "yes" || value == "no" { r.encrypted = value.clone() },
+            "installed" => { r.installed = value.clone() },
+            "messages" => { r.messages = std.num.parse_i64(value) ?? 0 },
+            _ => {},
+        }
+    }
+    r
+}
+
+/// Why a host cannot be used, or nothing. The Go app also refuses a Linux that is too
+/// old for its firewall, which this one does not have.
+pub fn Report.problem(r: Report) -> str {
+    if r.system != "Linux" { return "A tools host needs Linux. This one runs ${if r.system.is_empty() { "something else" } else { r.system }}." }
+    if r.arch.is_empty() { return "Rogue has no runner for this kind of processor." }
+    if !r.root && !r.sudo { return "Rogue starts each tool as its own user, which needs sudo, and this host has none." }
+    ""
+}
+
+/// The runner for one kind of processor, as a file on this computer.
+@derive(std.Json, Show, Eq)
+pub struct Program { pub path: str = "", pub sha256: str = "" }
+
+fn this_arch() -> str needs { std.sys.Process } {
+    let got = try std.sys.Process.run_status(std.sys.Command { program: "uname", args: ["-m"], cwd: "", stdout: .Capture, stderr: .Null, timeout_ns: 10_000_000_000 })
+    if got is .Ok(x) { match words.trim(x.stdout) { "x86_64" => "amd64", "aarch64" | "arm64" => "arm64", _ => "" } } else { "" }
+}
+
+/// Finds the runner for a host: a file beside Rogue, or Rogue itself if the host is the
+/// same kind of computer as this one.
+pub fn find_program(arch: str) -> Program needs { World } fails { words.Problem } {
+    let it = runner.itself()?
+    let own = std.sys.Fs.resolve(it) catch { e => fail files.fault(e) }
+    program_in(folder(own), arch, if std.os.linux() && arch == this_arch() { own } else { "" })?
+}
+
+fn program_in(dir: str, arch: str, own: str) -> Program needs { World } fails { words.Problem } {
+    let name = "rogue-linux-$arch"
+    let path = if files.about("$dir/$name") is .Some(_) { "$dir/$name" } else { own.clone() }
+    if path.is_empty() { fail words.problem("the runner for this host is missing: there is no $name beside Rogue. blood/README.md says how to build it") }
+    Program { path: path.clone(), sha256: runner.sum_of(path)? }
+}
+
+/// What has to happen before a host can run tools.
+pub enum Need {
+    Nothing
+    /// There is no runner.
+    Install
+    /// It works, but it is not the one that came with this Rogue.
+    MayUpdate
+    /// It does not understand this Rogue.
+    MustUpdate
+}
+
+/// Compares the runner on the host with the one beside Rogue.
+pub fn Report.needs_(r: Report, p: Program) -> Need {
+    if r.installed.is_empty() { return .Install }
+    if r.messages != runner.VERSION { return .MustUpdate }
+    if r.installed != p.sha256 { .MayUpdate } else { .Nothing }
+}
+
+// The file is checked where only root can change it. Before that, another program of
+// the same user could still swap it.
+const INSTALL: str = r#"
+set -eu
+umask 022
+from=$1 want=$2 dir=$3
+closed() {
+  if [ "$(stat -c %u "$1")" != 0 ] || [ -L "$1" ] || [ -n "$(find "$1" -maxdepth 0 -perm /022)" ]; then
+    echo "$1 can be changed by others than root, so Rogue does not put its runner there" >&2
+    exit 1
+  fi
+}
+closed /
+[ -e /opt ] || mkdir -m 755 /opt
+closed /opt
+# With -m, because an access list on /opt can make new folders open to others.
+[ -e "$dir" ] || [ -L "$dir" ] || mkdir -m 755 "$dir"
+closed "$dir"
+new=$(mktemp "$dir/.new-XXXXXX")
+trap 'rm -f "$new"' EXIT
+cat <"$from" >"$new"
+if [ "$(sha256sum <"$new" | cut -c1-64)" != "$want" ]; then
+  echo "the runner that arrived is not the one that was sent" >&2
+  exit 1
+fi
+chown 0:0 "$new"
+chmod 755 "$new"
+mv -fT "$new" "$dir/rogue"
+rm -f "$from"
+"#
+
+/// Copies the runner to the host, after the operator agreed. sudo may ask for a
+/// password.
+pub fn Conn.install(c: Conn, way: Way, p: Program) needs { World, askpass.Operator } fails { words.Problem } {
+    let out = c.script(.File { path: p.path.clone() }, r#"umask 077; f=$(mktemp /tmp/rogue-XXXXXXXX) && cat >"$f" && echo && echo "rogue:sent=$f""#, []) catch { e => fail words.Problem { why: "copying the runner: ${e.why}", code: e.code } }
+    let at = ""
+    for line in std.text.split(out, "\n") {
+        let file = words.without_start(words.trim(line), "rogue:sent=")
+        if file.starts_with("/") && words.only(file, "$LETTERS./-") { at = file; break }
+    }
+    if at.is_empty() { fail words.problem("copying the runner did not work") }
+    let done = try c.as_root(way, "Rogue puts its runner in $RUNNER_DIR", ["sh", "-c", INSTALL, "rogue", at.clone(), p.sha256.clone(), RUNNER_DIR.clone()])
+    if done is .Err(e) {
+        let _ = c.script(.Nothing, "rm -f \"$$1\"", [at]) catch { _ => "" } // it is still there
+        fail e.clone()
+    }
+}
+
+/// Makes sure that the runner of a workspace is up. Where sudo needs a password, it asks
+/// each time a runner starts.
+pub fn Conn.start(c: Conn, way: Way, workspace: str) needs { World, askpass.Operator } fails { words.Problem } {
+    c.as_root(way, "Rogue starts each tool as its own user", [RUNNER_PATH, "runner", "start", workspace.clone()])?
+}
+
+/// What is run here to talk to the runner of a workspace, once Rogue is signed in.
+pub fn Conn.wire(c: Conn, workspace: str) -> Vec<str> needs { digest.Sys } { c.command(false, quote([RUNNER_PATH, "runner", "connect", workspace.clone()])) }

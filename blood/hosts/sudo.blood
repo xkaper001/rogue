@@ -1,0 +1,125 @@
+namespace hosts
+
+/// How long sudo may wait behind words that are not Rogue's prompt, before Rogue takes
+/// them for a question it cannot show.
+const STUCK: u64 = 4_000_000_000
+
+/// Runs a command as root: with sudo, or as it is when signed in as root.
+fn Conn.as_root(c: Conn, way: Way, why: str, args: [str], stuck: u64 = STUCK) needs { World, askpass.Operator } fails { words.Problem } {
+    let line = quote(args)
+    match way {
+        .Box => c.sudo_asking(why, line, stuck)?,
+        .Silent => fail words.problem("sudo may ask for your password, so this needs a terminal"),
+        .Terminal => {
+            let prompt = quote(["$why on ${c.host.name}, which needs your password there: "])
+            let text = "if [ \"$$(id -u)\" = 0 ]; then exec $line; else exec sudo -p $prompt -- $line; fi"
+            let r = at_terminal(c.command(true, quote(["sh", "-c", text])), false)?
+            if r.code == .Some(0) { return }
+            if r.code is .Some(n) && n != 255 { fail words.problem("the tools host could not do that. What it said is in the terminal") }
+            fail broke()
+        },
+    }
+}
+
+fn broke() -> words.Problem { coded(UNREACHABLE, "the host cannot be reached: the connection broke") }
+
+/// Runs a command with sudo on the host, over the shared connection and without a
+/// terminal there. sudo reads the password from its input, which the command it starts
+/// gets after it. So Rogue sends one only after its own prompt arrived, once each time.
+/// Where sudo needs no password, nothing is ever sent.
+fn Conn.sudo_asking(c: Conn, why: str, line: str, stuck: u64) needs { World, askpass.Operator } fails { words.Problem } {
+    let prompt = "rogue-${askpass.random(16)?}: "
+    // -k is for this command alone: sudo then neither uses a password from a moment ago
+    // nor remembers this one.
+    let text = "if [ \"$$(id -u)\" = 0 ]; then exec $line; else exec env LC_ALL=C sudo -k -S -p ${quote([prompt.clone()])} -- $line; fi"
+    let child = start(c.command(false, quote(["sh", "-c", text])), with_env(never_ask()), .Kept)?
+    let given = askpass.nothing_given()
+    let r = Reader { prompt: words.to_bytes(prompt), since: std.sys.Clock.now() }
+    let asked = false
+    let again = false
+    let why_not: Option<words.Problem> = .None
+    while !child.over() {
+        child.turn()
+        r.read(child.said.view_of(), std.sys.Clock.now())
+        if why_not is .Some(_) { continue } // it was ended, and is about to be over
+        if r.waiting > 0 && !asked {
+            r.waiting -= 1
+            asked = true
+            askpass.Operator.show(askpass.Question { program: "sudo", host: c.host.name.clone(), why: why.clone(), again })
+        }
+        let typed = askpass.empty()
+        match askpass.Operator.heard(mut typed) {
+            .Typed => if asked {
+                asked = false
+                again = true
+                given.add(typed.view())
+                let fine = try askpass.check(typed.view())
+                if fine is .Err(e) { why_not = .Some(e.clone()) } else {
+                    r.handled(std.sys.Clock.now())
+                    // If the connection is gone, that is said elsewhere.
+                    runner.write_all(child.to, typed.view()) ?? ()
+                    runner.write_all(child.to, ['\n']) ?? ()
+                }
+            },
+            .Closed => if asked { asked = false; why_not = .Some(askpass.cancelled()) },
+            .Left => { why_not = .Some(stopped()) },
+            .Nothing => {},
+        }
+        typed.wipe()
+        if !asked && r.stands_open && std.sys.Clock.now() - r.since > stuck { why_not = .Some(askpass.needs_terminal("sudo on ${c.host.name} asks something that Rogue cannot show")) }
+        if why_not is .Some(_) { child.kill() } // nobody waits for sudo without an answer
+    }
+    child.close()
+    if asked { askpass.Operator.hide() }
+    let done = child.ran("")
+    let all = "${words.lossy(r.said)}${done.out}"
+    let clean = given.clean(all)
+    given.wipe()
+    if why_not is .Some(p) { fail p.clone() }
+    if done.code == .Some(0) { return }
+    if done.code == .Some(255) || done.code is .None { fail broke() }
+    if askpass.wants_terminal(all) { fail askpass.needs_terminal("sudo on ${c.host.name} can ask for a password only in a terminal") }
+    let last = askpass.last(clean)
+    fail words.problem(if last.is_empty() { "the tools host could not do that, and did not say why" } else { "the tools host could not do that. It said: $last" })
+}
+
+/// Reads what sudo says, and finds Rogue's prompt in it.
+struct Reader {
+    prompt: Vec<u8>
+    at: u64 = 0
+    /// Without the prompts.
+    said: Vec<u8> = []
+    /// Where the line that is not finished yet begins.
+    line: u64 = 0
+    /// Prompts without an answer.
+    waiting: u64 = 0
+    /// A line stands there unfinished, which may be a question of somebody else.
+    stands_open: bool = false
+    /// When something last happened.
+    since: u64
+}
+
+fn Reader.read(mut r: Reader, all: [u8], now: u64) {
+    if r.at == all.len() { return }
+    for b in all[r.at..] {
+        r.said.push(b)
+        if b == '\n' { r.line = r.said.len() } else if ends_with(r.said, r.prompt) {
+            r.said.truncate(r.said.len() - r.prompt.len())
+            r.waiting += 1
+        }
+    }
+    r.at = all.len()
+    r.since = now
+    r.look()
+}
+
+fn ends_with(b: [u8], end: [u8]) -> bool { b.len() >= end.len() && b[b.len() - end.len()..] == end }
+
+fn Reader.look(mut r: Reader) { r.stands_open = !words.trim(words.lossy(r.said[std.num.min(r.line, r.said.len())..])).is_empty() }
+
+/// Forgets the line that a prompt was on.
+fn Reader.handled(mut r: Reader, now: u64) {
+    r.line = r.said.len()
+    r.since = now
+    r.look()
+}

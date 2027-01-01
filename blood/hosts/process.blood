@@ -1,0 +1,183 @@
+namespace hosts
+
+const MOST_OUT: u64 = 1 << 20 // a tools host may be hostile
+const MOST_SAID: u64 = 64 << 10
+const TICK: i32 = 20 // milliseconds
+const LINGER: u64 = 1_000_000_000 // nanoseconds: a shared connection that stays holds on to the output
+
+/// Where the input of a program comes from.
+enum Input { Nothing, File { path: str }, Kept }
+
+/// A program that runs with its output coming here. It has a session of its own, so
+/// that it has no terminal to write to, and so that everything it starts can be ended
+/// with it.
+struct Child { pid: i32, to: i32, from: i32, err: i32, out: std.bytes.Bytes, said: std.bytes.Bytes, exit: Option<std.sys.Exit>, ended: u64 }
+
+fn start(argv: Vec<str>, env: Vec<str>, input: Input) -> Child needs { World } fails { words.Problem } {
+    std.sys.Process.ignore_sigpipe()
+    let out = runner.pipe()?
+    let err = runner.pipe()?
+    let keep = -1i32
+    let give = -1i32
+    if input is .Kept { let p = runner.pipe()?; give = p.read; keep = p.write } else {
+        let path = if input is .File { path } { path.clone() } else { "/dev/null" }
+        give = std.os.into_raw(std.sys.Fs.open(path, .Read) catch { e => fail files.fault(e) })
+    }
+    defer runner.close_all([give, out.write, err.write])
+    let pid = runner.spawn(argv, env, [give, out.write, err.write], std.sys.SPAWN_SETSID) catch { e => { runner.close_all([keep, out.read, err.read]); fail e } }
+    Child { pid, to: keep, from: out.read, err: err.read, out: std.bytes.Bytes.new(), said: std.bytes.Bytes.new(), exit: .None, ended: 0 }
+}
+
+/// Takes what it said, and waits a moment for something if there is nothing.
+fn Child.turn(mut c: Child) needs { World } {
+    let fds = runner.Fds.two(c.from, c.err)
+    let _ = runner.Own.poll(mut fds, 2, TICK)
+    let (a, b) = (fds.items[0].revents != 0, fds.items[1].revents != 0)
+    if a { take_from(mut c.from, mut c.out, MOST_OUT) }
+    if b { take_from(mut c.err, mut c.said, MOST_SAID) }
+    if c.exit is .Some(_) { return }
+    let status = std.sys.SpawnStatus { value: 0 }
+    if (std.sys.ProcSys.wait(c.pid, mut status, std.sys.WNOHANG) ?? c.pid) == c.pid {
+        c.exit = .Some(std.sys.wait_exit(status.value))
+        c.ended = std.sys.Clock.now()
+    }
+}
+
+fn take_from(mut fd: i32, mut into: std.bytes.Bytes, most: u64) needs { World } {
+    let buf = Vec.filled(1 << 16, 0u8)
+    let n = std.os.Libc.read(fd, mut buf[..]) ?? 0
+    if n <= 0 { runner.closed(mut fd); return }
+    into.push_bytes(buf.view_of()[..std.num.min(n.to_u64(), most - std.num.min(into.len(), most))])
+}
+
+/// Whether it has ended, and nothing more comes.
+fn Child.over(c: Child) -> bool needs { std.sys.Clock } { c.exit is .Some(_) && (c.from < 0 && c.err < 0 || std.sys.Clock.now() - c.ended > LINGER) }
+
+/// Ends it with everything it started, such as the ssh that passes a jump host.
+fn Child.kill(c: Child) needs { World } { if runner.group_of(c.pid) is .Some(g) { let _ = std.sys.ProcSys.kill(g, runner.SIGKILL) } }
+
+fn Child.close(mut c: Child) needs { World } {
+    for fd in [c.to, c.from, c.err] { if fd >= 0 { let _ = runner.Own.close(fd) } }
+    if c.exit is .Some(_) { return }
+    let status = std.sys.SpawnStatus { value: 0 }
+    let _ = std.sys.ProcSys.wait(c.pid, mut status, 0) ?? 0
+}
+
+/// How a program ended, and what it said.
+struct Ran { out: str, said: str, clean: str, code: Option<i64> }
+
+fn Ran.how(r: Ran) -> str { if r.code is .Some(n) { "it ended with code $n" } else { "something ended it" } }
+
+/// What ssh met, if that was a problem.
+fn Ran.problem(r: Ran) -> Option<words.Problem> { explain(r.said, r.clean, r.code != .Some(0), r.how()) }
+
+fn Child.ran(c: Child, clean: str) -> Ran {
+    let said = words.lossy(c.said.view_of())
+    let code: Option<i64> = if c.exit is .Some(.Code { code }) { .Some(code.to_i64()) } else { .None }
+    Ran { out: words.lossy(c.out.view_of()), clean: if clean.is_empty() { said.clone() } else { clean.clone() }, said, code }
+}
+
+fn stopped() -> words.Problem { coded(LEFT, "this was stopped") }
+
+/// Runs a program. With a question to ask, what it wants to know goes to the operator.
+/// `env` is added to the variables it gets.
+fn run(argv: Vec<str>, env: Vec<str>, input: Input, asks: Option<askpass.Question>) -> Ran needs { World, askpass.Operator } fails { words.Problem } {
+    let all = with_env(env)
+    let .Some(q) = asks else {
+        let c = start(argv, all, input)?
+        while !c.over() {
+            c.turn()
+            if left() { c.kill(); c.close(); fail stopped() }
+        }
+        c.close()
+        return c.ran("")
+    }
+    let d = askpass.open(q)?
+    let c = match try start(argv, with_env(joined(env, d.env("SSH_ASKPASS"))), input) { .Ok(c) => c.clone(), .Err(e) => { let _ = d.close(); fail e.clone() } }
+    let t = askpass.Talk {}
+    let quit = false
+    while !c.over() {
+        c.turn()
+        if !quit && !t.turn(mut d) { quit = true; c.kill() }
+    }
+    c.close()
+    t.end()
+    let said = words.lossy(c.said.view_of())
+    let clean = d.given.clean(said)
+    let closed = d.close()
+    if closed is .Some(p) { fail p.clone() }
+    if quit { fail stopped() }
+    Ran { clean, ..c.ran("") }
+}
+
+/// Whether whoever started this has gone away.
+fn left() -> bool needs { askpass.Operator } {
+    let typed = askpass.empty()
+    let gone = askpass.Operator.heard(mut typed) is .Left
+    typed.wipe()
+    gone
+}
+
+/// Keeps ssh from opening a window of its own for a question, where there is one.
+fn never_ask() -> Vec<str> { ["SSH_ASKPASS_REQUIRE=never"] }
+
+fn joined(a: [str], b: [str]) -> Vec<str> {
+    let out = a.to_vec()
+    for x in b { out.push(x.clone()) }
+    out
+}
+
+/// This process's variables with these instead of its own of the same name.
+fn with_env(more: [str]) -> Vec<str> needs { std.sys.ProcSys } {
+    let out = more.to_vec()
+    for v in std.sys.inherited_env() {
+        let name = "${words.before(v, "=")}="
+        if !more.any(|m| m.starts_with(name)) { out.push(v.clone()) }
+    }
+    out
+}
+
+/// Starts ssh and returns what it said. At a terminal ssh asks there by itself. `why`
+/// is for Rogue's own box.
+fn Conn.talk(c: Conn, way: Way, why: str, args: Vec<str>) -> Ran needs { World, askpass.Operator } fails { words.Problem } {
+    let argv = joined([c.ssh.clone()], args)
+    match way {
+        .Silent => run(argv, never_ask(), .Nothing, .None)?,
+        .Box => {
+            c.can_ask()?
+            run(argv, ["SSH_ASKPASS_REQUIRE=force"], .Nothing, .Some(askpass.Question { program: "ssh", host: c.host.name.clone(), why: why.clone() }))?
+        },
+        .Terminal => at_terminal(argv, true)?,
+    }
+}
+
+/// Runs a program in the terminal Rogue runs in. What it says is kept instead of shown
+/// if `listen` says so.
+fn at_terminal(argv: Vec<str>, listen: bool) -> Ran needs { World } fails { words.Problem } {
+    let err = if listen { runner.pipe()? } else { std.sys.PipePair { read: -1, write: 2 } }
+    let pid = runner.spawn(argv, std.sys.inherited_env(), [0, 1, err.write], 0)?
+    if listen { let _ = runner.Own.close(err.write) }
+    let c = Child { pid, to: -1, from: -1, err: err.read, out: std.bytes.Bytes.new(), said: std.bytes.Bytes.new(), exit: .None, ended: 0 }
+    while !c.over() { c.turn() }
+    c.close()
+    c.ran("")
+}
+
+/// Whether this ssh takes answers from a helper while it could use a terminal.
+/// SSH_ASKPASS_REQUIRE came with OpenSSH 8.4.
+fn Conn.can_ask(c: Conn) needs { World } fails { words.Problem } {
+    let got = try std.sys.Process.run_status(std.sys.Command { program: c.ssh.clone(), args: ["-V"], cwd: "", stdout: .Capture, stderr: .Capture, timeout_ns: 10_000_000_000 })
+    if got is .Ok(x) {
+        let v = words.after("${x.stdout}${x.stderr}", "OpenSSH_")
+        let (major, minor) = (number(v), number(words.after(v, ".")))
+        if x.status is .Code(0) && (major > 8 || major == 8 && minor >= 4) { return }
+    }
+    fail askpass.needs_terminal("the ssh on this computer can ask for a password only in the terminal. OpenSSH 8.4 and newer can also ask inside Rogue")
+}
+
+/// The number a text begins with, or 0.
+fn number(s: str) -> i64 {
+    let n: i64 = 0
+    for b in words.to_bytes(s) { if b < '0' || b > '9' || n > 1_000_000 { break }; n = n * 10 + (b - '0').to_i64() }
+    n
+}

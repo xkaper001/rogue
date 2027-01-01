@@ -1,0 +1,267 @@
+/// Reaches tools hosts over SSH. It runs the computer's own ssh, so that the
+/// operator's settings, keys and jump hosts keep working, and it never changes any of
+/// their SSH files. All of this waits, so the screens leave it to a second copy of
+/// Rogue: see `errand`.
+namespace hosts
+
+pub layer World = { runner.Root, std.sys.Unix.Live }
+
+/// A tools host as the operator named it.
+@derive(std.Json, Show, Eq)
+pub struct Host {
+    /// An address, or a name from their SSH settings.
+    pub name: str
+    /// Empty means whatever those settings say.
+    @std.Json(omit_empty) pub user: str = ""
+}
+
+const LETTERS: str = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
+
+/// Refuses a name that ssh could take for something else.
+pub fn Host.check(h: Host) fails { words.Problem } {
+    if h.name.is_empty() || h.name.len() > 253 || !words.only(h.name[..1], "$LETTERS[:") || !words.only(h.name, "$LETTERS.:[]-") {
+        fail words.problem("that is not the address of a computer, nor a name from your SSH settings")
+    }
+    if !h.user.is_empty() && (h.user.len() > 64 || !words.only(h.user[..1], LETTERS) || !words.only(h.user, "$LETTERS.@-")) { fail words.problem("that is not a user name") }
+}
+
+/// Where ssh and sudo may ask for a password: nowhere, in the terminal itself, or in
+/// Rogue's own box. The box opens only if a question is needed, and then nothing they
+/// say reaches the terminal.
+pub enum Way { Silent, Terminal, Box }
+
+/// Reaches one tools host, through one shared connection of Rogue's own.
+@derive(std.Json, Show)
+pub struct Conn {
+    pub host: Host
+    /// The folder of confirmed host keys.
+    pub pins: str
+    /// Private and short, for the shared connection.
+    pub dir: str
+    /// The program. Only tests use another.
+    ssh: str = "ssh"
+}
+
+// Problems a caller tells apart.
+pub const UNCONFIRMED: str = "unconfirmed_key"
+pub const CHANGED_KEY: str = "changed_key"
+pub const SIGN_IN: str = "sign_in"
+pub const UNREACHABLE: str = "unreachable"
+/// This is how ssh ends if a jump host does not let it in.
+const SILENT: str = "silent"
+pub const LEFT: str = "left"
+
+fn coded(code: str, why: str) -> words.Problem { words.Problem { why: why.clone(), code: code.clone() } }
+
+fn unconfirmed() -> words.Problem { coded(UNCONFIRMED, "nobody has confirmed the key of this host yet") }
+
+fn changed_key() -> words.Problem { coded(CHANGED_KEY, "the key of this host has changed. Someone may be pretending to be it, or it was set up again") }
+
+/// Prepares a connection. `pins` holds the keys the operator confirmed.
+pub fn new(host: Host, pins: str) -> Conn needs { World } fails { words.Problem } {
+    host.check()?
+    files.make_dirs(pins)?
+    let _ = runner.Own.chmod(runner.for_c(pins), 0o700) ?? 0
+    // The path of a socket may be only about 100 characters long, and ssh adds some
+    // while it makes one. The usual temporary folder of a Mac is too long.
+    let dir = "/tmp/rogue-${askpass.random(6)?}"
+    std.sys.Fs.create_dir_mode(dir, 0o700) catch { e => fail files.fault(e) }
+    Conn { host: host.clone(), pins: pins.clone(), dir }
+}
+
+/// Ends the shared connection.
+pub fn Conn.close(c: Conn) needs { World } {
+    if files.about(c.socket()) is .Some(_) {
+        let all = c.options(false)
+        for a in ["-O", "exit", "--", c.host.name.clone()] { all.push(a.clone()) }
+        let _ = c.plain(all, 5)
+    }
+    std.sys.Fs.remove_tree(c.dir) ?? ()
+}
+
+fn Conn.socket(c: Conn) -> str { "${c.dir}/s" }
+
+fn Conn.pin(c: Conn) -> str needs { digest.Sys } { "${c.pins}/${digest.of(words.to_bytes("${c.host.user}@${c.host.name}"))[..16]}" }
+
+/// Whether the operator has confirmed the key of this host.
+pub fn Conn.confirmed(c: Conn) -> bool needs { World } { files.about(c.pin()) is .Some(_) }
+
+/// These hold whatever the operator's own settings say. ssh uses the first value it
+/// sees, and these come first.
+///
+/// A tools host that was broken into must not be able to sign in elsewhere as the
+/// operator, or reach back into this computer. UpdateHostKeys would write to their
+/// files. What went wrong is read from what ssh says, so it must not say less.
+const ALWAYS: [str; 14] = [
+    "ForwardAgent=no", "ForwardX11=no", "ForwardX11Trusted=no", "ClearAllForwardings=yes", "Tunnel=no", "GSSAPIDelegateCredentials=no",
+    "PermitLocalCommand=no", "RemoteCommand=none", "UpdateHostKeys=no",
+    "ServerAliveInterval=15", "ServerAliveCountMax=3", "ConnectTimeout=20", "EscapeChar=none", "LogLevel=ERROR",
+]
+
+fn Conn.options(c: Conn, ask: bool) -> Vec<str> needs { digest.Sys } {
+    let more = ["ControlPath=${c.socket()}", "StrictHostKeyChecking=yes", "GlobalKnownHostsFile=/dev/null", "UserKnownHostsFile=${quote_option(c.pin())}"].to_vec()
+    if !ask { more.push("BatchMode=yes") }
+    c.with(more)
+}
+
+fn Conn.with(c: Conn, more: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for o in ALWAYS { out.push("-o"); out.push(o.clone()) }
+    for o in more { out.push("-o"); out.push(o.clone()) }
+    if !c.host.user.is_empty() { out.push("-l"); out.push(c.host.user.clone()) }
+    out
+}
+
+/// Protects a path with spaces, and the % that ssh would replace.
+fn quote_option(path: str) -> str { "\"${std.text.replace(path, "%", "%%")}\"" }
+
+/// Protects arguments from the shell of the tools host. ssh joins them all to one
+/// line, which that shell reads.
+pub fn quote(args: [str]) -> str { std.text.join(["'${std.text.replace(a, "'", "'\\''")}'" for a in args], " ") }
+
+/// What a host showed to prove who it is.
+@derive(std.Json, Show, Eq)
+pub struct Key {
+    /// SHA256:...
+    pub fingerprint: str = ""
+    /// ED25519 and so on
+    pub kind: str = ""
+    /// The operator's own SSH files already hold it, or Rogue does.
+    pub known: bool = false
+    /// It differs from what they, or Rogue, hold.
+    pub changed: bool = false
+    /// The line for a file of known hosts.
+    text: str = ""
+}
+
+/// Asks the host for its key, without signing in. A jump host may ask for a password.
+pub fn Conn.read_key(c: Conn, way: Way) -> Key needs { World, askpass.Operator } fails { words.Problem } {
+    let seen = "${c.dir}/seen"
+    let nobody = "PreferredAuthentications=none"
+    let name = c.host.name.clone()
+    let first = c.with([nobody.clone(), "ControlMaster=no", "ControlPath=none", "StrictHostKeyChecking=accept-new", "GlobalKnownHostsFile=/dev/null", "UserKnownHostsFile=${quote_option(seen)}", "HashKnownHosts=no"])
+    for a in ["--", name.clone(), "true"] { first.push(a.clone()) }
+    let may: Way = if way is .Box { .Silent } else { way } // first without a question
+    let text = match try c.look_for_key(may, seen, first) {
+        .Ok(t) => t.clone(),
+        .Err(e) => {
+            if !(way is .Box) || !needs_answer(e) { fail e.clone() }
+            may = .Box
+            c.look_for_key(may, seen, first)?
+        },
+    }
+    let got = try std.sys.Process.run_status(std.sys.Command { program: "ssh-keygen", args: ["-l", "-E", "sha256", "-f", seen.clone()], cwd: "", stdout: .Capture, stderr: .Null, timeout_ns: 10_000_000_000 })
+    // 256 SHA256:abc... name (ED25519)
+    let line = if got is .Ok(x) { words.fields(words.before(x.stdout, "\n")) } else { [] }
+    if line.len() < 3 || !line[1].starts_with("SHA256:") { fail words.problem("ssh-keygen did not show the key of the host") }
+    let k = Key { text, fingerprint: line[1].clone(), kind: words.without_end(words.without_start(line[line.len() - 1], "("), ")") }
+
+    // Then ssh compares it with what is confirmed: by Rogue, or by the operator's own
+    // files if Rogue has nothing yet.
+    let second = [nobody, "StrictHostKeyChecking=yes"].to_vec()
+    if c.confirmed() { second.push("GlobalKnownHostsFile=/dev/null"); second.push("UserKnownHostsFile=${quote_option(c.pin())}") }
+    // What a jump host says must not look as if the host itself said it. ssh keeps
+    // that quiet for a connection it would share.
+    for o in ["ControlMaster=no", "ControlPath=${c.dir}/none", "ControlPersist=1"] { second.push(o.clone()) }
+    let args = c.with(second)
+    for a in ["--", name.clone(), "true"] { args.push(a.clone()) }
+    let r = c.talk(may, "Rogue checks the key of $name a second time", args)?
+    match r.problem() {
+        .None => { k.known = true },
+        .Some(p) => match p.code {
+            "changed_key" => { k.changed = true },
+            "sign_in" => { k.known = true },
+            "unconfirmed_key" => {},
+            _ => fail p.clone(),
+        },
+    }
+    k
+}
+
+fn Conn.look_for_key(c: Conn, way: Way, seen: str, args: Vec<str>) -> str needs { World, askpass.Operator } fails { words.Problem } {
+    files.remove(seen)?
+    let r = c.talk(way, "Rogue reads the key of ${c.host.name}", args)?
+    if files.about(seen) is .Some(_) { return words.lossy(files.read(seen)?) }
+    fail r.problem() ?? silent(r.how()) // it always fails to sign in
+}
+
+/// Saves the key the operator said yes to. From then on Rogue accepts only that one.
+pub fn Conn.confirm(c: Conn, k: Key) needs { World } fails { words.Problem } {
+    if k.text.is_empty() { fail words.problem("there is no key to confirm") }
+    files.replace(c.pin(), words.to_bytes(k.text))?
+}
+
+/// Removes what Rogue keeps about the host.
+pub fn Conn.forget(c: Conn) needs { World } fails { words.Problem } { files.remove(c.pin())? }
+
+/// Opens the shared connection, on which everything else travels. With a terminal, ssh
+/// may ask for a password or a passphrase. With Rogue's own box it first tries without.
+pub fn Conn.sign_in(c: Conn, way: Way) needs { World, askpass.Operator } fails { words.Problem } {
+    if !c.confirmed() { fail unconfirmed() }
+    if c.alive() { return }
+    if way is .Box {
+        let done = try c.sign_in(.Silent)
+        if done is .Err(e) { if !needs_answer(e) { fail e.clone() } } else { return }
+    }
+    files.remove(c.socket())?
+    let args = c.options(!(way is .Silent))
+    for a in ["-o", "ControlMaster=yes", "-o", "ControlPersist=60", "--", c.host.name.clone(), "true"] { args.push(a.clone()) }
+    let r = c.talk(way, "Rogue signs in to ${c.host.name}", args)?
+    if r.code == .Some(0) { return }
+    fail r.problem() ?? silent(r.how())
+}
+
+/// Whether the shared connection is open.
+pub fn Conn.alive(c: Conn) -> bool needs { World } {
+    let args = c.options(false)
+    for a in ["-O", "check", "--", c.host.name.clone()] { args.push(a.clone()) }
+    c.plain(args, 10)
+}
+
+/// Runs ssh for something that talks to nobody but the ssh that is already there.
+fn Conn.plain(c: Conn, args: Vec<str>, seconds: u64) -> bool needs { World } {
+    (try std.sys.Process.run_status(std.sys.Command { program: c.ssh.clone(), args: args.clone(), cwd: "", stdout: .Null, stderr: .Null, timeout_ns: seconds * 1_000_000_000 })) is .Ok(x) && x.status is .Code(0)
+}
+
+/// Whether ssh may get further if it may ask. The key of the host itself is never
+/// asked about, but that of a jump host can be missing.
+fn needs_answer(p: words.Problem) -> bool { p.code == SIGN_IN || p.code == UNCONFIRMED || p.code == SILENT }
+
+fn silent(how: str) -> words.Problem { coded(SILENT, "ssh ended without saying why. If there is a jump host on the way, signing in there may have failed ($how)") }
+
+/// Turns what ssh says into one of the known problems. `clean` is the same without what
+/// the operator typed.
+fn explain(all: str, clean: str, failed: bool, how: str) -> Option<words.Problem> {
+    let last = ""
+    for line in std.text.split(clean, "\n") { if !words.trim(line).is_empty() { last = words.trim(line) } }
+    if all.contains("HOST IDENTIFICATION HAS CHANGED") { return .Some(changed_key()) }
+    if ["Host key verification failed", "host key is known for"].any(|p| all.contains(p)) { return .Some(unconfirmed()) }
+    if ["Permission denied (", "Too many authentication failures", "No more authentication methods"].any(|p| all.contains(p)) { return .Some(coded(SIGN_IN, "signing in did not work: $last")) }
+    if ["Could not resolve hostname", "Connection refused", "timed out", "No route to host", "Network is unreachable", "Connection closed by", "Connection reset", "kex_exchange_identification"].any(|p| all.contains(p)) {
+        return .Some(coded(UNREACHABLE, "the host cannot be reached: $last"))
+    }
+    if last.is_empty() { return if failed { .Some(silent(how)) } else { .None } }
+    .Some(words.problem("ssh: $last"))
+}
+
+/// What is right before a command on the host, over the shared connection. Without one
+/// it can only sign in with a key, because nobody could type a password.
+fn Conn.command(c: Conn, tty: bool, remote: str) -> Vec<str> needs { digest.Sys } {
+    let args = [c.ssh.clone()].to_vec()
+    args.append_move(c.options(false))
+    for a in ["-o", "ControlMaster=no", if tty { "-tt" } else { "-T" }, "--", c.host.name.clone(), remote.clone()] { args.push(a.clone()) }
+    args
+}
+
+/// Runs a fixed script with the plain shell of the host. The arguments are $1 and so
+/// on. `from` is what it can read.
+fn Conn.script(c: Conn, from: Input, text: str, args: [str]) -> str needs { World, askpass.Operator } fails { words.Problem } {
+    let all = ["sh", "-c", text.clone(), "rogue"].to_vec()
+    for a in args { all.push(a.clone()) }
+    let r = run(c.command(false, quote(all)), never_ask(), from, .None)?
+    if r.code == .Some(0) { return r.out }
+    fail explain(r.said, r.said, true, r.how()) ?? silent(r.how())
+}
+
+/// What stops everything on a host, from any computer that can sign in there.
+pub fn stop_command(h: Host) -> str { "ssh ${if h.user.is_empty() { "" } else { "${h.user}@" }}${h.name} $RUNNER_PATH runner stop --all" }

@@ -1,0 +1,68 @@
+namespace hosts
+
+/// The names in the operator's SSH settings, in their order. It leaves out patterns,
+/// which stand for more than one computer.
+pub fn from_settings() -> Vec<str> needs { World, std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let out: Vec<str> = []
+    if !home.is_empty() { names("$home/.ssh", "config", 0, mut out) }
+    out
+}
+
+fn names(dir: str, file: str, depth: u64, mut out: Vec<str>) needs { World } {
+    let path = if file.starts_with("~/") { "${folder(dir)}/${file[2..]}" } else if file.starts_with("/") { file.clone() } else { "$dir/$file" }
+    for name in matching(path) {
+        let text = try { std.sys.Fs.read_text(name)? } catch { _ => continue }
+        for line in std.text.split(text, "\n") {
+            // Both "Host name" and "Host=name" are allowed.
+            let all = words.fields(first_as_space(words.trim(line)))
+            if all.len() < 2 { continue }
+            let what = std.text.ascii_lower_str(all[0])
+            for w in all[1..] {
+                let it = words.without_end(words.without_start(w, "\""), "\"")
+                if it.starts_with("#") { break }
+                if what == "include" && depth < 8 { names(dir, it, depth + 1, mut out) }
+                if what == "host" && !it.contains("*") && !it.contains("?") && !it.contains("!") && (try Host { name: it.clone() }.check()) is .Ok(_) && !out.contains(it) { out.push(it) }
+            }
+        }
+    }
+}
+
+fn first_as_space(line: str) -> str {
+    let b: [u8] = line
+    let i: u64 = 0
+    while i < b.len() && b[i] != ' ' && b[i] != '\t' && b[i] != '=' { i += 1 }
+    "${line[..i]} ${words.without_start(words.trim(line[i..]), "=")}"
+}
+
+/// The folder that something is in.
+fn folder(path: str) -> str { if words.last(path, "/") is .Some(i) { path[..i].clone() } else { "." } }
+
+/// The files a path with * and ? in its last part stands for.
+fn matching(path: str) -> Vec<str> needs { World } {
+    if !path.contains("*") && !path.contains("?") { return [path.clone()] }
+    let dir = folder(path)
+    let last = words.without_start(path, "$dir/")
+    let .Ok(all) = (try std.sys.Fs.list(dir)) else { return [] }
+    let found = ["$dir/${f.name}" for f in all if fits(words.to_bytes(f.name), words.to_bytes(last)) && !f.name.starts_with(".")]
+    found.sort()
+    found
+}
+
+fn fits(name: [u8], pattern: [u8]) -> bool {
+    if pattern.is_empty() { return name.is_empty() }
+    if pattern[0] == '*' { return fits(name, pattern[1..]) || !name.is_empty() && fits(name[1..], pattern) }
+    !name.is_empty() && (pattern[0] == '?' || pattern[0] == name[0]) && fits(name[1..], pattern[1..])
+}
+
+/// Who ssh would sign in as, going by the operator's settings. It contacts nobody.
+pub fn user_of(h: Host) -> str needs { World } {
+    if (try h.check()) is .Err(_) { return "" }
+    let args = ["-G"].to_vec()
+    if !h.user.is_empty() { args.push("-l"); args.push(h.user.clone()) }
+    args.push("--")
+    args.push(h.name.clone())
+    let .Ok(got) = (try std.sys.Process.run_status(std.sys.Command { program: "ssh", args, cwd: "", stdout: .Capture, stderr: .Null, timeout_ns: 10_000_000_000 })) else { return "" }
+    for line in std.text.split(got.stdout, "\n") { if line.starts_with("user ") { return words.trim(line[5..]) } }
+    ""
+}
