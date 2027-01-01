@@ -8,6 +8,8 @@ enum What {
     Own { command: str }
     /// What a step of a lesson offers.
     Offer { target: str, kind: str, fields: Vec<(str, str)> }
+    /// A call to a server that the agent suggested, or that was skipped.
+    Call { id: i64 }
     Nothing
     /// The agent gets something to do.
     Order { o: Order }
@@ -25,6 +27,8 @@ struct Run {
     about: str = ""
     /// The step of the agent that this replaces, or 0.
     instead: i64 = 0
+    /// The call to a server that it is about, or 0.
+    call: i64 = 0
     actions: Vec<app.Action> = []
     at: u64 = 0
     /// The operator writes the command.
@@ -71,7 +75,7 @@ fn Model.ask_host(mut m: Model, what: What) needs { app.World } {
 /// Goes on once it is known whether tools may run.
 fn Model.follow(mut m: Model, what: What) needs { app.World } {
     match what {
-        .Selection | .Own { .. } | .Instead { .. } | .Offer { .. } => m.open_run(what),
+        .Selection | .Own { .. } | .Instead { .. } | .Offer { .. } | .Call { .. } => m.open_run(what),
         .Nothing => (),
         .Order { o } => if o is .Say { .. } { m.send(o) } else { m.get_ready(.Send { o: o.clone() }, "The agent did not start.") },
         .Step { id, typed, agreed } => m.get_ready(.ApproveStep { id, typed: typed.clone(), agreed }, NOTHING_RUN),
@@ -97,6 +101,11 @@ fn Model.open_run(mut m: Model, what: What) needs { app.World } {
             r.actions = m.ws[0].actions(about[0], app.Port {}) catch { x => { m.problem(x); return } }
             r.title = "Run on $target"
             for i in 0..r.actions.len() { if r.actions[i].kind == kind { r.at = i; r.actions[i].fields = fields.clone() } }
+        },
+        .Call { id } => {
+            r.title = "Use a server"
+            r.actions = [app.Action { kind: "", title: r.title.clone(), help: "" }]
+            r.call = id
         },
         .Own { command } | .Instead { command, .. } => {
             r.title = "Run a command"
@@ -125,7 +134,7 @@ fn Run.forget(mut r: Run) { r.check = .None; r.error = ""; r.scroll = 0; r.more 
 
 fn Model.look_now(mut m: Model) needs { app.World } {
     let a = m.run.actions[m.run.at].clone()
-    let done = if m.run.own { try m.ws[0].check(app.OWN_COMMAND, [], m.run.field.value()) } else { try m.ws[0].check(a.kind, a.fields, "") }
+    let done = if m.run.call != 0 { try m.ws[0].check_call(m.run.call) } else if m.run.own { try m.ws[0].check(app.OWN_COMMAND, [], m.run.field.value()) } else { try m.ws[0].check(a.kind, a.fields, "") }
     match done {
         .Ok(c) => m.run.check = .Some(c.clone()),
         .Err(x) => m.run.error = app.sentence(x.why),
@@ -155,8 +164,8 @@ fn Model.run_key(mut m: Model, k: Key) needs { app.World } {
     if step(k, m.run.at, m.run.actions.len()) is .Some(at) { if at != m.run.at { m.run.at = at; m.look_again() }; return }
     match k.name {
         "esc" => m.pop(),
-        "e" => if m.run.check is .Some(c) { m.write_own(c.command.clone()) },
-        "o" => m.ask_option(0),
+        "e" => if m.run.call == 0 && m.run.check is .Some(c) { m.write_own(c.command.clone()) },
+        "o" => if m.run.call == 0 { m.ask_option(0) },
         "s" => m.scope_from_run(),
         "enter" => if !m.too_early(m.run.since) {
             if m.run.actions[m.run.at].kind == app.OWN_COMMAND { m.run.own = true; m.run.field = field("", OWN_COMMAND) } else { m.run_it() }
@@ -222,7 +231,7 @@ fn Model.run_it(mut m: Model) needs { app.World } {
         if !c.instead.is_empty() { let fields = c.instead.clone(); m.run.actions[m.run.at].fields = fields; m.look_again() }
         return
     }
-    if m.learns() {
+    if m.learns() && m.run.call == 0 {
         let (a, kind) = (m.run.actions[m.run.at].clone(), if m.run.own { action_own() } else { m.run.actions[m.run.at].kind.clone() })
         let about = app.first_time(kind) catch { x => { m.problem(x); return } }
         if about is .Some(x) {
@@ -271,7 +280,7 @@ fn Model.run_step(mut m: Model, i: u64) needs { app.World } {
         m.ask(q)
     } else if c.answer is .TypeHost {
         m.ask(prompt("This is outside your scope. Type ${codes(std.text.join(c.names, " "))} to run it once.", c.reason, "run once", field("", ""), .RunTyped))
-    } else { m.get_ready(.Begin { typed: "" }, NOTHING_RUN) }
+    } else { m.ready_for(c, .Begin { typed: "" }) }
 }
 
 fn Model.run_typed(mut m: Model) needs { app.World } {
@@ -279,8 +288,11 @@ fn Model.run_typed(mut m: Model) needs { app.World } {
     let typed = m.typed_text()
     if typed != std.text.join(c.names, " ") { m.wrong(words.problem("That is not the same. Nothing was run.")); return }
     m.pop()
-    m.get_ready(.Begin { typed }, NOTHING_RUN)
+    m.ready_for(c, .Begin { typed })
 }
+
+/// A call does not need the part that runs tools.
+fn Model.ready_for(mut m: Model, c: app.Check, then: Do) needs { app.World } { if c.call is .Some(_) { m.soon(then) } else { m.get_ready(then, NOTHING_RUN) } }
 
 /// Starts the part that runs tools if nothing did that before. ssh or sudo may need a
 /// password for that.
@@ -319,7 +331,7 @@ fn Model.begin_run(mut m: Model, typed: str) needs { app.World } {
 fn Model.draw_run(mut m: Model, w: u64) -> Vec<Line> needs { app.World } {
     let (l, n) = (m.look, m.run.actions.len())
     let out: Vec<Line> = [ends(w, NONE, [span(m.run.title, l.bold)], [span(m.run.about, l.dim)]), blank()]
-    if m.run.own { out.append_move(m.run.field.boxed(l, w, true)) } else {
+    if m.run.own { out.append_move(m.run.field.boxed(l, w, true)) } else if m.run.call == 0 {
         let room = if m.h < 26 { 1 } else { std.num.max(3, less(m.h, 24)) }
         let first = window(0, m.run.at, n, room)
         for i in first..std.num.min(n, first + room) {
@@ -329,10 +341,11 @@ fn Model.draw_run(mut m: Model, w: u64) -> Vec<Line> needs { app.World } {
         }
         if n > room { out.push(line("   ${m.run.at + 1} of $n", l.dim)) }
     }
-    out.push(l.rule(w))
+    if m.run.call == 0 { out.push(l.rule(w)) }
     let a = m.run.actions[m.run.at].clone()
     let left: Vec<Hint> = [hint("enter", "run"), hint("e", "edit command"), hint("o", "options"), hint("↑↓", "choose")]
     if m.run.own { left = [hint("enter", if m.run.check is .None { "check" } else { "run" })] }
+    if m.run.call != 0 { left = [hint("enter", "run")] }
     if !a.unavailable.is_empty() {
         out.append_move(wrap("Not available: ${a.unavailable}.", w, l.attention))
         left = [hint("↑↓", "choose")]
@@ -369,7 +382,7 @@ fn Model.draw_check(mut m: Model, c: app.Check, w: u64, room: u64) -> Vec<Line> 
 }
 
 fn check_rows(l: Look, c: app.Check, host: app.HostState, most: i64, learns: bool, w: u64) -> Vec<Line> {
-    let out = wrap_command(c.command, w, l.bold)
+    let out = if c.call is .Some(x) { l.call_rows(x, w, 14) } else { wrap_command(c.command, w, l.bold) }
     out.push(blank())
     if c.answer is .Refuse {
         out.append_move(wrap("Blocked: ${c.reason}. Nothing was sent.", w, l.danger))
@@ -389,10 +402,11 @@ fn check_rows(l: Look, c: app.Check, host: app.HostState, most: i64, learns: boo
         out.push(l.fact(w, if i == 0 { "Reaches" } else { "" }, [span("${x.name} ", l.plain), span(x.verdict, if x.in_scope { l.good } else { l.attention })]))
     }
     if c.reaches.is_empty() { out.push(l.fact(w, "Reaches", [span("nothing that Rogue can see", l.attention)])) }
-    out.push(l.fact(w, "Runs on", [span("${app.escape(host.name)}, ", l.plain), l.firewall()]))
+    let (where_, by) = l.runs_on(app.escape(host.name), c)
+    out.push(l.fact(w, where_, by))
     let limit = "stopped after ${clock(c.limit)}"
     out.push(l.fact(w, "Time", [span(if c.estimate > 0 { "about ${clock(c.estimate)}, $limit" } else { limit }, l.plain)]))
-    if host.remote && most >= 0 && c.limit > most {
+    if host.remote && c.call is .None && most >= 0 && c.limit > most {
         out.append_move(wrap("Without Rogue it goes on for at most ${long(most)}. To stop it from another computer:", w, l.dim))
         out.append_move(wrap_command(host.stop, w, l.dim))
     }

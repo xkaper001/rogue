@@ -12,7 +12,7 @@ pub struct Options {
 
 /// Which screen fills the window.
 @derive(Copy, Eq, Show)
-enum Place { Home, Splash, Form, Work, Scope, Jobs, Evidence, Findings, Settings, AiCheck, Chat, Lessons, Lab, Timeline, Checklist, Graph, Report, HostCheck }
+enum Place { Home, Splash, Form, Work, Scope, Jobs, Evidence, Findings, Settings, AiCheck, Chat, Lessons, Lab, Timeline, Checklist, Graph, Report, HostCheck, ServerCheck }
 
 /// What the loop around the screens has to do, because it needs the terminal.
 @derive(Eq, Show)
@@ -136,6 +136,10 @@ enum Do {
     RemoveHost { name: str }
     UseHost { name: str }
     StopAfter { minutes: i64 }
+    // The MCP servers.
+    RemoveServer { id: str }
+    UseServer { id: str }
+    LabelTool { tool: str, label: str, sure: bool }
     Connect
     /// Leaves the screens, so that ssh or sudo can ask.
     Terminal
@@ -205,6 +209,14 @@ pub linear struct Model {
     priv awaits: Awaits = .Nothing
     /// Newer guides, which nobody waits for.
     priv fresh: Vec<app.Asking> = []
+    priv servers: ServerList = ServerList {}
+    priv tools: ToolList = ToolList {}
+    priv probe: ServerProbe = ServerProbe {}
+    /// The server that is being asked, none or one, and what for.
+    priv dial: Vec<app.ServerCheck> = []
+    priv dial_for: Dial = .Nothing
+    /// The ID of a server that was switched on, until it has answered.
+    priv joining: str = ""
     pub outside: Outside = .Nothing
     pub quit: bool = false
     /// Why the program ended, if something went wrong.
@@ -227,6 +239,7 @@ pub fn start(move o: Options) -> Model needs { app.World } {
 pub fn Model.end(move m: Model) -> str needs { app.World } {
     for i in 0..m.asking.len() { m.asking[i].stop() }
     for i in 0..m.fresh.len() { m.fresh[i].stop() }
+    for i in 0..m.dial.len() { m.dial[i].close() }
     m.lab_close()
     m.close_host()
     m.close_workspace()
@@ -269,7 +282,7 @@ fn Model.soon(mut m: Model, then: Do) { m.later.push(then.clone()) }
 pub fn Model.go_on(mut m: Model) -> bool needs { app.World } {
     if m.later.is_empty() { return false }
     let all = std.mem.replace(mut m.later, [])
-    if m.asking.is_empty() && !m.trying() { m.busy = "" }
+    if m.asking.is_empty() && !m.trying() && m.dial.is_empty() && m.joining.is_empty() { m.busy = "" }
     for then in all { m.act(then) }
     true
 }
@@ -291,6 +304,9 @@ fn Model.act(mut m: Model, then: Do) needs { app.World } {
         .RemoveHost { name } => m.remove_host(name),
         .UseHost { name } => m.use_host(name),
         .StopAfter { minutes } => m.stop_after(minutes),
+        .RemoveServer { id } => m.remove_server(id),
+        .UseServer { id } => m.use_server(id, true),
+        .LabelTool { tool, label, sure } => m.label_tool(tool, label, sure),
         .Connect => m.connect(),
         .Terminal => m.outside = .Prepare,
         .Follow { what } => m.follow(what),
@@ -450,6 +466,7 @@ fn Model.key(mut m: Model, k: Key) needs { app.World } {
         .Graph => m.graph_key(k),
         .Report => m.report_key(k),
         .HostCheck => m.host_key(k),
+        .ServerCheck => m.server_check_key(k),
     }
 }
 
@@ -531,6 +548,7 @@ fn Model.leave(mut m: Model) needs { app.World } {
 fn Model.close_workspace(mut m: Model) needs { app.World } {
     if m.try_.who is .Tools { m.abandon() }
     m.popups = []
+    m.joining = ""
     m.work = Work {}
     m.keep_report()
     if m.rep.unkept { m.trouble = "what you wrote in the report could not be kept" }
@@ -629,6 +647,7 @@ fn Model.draw_place(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World
         .Graph => m.draw_graph(w, h),
         .Report => m.draw_report(w, h),
         .HostCheck => m.draw_host(w, h),
+        .ServerCheck => m.draw_server_check(w, h),
     }
 }
 

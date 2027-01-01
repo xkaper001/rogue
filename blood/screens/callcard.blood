@@ -1,0 +1,68 @@
+namespace screens
+
+/// Shows a call to a server: which one, which tool, and exactly what is sent. Every
+/// character that is not plain is written as a code.
+fn Look.call_rows(l: Look, c: engine.CallShown, w: u64, label: u64) -> Vec<Line> {
+    let fact = [("Server", c.server.clone(), l.bold), ("Tool", c.tool.clone(), l.bold)][..].to_vec()
+    if !c.title.is_empty() && c.title != c.tool.replace("_", " ") { fact = [("Server", c.server.clone(), l.bold), ("Tool", c.title.clone(), l.bold), ("", c.tool.clone(), l.dim)][..].to_vec() }
+    let out = [paint(w, NONE, [span("$name${spaces(less(label, cell_width(name)))}", l.dim), span(text, ink)]) for (name, text, ink) in fact]
+    out.push(line("Sends exactly this", l.dim))
+    for x in input_lines(c.input) { out.append_move(wrap_command(x, w, l.plain)) }
+    out
+}
+
+/// Breaks the input of a call for reading. It adds only line breaks and spaces between the
+/// parts, so nothing in it can hide.
+fn input_lines(input: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in spread(input) {
+        if x == "{" || x == "}" { continue }
+        // A request reads better with one header on each line.
+        let parts = std.text.split(x, "\\n")
+        for i in 0..parts.len() {
+            let last = i + 1 == parts.len()
+            let p = if last { parts[i].clone() } else { "${parts[i]}\\n" }
+            if p.is_empty() { continue }
+            if last && i > 0 && words.only(p, "\",") { let n = out.len() - 1; out[n].push(p) } else { out.push(p) }
+        }
+    }
+    if out.is_empty() { ["nothing"] } else { out }
+}
+
+/// The parts of a JSON text, one on each line. The text itself stays as it is: reading it
+/// and writing it again could change what the operator sees.
+fn spread(s: str) -> Vec<str> {
+    let (out, now, in_text) = (Vec.new<str>(), Vec.new<u8>(), false)
+    let b: [u8] = s
+    for i in 0..b.len() {
+        let c = b[i]
+        if in_text {
+            now.push(c)
+            let n: u64 = 0
+            while n < i && b[i - 1 - n] == '\\' { n += 1 }
+            if c == '"' && n % 2 == 0 { in_text = false }
+            continue
+        }
+        let empty = i > 0 && (b[i - 1] == '{' || b[i - 1] == '[')
+        if (c == '}' || c == ']') && !empty { out.push(words.lossy(now)); now.clear() }
+        now.push(c)
+        if c == '"' { in_text = true } else if c == ':' { now.push(' ') }
+        let closes = i + 1 < b.len() && (b[i + 1] == '}' || b[i + 1] == ']')
+        if c == ',' || (c == '{' || c == '[') && !closes { out.push(words.lossy(now)); now.clear() }
+    }
+    out.push(words.lossy(now))
+    [x.clone() for x in out if !x.is_empty()]
+}
+
+/// Says where an action runs, and what holds it to the scope.
+fn Look.runs_on(l: Look, host: str, c: app.Check) -> (str, Vec<Span>) {
+    if c.call is .Some(_) { ("Traffic", [span("outside Rogue’s firewall", l.attention)]) } else { ("Runs on", [span("$host, ", l.plain), l.firewall()]) }
+}
+
+/// Opens what the agent suggested or skipped, so that the operator can start it. It is
+/// checked and shown again first.
+fn Model.try_job(mut m: Model, j: app.Job) needs { app.World } {
+    if !j.call { m.before_run(.Own { command: j.command.clone() }) }
+    // A call never goes through the tools host.
+    else if m.host_now().remote { m.follow(.Call { id: j.id }) } else { m.before_run(.Call { id: j.id }) }
+}

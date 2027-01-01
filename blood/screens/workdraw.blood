@@ -83,7 +83,7 @@ fn beside(l: Look, left: [Line], right: [Line]) -> Vec<Line> {
 
 fn Model.draw_left(mut m: Model, w: u64, h: u64) -> Vec<Line> {
     let (l, lines) = (m.look, m.nav_lines())
-    let targets = lines.len() - navigation().len()
+    let targets = lines.len() - m.navigation().len()
     let out: Vec<Line> = [blank()]
     if m.work.filter.on || !m.work.filter.text().is_empty() {
         let f = Line { spans: [span("  ", l.plain)] }
@@ -91,7 +91,7 @@ fn Model.draw_left(mut m: Model, w: u64, h: u64) -> Vec<Line> {
         out.push(f)
     } else { out.push(paint(w, NONE, [span("  Targets", l.dim)])) }
     let at = nav_at(lines, m.work.left)
-    let room = std.num.max(1, less(h, out.len() + navigation().len() + 2))
+    let room = std.num.max(1, less(h, out.len() + m.navigation().len() + 2))
     m.work.top_left = if targets == 0 { 0 } else { window(m.work.top_left, std.num.min(at, targets - 1), targets, room) }
     for i in m.work.top_left..std.num.min(targets, m.work.top_left + room) { out.push(m.nav_row(lines[i], i == at, w)) }
     if targets == 0 { out.push(paint(w, NONE, [span("  nothing here", l.dim)])) }
@@ -243,6 +243,7 @@ fn Model.summary(m: Model, w: u64) -> Vec<Line> needs { std.sys.Clock } {
     let (l, left) = (m.look, m.work.left.clone())
     let out: Vec<Line> = [line(left, l.bold), blank()]
     let about = ""
+    if left == NAV_SERVERS { return m.servers_summary(w) }
     if left == NAV_FINDINGS {
         let board = m.on_board()
         for i in 0u64..3 { out.push(l.fact(w, app.FINDING_STATES[i], [span("${[f.id.clone() for f in board if f.state == i].len()}", l.plain)])) }

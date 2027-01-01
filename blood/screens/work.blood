@@ -8,9 +8,15 @@ const NAV_GRAPH: str = "Graph"
 const NAV_CHECKLIST: str = "Checklist"
 const NAV_REPORT: str = "Report"
 const NAV_SCOPE: str = "Scope"
+const NAV_SERVERS: str = "MCP servers"
 const NAV_JOBS: str = "Jobs"
 
-fn navigation() -> Vec<str> { [NAV_FINDINGS, NAV_EVIDENCE, NAV_TIMELINE, NAV_GRAPH, NAV_CHECKLIST, NAV_REPORT, NAV_SCOPE, NAV_JOBS] }
+fn Model.navigation(m: Model) -> Vec<str> {
+    let out: Vec<str> = [NAV_FINDINGS, NAV_EVIDENCE, NAV_TIMELINE, NAV_GRAPH, NAV_CHECKLIST, NAV_REPORT, NAV_SCOPE]
+    if !m.snap.servers.is_empty() { out.push(NAV_SERVERS.clone()) }
+    out.push(NAV_JOBS.clone())
+    out
+}
 
 /// The main screen of a workspace. What is chosen is kept by name, so that new data
 /// never moves it.
@@ -98,10 +104,12 @@ pub fn Model.listen(mut m: Model, wait: i32) -> bool needs { app.World } {
     let any = m.take_answers(if m.ws.is_empty() { wait } else { 0 })
     any = m.keep_soon() || any
     any = m.take_lab() || any
+    any = m.take_dial(0) || any
     if m.try_.who is .Host || m.try_.who is .Lab { any = m.try_on(app.Update {}) || any }
     if m.ws.is_empty() { return any }
     let u = m.ws[0].next(wait)
     if m.try_.who is .Tools { any = m.try_on(u) || any }
+    any = m.take_joined() || any
     if u.agent { m.agent_says(m.ws[0].agent()); m.drafted() }
     if u.is_empty() { return any || u.agent }
     for (id, lines) in u.tails { m.work.tails = [x.clone() for x in m.work.tails if x.0 != id]; m.work.tails.push((id, lines.clone())) }
@@ -143,12 +151,15 @@ fn Model.nav_lines(m: Model) -> Vec<NavLine> {
         else if t.kind == app.HOST { x.right = "${t.open}" }
         out.push(x)
     }
-    for n in navigation() {
+    for n in m.navigation() {
         let x = NavLine { id: n.clone(), label: n.clone() }
         if n == NAV_FINDINGS { x.right = "${m.on_board().len()}" }
         else if n == NAV_EVIDENCE { x.right = "${m.snap.evidence.len()}" }
         else if n == NAV_SCOPE && !m.snap.scope.pending.is_empty() { x.right = "${m.snap.scope.pending.len()} to review" }
-        else if n == NAV_JOBS { let k = m.busy_jobs().len(); if k > 0 { x.right = "$k working" } }
+        else if n == NAV_SERVERS {
+            x.right = "${m.snap.servers.len()} on"
+            if m.snap.servers.any(|u| !u.state.problem.is_empty()) { x.mark = .Some(span("! ", l.attention)); x.right = "problem" }
+        } else if n == NAV_JOBS { let k = m.busy_jobs().len(); if k > 0 { x.right = "$k working" } }
         out.push(x)
     }
     out
@@ -320,6 +331,7 @@ fn Model.go_to(mut m: Model, nav: str) needs { app.World } {
     else if nav == NAV_SCOPE { m.scope_ = ScopeScreen {}; m.place = .Scope }
     else if nav == NAV_JOBS { m.jobs = Jobs {}; m.place = .Jobs }
     else if nav == NAV_REPORT { m.show_report() }
+    else if nav == NAV_SERVERS { m.open_settings(SERVERS, 0) }
 }
 
 fn Model.ask_stop(mut m: Model, busy: [app.Job]) needs { std.sys.Clock } {

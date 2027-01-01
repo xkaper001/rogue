@@ -1,0 +1,161 @@
+namespace screens
+
+/// The check of a server that is being added. Its answers are in the form.
+struct ServerProbe {
+    ok: bool = false
+    err: str = ""
+    /// Tools Rogue does not take.
+    odd: Vec<str> = []
+}
+
+const SERVER_STEPS: [str; 3] = ["Server", "Prepare", "Check"]
+
+fn no_server_draft() -> app.ServerDraft { app.ServerDraft { server: servers.Server {} } }
+
+/// Asks about a new MCP server. It contacts it only for the check.
+fn Model.add_server(mut m: Model) needs { app.World } {
+    let d = app.server_draft() catch { x => { m.problem(x); return } }
+    m.form = Form { kind: .Server, server: d.clone(), from: m.place, saved: !d.step.is_empty() }
+    m.place = .Form
+    m.show_page(if d.step.is_empty() { "kind" } else { d.step })
+}
+
+fn server_pages(d: app.ServerDraft) -> Vec<Page> {
+    let s = d.server.clone()
+    let out: Vec<Page> = [Page {
+        id: "kind", step: "Server", kind: .Choices, title: "Which tool do you want to connect?", help: "The agent can use it alongside its own actions."
+        value: if s.preset.is_empty() { servers.BURP.clone() } else { s.preset.clone() }
+        options: [Item { value: k.clone(), label: title_of(k), help: about_kind(k) } for k in servers.PRESETS]
+    }]
+    let place = Page {
+        id: "place", step: "Server", path: .Command, title: "What is its address or command?", placeholder: "127.0.0.1:9000/mcp"
+        help: "An address is for a program that runs already. A command is started by Rogue, on this computer, without your keys."
+        tip: "Only add a server you trust. Rogue limits what the agent may do with it, not what the program does by itself. This version has no keychain, so a server that needs a token does not work yet."
+        value: app.server_place(s)
+    }
+    if s.preset == servers.OTHER {
+        out.append_move([move place, Page {
+            id: "name", step: "Server", next: "done", title: "What should Rogue call it?", help: "This is how you and the agent tell it from others.", placeholder: "My server", value: s.name.clone()
+        }])
+        return out
+    }
+    place.hidden = true
+    place.next = "prepare"
+    place.step = "Prepare"
+    place.title = "Where is ${s.name}?"
+    place.tip = ""
+    let prepare = Page { id: "prepare", step: "Prepare", kind: .Tasks, title: "Get ${s.name} ready", next: "done", change: "place" }
+    if s.preset == servers.BURP {
+        place.help = "The address in Burp’s MCP tab. It has to be on this computer."
+        place.placeholder = "127.0.0.1:9876"
+        prepare.help = "Do these in Burp, in the MCP tab."
+        prepare.options = [Item { label: "Turn on “Enabled”", help: "Lets Rogue connect" }, Item { label: "Leave “Enable tools that can edit your config” off", help: "This version of Rogue only reads what Burp has saved" },
+            Item { label: "Let Rogue read the history", help: "Otherwise Burp stops to ask while the agent works" }]
+        prepare.tip = "Rogue looks for Burp at ${s.place()}."
+    } else {
+        place.placeholder = "ghidra-mcp --ghidra-server http://127.0.0.1:8080/"
+        prepare.help = "Rogue knows the tools of GhidraMCP by LaurieWired. It installs nothing."
+        prepare.options = [Item { label: "Install GhidraMCP, its extension and its command", help: "Its own page says how" }, Item { label: "Open your program in Ghidra’s CodeBrowser", help: "The extension answers while it is open" },
+            Item { label: "Check the address in the command below", help: "It is where the extension listens" }]
+        prepare.tip = "Rogue starts: ${app.server_place(s)}"
+    }
+    out.append_move([move prepare, move place])
+    out
+}
+
+fn title_of(kind: str) -> str { if servers.about(kind) is .Some(k) { k.title.clone() } else { "" } }
+fn about_kind(kind: str) -> str { if servers.about(kind) is .Some(k) { k.about.clone() } else { "" } }
+
+fn set_server(mut d: app.ServerDraft, id: str, text: str) needs { app.World } fails { words.Problem } {
+    if id == "name" { app.set_server_name(mut d.server, text)? } else { app.set_server_place(mut d.server, text)? }
+}
+
+/// Starts again with another kind, and keeps the answers if it is the same one.
+fn pick_server(mut d: app.ServerDraft, kind: str) -> str needs { app.World } fails { words.Problem } {
+    if kind != d.server.preset { app.set_server_kind(mut d.server, kind)? }
+    ""
+}
+
+/// Connects once, to show what the server offers.
+fn Model.check_server(mut m: Model) needs { app.World } {
+    m.probe = ServerProbe {}
+    m.tools = ToolList {}
+    m.place = .ServerCheck
+    m.dial_server(m.form.server.server.clone(), .Check, "Connecting to ${m.form.server.server.name}…")
+}
+
+fn Model.server_checked(mut m: Model, got: Option<app.ServerCheck>, why: Option<words.Problem>) needs { app.World } {
+    if why is .Some(x) { m.probe.err = app.sentence(x.why) }
+    if got is .Some(c) {
+        c.into(mut m.form.server.server)
+        m.probe.odd = c.odd.clone()
+        m.probe.ok = true
+    }
+}
+
+fn Model.server_check_key(mut m: Model, k: Key) needs { app.World } {
+    if m.probe.ok && m.tools_key(k) { return }
+    match k.name {
+        "esc" => {
+            m.place = .Form
+            m.show_page(if m.form.server.server.preset == servers.OTHER { "name" } else { "prepare" })
+        },
+        "e" => { m.place = .Form; m.show_page("place") },
+        "t" => m.check_server(),
+        "enter" => if m.probe.ok { m.keep_server() } else { m.check_server() },
+        _ => (),
+    }
+}
+
+fn Model.keep_server(mut m: Model) needs { app.World } {
+    let s = m.form.server.server.clone()
+    if (try app.add_server(s)) is .Err(x) { m.problem(x); return }
+    m.place = m.form.from
+    m.tools = ToolList {}
+    m.load_servers()
+    m.say("${s.name} is in your list. It is off in every workspace until you switch it on there.")
+    // The server works without its guides, and the page of the skills says why they are
+    // not there.
+    if m.fresh.is_empty() { if (try app.server_skills()) is .Ok(a) && a is .Some(x) { m.fresh = [x.clone()] } }
+}
+
+fn Model.draw_server_check(mut m: Model, w: u64, h: u64) -> Vec<Line> {
+    let (l, s, bw, room) = (m.look, m.form.server.server.clone(), std.num.min(76, w - 4), h - 4)
+    let rows = m.head(w, [], m.steps_line(SERVER_STEPS, 2, w))
+    let body: Vec<Line> = []
+    let left: Vec<Hint> = [hint("enter", "try again"), hint("e", "change the address")]
+    if m.probe.ok {
+        body.append_move(wrap("${s.name} is connected", bw, l.bold))
+        body.append_move(wrap("It stays off until you turn it on for a workspace.", bw, l.dim))
+        left = [hint("enter", "save"), hint("space", "tool on or off"), hint("l", "change a label"), hint("t", "test again")]
+    } else if !m.probe.err.is_empty() {
+        body.append_move(wrap("That did not work", bw, l.bold))
+        body.append_move(wrap(m.probe.err, bw, l.danger))
+        if s.preset == servers.BURP { body.append_move(wrap("Is Burp open, with “Enabled” on in its MCP tab?", bw, l.dim)) }
+    } else {
+        body.append_move(wrap("Connecting to ${s.name}", bw, l.bold))
+        body.append_move(wrap("Rogue only asks which tools it has.", bw, l.dim))
+    }
+    body.append_move([blank(), l.fact(bw, if s.command.is_empty() { "Address" } else { "Command" }, [span(app.server_place(s), l.plain)]), l.fact(bw, "Traffic", [l.traffic(s.preset)])])
+    if m.probe.ok {
+        let after: Vec<Line> = []
+        if room >= 20 {
+            after.push(blank())
+            after.append_move(wrap(if s.preset == servers.BURP { "The agent can only read what Burp has saved. To send anything, Burp needs Rogue’s firewall, which this version does not have." } else { "Nothing on the network holds this server to your scope. If a tool may reach a target, Plan asks each time and Auto leaves it out." }, bw, l.dim))
+        }
+        if !m.probe.odd.is_empty() {
+            after.push(blank())
+            after.append_move(wrap("! Rogue does not take ${plural(m.probe.odd.len(), "tool", "tools")}: ${std.text.join(m.probe.odd, "; ")}", bw, l.attention))
+            after.truncate(6)
+        }
+        body.push(blank())
+        body.append_move(m.draw_tools(s, bw, std.num.max(3, std.num.min(24, less(room, body.len() + after.len()))), true))
+        body.append_move(after)
+    }
+    let at = middle(w, room, bw, body.len())
+    rows.append_move(blank_lines(at.y))
+    rows.append_move(inset(body, at.x))
+    rows = block(rows, w, h - 2)
+    rows.append_move(l.footer(w, left, [hint("?", "explain"), hint("esc", "back")]))
+    rows
+}

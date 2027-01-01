@@ -31,7 +31,7 @@ fn said_by(a: mcplink.Answer) -> helper.Piece { .Data { bytes: words.to_bytes(st
 fn Party.begin(mut p: Party, id: i64, order: str) {
     p.dials += 1
     p.orders.push(order.clone())
-    p.talks.push(Talk { id, says: [if p.away.is_empty() { said_by(mcplink.Answer { id: 0 }) } else { .Failed { why: p.away.clone() } }] })
+    p.talks.push(Talk { id, says: [if p.away.is_empty() { said_by(mcplink.Answer { id: 0 }) } else { .Failed { why: p.away.clone() } }], stuck: !p.away.is_empty() })
 }
 
 fn Party.hear(mut p: Party, id: i64, text: str) {

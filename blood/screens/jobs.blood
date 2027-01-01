@@ -26,7 +26,7 @@ fn Model.jobs_key(mut m: Model, k: Key) needs { app.World } {
     if list.is_empty() { return }
     let x = list[m.jobs.at(list)].clone()
     if k.name == "x" && busy_job(x) { m.ask_stop([x]) }
-    else if k.name == "r" && !busy_job(x) { m.before_run(.Own { command: x.command.clone() }) } // checked and shown again before it runs
+    else if k.name == "r" && !busy_job(x) { m.try_job(x) } // checked and shown again before it runs
     else if k.name == "enter" {
         if m.w < TWO_PANES && !m.jobs.open { m.jobs.open = true } else if !x.evidence.is_empty() { m.show_evidence(number_of(x.evidence[0])) }
     }

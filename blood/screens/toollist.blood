@@ -1,0 +1,97 @@
+namespace screens
+
+// What each tool of a server may do. The same list shows a server that is saved, and one
+// that is being added.
+
+struct ToolList { at: u64 = 0, top: u64 = 0 }
+
+/// The tools that the agent could get, and how many it never gets.
+fn offered(s: servers.Server) -> (Vec<servers.Tool>, u64) {
+    let out = [t.clone() for t in s.tools if !s.known(t.name).never]
+    let never = s.tools.len() - out.len()
+    (out, never)
+}
+
+/// The server whose tools are on the screen.
+fn Model.server_shown(m: Model) -> Option<servers.Server> {
+    if m.place is .ServerCheck { return .Some(m.form.server.server.clone()) }
+    if m.set.at < m.servers.list.len() { .Some(m.servers.list[m.set.at].clone()) } else { .None }
+}
+
+fn Model.chosen_tool(m: Model) -> Option<servers.Tool> {
+    let .Some(s) = m.server_shown() else { return .None }
+    let (list, _) = offered(s)
+    if list.is_empty() { .None } else { .Some(list[std.num.min(m.tools.at, list.len() - 1)].clone()) }
+}
+
+fn label_help(label: str) -> str {
+    if label == action.PASSIVE { "It sends nothing to a target. The agent uses it without asking." }
+    else if label == action.ACTIVE { "It reaches a target. Plan asks you each time." }
+    else { "It attacks, guesses or changes data. Plan asks you each time." }
+}
+
+/// Takes a key on the list. It says whether the list used it.
+fn Model.tools_key(mut m: Model, k: Key) -> bool needs { app.World } {
+    let .Some(s) = m.server_shown() else { return false }
+    let (list, _) = offered(s)
+    if step(k, m.tools.at, list.len()) is .Some(at) { m.tools.at = at; return true }
+    let .Some(x) = m.chosen_tool() else { return false }
+    if k.name == "space" {
+        let r = if m.place is .ServerCheck { try m.form.server.server.allow(x.name, !x.is_on()) } else { try app.allow_tool(s.id, x.name, !x.is_on()) }
+        m.tool_changed(r)
+    } else if k.name == "l" {
+        let items = [MenuItem { label: app.sentence(name), help: label_help(name), then: .LabelTool { tool: x.name.clone(), label: name.clone(), sure: false } } for name in app.LABELS]
+        let p = menu("What does “${s.title(x.name)}” do?", "This decides when you are asked. The server never decides it.", items)
+        for i in 0..app.LABELS.len() { if app.LABELS[i] == x.risk() { p.at = i } }
+        m.ask(p)
+    } else { return false }
+    true
+}
+
+/// Changes a label, and asks again before it goes down.
+fn Model.label_tool(mut m: Model, tool: str, label: str, sure: bool) needs { app.World } {
+    let .Some(s) = m.server_shown() else { return }
+    let r = if m.place is .ServerCheck { try m.form.server.server.set_label(tool, label, sure) } else { try app.label_tool(s.id, tool, label, sure) }
+    if r is .Err(x) && x.code == servers.LOWER {
+        m.ask(question("Count “${s.title(tool)}” as only $label?", "The agent then uses it with fewer questions. Only do this if you know what the tool does. The server can’t be trusted to say.", "Yes, lower it", "No", .LabelTool { tool: tool.clone(), label: label.clone(), sure: true }))
+    } else { m.tool_changed(r) }
+}
+
+fn Model.tool_changed(mut m: Model, r: Result<(), words.Problem>) needs { app.World } {
+    if r is .Err(x) { m.problem(x); return }
+    if m.place is .ServerCheck { if (try app.save_server_draft(m.form.server)) is .Err(x) { m.problem(x) } } else { m.load_servers() }
+}
+
+/// What a tool does in a few words, and whether that needs attention.
+fn tool_help(s: servers.Server, t: servers.Tool) -> (str, bool) {
+    let title = s.title(t.name)
+    let burp = s.preset == servers.BURP
+    if t.has_changed() { ("changed since you allowed it, so it is off", true) }
+    else if !t.is_on() { ("off until you allow it here", false) }
+    else if t.risk() == action.PASSIVE { (if burp && (title.starts_with("Read ") || title.starts_with("Search ")) { "looks at what’s already saved" } else { "reaches no target" }, false) }
+    else if burp { ("needs the firewall, so not here", false) }
+    else { ("may reach a target", false) }
+}
+
+/// Fills at most `room` lines.
+fn Model.draw_tools(mut m: Model, s: servers.Server, w: u64, room: u64, active: bool) -> Vec<Line> {
+    let (l, out, left) = (m.look, Vec.new<Line>(), room)
+    let (list, never) = offered(s)
+    if list.is_empty() { out.push(line("It offers no tools the agent can use.", l.dim)) }
+    if never > 0 { left = less(left, 1) }
+    let each: u64 = if left >= 8 { 2 } else { 1 }
+    m.tools.at = std.num.min(m.tools.at, less(list.len(), 1))
+    let show = std.num.max(1, left / each)
+    if list.len() > show { show = std.num.max(1, less(left, 1) / each) }
+    m.tools.top = window(m.tools.top, m.tools.at, list.len(), show)
+    for i in m.tools.top..std.num.min(list.len(), m.tools.top + show) {
+        let (x, on) = (list[i].clone(), active && i == m.tools.at)
+        let (help, bad) = tool_help(s, x)
+        let right: Vec<Span> = [span(if bad { "changed" } else { "" }, l.attention), span("${if bad { " " } else { "" }}${x.risk()}", l.dim)]
+        out.push(l.row(w, on, [if x.is_on() { span("[x] ", l.good) } else { span("[ ] ", l.dim) }, span(s.title(x.name), l.plain)], right))
+        if each == 2 { out.push(l.under(w, on, "    $help")) }
+    }
+    if list.len() > show { out.push(line("   ${m.tools.at + 1} of ${list.len()}", l.dim)) }
+    if never > 0 { out.append_move(wrap("${plural(never, "more tool changes or shows", "more tools change or show")} its own settings. The agent never gets them.", w, l.dim)) }
+    out
+}

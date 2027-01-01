@@ -40,7 +40,7 @@ fn Model.right_key(mut m: Model, k: Key) -> bool needs { app.World } {
     if m.work.agent.asks is .Some(_) { if k.name == "enter" { m.open_share(); return true } }
     else if m.work.step_waits() && m.work.agent.step is .Some(s) {
         let c = m.work.card.clone()
-        let used = m.card_key(mut c, s, k)
+        let used = m.card_key(mut c, s.clone(), k)
         // The next step has a card of its own.
         if m.work.card.id == c.id { m.work.card = c }
         return used
@@ -48,7 +48,7 @@ fn Model.right_key(mut m: Model, k: Key) -> bool needs { app.World } {
     else {
         let list = m.suggested()
         if step(k, m.work.plan_at, list.len()) is .Some(at) { m.work.plan_at = at; return true }
-        if k.name == "enter" && !list.is_empty() { m.before_run(.Own { command: list[std.num.min(m.work.plan_at, list.len() - 1)].command.clone() }); return true }
+        if k.name == "enter" && !list.is_empty() { m.try_job(list[std.num.min(m.work.plan_at, list.len() - 1)]); return true }
     }
     k.name == "enter" || step(k, 0, 1) is .Some(_)
 }

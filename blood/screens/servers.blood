@@ -1,0 +1,234 @@
+namespace screens
+
+// The page of the settings with the MCP servers, and what they do in a workspace.
+
+struct ServerList {
+    list: Vec<servers.Server> = []
+    /// In how many workspaces each one is on, by its ID.
+    users: Vec<(str, i64)> = []
+}
+
+fn ServerList.used_in(s: ServerList, id: str) -> i64 {
+    for (i, n) in s.users { if i == id { return n } }
+    0
+}
+
+/// What a server is being asked for.
+@derive(Eq, Show)
+enum Dial { Nothing, Check, Test, Read { tool: str } }
+
+fn Model.load_servers(mut m: Model) needs { app.World } {
+    m.servers.list = app.server_list() catch { x => { m.problem(x); return } }
+    let here = [u.id.clone() for u in m.snap.servers if m.ws.len() > 0]
+    let users = app.server_users(if m.ws.is_empty() { "" } else { m.ws[0].folder.clone() }, here) catch { x => { m.problem(x); return } }
+    m.servers.users = [(s.id.clone(), users.get_cloned(s.id) ?? 0) for s in m.servers.list]
+    if m.set.page == SERVERS { m.set.at = std.num.min(m.set.at, less(m.servers.list.len(), 1)) }
+}
+
+/// How a server does in the open workspace, if it is on there.
+fn Model.server_use(m: Model, id: str) -> Option<app.ServerUse> {
+    if m.ws.is_empty() { return .None }
+    for u in m.snap.servers { if u.id == id { return .Some(u.clone()) } }
+    .None
+}
+
+fn Model.servers_key(mut m: Model, k: Key) needs { app.World } {
+    if k.name == "n" { m.add_server(); return }
+    if m.servers.list.is_empty() { return }
+    let x = m.servers.list[m.set.at].clone()
+    if m.set.open {
+        // The tools have the keys.
+        if m.tools_key(k) { return }
+        if k.name == "enter" { if m.chosen_tool() is .Some(t) { m.dial_server(x, .Read { tool: t.name.clone() }, "Asking ${x.name} about it…") }; return }
+    } else if step(k, m.set.at, m.servers.list.len()) is .Some(at) {
+        m.set.at = at
+        m.tools = ToolList {}
+        return
+    }
+    match k.name {
+        "enter" => m.set.open = true,
+        "u" | "space" => m.ask_use_server(x),
+        "t" => m.dial_server(x, .Test, "Looking at ${x.name}…"),
+        "x" => if m.server_use(x.id) is .Some(_) { m.say("Press u to switch it off here first.") } else {
+            m.ask(question("Remove ${x.name} from your servers?", "Rogue forgets it and what you allowed. Nothing changes in the program itself.", "Remove", "Keep", .RemoveServer { id: x.id.clone() }))
+        },
+        _ => (),
+    }
+}
+
+fn Model.remove_server(mut m: Model, id: str) needs { app.World } {
+    let r = try app.remove_server(id)
+    m.load_servers()
+    if r is .Err(x) { m.problem(x) }
+}
+
+// Asking a server. Nobody waits for it: `listen` takes its answer.
+
+fn Model.dial_server(mut m: Model, s: servers.Server, what: Dial, text: str) needs { app.World } {
+    m.dial_for = what.clone()
+    match (try app.ask_server(s)) {
+        .Ok(c) => { m.dial = [c]; m.busy = text.clone() },
+        .Err(x) => m.server_said(.None, .Some(x.clone())),
+    }
+}
+
+/// Looks for the answer of the server that was asked. It says whether that is there.
+fn Model.take_dial(mut m: Model, wait: i32) -> bool needs { app.World } {
+    if m.dial.is_empty() { return false }
+    let r = try m.dial[0].turn(wait)
+    if r is .Ok(there) && !there { return false }
+    let all = std.mem.replace(mut m.dial, [])
+    for i in 0..all.len() { all[i].close() }
+    m.busy = ""
+    if r is .Err(x) { m.server_said(.None, .Some(x.clone())) } else { m.server_said(.Some(all[0].clone()), .None) }
+    true
+}
+
+fn Model.server_said(mut m: Model, got: Option<app.ServerCheck>, why: Option<words.Problem>) needs { app.World } {
+    let what = std.mem.replace(mut m.dial_for, .Nothing)
+    if what is .Check { m.server_checked(got, why); return }
+    if why is .Some(x) { m.problem(x); return }
+    let .Some(c) = got else { return }
+    match what {
+        .Test => {
+            let r = try c.keep()
+            m.load_servers()
+            if r is .Err(x) { m.problem(x) } else if c.odd.is_empty() { m.say("${c.server.name} answers. New and changed tools are off until you allow them.") } else { m.tell("Rogue does not take ${plural(c.odd.len(), "tool", "tools")} of ${c.server.name}: ${std.text.join(c.odd, "; ")}", true) }
+        },
+        .Read { tool } => match (try c.describes(tool)) {
+            .Ok(text) => m.read(Reader { title: tool.clone(), help: "These are the words of ${c.server.name}. Nobody checked them, and they change nothing here.", text }),
+            .Err(x) => m.problem(x),
+        },
+        _ => (),
+    }
+}
+
+// In a workspace.
+
+/// Switches a server on or off in the open workspace.
+fn Model.ask_use_server(mut m: Model, x: servers.Server) needs { app.World } {
+    if m.ws.is_empty() { m.say("Open a workspace first. A server is switched on for one workspace at a time."); return }
+    if m.server_use(x.id) is .Some(_) { m.use_server(x.id, false); return }
+    let help = if x.preset == servers.BURP { "The agent can only read here. To send anything, this needs Rogue’s firewall, which this version does not have." } else { "${x.name} is outside Rogue’s firewall. If a tool of it may reach a target, you are asked each time, and Auto leaves it out." }
+    m.ask(question("Use ${x.name} in ${m.snap.name}?", help, "Use it", "No", .UseServer { id: x.id.clone() }))
+}
+
+fn Model.use_server(mut m: Model, id: str, on: bool) needs { app.World } {
+    let r = try m.ws[0].use_server(id, on)
+    let done = m.changed(r)
+    m.load_servers()
+    if !done { return }
+    let name = ""
+    for s in m.servers.list { if s.id == id { name = s.name.clone() } }
+    if !on { m.say("$name is off in ${m.snap.name}."); return }
+    m.busy = "Connecting to $name…"
+    m.joining = id.clone()
+    m.ws[0].begin_connect(id)
+}
+
+/// Looks whether a server that was switched on has answered.
+fn Model.take_joined(mut m: Model) -> bool needs { app.World } {
+    if m.joining.is_empty() || !m.ws[0].server_answered(m.joining) { return false }
+    let id = std.mem.replace(mut m.joining, "")
+    m.busy = ""
+    if !m.reload() { return true }
+    if m.server_use(id) is .Some(u) { if u.state.problem.is_empty() { m.say("${u.name} is connected.") } else { m.tell(app.sentence(u.state.problem), true) } }
+    true
+}
+
+// Drawing.
+
+fn Model.servers_keys(m: Model) -> Vec<Hint> {
+    if m.servers.list.is_empty() { return [hint("n", "add server")] }
+    if m.set.open { return [hint("space", "on or off"), hint("l", "change label"), hint("enter", "what it says"), hint("↑↓", "choose"), hint("t", "test")] }
+    let out: Vec<Hint> = []
+    if m.ws.len() > 0 { out.push(hint("u", if m.server_use(m.servers.list[m.set.at].id) is .Some(_) { "stop using here" } else { "use here" })) }
+    out.append_move([hint("enter", "its tools"), hint("n", "add server"), hint("t", "test"), hint("x", "remove")])
+    out
+}
+
+/// Says in a word how a server does here.
+fn Look.server_mark(l: Look, u: Option<app.ServerUse>) -> Span {
+    let .Some(x) = u else { return span("off here", l.dim) }
+    if x.state.connected && !x.state.read_only.is_empty() { span("● only reading", l.attention) }
+    else if x.state.connected { span("● connected", l.good) }
+    else if !x.state.problem.is_empty() { span("○ not connected", l.attention) }
+    else { span("○ connects when needed", l.dim) }
+}
+
+fn Model.draw_servers(mut m: Model, w: u64, h: u64) -> Vec<Line> {
+    let (l, n) = (m.look, m.servers.list.len())
+    let out: Vec<Line> = [blank()]
+    out.append_move(wrap("Other security tools the agent can use. New workspaces start with every server off.", w, l.dim))
+    out.push(blank())
+    if n == 0 {
+        out.push(line("No servers yet", l.bold))
+        out.append_move(wrap("Rogue works without them. Press n to connect Burp Suite, Ghidra or another MCP server.", w, l.dim))
+        return out
+    }
+    let room = std.num.max(1, less(h, out.len() + 1) / 2)
+    m.set.top = window(m.set.top, m.set.at, n, room)
+    for i in m.set.top..std.num.min(n, m.set.top + room) {
+        let x = m.servers.list[i].clone()
+        let right: Vec<Span> = if m.ws.is_empty() { [] } else { [l.server_mark(m.server_use(x.id))] }
+        let help = "on in ${app.count(m.servers.used_in(x.id), "workspace", "workspaces")}"
+        if i == m.set.at && m.set.open && m.w >= TWO_PANES {
+            // The other side has the keys.
+            right.push(span(" ", l.dim))
+            out.push(ends(w, NONE, [span(" › ", l.key), span(x.name, l.plain)], right))
+            out.push(l.under(w, false, help))
+            continue
+        }
+        out.push(l.row(w, i == m.set.at, [span(x.name, l.plain)], right))
+        out.push(l.under(w, i == m.set.at, help))
+    }
+    out
+}
+
+/// The rules nobody can switch off.
+fn server_rules(preset: str) -> Vec<str> {
+    if preset == servers.BURP { ["Rogue only reads what Burp has saved.", "Sending through Burp needs Rogue’s firewall, which this version does not have.", "It never changes the settings of Burp."] } else { ["If a tool may reach a target, Plan asks each time.", "Auto leaves those steps out, and lists them."] }
+}
+
+fn Look.traffic(l: Look, preset: str) -> Span { if preset == servers.BURP { span("none, it can only be read here", l.attention) } else { span("outside Rogue’s firewall", l.attention) } }
+
+fn Model.draw_server(mut m: Model, w: u64, h: u64) -> Vec<Line> {
+    let l = m.look
+    let .Some(x) = m.server_shown() else { return [] }
+    let out: Vec<Line> = [blank(), paint(w, NONE, [span(x.name, l.bold)]), paint(w, NONE, [span(app.server_place(x), l.dim)]), l.fact(w, "Traffic", [l.traffic(x.preset)])]
+    if m.server_use(x.id) is .Some(u) { out.append_move(l.server_trouble(u, w)) }
+    out.push(blank())
+    out.push(line("What each tool may do", l.dim))
+    let rules: Vec<Line> = []
+    for r in server_rules(x.preset) { rules.append_move(wrap(r, w, l.dim)) }
+    let room = less(h, out.len())
+    // The tools matter more.
+    if room < rules.len() + 10 { rules = [] } else { room -= rules.len() + 2 }
+    out.append_move(m.draw_tools(x, w, room, m.set.open))
+    if !rules.is_empty() {
+        out.push(blank())
+        out.push(line("Always applies", l.bold))
+        out.append_move(rules)
+    }
+    out
+}
+
+/// What is wrong with a server that is on.
+fn Look.server_trouble(l: Look, u: app.ServerUse, w: u64) -> Vec<Line> {
+    let why = if u.state.problem.is_empty() { u.state.read_only.clone() } else { u.state.problem.clone() }
+    if why.is_empty() { [] } else { wrap("! ${app.sentence(why)}", w, l.attention) }
+}
+
+/// The middle while the servers of the workspace are chosen.
+fn Model.servers_summary(m: Model, w: u64) -> Vec<Line> {
+    let l = m.look
+    let out: Vec<Line> = [line(NAV_SERVERS, l.bold), blank()]
+    for u in m.snap.servers {
+        out.push(ends(w, NONE, [span(u.name, l.plain)], [l.server_mark(.Some(u.clone()))]))
+        out.push(l.fact(w, "Traffic", [l.traffic(u.preset)]))
+        out.append_move(l.server_trouble(u, w))
+        out.push(blank())
+    }
+    out.push(line("Enter opens their settings.", l.dim))
+    out
+}

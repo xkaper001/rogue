@@ -33,6 +33,7 @@ fn Model.explain(mut m: Model) needs { app.World } {
         .Lab => explain_lab(),
         .HostCheck => m.explain_host(),
         .Settings => explain_settings(m.set.page),
+        .ServerCheck => explanation("MCP server", "question", "Rogue asked the server which tools it has. The label of a tool says what it does to a target, and that decides when you are asked. Labels come from Rogue or from you, never from the server.", "A wrong label could let the agent reach a target without a question", "If you are not sure about a tool, leave it off."),
         .AiCheck => explanation("AI service", "question", "The test shows that the address, the key and the model fit together, and that the model can use Rogue’s tools.", "Whatever the agent reads goes to this service. Rogue takes out passwords and excluded systems first, but it can miss unusual ones", "Check whether the service keeps what you send, and whether your client allows it."),
     }
     m.ask(Popup { kind: .Explain, size: 72 })
@@ -89,7 +90,7 @@ fn Model.explain_work(m: Model) -> Explanation {
     let a = m.about()
     if a.port.number != 0 { return explain_port(a.port) }
     if a.target is .Some(t) { return explain_target(t) }
-    explain_nav(m.work.left)
+    if m.work.left == NAV_SERVERS { explain_settings(SERVERS) } else { explain_nav(m.work.left) }
 }
 
 fn explain_port(p: app.Port) -> Explanation {

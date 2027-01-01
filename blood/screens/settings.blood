@@ -8,6 +8,7 @@ const HOSTS: u64 = 3
 const AWAY: u64 = 4
 const PRIVACY: u64 = 5
 const SKILLS: u64 = 6
+const SERVERS: u64 = 7
 const LEARNING: u64 = 8
 
 /// What applies everywhere. Every change is saved by itself.
@@ -50,6 +51,7 @@ fn Model.load_settings(mut m: Model) needs { app.World } {
     if m.set.page == HOSTS { m.set.at = std.num.min(m.set.at, m.set.hosts.len()) }
     m.load_ais()
     m.load_skills()
+    m.load_servers()
     m.load_learning()
     m.set.choices = app.agent_choices() catch { x => { m.problem(x); return } }
 }
@@ -79,6 +81,7 @@ fn Model.settings_key(mut m: Model, k: Key) needs { app.World } {
     if !leaves && m.set.page == SKILLS { m.skills_key(k); return }
     if !leaves && m.set.page == LEARNING { m.learning_key(k); return }
     if !leaves && m.set.page == HOSTS { m.hosts_key(k); return }
+    if !leaves && m.set.page == SERVERS { m.servers_key(k); return }
     let n = if m.set.page == PRIVACY { 2 } else { m.setting_lines().len() }
     if step(k, m.set.at, n) is .Some(at) { m.set.at = at; return }
     let count = SETTING_PAGES.len()
@@ -190,8 +193,10 @@ fn Model.draw_settings(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.Wo
         rows.append_move(m.draw_learning_page(w, body))
         keys.append_move([hint("e", "export"), hint("x", "delete")])
     } else {
-        keys = []
-        rows.append_move(inset(block([blank(), line(SETTING_PAGES[page], l.bold), line("This is not in this version yet.", l.dim)], w - 4, body), 2))
+        let s = split(w, w / 2, m.set.open)
+        let left = if s.left > 0 { m.draw_servers(s.left, body) } else { [] }
+        rows.append_move(l.join(body, s, left, if s.right > 0 { m.draw_server(s.right, body) } else { [] }))
+        keys = m.servers_keys()
     }
     keys.push(hint("tab", "next page"))
     keys.push(hint("/", "find a setting"))
@@ -237,8 +242,8 @@ fn explain_settings(page: u64) -> Explanation {
     if page == LEARNING { return explanation("Learning", "settings", "How much help the coach gives, and what you have practised so far.", "", "Press l in a workspace to choose a lesson.") }
     if page == AWAY { return explanation(SETTING_PAGES[page], "settings", "The agent works only while Rogue is open and this computer is awake. Tools on another machine can go on for a while without you. After that they are stopped, and what they found is kept there until Rogue collects it.", "", "Choose a line, then press enter to change it.") }
     if page == HOSTS { return explanation(SETTING_PAGES[page], "settings", "A tools host is the machine your tools run on. Rogue starts each tool there as its own user.", "This version of Rogue has no firewall on any machine, so only the check of each command keeps tools inside your scope", "Press n to add a Linux machine that you can reach over SSH.") }
+    if page == SERVERS { return explanation(SETTING_PAGES[page], "settings", "An MCP server is another program that offers tools, such as Burp Suite. The agent may only use the tools that you allow here, and each call takes the same path as a command.", "This version of Rogue has no firewall, so a server that reaches a target does so on its own, and Burp can only be read", "Press n to add one. Then open a workspace, come back here, and press u.") }
     let (text, next) = if page == GENERAL { ("How Rogue starts and how you get around in it.", "Choose a line, then press enter to change it.") }
-        else if page == APPEARANCE { ("How much moves, which symbols are drawn and how close the lines are. A change shows at once.", "Choose a line, then press enter to change it.") }
-        else { ("This page is not in this version of Rogue yet.", "Use the other Rogue for it.") }
+        else { ("How much moves, which symbols are drawn and how close the lines are. A change shows at once.", "Choose a line, then press enter to change it.") }
     explanation(SETTING_PAGES[page], "settings", text, "", next)
 }

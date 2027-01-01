@@ -22,7 +22,7 @@ fn Model.card_key(mut m: Model, mut c: Card, s: app.AgentStep, k: Key) -> bool n
     if m.too_early(c.since) || c.id != s.id || !s.waits { return true }
     match k.name {
         "enter" => if c.more { c.scroll += std.num.max(1, less(c.page, 1)) } else { m.card_step(s.id, 0) },
-        "e" => m.before_run(.Instead { id: s.id, command: s.check.command.clone() }),
+        "e" => if s.check.call is .Some(_) { m.say("A call to a server cannot be edited. Press d to say no, then tell the agent what you want instead.") } else { m.before_run(.Instead { id: s.id, command: s.check.command.clone() }) },
         "d" => { let r = try m.ws[0].deny_step(s.id); if m.changed(r) { m.say("Denied. The agent may not try the same thing again.") } },
         _ => if s.always {
             m.ask(question("Allow exactly this for 24 hours without asking?", "The same action on the same target, no stronger than now. A smaller scope or an exclusion still stops it.", "Always allow it", "No", .AlwaysAsk { id: s.id }))
@@ -46,7 +46,7 @@ fn Model.card_step(mut m: Model, id: i64, at: u64) needs { app.World } {
         m.ask(q)
     } else if c.answer is .TypeHost {
         m.ask(prompt("This is outside your scope. Type ${codes(std.text.join(c.names, " "))} to run it once.", c.reason, "run once", field("", ""), .CardTyped { id }))
-    } else { m.before_run(.Step { id, typed: "", agreed: !all.is_empty() }) }
+    } else { m.let_step_run(s, "", !all.is_empty()) }
 }
 
 fn Model.card_typed(mut m: Model, id: i64) needs { app.World } {
@@ -54,11 +54,17 @@ fn Model.card_typed(mut m: Model, id: i64) needs { app.World } {
     let typed = m.typed_text()
     if typed != std.text.join(s.check.names, " ") { m.wrong(words.problem("That is not the same. Nothing was run.")); return }
     m.pop()
-    m.before_run(.Step { id, typed, agreed: !questions(s.check, false).is_empty() })
+    m.let_step_run(s, typed, !questions(s.check, false).is_empty())
+}
+
+/// A call does not need the part that runs tools.
+fn Model.let_step_run(mut m: Model, s: app.AgentStep, typed: str, agreed: bool) needs { app.World } {
+    if s.check.call is .Some(_) { m.act(.ApproveStep { id: s.id, typed: typed.clone(), agreed }) } else { m.before_run(.Step { id: s.id, typed: typed.clone(), agreed }) }
 }
 
 fn Card.keys(c: Card, s: app.AgentStep) -> Vec<Hint> {
     let out: Vec<Hint> = [hint("enter", if c.more { "read on" } else { "run" }), hint("e", "edit"), hint("d", "deny")]
+    if s.check.call is .Some(_) { out = [x.clone() for x in out if x.key != "e"] }
     if s.always { out.push(hint("A", "always allow")) }
     out
 }
@@ -66,7 +72,7 @@ fn Card.keys(c: Card, s: app.AgentStep) -> Vec<Hint> {
 /// Draws the card on at most `room` lines, the keys included.
 fn Card.draw(mut c: Card, l: Look, host: str, s: app.AgentStep, w: u64, room: u64) -> Vec<Line> {
     let k = s.check.clone()
-    let out = wrap_command(k.command, w, l.bold)
+    let out = if k.call is .Some(x) { l.call_rows(x, w, 12) } else { wrap_command(k.command, w, l.bold) }
     if k.answer is .TypeHost { out.append_move(wrap("! ${app.sentence(k.reason)}", w, l.attention)) }
     for r in k.reasons { out.append_move(wrap("! ${app.sentence(r)}", w, l.attention)) }
     for i in 0..k.reaches.len() {
@@ -74,7 +80,10 @@ fn Card.draw(mut c: Card, l: Look, host: str, s: app.AgentStep, w: u64, room: u6
         out.append_move(l.fact_wrap(w, if i == 0 { "Reaches" } else { "" }, "${x.name} ${x.verdict}", if x.in_scope { l.good } else { l.attention }))
     }
     if k.reaches.is_empty() { out.append_move(l.fact_wrap(w, "Reaches", "nothing that Rogue can see", l.attention)) }
-    out.push(paint(w, NONE, [span("Runs on     ", l.dim), span("$host, ", l.plain), l.firewall()]))
+    let (where_, by) = l.runs_on(host, k)
+    let place: Vec<Span> = [span("$where_${spaces(less(12, cell_width(where_)))}", l.dim)]
+    place.append_move(by)
+    out.push(paint(w, NONE, place))
     let limit = "at most ${clock(k.limit)}"
     out.append_move(l.fact_wrap(w, "Time", if k.estimate > 0 { "about ${clock(k.estimate)}, $limit" } else { limit }, l.plain))
     for x in k.warnings { out.append_move(wrap(app.sentence(x), w, l.dim)) }
