@@ -54,6 +54,13 @@ fn answer(mut t: Tools, task: str, raw: [Vec<u8>]) -> str needs { std.sys.Fs } f
     }
     if task == "names" { return row(["${n.at.from}-${n.at.to} ${n.value} ${yes(n.address)}" for n in scope.names(raw[0], std.text.split(in[1], "\n"))]) }
     if task == "when" { return when(mut t, in)? }
+    if task == "command" { return command(in[0]) }
+    if task == "fill" {
+        let f = redact.fill(in[0], [("admin", "a'b"), ("tok", "abc123xyz")]) catch { _ => return "refused" }
+        let out: Vec<str> = [f.script.clone()]
+        for v in f.env { out.push(v.1.clone()) }
+        return row(out)
+    }
     if task == "secrets" { return row([t.secrets.hide(in[0])]) }
     if task == "hide" {
         let (text, found) = redact.Hider.new([("x", in[0].clone()), ("y", in[2].clone())]).hide(in[1])
@@ -165,4 +172,30 @@ fn facts(f: casefile.Facts) -> str {
     for a in f.addresses { out.push(a.name.clone()); out.push(a.address.clone()) }
     out.push(yes(!f.problem.is_empty()))
     row(out)
+}
+
+const FILES: str = r#"good.txt 10.0.0.5
+10.0.0.6 10.0.0.7 # web servers
+@bad.txt 10.0.0.5
+10.0.0.10
+@out.txt 10.0.0.5
+192.0.2.1
+@urls.txt http://10.0.0.5/
+10.0.0.6:8080
+"#
+
+fn command(text: str) -> str {
+    let e = cmdscan.Env { scope: world("10.0.0.0/24\n!10.0.0.10\n2001:db8::/64\n!2001:db8::bad\napp.acme.test = 203.0.113.5\n!hr.acme.test\n*.lab.test",
+        "app.acme.test=203.0.113.5\nhr.acme.test=203.0.113.6", "") }
+    for f in std.text.split(FILES, "@") { if words.cut(f, " ") is .Some((name, content)) { e.files.insert(name.clone(), .Some(words.to_bytes(content))) } }
+    let r = cmdscan.scan(text, e)
+    let targets: std.BTreeSet<str> = std.BTreeSet.new()
+    for t in r.targets { let _ = targets.insert("${t.target.text()}=${t.decision.verdict.text()}") }
+    let effects = ""
+    if r.effects.guesses_passwords { effects.push("g") }
+    if r.effects.exploits { effects.push("e") }
+    if r.effects.changes_things { effects.push("c") }
+    if r.effects.many_passwords { effects.push("m") }
+    row([r.verdict.text(), effects, std.text.join(targets.to_vec_cloned(), " "), std.text.join([f.name.clone() for f in r.files], ","), std.text.join(r.credentials, ","),
+        std.text.join(r.passwords, ","), std.text.join(r.programs, ","), std.text.join(r.left_out, ","), "${r.not_tested.len()}", std.text.join(r.warnings, "|"), std.text.join(r.reasons, "|")])
 }

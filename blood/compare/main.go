@@ -133,7 +133,7 @@ func check(inputs, answers string) error {
 		if slices.Contains(want, b.Text()) {
 			continue
 		}
-		if bad[t.name]++; bad[t.name] <= 5 {
+		if bad[t.name]++; bad[t.name] <= shown {
 			fmt.Printf("%s %q\n    go    %s\n    blood %s\n", t.name, fields, want[0], b.Text())
 		}
 	}
@@ -154,6 +154,9 @@ func check(inputs, answers string) error {
 	}
 	return nil
 }
+
+// shown is how many differences of each task are printed.
+const shown = 30
 
 func lines(f *os.File) *bufio.Scanner {
 	s := bufio.NewScanner(f)
