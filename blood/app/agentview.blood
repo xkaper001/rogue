@@ -63,7 +63,7 @@ fn use_ai(mut c: casefile.Case) -> agent.Ai needs { World } fails { words.Proble
 /// ones count.
 fn agent_choices_of(mut c: casefile.Case, mode: str) -> agent.Choices needs { World } fails { words.Problem } {
     let x = agent_choices() catch { _ => AgentChoices { aliases: true } }
-    let out = agent.Choices { mode: mode_value(mode), style: x.style, aliases: x.aliases, share_at: !x.ask, ledger: ledger()?, guides: .Some(skill_store()?) }
+    let out = agent.Choices { teach: teach_of(mut c), mode: mode_value(mode), style: x.style, aliases: x.aliases, share_at: !x.ask, ledger: ledger()?, guides: .Some(skill_store()?) }
     match try use_ai(mut c) { .Ok(ai) => out.ai = .Some(ai.clone()), .Err(x) => out.no_ai = x.why.clone() }
     out
 }

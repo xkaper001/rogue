@@ -74,8 +74,9 @@ pub fn folder_path(s: str) -> str needs { std.sys.Env, std.sys.Fs } fails { word
 }
 
 /// Reads a JSON file from Rogue's folder. None if there is none.
-pub fn read_file<T: std.Json>(name: str) -> Option<T> needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
-    let path = "${home()?}/$name"
+pub fn read_file<T: std.Json>(name: str) -> Option<T> needs { std.sys.Env, std.sys.Fs } fails { words.Problem } { read_at<T>("${home()?}/$name")? }
+
+fn read_at<T: std.Json>(path: str) -> Option<T> needs { std.sys.Fs } fails { words.Problem } {
     if !files.exists(path) { return .None }
     let b = files.read(path)?
     .Some(json.decode<T>(b) catch { e => fail words.problem("$path: ${e.why}") })
@@ -83,8 +84,9 @@ pub fn read_file<T: std.Json>(name: str) -> Option<T> needs { std.sys.Env, std.s
 
 /// Replaces a JSON file in Rogue's folder in one step, so a crash never leaves half
 /// of it.
-pub fn write_file<T: std.Json>(name: str, v: T) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
-    let path = "${home()?}/$name"
+pub fn write_file<T: std.Json>(name: str, v: T) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } { write_at("${home()?}/$name", v)? }
+
+fn write_at<T: std.Json>(path: str, v: T) needs { std.sys.Fs } fails { words.Problem } {
     files.make_dirs(parent(path))?
     let text = std.json.encode_pretty(v)
     text.push("\n")

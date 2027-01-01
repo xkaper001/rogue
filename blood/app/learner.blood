@@ -1,0 +1,151 @@
+namespace app
+
+const LEARNER: str = "learner.json"
+
+fn learner_now() -> learn.Progress needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    let p = read_file<learn.Progress>(LEARNER)? ?? learn.Progress {}
+    if !learn.is_level(p.level) { p.level = learn.GUIDED.clone() }
+    p
+}
+
+fn change_learner(change: (mut learn.Progress) -> ()) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    let p = learner_now()?
+    change(mut p)
+    write_file(LEARNER, p)?
+}
+
+/// One line of the lesson list.
+pub struct Lesson {
+    pub id: str
+    pub title: str
+    pub about: str
+    pub summary: str = ""
+    pub minutes: i64 = 0
+    pub skills: Vec<str> = []
+    /// How it went, or "".
+    pub state: str = ""
+    /// It is not written yet.
+    pub soon: bool = true
+}
+
+/// The lessons in their order. The rest is written once a beginner has tried the first
+/// one.
+const STARTERS: [(str, str, str); 10] = [
+    ("permission-and-scope", "Permission and scope", "what you may test, and why it matters"),
+    ("networks-and-ports", "Networks and ports", "how computers find each other"),
+    ("first-scan", "Your first scan", "find what's open"),
+    ("first-web-server", "Your first web server", "read what a server says about itself"),
+    ("web-basics", "Web basics", "pages, requests and responses"),
+    ("hidden-pages", "Finding hidden pages", "what isn't linked"),
+    ("common-web-problems", "Common web problems", "the ones you'll meet most"),
+    ("is-it-real", "Is it real?", "proving a finding"),
+    ("good-finding", "Writing a good finding", "so someone can fix it"),
+    ("full-test", "A full test, start to finish", "everything together"),
+]
+
+pub fn lessons() -> Vec<Lesson> needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    let p = learner_now()?
+    let out = [Lesson { id: id.clone(), title: title.clone(), about: about.clone() } for (id, title, about) in STARTERS]
+    for l in learn.built()? {
+        for i in 0..out.len() {
+            if out[i].id != l.id { continue }
+            let went = p.lessons.get_cloned(l.id) ?? 0
+            out[i] = Lesson {
+                id: l.id.clone(), title: l.title.clone(), about: out[i].about.clone(), summary: l.summary.clone(), minutes: l.minutes, skills: [learn.title(s) for s in l.skills], soon: false,
+                state: if went > learn.INTRODUCED { learn.state_text(went) } else if went == learn.INTRODUCED { "seen, with steps skipped" } else { "" },
+            }
+        }
+    }
+    out
+}
+
+/// How much help the coach gives.
+pub const LEVELS: [(str, str, str); 3] = [
+    (learn.GUIDED, "Guided", "Explains terms and helps build commands"),
+    (learn.COACHED, "Coached", "Open questions, and hints when you ask"),
+    (learn.CHALLENGE, "Challenge", "A goal and little else"),
+]
+
+/// The word for a level, and what it means.
+pub fn level_name(level: str) -> str { for (v, name, _) in LEVELS { if v == level { return name.clone() } }; LEVELS[0].1.clone() }
+pub fn level_help(level: str) -> str { for (v, _, help) in LEVELS { if v == level { return help.clone() } }; "" }
+
+/// What the settings show of the learner.
+pub struct Learner {
+    pub level: str = ""
+    /// Suggest another level when it fits.
+    pub offer: bool = false
+    /// What was practised, and how it went.
+    pub skills: Vec<(str, str)> = []
+    /// The skill that needed the most help the last time, and the lesson that practises it.
+    pub again: str = ""
+    pub lesson: str = ""
+}
+
+/// What Rogue remembers about the learner.
+pub fn learner() -> Learner needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    let p = learner_now()?
+    let out = Learner { level: p.level.clone(), offer: p.offer, skills: [(s.title.clone(), learn.state_text(s.skill.state)) for s in p.list()] }
+    if p.again() is .Some(x) {
+        out.again = "${x.title} needed help with ${x.skill.hints} of its steps last time."
+        for l in learn.built()? { if l.skills.contains(x.id) { out.lesson = l.id.clone() } }
+    }
+    out
+}
+
+/// Changes how much help there is.
+pub fn set_level(level: str) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    if !learn.is_level(level) { fail words.problem("there is no level $level") }
+    change_learner(|mut p| { p.level = level.clone() })?
+}
+
+/// The same, also in the lesson that is open.
+pub fn Workspace.set_level(mut w: Workspace, level: str) needs { World } fails { words.Problem } {
+    set_level(level)?
+    w.settings_changed()
+    let .Some(x) = w.place()? else { return }
+    if !x.s.over() { x.s.at.level = level.clone() }
+    let _ = w.keep(mut x, true)?
+}
+
+/// Says, only once, that the learner should hear about exams.
+pub fn exam_notice() -> bool needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    if learner_now()?.exams { return false }
+    change_learner(|mut p| { p.exams = true })?
+    true
+}
+
+/// Whether Rogue may suggest another level.
+pub fn offer_levels(yes: bool) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } { change_learner(|mut p| { p.offer = yes })? }
+
+/// Copies the learner's file to a place of their choice. It never replaces a file.
+pub fn export_learner(to: str) -> str needs { World } fails { words.Problem } {
+    let p = learner_now()?
+    let path = typed_path(to)?
+    if files.exists(path) || (try std.sys.Fs.read_link(path)) is .Ok(_) { fail words.problem("there is already a file at $path") }
+    write_at(path, p)?
+    path
+}
+
+/// Deletes what Rogue remembers about the learner. The level stays.
+pub fn forget_learner() needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    // A broken file can be deleted too.
+    let level = learner_now() catch { _ => learn.Progress {} }
+    let path = "${home()?}/$LEARNER"
+    if files.exists(path) { files.remove(path)? }
+    if level.level != learn.GUIDED { change_learner(|mut p| { p.level = level.level.clone() })? }
+}
+
+/// Explains a kind of action that the learner has never started before.
+pub fn first_time(kind: str) -> Option<learn.About> needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    if (learner_now()?.told ?? []).contains(kind) { .None } else { learn.explain(kind) }
+}
+
+/// Remembers that an action was explained.
+pub fn told(kind: str) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    change_learner(|mut p| {
+        let list = p.told.clone() ?? []
+        if !list.contains(kind) { list.push(kind.clone()) }
+        p.told = .Some(list)
+    })?
+}

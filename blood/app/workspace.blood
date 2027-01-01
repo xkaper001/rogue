@@ -13,6 +13,8 @@ pub linear struct Workspace {
     pub mode: str
     priv tails: Vec<Tail> = []
     priv news: Update = Update {}
+    /// The step and the answer that the AI judges, if any.
+    priv judges: Option<(str, str)> = .None
 }
 
 /// The last lines of an output, with nothing in them that could control the terminal.
@@ -52,9 +54,12 @@ pub struct Update {
     pub tails: Vec<(i64, Vec<str>)> = []
     pub notes: Vec<Note> = []
     pub ended: Vec<Ended> = []
+    /// The AI has judged an answer to the coach, or could not, and why.
+    pub judged: bool = false
+    pub problem: str = ""
 }
 
-pub fn Update.is_empty(u: Update) -> bool { !u.reload && !u.agent && u.tails.is_empty() && u.notes.is_empty() && u.ended.is_empty() }
+pub fn Update.is_empty(u: Update) -> bool { !u.judged && !u.reload && !u.agent && u.tails.is_empty() && u.notes.is_empty() && u.ended.is_empty() }
 
 /// Opens a workspace by name or path. `own` are the addresses of this computer.
 pub fn open(name: str, own: [scope.Addr]) -> Workspace needs { World } fails { words.Problem } {
@@ -99,6 +104,7 @@ pub fn Workspace.next(mut w: Workspace, wait: i32) -> Update needs { World } {
     w.e.pump(if talks { 0 } else { wait })
     w.a.step(mut w.e, if talks { wait } else { 0 })
     w.look_at_agent()
+    w.hear_judge()
     for ev in w.e.take() { w.take(ev) }
     let u = std.mem.replace(mut w.news, Update {})
     for i in 0..w.tails.len() {

@@ -1,0 +1,254 @@
+namespace app
+
+fn my_lab() -> Target { Target { name: "10.0.0.5", kind: HOST, state: IN_SCOPE } }
+
+fn must(ok: bool, why: str) fails { words.Problem } { if !ok { fail words.problem(why) } }
+
+/// A learner who has begun the first lesson.
+fn learning(dir: str) -> Workspace needs { fake.Whole } fails { words.Problem } {
+    let w = with_agent(dir, ["10.0.0.10"])?
+    let done = try { w.set_mode(LEARN)?; w.start_lesson("first-scan", my_lab(), false)? }
+    if done is .Err(x) { w.close() catch { _ => () }; fail x.clone() }
+    w
+}
+
+fn Workspace.now_at(mut w: Workspace) -> LessonNow needs { World } fails { words.Problem } { w.load()?.lesson ?? LessonNow {} }
+
+fn Workspace.pick(mut w: Workspace, text: str) needs { World } fails { words.Problem } {
+    let l = w.now_at()?
+    for i in 0..l.look.choices.len() { if l.look.choices[i].contains(text) { return w.choose(l.step_id, i)? } }
+    fail words.problem("no answer $text at ${l.step_id}")
+}
+
+fn Workspace.does(mut w: Workspace, kind: str, fields: [(str, str)]) needs { World } fails { words.Problem } {
+    let _ = w.start(w.check(kind, fields, "")?, "", false)?
+    let _ = w.idle()
+}
+
+// The first lesson without an AI, against the four saved results that
+// docs/13-lessons.md asks for.
+test "the first lesson without an AI" {
+    for (ports, says) in [
+        (["80 http nginx"].to_vec(), "the scan says \"nginx\""), (["9999 unknown "].to_vec(), "the scan says \"unknown\""),
+        (["22 ssh OpenSSH", "80 http nginx"].to_vec(), "Beside port 22, the scan says \"OpenSSH\""), (Vec.new<str>(), ""),
+    ] {
+        provide { fake.Whole } {
+            let t = std.r#test.TempDir.new()?
+            defer t.close_quiet()
+            let w = learning(t.path())?
+            let done = try {
+                fake.Control.answer("nmap", fake.nmap_xml("10.0.0.5", ports))
+                w.pick("allowed to test")?
+                w.pick("Service scan")?
+                let l = w.now_at()?
+                let (kind, fields) = l.offer()
+                must(l.look.step == 3 && kind == "service_scan" && words.value_of(fields, "target") == "10.0.0.5" && l.look.said[1].text.contains("Permission comes first"), "the third step is wrong")?
+                w.pick("somebody else")?
+                must(!w.now_at()?.look.waits.is_empty() && fake.Control.log().commands.is_empty(), "it does not wait")?
+                w.does(kind, fields)?
+                l = w.now_at()?
+                if ports.is_empty() {
+                    must(l.look.say.contains("no open ports"), l.look.say)?
+                    let (next, its) = l.offer()
+                    w.does(next, its)?
+                } else {
+                    must(l.look.say.contains("as E-001"), l.look.say)?
+                    w.pick(words.before(ports[0], " "))?
+                    must(w.now_at()?.look.say.contains(says), w.now_at()?.look.say)?
+                    w.pick("page check")?
+                }
+                l = w.now_at()?
+                must(l.look.need_note && l.draft.contains("10.0.0.5"), "no note is asked for")?
+                let _ = w.save_note(l.draft)?
+                l = w.now_at()?
+                must(l.look.over && !l.look.recap.is_empty() && l.harder == learn.COACHED && l.saved.len() >= 2, "it is not over")?
+                let list = lessons()?
+                must(list.len() == 10 && list[2].state == "done alone" && !list[2].soon && list[0].soon, list[2].state)?
+                let file = "${home()?}/learner.json"
+                must(!words.lossy(files.read(file)?).contains("10.0.0") && files.mode(file) == 0o600, "the file is wrong")?
+            }
+            w.close()?
+            done?
+        }
+    }
+}
+
+test "lessons only where one may practise" {
+    provide { fake.Whole } {
+        for (permission, want) in [("client", "belongs to a client"), ("none", "nobody has said")] {
+            let t = std.r#test.TempDir.new()?
+            defer t.close_quiet()
+            fresh(t.path())
+            let w = made(Draft { name: "x-$permission", permission: permission.clone(), reference: "A-1", targets: rules(["10.0.0.5"]) })?
+            let (got, seen) = (try w.start_lesson("first-scan", my_lab(), false), try w.load())
+            w.close()?
+            assert got is .Err(x) && x.why.contains(want)
+            assert seen?.no_lessons.contains(want)
+        }
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = learning(t.path())?
+        let done = try {
+            for x in [Target { name: "10.0.0.10", kind: HOST, state: EXCLUDED }, Target { name: "10.0.0.0/24", kind: RANGE, state: IN_SCOPE }, Target { name: "a.test", kind: NAME, state: IN_SCOPE }] {
+                must((try w.start_lesson("first-scan", x, false)) is .Err(_), "${x.name} was taken")?
+            }
+            must((try w.start_lesson("full-test", my_lab(), false)) is .Err(_), "a lesson that does not exist was started")?
+        }
+        w.close()?
+        done?
+    }
+}
+
+fn Workspace.answers(mut w: Workspace, said: str) needs { World } fails { words.Problem } {
+    if !w.answer_coach(said)? { return }
+    for _ in 0..5000 {
+        let u = w.next(0)
+        if u.judged { if !u.problem.is_empty() { fail words.problem(u.problem) }; return }
+    }
+    fail words.problem("no judgement came")
+}
+
+test "the coach with an AI" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = learning(t.path())?
+        let done = try {
+            add_an_ai()?
+            w.set_level(learn.COACHED)?
+            let l = w.now_at()?
+            must(l.look.choices.is_empty() && l.look.level == learn.COACHED, "the level is wrong")?
+            // Rogue knows some answers itself, and asks the AI about the rest.
+            fake.Model.does(["judge", "{\"right\":false,\"reply\":\"Good to know, but look at who owns it.\"}"])
+            w.answers("Is it running?")?
+            l = w.now_at()?
+            must(l.step_id == "permission" && l.look.said[1].text == "Good to know, but look at who owns it.", "the judgement was lost")?
+            fake.Model.does(["judge", "{\"right\":true,\"reply\":\"Exactly.\"}"])
+            w.answers("Did the boss sign the paper")?
+            w.answers("a service scan")?
+            l = w.now_at()?
+            must(l.step_id == "run" && fake.Model.sent().len() == 2 && l.look.action is .None, "${l.step_id} ${fake.Model.sent().len()}")?
+            // If the AI fails, the choices help.
+            fake.Model.says("I think so")
+            must((try w.answers("the thing")) is .Err(_), "nobody said that the AI gave no judgement")?
+            l = w.now_at()?
+            must(l.step_id == "run" && l.look.choices.len() == 2, "the choices do not show")?
+            // The agent coaches in the chat, and only suggests.
+            fake.Model.does(["run_action", SCAN])
+            fake.Model.says("What do you notice?")
+            w.say("10.0.0.5", "teach me this")?
+            let _ = w.until()
+            must(!reached("10.0.0.5") && sent().contains("Level: ask open questions"), "the agent does not coach")?
+        }
+        w.close()?
+        done?
+    }
+}
+
+test "without an AI the choices help" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = learning(t.path())?
+        let done = try {
+            w.set_level(learn.COACHED)?
+            must(!w.answer_coach("ratm?")? && !w.judging(), "it waits for nobody")?
+            must(w.now_at()?.look.choices.len() == 3, "the choices do not show")?
+        }
+        w.close()?
+        done?
+    }
+}
+
+test "a learner stays in scope" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = learning(t.path())?
+        let done = try {
+            for command in ["nmap -sV 192.0.2.7", "nmap -sV 10.0.0.10"] {
+                let c = w.check(OWN_COMMAND, [], command)?
+                must(c.answer is .Refuse && !c.reason.is_empty() && (try w.start(c, "192.0.2.7", true)) is .Err(_), "$command ran")?
+            }
+            // What is refused in Learn needs a typed name in Plan.
+            w.set_mode(PLAN)?
+            must(w.check(OWN_COMMAND, [], "nmap -sV 192.0.2.7")?.answer is .TypeHost && fake.Control.log().commands.is_empty(), "Plan is not as it was")?
+        }
+        w.close()?
+        done?
+    }
+}
+
+test "changing modes keeps the lesson" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = with_agent(t.path(), ["10.0.0.10"])?
+        let folder = w.folder.clone()
+        let done = try {
+            w.set_mode(LEARN)?
+            w.start_lesson("first-scan", my_lab(), false)?
+            fake.Control.hold(true)
+            let _ = w.start(w.check(OWN_COMMAND, [], "nmap -sV 10.0.0.5")?, "", true)?
+            for _ in 0..50 { let _ = w.next(0) }
+            w.pick("allowed to test")?
+            for mode in [PLAN, LEARN] {
+                w.set_mode(mode)?
+                must(w.mode == mode && w.now_at()?.step_id == "choose", "$mode: another step")?
+                must(w.busy() == 1, "$mode: the running scan stopped")?
+            }
+            must((try w.set_mode("Something else")) is .Err(_), "a mode that does not exist was taken")?
+        }
+        w.close()?
+        done?
+        let again = open(folder, [])?
+        let more = try {
+            must(again.mode == LEARN && again.now_at()?.step_id == "choose", "the lesson was forgotten")?
+            again.start_lesson("first-scan", my_lab(), false)?
+            must(again.now_at()?.step_id == "choose", "going on started again")?
+            again.start_lesson("first-scan", my_lab(), true)?
+            must(again.now_at()?.step_id == "permission", "it did not start again")?
+            again.leave_lesson()?
+            must(again.load()?.lesson is .None, "the lesson is still there")?
+        }
+        again.close()?
+        more?
+    }
+}
+
+test "the learner's file" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = learning(t.path())?
+        let done = try {
+            w.hint()?
+            w.show_me()?
+            for _ in 0..7 { w.skip_step()? }
+            let l = learner()?
+            must(l.skills.len() == 2 && l.skills[0].1 == "introduced" && l.again.contains("1 of its steps") && l.lesson == "first-scan", l.again)?
+            must(first_time("service_scan")? is .Some(_), "it is not explained")?
+            must(exam_notice()? && !exam_notice()?, "exams are not mentioned exactly once")?
+            told("service_scan")?
+            must(first_time("service_scan")? is .None, "it is explained twice")?
+            let to = "${home()?}/me.json"
+            must(export_learner(to)? == to && files.mode(to) == 0o600, "the export is somewhere else")?
+            must((try export_learner(to)) is .Err(_), "the export replaced a file")?
+            set_level(learn.CHALLENGE)?
+            offer_levels(false)?
+            forget_learner()?
+            must(learner()?.skills.is_empty() && learner()?.level == learn.CHALLENGE, "not everything was forgotten")?
+            // A broken file is reported, and never replaced by itself.
+            let file = "${home()?}/learner.json"
+            put(file, "{broken")?
+            must((try learner()) is .Err(_) && (try offer_levels(true)) is .Err(_) && words.lossy(files.read(file)?) == "{broken", "a broken file was replaced")?
+            forget_learner()?
+            must(learner()?.level == learn.GUIDED, "a broken file cannot be deleted")?
+            // The Go app writes null where nothing was explained yet.
+            put(file, "{\"level\":\"coached\",\"offer\":true,\"skills\":{\"finding-open-ports\":{\"state\":3,\"hints\":0,\"last\":\"2026-12-27T10:00:00.5+01:00\"}},\"lessons\":{},\"told\":null,\"exams\":false}")?
+            must(learner()?.skills[0].1 == "done alone" && first_time("dns_lookup")? is .Some(_), "the file of the Go app cannot be read")?
+        }
+        w.close()?
+        done?
+    }
+}

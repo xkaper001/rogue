@@ -31,6 +31,12 @@ pub struct Snapshot {
     pub work: Option<casefile.GoalJob> = .None
     /// Nobody needs to be asked about running without the gateway.
     pub no_gateway: bool = false
+    /// The lesson that is open.
+    pub lesson: Option<LessonNow> = .None
+    /// Why there are none here, or "".
+    pub no_lessons: str = ""
+    /// How much help the coach gives.
+    pub level: str = ""
 }
 
 /// Something in the list on the left.
@@ -124,6 +130,9 @@ pub fn Workspace.load(mut w: Workspace) -> Snapshot needs { World } fails { word
     s.evidence = [evidence_view(e, about.get_cloned(e.evidence.action) ?? "") for e in evidence]
     s.findings = w.findings()?
     s.scope = w.scope_view()?
+    s.lesson = w.lesson()?
+    s.level = learner_now()?.level
+    w.may_practise() catch { x => s.no_lessons = x.why }
     s
 }
 

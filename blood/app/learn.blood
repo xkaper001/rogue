@@ -1,0 +1,210 @@
+namespace app
+
+/// What the coach's pane shows.
+pub struct LessonNow {
+    pub id: str = ""
+    pub target: str = ""
+    pub step_id: str = ""
+    pub look: learn.Look = learn.Look {}
+    /// Another level to suggest, or "".
+    pub harder: str = ""
+    /// The port it is about, such as 80/tcp.
+    pub port: str = ""
+    pub skills: Vec<str> = []
+    /// The evidence since the start, once the lesson is over.
+    pub saved: Vec<str> = []
+    /// The start of a note.
+    pub draft: str = ""
+}
+
+/// How many hints there are for each step.
+pub const HINTS: i64 = learn.HINTS
+
+/// The action that a step offers, or "" with no fields.
+pub fn LessonNow.offer(l: LessonNow) -> (str, Vec<(str, str)>) {
+    let .Some(a) = l.look.action else { return ("", []) }
+    let fields = [("target", a.target.clone())].to_vec()
+    for (k, v) in a.fields { fields.push((k.clone(), v.clone())) }
+    (a.kind.clone(), fields)
+}
+
+/// Where the learner is, with what the case says.
+struct Place { s: learn.Session, f: learn.Facts, over: bool }
+
+fn Workspace.lesson_file(w: Workspace) -> str { "${w.folder}/.rogue/lesson.json" }
+
+fn built_lesson(id: str) -> learn.Lesson fails { words.Problem } {
+    for l in learn.built()? { if l.id == id { return l.clone() } }
+    fail words.problem("this lesson is not written yet")
+}
+
+/// Reads the place in the lesson.
+fn Workspace.place(mut w: Workspace) -> Option<Place> needs { World } fails { words.Problem } {
+    let .Some(at) = read_at<learn.Position>(w.lesson_file())? else { return .None }
+    let known = try built_lesson(at.lesson)
+    let .Ok(l) = known else { return .None } // it left Rogue
+    let s = learn.resume(l, at) catch { _ => learn.begin(l, at.level, at.target, write_time(now())) }
+    let f = w.facts(s.at)?
+    .Some(Place { over: s.over(), s, f })
+}
+
+/// Goes on if the case shows that a step is done, and saves the place.
+fn Workspace.keep(mut w: Workspace, mut x: Place, changed: bool) -> LessonNow needs { World } fails { words.Problem } {
+    let at = write_time(now())
+    let moved = x.s.move_on(x.f, at)
+    if x.s.over() && !x.over { change_learner(|mut p| { x.s.remember(mut p, at) })? }
+    if changed || moved {
+        write_at(w.lesson_file(), x.s.at)?
+        w.news.reload = true
+    }
+    let out = LessonNow { id: x.s.lesson.id.clone(), target: x.s.at.target.clone(), step_id: x.s.at.step.clone(), look: x.s.look(x.f), draft: learn.note_draft(x.f), skills: [learn.title(s) for s in x.s.lesson.skills] }
+    if x.f.open_ports.len() > 0 && !x.f.port.is_empty() && (out.look.say.contains(x.f.port) || out.look.choices.contains(x.f.port) || out.step_id.contains("read")) { out.port = x.f.open_ports[0].clone() }
+    let p = learner_now()?
+    if p.offer && x.s.harder() != p.level { out.harder = x.s.harder() }
+    if x.s.over() {
+        let start = read_time(x.s.at.started)
+        for e in w.e.c.evidence_list()? { if e.evidence.deleted_at == 0 && e.evidence.created_at >= start { out.saved.push(e.evidence.id()) } }
+        out.saved.reverse()
+    }
+    out
+}
+
+/// The lesson as it is now. If the case shows that a step is done, it goes on.
+fn Workspace.lesson(mut w: Workspace) -> Option<LessonNow> needs { World } fails { words.Problem } {
+    let .Some(x) = w.place()? else { return .None }
+    .Some(w.keep(mut x, false)?)
+}
+
+/// What the case says about the target since the lesson started.
+fn Workspace.facts(mut w: Workspace, at: learn.Position) -> learn.Facts needs { World } fails { words.Problem } {
+    let f = learn.Facts { target: at.target.clone() }
+    let start = read_time(at.started)
+    let list = w.e.c.last_actions(100)?
+    for i in 0..list.len() {
+        let a = list[list.len() - 1 - i] // the oldest first
+        if !(a.state is .Done) || a.started_at < start { continue }
+        if !a.targets.any(|t| short(t.target) == at.target || within(at.target, short(t.target))) { continue }
+        let made = w.e.c.evidence_of(a.id)?
+        if made.is_empty() { continue }
+        f.evidence = casefile.evidence_id(made[0])
+        f.done = [(k.clone(), v.clone()) for (k, v) in f.done if k != a.kind]
+        f.done.push((a.kind.clone(), f.evidence.clone()))
+    }
+    for p in port_views(w.e.c.ports()?) {
+        if p.host != at.target || !p.is_open() || p.seen_at < start { continue }
+        if f.open_ports.is_empty() {
+            f.port = "${p.number}"
+            f.service = if p.product.is_empty() { p.service() } else { p.product.clone() }
+        }
+        f.open_ports.push(p.name())
+    }
+    let since = read_time(at.since)
+    for e in w.e.c.evidence_list()? { if e.evidence.kind == "note" && e.evidence.deleted_at == 0 && e.evidence.created_at >= since { f.noted = true } }
+    f
+}
+
+/// Whether a lesson can be about a target.
+pub fn can_learn(t: Target) -> bool { t.state == IN_SCOPE && (t.kind == HOST || t.kind == NAME && t.whole) }
+
+/// Says why this is no place to try things out.
+fn Workspace.may_practise(mut w: Workspace) needs { World } fails { words.Problem } {
+    let .Some(rev) = w.e.c.scope_if_any()? else { fail words.problem("choose what you may test first") }
+    if rev.terms.permission is .Client { fail words.problem("this work belongs to a client, and a client's systems are not for practising. Make a workspace for your own lab or a training platform") }
+    if rev.terms.permission is .Nobody { fail words.problem("nobody has said yet that you may test this") }
+}
+
+/// Opens a lesson about a target. With again, it starts from the beginning.
+pub fn Workspace.start_lesson(mut w: Workspace, id: str, target: Target, again: bool) needs { World } fails { words.Problem } {
+    let l = built_lesson(id)?
+    w.may_practise()?
+    if target.state != IN_SCOPE { fail words.problem("choose a target that is in scope") }
+    if target.kind == RANGE { fail words.problem("a lesson is about one machine. Choose an address, or find live hosts in this range first") }
+    if target.kind == NAME && !target.whole { fail words.problem("only this website is in scope, and the lesson looks at the whole machine. Choose an address") }
+    let at = read_at<learn.Position>(w.lesson_file())? ?? learn.Position {}
+    let when = write_time(now())
+    if again || at.lesson != id || at.target != target.name || at.step.is_empty() { write_at(w.lesson_file(), learn.begin(l, learner_now()?.level, target.name, when).at)? }
+    w.news.reload = true
+    change_learner(|mut p| { p.introduce(l, when) })?
+}
+
+/// Forgets the place in the lesson.
+pub fn Workspace.leave_lesson(mut w: Workspace) needs { World } fails { words.Problem } {
+    files.remove(w.lesson_file())?
+    w.news.reload = true
+}
+
+/// Answers the coach with one of the choices.
+pub fn Workspace.choose(mut w: Workspace, step: str, choice: u64) needs { World } fails { words.Problem } {
+    let .Some(x) = w.place()? else { return }
+    if x.s.at.step != step { return }
+    x.s.choose(choice, x.f, write_time(now()))?
+    let _ = w.keep(mut x, true)?
+}
+
+/// Answers in the learner's own words. An AI judges what Rogue cannot, if there is one.
+/// Then this is true, and `next` says when it has answered.
+pub fn Workspace.answer_coach(mut w: Workspace, said: str) -> bool needs { World } fails { words.Problem } {
+    let .Some(x) = w.place()? else { return false }
+    let known = x.s.known(said, x.f, write_time(now()))
+    if known { let _ = w.keep(mut x, true)?; return false }
+    let s = x.s.step()
+    let q = agent.Question { target: x.f.target.clone(), idea: s.idea.clone(), say: x.f.fill(s.say), ask: x.f.fill(s.ask), counts: [x.f.fill(a) for a in s.accept], answer: words.trim(said) }
+    w.settings_changed()
+    w.judges = .Some((s.id.clone(), said.clone()))
+    let asked = try { w.need_ai()?; w.a.judge(mut w.e, q)? }
+    if asked is .Err(why) { w.judged(agent.Verdict { problem: .Some(why.clone()) })?; return false }
+    true
+}
+
+/// Whether the AI still judges an answer.
+pub fn Workspace.judging(w: Workspace) -> bool { w.judges is .Some(_) }
+
+/// Takes the judgement of the AI, or shows the choices if there is none.
+fn Workspace.judged(mut w: Workspace, v: agent.Verdict) needs { World } fails { words.Problem } {
+    let .Some((step, said)) = std.mem.replace(mut w.judges, .None) else { return }
+    let .Some(x) = w.place()? else { return }
+    if v.problem is .Some(_) { if x.s.at.step == step { x.s.unjudged(said) } } else { x.s.judged(step, said, v.right, v.reply, x.f, write_time(now())) }
+    let _ = w.keep(mut x, true)?
+    if v.problem is .Some(why) { if why.code != NO_AI { fail words.problem("the AI could not judge your answer: ${why.why}") } }
+}
+
+fn Workspace.hear_judge(mut w: Workspace) needs { World } {
+    let .Some(v) = w.a.take_verdict() else { return }
+    w.news.judged = true
+    w.judged(v) catch { x => w.news.problem = x.why }
+}
+
+/// Asks for the next hint.
+pub fn Workspace.hint(mut w: Workspace) needs { World } fails { words.Problem } {
+    let .Some(x) = w.place()? else { return }
+    x.s.hint((try chosen_ai(mut w.e.c)) is .Ok(_))
+    let _ = w.keep(mut x, true)?
+}
+
+/// Asks for the full answer.
+pub fn Workspace.show_me(mut w: Workspace) needs { World } fails { words.Problem } {
+    let .Some(x) = w.place()? else { return }
+    x.s.show()
+    let _ = w.keep(mut x, true)?
+}
+
+/// Goes to the next step.
+pub fn Workspace.skip_step(mut w: Workspace) needs { World } fails { words.Problem } {
+    let .Some(x) = w.place()? else { return }
+    x.s.skip(x.f, write_time(now()))
+    let _ = w.keep(mut x, true)?
+}
+
+/// Keeps a note as evidence, and returns its ID.
+pub fn Workspace.save_note(mut w: Workspace, text: str) -> str needs { World } fails { words.Problem } { w.e.save_note(text)? }
+
+/// What the coach has to know in Learn mode. Until something else is known, the work
+/// belongs to a client.
+fn teach_of(mut c: casefile.Case) -> agent.Teach needs { World } {
+    let t = agent.Teach { level: learn.GUIDED, client: true }
+    if (try c.scope_if_any()) is .Ok(.Some(rev)) { t.client = rev.terms.permission is .Client; t.platform = rev.terms.permission is .Training }
+    let p = learner_now() catch { _ => return t }
+    t.level = p.level.clone()
+    if p.again() is .Some(x) { t.practice = x.title.clone() }
+    t
+}
