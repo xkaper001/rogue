@@ -1,0 +1,129 @@
+namespace casefile
+
+/// Nobody has said yet what may be tested.
+pub const NO_SCOPE: str = "no_scope"
+
+/// One saved version of the scope. It never changes once saved.
+pub struct Revision {
+    pub number: i64 = 0
+    pub created_at: i64 = 0
+    pub created_by: str = ""
+    /// The client's own reference.
+    pub reference: str = ""
+    pub terms: scope.Terms = scope.Terms {}
+    pub entries: Vec<scope.Entry> = []
+}
+
+/// Adds a revision and returns its number.
+pub fn Case.save_scope(mut c: Case, actor: str, r: Revision) -> i64 needs { System } fails { words.Problem } {
+    if r.terms.permission is .Unanswered { fail words.problem("say who gave permission first") }
+    let hours: Vec<bsqlite.OwnedVal> = [.Null, .Null, .Null, .Null]
+    if r.terms.hours is .Some(h) {
+        h.check()?
+        if h.zone_name.is_empty() { fail words.problem("choose a time zone") }
+        hours = [int(h.days.to_i64()), int(h.start), int(h.end), text(h.zone_name)]
+    }
+    let expires: bsqlite.OwnedVal = if r.terms.expires is .Some(t) { .Int(t * 1000) } else { .Null }
+    c.begin()?
+    errdefer c.undo()
+    let .Some(newest) = c.row("SELECT coalesce(max(number), 0) + 1 FROM scope_revisions")? else { fail broken() }
+    let number = newest.int(0)
+    let values: Vec<bsqlite.OwnedVal> = [int(number), int(c.now), text(actor), text(r.terms.permission.text()), text(r.reference), expires]
+    values.append_move(move hours)
+    let id = c.insert(r#"INSERT INTO scope_revisions (number, created_at, created_by, permission, client_reference, expires_at, hours_days, hours_start, hours_end, hours_zone)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#, values)?
+    for e in r.entries { c.save_entry(id, e) catch { x => fail words.problem("saving ${e.value}: ${x.why}") } }
+    c.log(actor, "scope_saved", [("revision", "$number"), ("entries", "${r.entries.len()}")])?
+    c.commit()?
+    number
+}
+
+fn Case.save_entry(mut c: Case, revision: i64, e: scope.Entry) needs { System } fails { words.Problem } {
+    // Read it again, so that nothing is saved that could not be read back.
+    let parsed = scope.parse_entry(e.value)?
+    if parsed.kind != e.kind || parsed.value != e.value { fail words.problem("the entry does not match its text") }
+    let target: i64 = 0
+    if c.row("SELECT id FROM targets WHERE type = ? AND value = ?", [text(e.kind.text()), text(e.value)])? is .Some(r) {
+        target = r.int(0)
+    } else {
+        let n = c.next("T")?
+        let r = parsed.addrs
+        let (first, last): (bsqlite.OwnedVal, bsqlite.OwnedVal) = if r.is_valid() { (text(r.first.text()), text(r.last.text())) } else { (.Null, .Null) }
+        target = c.insert("INSERT INTO targets (number, type, value, first_address, last_address) VALUES (?, ?, ?, ?, ?)",
+            [int(n), text(e.kind.text()), text(e.value), first, last])?
+    }
+    let covers: bsqlite.OwnedVal = if e.host.is_empty() && !(e.kind is .App) { .Null } else if e.covers is .Server { text("server") } else { text("website") }
+    let ports = "[${std.text.join(["$p" for p in e.ports], ",")}]"
+    let _ = c.run("INSERT INTO scope_entries (revision, target, rule, covers, web_ports, confirmed) VALUES (?, ?, ?, ?, ?, ?)",
+        [int(revision), int(target), text(if e.rule is .Exclude { "exclude" } else { "include" }), covers, text(ports), text(addresses(e.confirmed))])?
+}
+
+fn addresses(list: [scope.Addr]) -> str { words.json_strings([a.text() for a in list]) }
+
+fn read_addresses(s: str) -> Vec<scope.Addr> fails { words.Problem } {
+    let out: Vec<scope.Addr> = []
+    for a in json.texts(s)? { out.push(scope.parse_addr(a) catch { e => fail words.problem(e.why()) }) }
+    out
+}
+
+/// The newest revision.
+pub fn Case.current_scope(mut c: Case) -> Revision needs { System } fails { words.Problem } {
+    let .Some(r) = c.row("SELECT max(number) FROM scope_revisions")? else { fail broken() }
+    c.scope(r.int(0))?
+}
+
+/// The newest revision, or None if nobody has said yet what may be tested.
+pub fn Case.scope_if_any(mut c: Case) -> Option<Revision> needs { System } fails { words.Problem } {
+    try { .Some(c.current_scope()?) } catch { words.Problem { code, why } => { if code == NO_SCOPE { .None } else { fail coded(code, why) } } }
+}
+
+fn Case.scope(mut c: Case, number: i64) -> Revision needs { System } fails { words.Problem } {
+    let .Some(r) = c.row(r#"SELECT id, number, created_at, created_by, permission, client_reference, expires_at, hours_days, hours_start, hours_end, hours_zone
+        FROM scope_revisions WHERE number = ?"#, [int(number)])? else { fail coded(NO_SCOPE, "this workspace has no scope yet") }
+    let out = Revision { number, created_at: r.int(2), created_by: r.text(3), reference: r.text(5) }
+    out.terms.permission = scope.read_permission(r.text(4))
+    if !r.is_null(6) { out.terms.expires = .Some(r.int(6) / 1000) }
+    if !r.is_null(7) {
+        let zone = scope.load_zone(r.text(10)) catch { e => fail words.problem("the testing hours use an unknown time zone: ${e.why}") }
+        out.terms.hours = .Some(scope.Hours { days: r.int(7).to_u8(), start: r.int(8), end: r.int(9), zone: .Some(move zone), zone_name: r.text(10) })
+    }
+    for x in c.rows(r#"SELECT t.value, e.rule, e.covers, e.web_ports, e.confirmed
+        FROM scope_entries e JOIN targets t ON t.id = e.target WHERE e.revision = ? ORDER BY e.id"#, [int(r.int(0))])? {
+        let value = x.text(0)
+        let e = scope.parse_entry(value) catch { p => fail words.problem("the saved scope holds ${words.quote(value)}: ${p.why}") }
+        e.rule = if x.text(1) == "exclude" { .Exclude } else { .Include }
+        e.covers = if x.text(2) == "server" { .Server } else { .Website }
+        try {
+            e.ports = [n.to_u16() for n in json.numbers(x.text(3))?]
+            e.confirmed = read_addresses(x.text(4))?
+        } catch { p => fail words.problem("the saved scope for $value cannot be read: ${p.why}") }
+        out.entries.push(e)
+    }
+    out
+}
+
+/// Every revision of the scope, newest first.
+pub fn Case.scopes(mut c: Case) -> Vec<Revision> needs { System } fails { words.Problem } {
+    let out: Vec<Revision> = []
+    for r in c.rows("SELECT number FROM scope_revisions ORDER BY number DESC")? { out.push(c.scope(r.int(0))?) }
+    out
+}
+
+/// Remembers a fresh answer, in case a later lookup fails.
+pub fn Case.save_lookup(mut c: Case, name: str, l: scope.Lookup) needs { System } fails { words.Problem } {
+    if l.stale { fail words.problem("only a fresh lookup can be saved") }
+    let host = scope.parse_host(name)?
+    c.begin()?
+    errdefer c.undo()
+    let _ = c.run("INSERT OR REPLACE INTO name_lookups (name, addresses, alias, seen_at) VALUES (?, ?, ?, ?)", [text(host), text(addresses(l.addrs)), text(l.alias), int(c.now)])?
+    c.commit()?
+}
+
+/// The last known addresses of every name, marked as old.
+pub fn Case.last_lookups(mut c: Case) -> std.BTreeMap<str, scope.Lookup> needs { System } fails { words.Problem } {
+    let out: std.BTreeMap<str, scope.Lookup> = std.BTreeMap.new()
+    for r in c.rows("SELECT name, addresses, alias FROM name_lookups")? {
+        let _ = out.insert(r.text(0), scope.Lookup { addrs: read_addresses(r.text(1))?, alias: r.text(2), stale: true })
+    }
+    out
+}

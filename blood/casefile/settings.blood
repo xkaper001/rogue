@@ -1,0 +1,72 @@
+namespace casefile
+
+/// Where the value of a credential is kept. Rogue never saves the value itself.
+@derive(Eq, Show)
+pub struct Credential {
+    pub name: str
+    /// "keychain" or "environment".
+    pub source: str
+    /// The variable, or the name in the keychain.
+    pub reference: str
+}
+
+pub const KEYCHAIN: str = "keychain"
+pub const ENVIRONMENT: str = "environment"
+
+/// Saves where a credential can be found. Only a person may.
+pub fn Case.add_credential(mut c: Case, who: str, x: Credential) needs { System } fails { words.Problem } {
+    person(who)?
+    c.begin()?
+    errdefer c.undo()
+    let _ = c.run("INSERT INTO credentials (name, source, reference, added_by, added_at) VALUES (?, ?, ?, ?, ?)", [text(x.name), text(x.source), text(x.reference), text(who), int(c.now)])?
+    c.log(who, "credential_added", [("name", said(x.name)), ("source", said(x.source))])?
+    c.commit()?
+}
+
+/// Forgets where a credential is.
+pub fn Case.remove_credential(mut c: Case, who: str, name: str) needs { System } fails { words.Problem } {
+    person(who)?
+    c.begin()?
+    errdefer c.undo()
+    c.erase("DELETE FROM credentials WHERE name = ?", [text(name)])?
+    c.log(who, "credential_removed", [("name", said(name))])?
+    c.commit()?
+}
+
+pub fn Case.credentials(mut c: Case) -> Vec<Credential> needs { System } fails { words.Problem } {
+    [Credential { name: r.text(0), source: r.text(1), reference: r.text(2) } for r in c.rows("SELECT name, source, reference FROM credentials ORDER BY name")?]
+}
+
+/// A saved answer, or "" if there is none.
+pub fn Case.setting(mut c: Case, name: str) -> str needs { System } fails { words.Problem } {
+    let .Some(r) = c.row("SELECT value FROM settings WHERE name = ?", [text(name)])? else { return "" }
+    r.text(0)
+}
+
+/// Saves an answer. The agent cannot change its own limits.
+pub fn Case.set_setting(mut c: Case, who: str, name: str, value: str) needs { System } fails { words.Problem } {
+    person(who)?
+    c.begin()?
+    errdefer c.undo()
+    let _ = c.run("INSERT OR REPLACE INTO settings (name, value) VALUES (?, ?)", [text(name), text(value)])?
+    c.log(who, "setting_changed", [("name", said(name)), ("value", said(value))])?
+    c.commit()?
+}
+
+/// The real name behind each alias, such as HOST-1.
+pub fn Case.aliases(mut c: Case) -> Vec<(str, str)> needs { System } fails { words.Problem } {
+    [("${r.text(0)}-${r.int(1)}", r.text(2)) for r in c.rows("SELECT kind, number, value FROM aliases ORDER BY id")?]
+}
+
+/// The alias of a host or a domain. It is made if there is none, and never changes
+/// afterwards.
+pub fn Case.alias(mut c: Case, kind: str, value: str) -> str needs { System } fails { words.Problem } {
+    if c.row("SELECT kind, number FROM aliases WHERE value = ?", [text(value)])? is .Some(r) { return "${r.text(0)}-${r.int(1)}" }
+    c.begin()?
+    errdefer c.undo()
+    let .Some(r) = c.row("SELECT coalesce(max(number), 0) + 1 FROM aliases WHERE kind = ?", [text(kind)])? else { fail broken() }
+    let number = r.int(0)
+    let _ = c.run("INSERT INTO aliases (kind, number, value) VALUES (?, ?, ?)", [text(kind), int(number), text(value)])?
+    c.commit()?
+    "$kind-$number"
+}
