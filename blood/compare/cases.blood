@@ -1,0 +1,160 @@
+namespace compare
+
+/// Does to a made-up workspace what cases.go does.
+fn workspace(what: str, dir: str, n: i64) needs { casefile.System, std.sys.Stdio, std.os.Libc } fails { words.Problem } {
+    if what == "case-steps" {
+        for s in casefile.all_steps() { p([digest.of(s)]) }
+        return
+    }
+    let c = if files.exists("$dir/.rogue") { casefile.open(dir)? } else { casefile.create(dir, "Acme & <Söhne> \"1\"")? }
+    let done = if what == "case-show" { try show_case(mut c) } else { try fill(mut c, n) }
+    if what == "case-crash" { std.os.exit(0) } // without closing anything
+    c.close()?
+    if done is .Err(e) { fail e.clone() }
+}
+
+const SAMPLES: [str; 6] = ["Apache Tomcat/9.0.30", "Überall ✓ naïve Ärger", "a \"quoted\" <b>word</b> & more", "line one\nline two\ttab", "日本語のテキスト", "O'Brien \\ back"]
+
+fn long(n: i64) -> str {
+    let out = ""
+    for i in 0..3000 { out.push("word${i.to_i64() * (n + 3) % 4001} ") }
+    out
+}
+
+fn fill(mut c: casefile.Case, n: i64) needs { casefile.System } fails { words.Problem } {
+    let word = SAMPLES[(n % 6).to_u64()].clone()
+    let r = casefile.Revision { reference: word.clone(), terms: scope.Terms { permission: .Client, expires: .Some(1_800_000_000 + n) } }
+    for e in ["10.0.$n.0/24", "!10.0.$n.10", "app.acme.test", "2001:db8::/64"] { r.entries.push(scope.parse_entry(e)?) }
+    r.entries[2].covers = .Server
+    r.entries[2].ports = [443, 8443]
+    if n % 2 == 1 { r.terms.hours = .Some(scope.Hours { days: 6, start: 9 * 3600, end: 17 * 3600, zone: .Some(scope.load_zone("Europe/Paris")?), zone_name: "Europe/Paris" }) }
+    let _ = c.save_scope("operator", r)?
+    let host = "10.0.$n.5"
+    let id = c.add_action(casefile.Action {
+        actor: "operator", kind: "service_scan", command: "nmap $host", tools_host: casefile.THIS_COMPUTER.clone(), risk: "active", state: .Waiting,
+        targets: [casefile.ActionTarget { target: host.clone(), verdict: "in scope" }], time_limit: 60_000, fields: [("target", host.clone()), ("note", word.clone())],
+    })?
+    c.answer("operator", id, true)?
+    c.move_action("rogue", id, .Running)?
+    c.set_tool(id, casefile.Tool { path: "/usr/bin/nmap", version: "7.94", hash: "abc" })?
+    let e = evidence.save(mut c, "rogue", casefile.Evidence { kind: "output", action: id }, "raw $word", "$word\n${long(n)}")?
+    c.record(e.number, casefile.Facts {
+        seen_at: .Some(1_700_000_000 + n),
+        services: [
+            casefile.ServiceSeen { host: host.clone(), port: 80, protocol: "tcp", state: .Open, product: word.clone(), version: "1" },
+            casefile.ServiceSeen { host: "10.0.0.5", port: (22 + n).to_u16(), protocol: "tcp", state: .Closed },
+        ],
+        pages: [casefile.PageSeen { site: "http://$host", url: "http://$host/x", status: 200, size: 12, title: word.clone(), technologies: ["nginx", word.clone()] }],
+        leads: [casefile.LeadSeen { title: word.clone(), severity: "low" }], addresses: [casefile.AddressSeen { name: "app.acme.test", address: host.clone() }],
+    })?
+    c.move_action("rogue", id, .Done)?
+    let note = evidence.save(mut c, "operator", casefile.Evidence { kind: "note" }, "zebracorn", "zebracorn $word")?
+    let no = c.add_action(casefile.Action { actor: "agent", kind: "udp_scan", command: "nmap -sU $host", tools_host: casefile.THIS_COMPUTER.clone(), risk: "active", state: .Waiting })?
+    c.answer("operator", no, false, [casefile.Decline { kind: "udp_scan", target: host.clone() }])?
+    c.always_allow("operator", casefile.Allowance { kind: "service_scan", target: host.clone(), fields: [("z", word.clone()), ("a", "1")], limits: [("ports", 1000)] })?
+    let f = c.add_finding("agent", casefile.FindingText {
+        title: word.clone(), summary: "summary $word", severity: "medium", fix: "fix", uncertain: "?", host: host.clone(), port: 80, protocol: "tcp", evidence: [e.number, note.number],
+    })?
+    c.move_finding("operator", f, .Confirmed)?
+    let _ = c.save_report("operator", casefile.ReportText { title: "Report", for_: "Acme", summary: word.clone(), paths: [casefile.ReportPath { text: word.clone(), steps: ["a", "b"], findings: [f] }] })?
+    c.save_report_draft(casefile.ReportText { well: word.clone() })?
+    c.edit_finding("operator", f, casefile.FindingText { title: "edited $word", severity: "high", evidence: [note.number] })?
+    c.tick("operator", casefile.Tick { target: host.clone(), item: "passwords", skipped: n % 2 == 0, reason: word.clone() })?
+    let ch = c.open_chat(host)?
+    let job = c.add_job("operator", casefile.GoalJob { chat: ch.id, goal: "look at $word", mode: "assist", limits: casefile.Limits { dollars: 1.25, tokens: 5000, steps: 7, time: 5_400_000 } })?
+    c.move_job("operator", job, .Running)?
+    let step = c.add_step("agent", job, "scan $word", "to see")?
+    c.use_job(job, casefile.Limits { dollars: 0.1, tokens: 10, steps: 1, time: 1500 })?
+    c.move_step("agent", step, .Done, word)?
+    c.move_job("operator", job, .Paused, "wait")?
+    let turn = casefile.Turn { role: casefile.BY_AGENT.clone(), text: word.clone(), job, calls: [casefile.ToolCall { name: "c1", tool: "read", input: "{\"a\":1}" }] }
+    c.add_turn(ch.id, mut turn)?
+    c.end_call(casefile.ToolCall { result: "result $word", state: casefile.CALL_DONE.clone(), evidence: [e.number], ..turn.calls[0].clone() })?
+    c.share_chat("operator", ch.id, "x/model", turn.id)?
+    c.answer_share("operator", ch.id, e.id(), 30, true, true)?
+    c.add_usage(ch.id, job, "x", "m", 100, 20, 0.0123)?
+    c.set_setting("operator", "look", word)?
+    c.add_credential("operator", casefile.Credential { name: "web$n", source: casefile.ENVIRONMENT.clone(), reference: "ACME" })?
+    let _ = c.alias("HOST", host)?
+    c.set_pin(casefile.Pin { kind: "host", label: host.clone() }, true)?
+    c.add_traffic(["$host:80"], [casefile.Blocked { address: "192.0.2.1", protocol: "tcp", first: 443, last: 443 }])?
+    if n % 3 == 2 { evidence.delete(mut c, note.number, "operator", "asked $word")? }
+}
+
+fn p(fields: [str]) needs { std.sys.Stdio } { std.sys.Stdio.write_out("${row(fields)}\n") catch { _ => () } }
+
+fn joined(fields: [(str, str)]) -> str {
+    let all = ["$k=$v" for (k, v) in fields]
+    all.sort()
+    std.text.join(all, ";")
+}
+
+fn nums(l: [i64]) -> str { list(["$n" for n in l]) }
+
+/// Prints every record through the same functions that the screens use.
+fn show_case(mut c: casefile.Case) needs { casefile.System, std.sys.Stdio } fails { words.Problem } {
+    p(["case", c.id(), c.name()])
+    for r in c.scopes()? {
+        let hours = if r.terms.hours is .Some(h) { "${h.days} ${h.start} ${h.end} ${h.zone_name}" } else { "" }
+        p(["scope", "${r.number}", "${r.created_at}", r.created_by.clone(), r.reference.clone(), r.terms.permission.text(), "${(r.terms.expires ?? 0) * 1000}", hours])
+        for e in r.entries { p(["entry", e.value.clone(), if e.rule is .Exclude { "exclude" } else { "include" }, yes(e.covers is .Server), list(["$x" for x in e.ports])]) }
+    }
+    for l in c.evidence_list()? {
+        let e = l.evidence
+        p(["evidence", e.id(), e.kind.clone(), "${e.action}", e.file.clone(), e.sha256.clone(), "${e.size}", "${e.created_at}", "${e.deleted_at}", e.deleted_by.clone(), e.reason.clone(),
+            l.command.clone(), l.actor.clone(), list(l.findings.clone())])
+    }
+    for a in c.last_actions(1000)? {
+        p(["action", "${a.id}", a.actor.clone(), a.kind.clone(), a.command.clone(), joined(a.fields), a.state.text(), a.reason.clone(), "${a.time_limit}", "${a.scope_revision}",
+            "${a.started_at}", "${a.ended_at}", a.tool.path.clone(), a.tool.hash.clone()])
+        for t in a.targets { p(["target", t.target.clone(), t.verdict.clone()]) }
+    }
+    for x in c.ports()? {
+        let s = x.last
+        p(["port", s.host.clone(), "${s.port}", s.protocol.clone(), s.state.text(), s.product.clone(), s.version.clone(), "${s.seen_at}", s.evidence.clone(), "${x.first_seen}", x.first_evidence.clone()])
+    }
+    for s in c.scans()? { p(["scan", s.host.clone(), "${s.seen_at}", s.evidence.clone(), s.kind.clone(), "${s.seen.len()}"]) }
+    for x in c.pages()? { p(["page", x.seen.site.clone(), x.seen.url.clone(), "${x.seen.status}", "${x.seen.size}", x.seen.title.clone(), list(x.seen.technologies.clone()), x.evidence.clone()]) }
+    for x in c.leads()? { p(["lead", x.seen.site.clone(), x.seen.title.clone(), x.seen.severity.clone(), x.evidence.clone()]) }
+    for x in c.pending()? { p(["pending", "${x.id}", x.name.clone(), x.address.clone(), x.evidence.clone(), "${x.seen_at}"]) }
+    for f in c.findings()? {
+        let t = f.text
+        p(["finding", f.id(), f.written_by.clone(), t.title.clone(), t.summary.clone(), t.severity.clone(), f.state.text(), yes(f.discarded), t.uncertain.clone(), t.fix.clone(), t.host.clone(),
+            "${t.port}", t.protocol.clone(), nums(t.evidence)])
+        for x in f.changes { p(["change", x.what.clone(), x.who.clone(), "${x.at}"]) }
+    }
+    for r in c.reports()? { p(["report", "${r.number}", r.who.clone(), "${r.at}", r.text.json(), list(["$n:${yes(x)}" for (n, x) in r.findings])]) }
+    if c.report_draft()? is .Some(d) { p(["draft", "${d.1}", d.0.json()]) }
+    for x in c.jobs()? {
+        let j = c.job(x.id)?
+        p(["job", "${j.id}", "${j.chat}", j.goal.clone(), j.mode.clone(), j.state.text(), j.reason.clone(), j.limits.json(), j.used.json(), j.approved_by.clone(), "${j.approved_at}"])
+        for s in j.plan { p(["step", "${s.id}", s.what.clone(), s.why.clone(), s.state.text(), s.result.clone(), s.reason.clone(), nums(s.evidence)]) }
+    }
+    for ch in c.chats()? {
+        let u = c.chat_usage(ch.id)?
+        p(["chat", "${ch.id}", ch.target.clone(), ch.ai.clone(), "${ch.from}", std.text.fmt_f64_fixed(u.dollars, 6), "${u.tokens}"])
+        for t in c.turns(ch.id)? {
+            p(["turn", "${t.id}", t.role.clone(), t.text.clone(), "${t.at}", "${t.job}"])
+            for x in t.calls { p(["call", "${x.id}", x.name.clone(), x.tool.clone(), x.input.clone(), x.result.clone(), x.state.clone(), nums(x.evidence)]) }
+        }
+    }
+    for i in 0..8 { for t in c.ticks("10.0.$i.5")? { p(["tick", t.target.clone(), t.item.clone(), yes(t.skipped), t.reason.clone(), t.who.clone(), "${t.at}"]) } }
+    for e in c.history(10000)? { p(["history", "${e.id}", "${e.at}", e.actor.clone(), e.event.clone()]) }
+    for (k, v) in c.note_texts()?.entries_cloned() { p(["note", k.clone(), v.clone()]) }
+    for a in c.allowances(std.sys.Clock.wall().ns / 1_000_000)? {
+        let most: i64 = 0
+        for (k, v) in a.limits { if k == "ports" { most = v } }
+        p(["allowed", a.kind.clone(), a.target.clone(), joined(a.fields), "$most"])
+    }
+    p(["declines", "${c.declines()?.len()}"])
+    p(["finished", "${c.finished()?.len()}"])
+    for b in c.blocked_traffic(100)? { p(["blocked", b.text()]) }
+    for x in c.credentials()? { p(["credential", x.name.clone(), x.source.clone(), x.reference.clone()]) }
+    p(["setting", c.setting("look")?])
+    p(["aliases", joined(c.aliases()?)])
+    p(["pins", "${c.pins()?.len()}"])
+    for w in ["zebra", "apache", "tomcat", "uberall", "Überall", "ärger", "naive", "word", "quoted", "line two", "日本語のテキスト", "brien", "word12", "word12 zebracorn", "edited", "10.0", "nothing", "nginx", "pumpkin"] {
+        p(["search", w.clone(), list(["${h.kind} ${h.record}" for h in c.search(w)?])])
+    }
+    p(["log", c.verify_log()?])
+}

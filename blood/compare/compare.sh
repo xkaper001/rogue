@@ -7,5 +7,6 @@ trap 'rm -rf "$work"' EXIT
 go build -o "$work/compare" ./compare
 blood build --release compare.main -o "$work/answer" >/dev/null
 (cd .. && "$work/compare" make "$work/inputs")
+./compare/cases.sh "$work"
 "$work/answer" "$work/inputs" "$work/answers"
 (cd .. && "$work/compare" check "$work/inputs" "$work/answers")

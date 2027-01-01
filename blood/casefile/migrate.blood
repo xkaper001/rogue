@@ -73,3 +73,6 @@ fn Case.clean(mut c: Case) needs { System } fails { words.Problem } {
     c.connect()?
     c.stale = false
 }
+
+/// The steps as the Go app has them, to compare the two.
+pub fn all_steps() -> Vec<str> { [s.clone() for s in STEPS] }
