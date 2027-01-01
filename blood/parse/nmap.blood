@@ -1,0 +1,163 @@
+namespace parse
+
+/// What is needed of one element: its name and its attributes.
+struct Element { name: str, attrs: Vec<(str, str)> }
+
+fn Element.get(e: Element, name: str) -> str {
+    let found = ""
+    for a in e.attrs { if a.0 == name { found = a.1.clone() } }
+    found
+}
+
+/// A number in an attribute. An empty one is 0.
+fn Element.number(e: Element, name: str) -> i64 fails { words.Problem } {
+    let s = e.get(name).trim().clone()
+    if s.is_empty() { return 0 }
+    std.num.parse_i64(words.without_start(s, "+")) catch { _ => fail words.problem("$name is not a number") }
+}
+
+/// Which signs XML allows.
+fn allowed(c: u32) -> bool {
+    c == 9 || c == 10 || c == 13 || c >= 0x20 && c <= 0xD7FF || c >= 0xE000 && c <= 0xFFFD || c >= 0x10000 && c <= 0x10FFFF
+}
+
+/// Text with its entities replaced. Only the five that every file has are known.
+fn plain_text(b: [u8]) -> str fails { words.Problem } {
+    let text = words.lossy(b)
+    if !text.contains("&") { return text }
+    let out = ""
+    let first = true
+    for piece in std.text.split(text, "&") {
+        if first { first = false; out.push(piece); continue }
+        let .Some((name, rest)) = words.cut(piece, ";") else { fail words.problem("an entity does not end") }
+        if name == "lt" { out.push("<") } else if name == "gt" { out.push(">") } else if name == "amp" { out.push("&") }
+        else if name == "quot" { out.push("\"") } else if name == "apos" { out.push("'") }
+        else if name.starts_with("#") {
+            let x = name.starts_with("#x")
+            let digits = name[if x { 2 } else { 1 }..name.len()].clone()
+            let c = if x { std.num.parse_u64_radix(digits, 16) catch { _ => 0 } } else { std.num.parse_u64(digits) catch { _ => 0 } }
+            let known: Option<std.text.Char> = if c <= 0x10FFFF && allowed(c.to_u32()) { std.text.Char.check(c.to_u32()) } else { .None }
+            let .Some(sign) = known else { fail words.problem("a sign that XML does not allow") }
+            out.push_char(sign)
+        } else { fail words.problem("the entity $name is not known") }
+        out.push(rest)
+    }
+    out
+}
+
+fn element(t: xml.Token, b: [u8]) -> Element fails { words.Problem } {
+    let e = Element { name: words.lossy(t.local(b)), attrs: [] }
+    let it = t.attrs(b)
+    while it.next(b) is .Some(a) { e.attrs.push((words.lossy(a.local(b)), plain_text(a.raw_value(b))?)) }
+    e
+}
+
+/// One machine in a scan, while it is being read.
+struct Host {
+    state: str = ""
+    reason: str = ""
+    end: i64 = 0
+    addr: scope.Addr = scope.Addr {}
+    ports: Vec<(casefile.ServiceSeen, str, i64, str)> = []
+}
+
+const EARLY: str = "the scan ended early, so only the hosts that were finished are recorded"
+
+fn read_nmap(mut p: Parser, b: [u8]) fails { Stop } {
+    let s = xml.Scanner.new()
+    s.push(b)
+    s.finish()
+    let open: Vec<str> = []
+    // How deep the host is that is being read.
+    let inside: Option<u64> = .None
+    let host = Host {}
+    let finished = false
+    let whole = false
+    let why = loop {
+        let token = match try s.next() {
+            .Ok(.Token { token }) => token,
+            .Ok(_) => { whole = open.is_empty() && finished; break "it ends in the middle" }
+            .Err(_) => break "it is not written as XML",
+        }
+        let buf = s.buffer()
+        match token.kind {
+            .Declaration => {
+                // nmap writes this one. Anything longer could define entities.
+                if std.text.join(words.fields(words.lossy(token.content(buf))), " ") != "DOCTYPE nmaprun" {
+                    p.facts = casefile.Facts {}
+                    fail bad("the file defines its own document type, which nmap never does")
+                }
+            }
+            .StartTag | .EmptyTag => {
+                let e = element(token, buf) catch { x => break x.why }
+                if inside is .Some(depth) {
+                    if (try see(mut host, e, open[depth..open.len()])) is .Err(_) { fail bad(EARLY) }
+                } else if e.name == "host" {
+                    host = Host { end: e.number("endtime") catch { _ => fail bad(EARLY) } }
+                    if token.kind is .StartTag { inside = .Some(open.len() + 1) } else { add_host(mut p, host)? }
+                } else if e.name == "finished" { finished = true }
+                if token.kind is .StartTag { open.push(words.lossy(token.qualified(buf))) }
+            }
+            .EndTag => {
+                if open.is_empty() || open[open.len() - 1] != words.lossy(token.qualified(buf)) { break "its elements do not match" }
+                open.truncate(open.len() - 1)
+                if inside is .Some(depth) && open.len() < depth { inside = .None; add_host(mut p, host)? }
+            }
+            .Text => if (try plain_text(token.content(buf))) is .Err(x) { break x.why.clone() }
+            .Comment | .Cdata | .Pi => {}
+        }
+    }
+    if whole { return }
+    if inside is .Some(_) || p.items > 0 || finished { fail bad(EARLY) }
+    fail bad("this is not complete nmap XML: $why")
+}
+
+/// Takes what counts from an element inside a host. `path` is what it is in.
+fn see(mut h: Host, e: Element, path: [str]) fails { words.Problem } {
+    let in_port = path.len() == 2 && path[0] == "ports" && path[1] == "port"
+    if path.is_empty() && e.name == "status" {
+        h.state = e.get("state")
+        h.reason = e.get("reason")
+    } else if path.is_empty() && e.name == "address" && (e.get("addrtype") == "ipv4" || e.get("addrtype") == "ipv6") {
+        if (try scope.parse_plain(e.get("addr"))) is .Ok(a) { h.addr = a.unmap() }
+    } else if path.len() == 1 && path[0] == "ports" && e.name == "port" {
+        h.ports.push((casefile.ServiceSeen { host: "", port: 0, protocol: e.get("protocol"), state: .Closed }, "", e.number("portid")?, ""))
+    } else if in_port && !h.ports.is_empty() {
+        let at = h.ports.len() - 1
+        if e.name == "state" { h.ports[at].1 = e.get("state") }
+        if e.name == "service" {
+            h.ports[at].0.product = e.get("product")
+            h.ports[at].3 = e.get("name")
+            h.ports[at].0.version = e.get("version")
+        }
+    }
+}
+
+fn state_of(s: str) -> Option<casefile.PortState> {
+    if s == "open" { return .Some(.Open) }
+    if s == "closed" { return .Some(.Closed) }
+    if s == "open|filtered" { return .Some(.OpenFiltered) }
+    if s == "filtered" || s == "unfiltered" || s == "closed|filtered" { return .Some(.Filtered) }
+    .None
+}
+
+fn add_host(mut p: Parser, h: Host) fails { Stop } {
+    if !h.addr.is_valid() || h.state == "down" { return }
+    if h.end > 0 { p.facts.seen_at = .Some(h.end) }
+    // With -Pn nmap calls every host up without asking it.
+    if h.reason != "user-set" { p.facts.assets.push(casefile.Seen { kind: .Host, value: h.addr.text() }) }
+    for port in h.ports {
+        let (s, state, id, name) = (port.0.clone(), port.1.clone(), port.2, port.3.clone())
+        let .Some(known) = state_of(state) else { continue }
+        if id < 0 || id > 65535 || s.protocol != "tcp" && s.protocol != "udp" && s.protocol != "sctp" { continue }
+        p.count()?
+        s.host = h.addr.text()
+        s.port = id.to_u16()
+        s.state = known
+        s.product = clean(s.product)
+        if s.product.is_empty() { s.product = clean(name) }
+        s.version = clean(s.version)
+        p.facts.services.push(s)
+    }
+    p.count()?
+}

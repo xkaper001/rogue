@@ -152,8 +152,6 @@ pub fn quote(s: str) -> str {
     out
 }
 
-pub fn append(mut out: Vec<u8>, b: [u8]) { for c in b { out.push(c) } }
-
 /// Adds a byte that is plain ASCII. Any other becomes the mark for a letter that
 /// cannot be read.
 pub fn add_byte(mut s: str, c: u8) { if c < 128 { s.push_byte(c) } else { s.push("\u{FFFD}") } }

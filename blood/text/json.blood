@@ -1,0 +1,50 @@
+/// Reads JSON as Go does: a missing or empty field is its zero value, a field of
+/// the wrong kind is a problem, and capitals in names do not matter.
+namespace json
+
+fn bad(key: str) -> words.Problem { words.problem("the field $key is not what it should be") }
+
+pub fn parse(text: str) -> std.json.Doc fails { words.Problem } {
+    try { std.json.Doc.parse(text)? } catch { e => fail words.problem("this is not JSON: ${e.format()}") }
+}
+
+/// The whole text, which has to be an object. Null counts as an empty one.
+pub fn root(doc: std.json.Doc) -> std.json.DocNode from { doc } fails { words.Problem } {
+    let n = doc.root()
+    if !n.is_object() && !n.is_null() { fail words.problem("this is not a JSON object") }
+    n
+}
+
+/// The last field with this name.
+pub fn field(n: std.json.DocNode, key: str) -> Option<std.json.DocNode> from { n } {
+    let found: Option<std.json.DocNode> = .None
+    let it = n.fields()
+    while it.next(n) is .Some(f) { if std.text.eq_ignore_ascii_case(f.key_str(), key) && !f.value.is_null() { found = .Some(f.value) } }
+    found
+}
+
+pub fn text(n: std.json.DocNode, key: str) -> str fails { words.Problem } {
+    let .Some(f) = field(n, key) else { return "" }
+    let .Some(v) = f.as_str() else { fail bad(key) }
+    v
+}
+
+pub fn number(n: std.json.DocNode, key: str) -> i64 fails { words.Problem } {
+    let .Some(f) = field(n, key) else { return 0 }
+    if !words.only(words.lossy(f.raw_bytes()), "-0123456789") { fail bad(key) }
+    let .Some(v) = f.as_i64() else { fail bad(key) }
+    v
+}
+
+pub fn flag(n: std.json.DocNode, key: str) -> bool fails { words.Problem } {
+    let .Some(f) = field(n, key) else { return false }
+    let .Some(v) = f.as_bool() else { fail bad(key) }
+    v
+}
+
+/// An object. None if it is missing.
+pub fn object(n: std.json.DocNode, key: str) -> Option<std.json.DocNode> from { n } fails { words.Problem } {
+    let .Some(f) = field(n, key) else { return .None }
+    if !f.is_object() { fail bad(key) }
+    .Some(f)
+}

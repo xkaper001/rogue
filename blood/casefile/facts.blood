@@ -1,0 +1,66 @@
+namespace casefile
+
+@derive(Copy, Eq, Ord, Show)
+pub enum AssetKind { Host, Domain, App }
+
+/// As it is written in the database.
+pub fn AssetKind.text(k: AssetKind) -> str { match k { .Host => "host", .Domain => "domain", .App => "app" } }
+
+/// What a scan said about a port.
+@derive(Copy, Eq, Show)
+pub enum PortState { Open, Closed, Filtered, OpenFiltered, NotTested }
+
+pub fn PortState.text(s: PortState) -> str {
+    match s { .Open => "open", .Closed => "closed", .Filtered => "filtered", .OpenFiltered => "open_filtered", .NotTested => "not_tested" }
+}
+
+/// What one piece of evidence says. It is saved together or not at all, and goes
+/// when the evidence is deleted.
+pub struct Facts {
+    /// When the tool saw it, in seconds since 1970. None means now.
+    pub seen_at: Option<i64> = .None
+    pub assets: Vec<Seen> = []
+    pub services: Vec<ServiceSeen> = []
+    pub pages: Vec<PageSeen> = []
+    pub leads: Vec<LeadSeen> = []
+    pub addresses: Vec<AddressSeen> = []
+    /// Why a parser stopped early, or "" if it read everything.
+    pub problem: str = ""
+}
+
+/// Something that answered or was named.
+@derive(Eq, Ord, Show)
+pub struct Seen { pub kind: AssetKind, pub value: str }
+
+/// One port at one moment.
+@derive(Eq, Show)
+pub struct ServiceSeen {
+    pub host: str
+    pub port: u16
+    pub protocol: str
+    pub state: PortState
+    pub product: str = ""
+    pub version: str = ""
+    /// Worked out rather than observed.
+    pub inferred: bool = false
+}
+
+/// One web page that answered.
+@derive(Eq, Show)
+pub struct PageSeen {
+    pub site: str = ""
+    pub url: str = ""
+    pub status: i64 = 0
+    pub size: i64 = 0
+    pub title: str = ""
+    pub redirect: str = ""
+    pub technologies: Vec<str> = []
+}
+
+/// Something a tool thinks may be wrong. It is not a finding.
+@derive(Eq, Show)
+pub struct LeadSeen { pub site: str = "", pub title: str, pub severity: str }
+
+/// Links a name to an address. It waits for review and never widens the scope.
+@derive(Eq, Show)
+pub struct AddressSeen { pub name: str, pub address: str }

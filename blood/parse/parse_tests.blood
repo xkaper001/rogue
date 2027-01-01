@@ -1,0 +1,134 @@
+namespace parse_tests
+
+const HEAD: str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<?xml-stylesheet href="file:///usr/share/nmap/nmap.xsl" type="text/xsl"?>
+<nmaprun scanner="nmap" args="nmap -sV" start="1798173673" version="7.993">
+"#
+
+const HOST: str = r#"<host starttime="1798173673" endtime="1798173789"><status state="up" reason="syn-ack"/>
+<address addr="10.0.0.5" addrtype="ipv4"/><address addr="00:11:22:33:44:55" addrtype="mac"/>
+<ports><extraports state="closed" count="997"/>
+<port protocol="tcp" portid="80"><state state="open" reason="syn-ack"/><service name="http" product="Apache&#x202e; httpd" version="2.4.41"/></port>
+<port protocol="tcp" portid="22"><state state="closed"/><service name="ssh"/></port>
+<port protocol="udp" portid="53"><state state="open|filtered"/></port>
+<port protocol="tcp" portid="99999"><state state="open"/></port>
+</ports></host>
+"#
+
+const END: str = r#"<runstats><finished time="1798173789" exit="success"/><hosts up="1" down="0" total="1"/></runstats></nmaprun>"#
+
+fn nmap(text: str) -> casefile.Facts { parse.read(.Nmap, text, parse.Hint {}) }
+
+test "a scan by nmap" {
+    let f = nmap("$HEAD$HOST<host><status state=\"down\"/><address addr=\"10.0.0.6\" addrtype=\"ipv4\"/></host>$END")
+    assert f.problem == "" && f.services.len() == 3
+    assert f.assets == [casefile.Seen { kind: .Host, value: "10.0.0.5" }]
+    assert f.seen_at == Option.Some(1798173789)
+    assert f.services[0] == casefile.ServiceSeen { host: "10.0.0.5", port: 80, protocol: "tcp", state: .Open, product: "Apache httpd", version: "2.4.41" }
+    assert f.services[2].state == .OpenFiltered && f.services[1].product == "ssh"
+    // Stopped by a time limit: finished hosts count, the rest does not.
+    f = nmap("$HEAD$HOST<host><status state=\"up\"/>")
+    assert f.problem != "" && f.services.len() == 3
+    // A character that XML does not allow.
+    f = nmap("$HEAD${HOST.replace("&#x202e;", "&#x1b;")}$END")
+    assert f.problem != "" && f.services.is_empty()
+    // -Pn calls every host up, which proves nothing.
+    f = nmap("$HEAD<host><status state=\"up\" reason=\"user-set\"/><address addr=\"10.0.0.7\" addrtype=\"ipv4\"/></host>$END")
+    assert f.problem == "" && f.assets.is_empty()
+}
+
+test "nmap output with its own document type is rejected" {
+    for doctype in [
+        "<!DOCTYPE nmaprun [<!ENTITY x SYSTEM \"file:///etc/passwd\">]>",
+        "<!DOCTYPE nmaprun SYSTEM \"http://192.0.2.1/x.dtd\">",
+        "<!DOCTYPE nmaprun [<!ENTITY a \"aaaa\"><!ENTITY b \"&a;&a;\">]>",
+        "<!DOCTYPE nmaprun PUBLIC \"a\" \"b\">",
+    ] {
+        let f = nmap("${HEAD.replace("<!DOCTYPE nmaprun>", doctype)}$HOST$END")
+        assert f.problem != "" && f.services.is_empty() && f.assets.is_empty()
+    }
+}
+
+test "web tools" {
+    let f = parse.read(.Ffuf, r#"{"input":{"FUZZ":"YQ=="},"status":301,"length":18,"redirectlocation":"/x/","url":"http://user:pw@10.0.0.5:80/x"}
+
+{"status":200,"length":1,"url":"https://10.0.0.5:8443/y"}
+"#, parse.Hint {})
+    assert f.problem == "" && f.pages.len() == 2
+    assert f.pages[0].site == "http://10.0.0.5" && f.pages[0].url == "http://10.0.0.5:80/x" && f.pages[0].redirect == "/x/"
+    assert f.pages[1].site == "https://10.0.0.5:8443"
+
+    f = parse.read(.Nuclei, r#"{"template-id":"x-1","info":{"name":"Old Apache","severity":"critical"},"host":"10.0.0.5","matched-at":"http://10.0.0.5/a"}
+not json
+"#, parse.Hint {})
+    assert f.problem != ""
+    assert f.leads == [casefile.LeadSeen { site: "http://10.0.0.5", title: "Old Apache (x-1) at http://10.0.0.5/a", severity: "high" }]
+
+    f = parse.read(.Gobuster, "===\nGobuster v3.8\n[+] Url:            http://10.0.0.5/app\n[+] Threads: 10\n===\n/admin                (Status: 301) [Size: 312] [--> http://10.0.0.5/app/admin/]\n/x (Status: 200) [Size: 5]\nProgress: 5 / 5\n", parse.Hint {})
+    assert f.problem == "" && f.pages.len() == 2
+    assert f.pages[0].url == "http://10.0.0.5/app/admin" && f.pages[0].size == 312 && f.pages[0].redirect == "http://10.0.0.5/app/admin/"
+
+    f = parse.read(.Page, "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 302 Found\r\nLocation: https://other.test/\r\n\r\n<html><title>\n Sign <b>in\u{202e}\n</title>", parse.Hint { url: "http://app.test/x" })
+    assert f.problem == "" && f.pages.len() == 1
+    assert f.pages[0].status == 302 && f.pages[0].redirect == "https://other.test/" && f.pages[0].title == "Sign <b>in"
+
+    f = parse.read(.Whatweb, r#"[
+{"target":"http://10.0.0.5","http_status":200,"plugins":{"Title":{"string":["Home"]},"HTTPServer":{"string":["nginx/1.18"]},"WordPress":{"version":["5.1"]},"IP":{"string":["10.0.0.5"]}}},
+{}]"#, parse.Hint {})
+    assert f.problem == "" && f.pages.len() == 1
+    assert f.pages[0].title == "Home" && f.pages[0].technologies == ["HTTPServer nginx/1.18", "WordPress 5.1"]
+}
+
+test "dig" {
+    let f = parse.read(.Dig, ";; ->>HEADER<<- opcode: QUERY, status: NOERROR\n\n;; ANSWER SECTION:\napp.test.\t300\tIN\tCNAME\tcdn.test.\ncdn.test.\t60\tIN\tA\t203.0.113.5\ncdn.test. 60 IN AAAA 2001:db8::5\n", parse.Hint { name: "app.test" })
+    assert f.problem == "" && f.addresses.len() == 2
+    assert f.addresses[0] == casefile.AddressSeen { name: "app.test", address: "203.0.113.5" }
+}
+
+test "the format comes from the content" {
+    let cases: Vec<(str, Option<parse.Format>)> = [
+        ("$HEAD$END", .Some(.Nmap)),
+        (r#"{"template-id":"x","info":{}}"#, .Some(.Nuclei)),
+        (r#"{"input":{},"status":200,"redirectlocation":"","url":"http://a.test/"}"#, .Some(.Ffuf)),
+        (r#"{"commandline":"ffuf -u http://a.test/FUZZ","results":[{"status":200,"url":"http://a.test/x"},{"status":200,"url":"http://a.test/y"}]}"#, .Some(.Ffuf)),
+        ("Gobuster v3.8\n[+] Url: http://a.test\n/x (Status: 200) [Size: 5]\n", .Some(.Gobuster)),
+        ("hello", .None), ("", .None), ("<html>", .None), (r#"{"a":1}"#, .None), ("PK\u{3}\u{4}", .None),
+    ]
+    for c in cases {
+        match try parse.sniff(c.0) {
+            .Ok(found) => {
+                assert Option.Some(found.0) == c.1
+                if c.0.contains("commandline") {
+                    let f = parse.read(found.0, found.1, parse.Hint {})
+                    assert f.pages.len() == 2 && f.problem == ""
+                }
+            }
+            .Err(_) => assert c.1 is .None
+        }
+    }
+}
+
+test "limits" {
+    let one = "{\"status\":200,\"url\":\"http://10.0.0.5/x\"}\n"
+    let many = parse.read(.Ffuf, std.text.repeat(one, parse.MAX_SIZE / one.len() + 1), parse.Hint {})
+    assert many.problem != "" && many.pages.len() == 200_000
+    let long = parse.read(.Ffuf, std.text.repeat("a", 5 << 20), parse.Hint {})
+    assert long.problem != "" && long.pages.is_empty()
+}
+
+test "no output breaks a parser, and no control sign gets through" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let good = ["$HEAD$HOST$END", "{\"status\":200,\"url\":\"http://10.0.0.5/x\"}", "{\"template-id\":\"x\",\"info\":{\"name\":\"n\"}}",
+        "[+] Url: http://a.test\n/x (Status: 200) [Size: 5]", "a. 1 IN A 10.0.0.5", "HTTP/1.1 200 OK\r\n\r\n<title>x</title>",
+        "[{\"target\":\"http://a.test\",\"plugins\":{\"X\":{\"version\":[\"1\"]}}}]"]
+    let formats = [parse.Format.Nmap, .Ffuf, .Nuclei, .Gobuster, .Dig, .Page, .Whatweb]
+    for _ in 0..400u64 {
+        let b = std.bytes.of_str(good[r.below(7)])
+        for _ in 0..r.below(6) { b[r.below(b.len())] = r.below(256).to_u8() }
+        let f = parse.read(formats[r.below(7)], b, parse.Hint { name: "a.test", url: "http://a.test/" })
+        for p in f.pages { assert words.only("${p.title}${p.redirect}${p.url}${p.site}", "") || parse.clean("${p.title}|${p.url}") == "${p.title}|${p.url}" }
+        for s in f.services { assert parse.clean(s.product) == s.product && parse.clean(s.version) == s.version }
+        let _ = try parse.sniff(b)
+    }
+}

@@ -6,5 +6,6 @@ Package {
     deps: [
         Dep { name: "regex", source: .Blood }
         Dep { name: "time", source: .Blood, caps: [.Fs] }
+        Dep { name: "xml", source: .Blood }
     ]
 }

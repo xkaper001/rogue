@@ -1,0 +1,376 @@
+/// Reads the output of tools. All of it is untrusted: a target chooses much of
+/// what a tool prints.
+namespace parse
+
+/// The most any parser reads.
+pub const MAX_SIZE: u64 = 64 << 20
+const MAX_ITEMS: u64 = 200_000
+const MAX_TEXT: u64 = 500
+const MAX_LINE: u64 = 4 << 20
+
+/// A kind of output.
+@derive(Copy, Eq, Show)
+pub enum Format {
+    Nmap
+    Ffuf
+    Nuclei
+    Gobuster
+    Dig
+    /// What curl -i prints.
+    Page
+    Whatweb
+}
+
+pub fn Format.text(f: Format) -> str {
+    match f { .Nmap => "nmap", .Ffuf => "ffuf", .Nuclei => "nuclei", .Gobuster => "gobuster", .Dig => "dig", .Page => "page", .Whatweb => "whatweb" }
+}
+
+/// What Rogue knows about the command that made the output.
+pub struct Hint {
+    /// The name that was looked up.
+    pub name: str = ""
+    /// The page that was asked for.
+    pub url: str = ""
+}
+
+struct Parser { facts: casefile.Facts = casefile.Facts {}, hint: Hint = Hint {}, items: u64 = 0 }
+
+/// A parser that stops keeps what it found so far.
+enum Stop {
+    /// One line could not be read, and the next one may be fine.
+    Bad { why: str }
+    Full
+}
+
+fn bad(why: str) -> Stop { .Bad { why: why.clone() } }
+
+fn Stop.why(s: Stop) -> str { match s { .Bad { why } => why.clone(), .Full => "a limit was reached" } }
+
+fn Parser.count(mut p: Parser) fails { Stop } {
+    p.items += 1
+    if p.items > MAX_ITEMS { fail Stop.Full }
+}
+
+/// Reads output in a known format. When it cannot read everything, the reason is
+/// in `problem`.
+pub fn read(f: Format, output: [u8], hint: Hint) -> casefile.Facts {
+    let p = Parser { hint: hint.clone() }
+    let b = output[0..std.num.min(output.len(), MAX_SIZE)]
+    match try read_as(mut p, f, b) {
+        .Ok(_) => if output.len() > MAX_SIZE { p.facts.problem = "this output is too large to read whole" }
+        .Err(e) => { p.facts.problem = e.why() }
+    }
+    p.facts
+}
+
+fn read_as(mut p: Parser, f: Format, b: [u8]) fails { Stop } {
+    match f {
+        .Nmap => read_nmap(mut p, b)?,
+        .Page => read_page(mut p, b)?,
+        .Whatweb => read_whatweb(mut p, b)?,
+        .Ffuf | .Nuclei | .Gobuster | .Dig => read_lines(mut p, f, b)?,
+    }
+}
+
+/// Signs that only change how text looks, such as marks that reverse it.
+fn invisible(c: u32) -> bool {
+    c == 0xAD || c >= 0x600 && c <= 0x605 || c == 0x61C || c == 0x6DD || c == 0x70F || c == 0x890 || c == 0x891 || c == 0x8E2 ||
+        c == 0x180E || c >= 0x200B && c <= 0x200F || c >= 0x202A && c <= 0x202E || c >= 0x2060 && c <= 0x2064 ||
+        c >= 0x2066 && c <= 0x206F || c == 0xFEFF || c >= 0xFFF9 && c <= 0xFFFB || c == 0x110BD || c == 0x110CD ||
+        c >= 0x13430 && c <= 0x1343F || c >= 0x1BCA0 && c <= 0x1BCA3 || c >= 0x1D173 && c <= 0x1D17A || c == 0xE0001 ||
+        c >= 0xE0020 && c <= 0xE007F
+}
+
+/// Makes text from a target safe to store and show on one line.
+pub fn clean(s: str) -> str {
+    let out = ""
+    for c in s.chars() {
+        if c == '\n' || c == '\t' || c == '\r' { out.push(" ") }
+        else if c >= 32 && !(c >= 127 && c < 160) && !invisible(c) { out.push_char(c) }
+    }
+    let t = out.trim()
+    let n: u64 = 0
+    let at: u64 = 0
+    for c in t.chars() {
+        if n == MAX_TEXT { return "${t[0..at]}…" }
+        n += 1
+        at += if c < 0x80 { 1 } else if c < 0x800 { 2 } else if c < 0x10000 { 3 } else { 4 }
+    }
+    t.clone()
+}
+
+fn read_lines(mut p: Parser, f: Format, b: [u8]) fails { Stop } {
+    let wrong: u64 = 0
+    let from: u64 = 0
+    while from < b.len() {
+        let to = words.index(b, "\n", from) ?? b.len()
+        if to - from > MAX_LINE { fail bad("a line is too long to read") }
+        let line = words.without_end(words.lossy(b[from..to]), "\r")
+        from = to + 1
+        if line.trim().is_empty() { continue }
+        let done = match f {
+            .Ffuf => try read_ffuf(mut p, line),
+            .Nuclei => try read_nuclei(mut p, line),
+            .Gobuster => try read_gobuster(mut p, line),
+            _ => try read_dig(mut p, line),
+        }
+        match done {
+            .Ok(_) => {}
+            .Err(.Full) => fail Stop.Full
+            .Err(_) => { wrong += 1 }
+        }
+    }
+    if wrong > 0 { fail bad("$wrong lines could not be read") }
+}
+
+// Web tools
+
+/// Splits a web address into the site and a safe copy of the address.
+fn site(text: str) -> (casefile.Seen, str) fails { words.Problem } {
+    let u = weburl.parse(text.trim())?
+    if u.host.is_empty() || u.scheme != "http" && u.scheme != "https" { fail words.problem("not a web address") }
+    let host = std.text.lower(u.name())
+    if host.contains(":") { host = "[$host]" }
+    let port = u.port()
+    if !port.is_empty() && !(u.scheme == "http" && port == "80") && !(u.scheme == "https" && port == "443") { host = "$host:$port" }
+    // The address is written without a login, which may hold a password.
+    (casefile.Seen { kind: .App, value: clean("${u.scheme}://$host") }, clean(u.text()))
+}
+
+fn Parser.add_asset(mut p: Parser, a: casefile.Seen) { if !p.facts.assets.contains(a) { p.facts.assets.push(a.clone()) } }
+
+fn add_page(mut p: Parser, address: str, move page: casefile.PageSeen) fails { Stop } {
+    let (app, link) = try { site(address)? } catch { e => fail bad(e.why) }
+    p.count()?
+    page.site = app.value.clone()
+    page.url = link
+    page.title = clean(page.title)
+    page.redirect = clean(page.redirect)
+    p.facts.pages.push(page)
+    p.add_asset(app)
+}
+
+fn read_ffuf(mut p: Parser, line: str) fails { Stop } {
+    let (url, page) = try { ffuf_page(line)? } catch { e => fail bad(e.why) }
+    add_page(mut p, url, page)?
+}
+
+fn ffuf_page(line: str) -> (str, casefile.PageSeen) fails { words.Problem } {
+    let doc = json.parse(line)?
+    let r = json.root(doc)?
+    (json.text(r, "url")?, casefile.PageSeen { status: json.number(r, "status")?, size: json.number(r, "length")?, redirect: json.text(r, "redirectlocation")? })
+}
+
+fn read_nuclei(mut p: Parser, line: str) fails { Stop } {
+    let (lead, found) = try { nuclei_lead(line)? } catch { e => fail bad(e.why) }
+    p.count()?
+    if found is .Some(app) { p.add_asset(app) }
+    p.facts.leads.push(lead)
+}
+
+fn nuclei_lead(line: str) -> (casefile.LeadSeen, Option<casefile.Seen>) fails { words.Problem } {
+    let doc = json.parse(line)?
+    let r = json.root(doc)?
+    let id = json.text(r, "template-id")?
+    let (name, level) = ("", "")
+    if json.object(r, "info")? is .Some(info) { name = json.text(info, "name")?; level = std.text.lower(json.text(info, "severity")?) }
+    let host = json.text(r, "host")?
+    let place = json.text(r, "matched-at")?
+    if place.is_empty() { place = host }
+    if id.is_empty() { fail words.problem("not a result") }
+    // Rogue has no level above high.
+    let severity = if level == "critical" { "high" } else if level == "low" || level == "medium" || level == "high" { level } else { "info" }
+    let lead = casefile.LeadSeen { title: clean("$name ($id) at $place"), severity }
+    let (app, _) = try { site(place)? } catch { _ => return (lead, .None) }
+    lead.site = app.value.clone()
+    (lead, .Some(app))
+}
+
+/// Where the blanks at `at` end.
+fn skip_space(b: [u8], at: u64) -> u64 { let i = at; while i < b.len() && std.bytes.is_space(b[i]) && b[i] != 11 { i += 1 }; i }
+
+fn skip_word(b: [u8], at: u64) -> u64 { let i = at; while i < b.len() && !(std.bytes.is_space(b[i]) && b[i] != 11) { i += 1 }; i }
+
+fn skip_digits(b: [u8], at: u64) -> u64 { let i = at; while i < b.len() && std.text.is_ascii_digit(b[i]) { i += 1 }; i }
+
+const BASE: str = "[+] Url:"
+
+/// The address in a line such as "[+] Url:   http://a.test".
+fn gobuster_base(line: str) -> Option<str> {
+    if !line.starts_with(BASE) { return .None }
+    let b: [u8] = line
+    let from = skip_space(b, BASE.len())
+    let to = skip_word(b, from)
+    if from == BASE.len() || to == from { .None } else { .Some(line[from..to].clone()) }
+}
+
+/// A line such as "/admin  (Status: 301) [Size: 312] [--> http://a.test/admin/]".
+fn read_gobuster(mut p: Parser, line: str) fails { Stop } {
+    if gobuster_base(line) is .Some(base) { p.hint.url = base.clone(); return }
+    let t = line.trim().clone()
+    let b: [u8] = t
+    let end = skip_word(b, 0)
+    let at = skip_space(b, end)
+    if at == end || !words.starts_at(b, "(Status: ", at) || skip_digits(b, at + 9) != at + 12 || !words.starts_at(b, ")", at + 12) {
+        return // banner and progress
+    }
+    if p.hint.url.is_empty() { fail bad("the file does not say which site this is") }
+    let page = casefile.PageSeen { status: std.num.parse_i64(t[at + 9..at + 12]) ?? 0 }
+    at += 13
+    let next = skip_space(b, at)
+    if next > at && words.starts_at(b, "[Size: ", next) {
+        let to = skip_digits(b, next + 7)
+        if to > next + 7 && words.starts_at(b, "]", to) { page.size = std.num.parse_i64(t[next + 7..to]) ?? std.i64.MAX; at = to + 1 }
+    }
+    next = skip_space(b, at)
+    if next > at && words.starts_at(b, "[--> ", next) && words.index(b, "]", next) is .Some(to) && to > next + 5 { page.redirect = t[next + 5..to].clone() }
+    add_page(mut p, "${words.without_end(p.hint.url, "/")}/${words.without_start(t[0..end].clone(), "/")}", page)?
+}
+
+/// dig prints "name. 300 IN A 10.0.0.5" for each answer.
+fn read_dig(mut p: Parser, line: str) fails { Stop } {
+    let f = words.fields(line)
+    if line.starts_with(";") || f.len() < 5 || f[2] != "IN" || f[3] != "A" && f[3] != "AAAA" { return }
+    let a = scope.parse_plain(f[4]) catch { _ => fail bad("not an address") }
+    let name = try { scope.parse_host(p.hint.name)? } catch { e => fail bad(e.why) }
+    p.count()?
+    p.facts.addresses.push(casefile.AddressSeen { name, address: a.unmap().text() })
+}
+
+/// The status in "HTTP/1.1 200", or None if this is not a web answer.
+fn status_of(b: [u8]) -> Option<i64> {
+    if !words.starts_at(b, "HTTP/", 0) { return .None }
+    let at: u64 = 5
+    while at < b.len() && (std.text.is_ascii_digit(b[at]) || b[at] == '.') { at += 1 }
+    if at == 5 || at + 4 > b.len() || b[at] != ' ' { return .None }
+    let n: i64 = 0
+    for i in at + 1..at + 4 {
+        if !std.text.is_ascii_digit(b[i]) { return .None }
+        n = n * 10 + (b[i] - '0').to_i64()
+    }
+    .Some(n)
+}
+
+fn title_of(b: [u8]) -> str {
+    let lower = words.lower_bytes(b)
+    let .Some(tag) = words.index(lower, "<title", 0) else { return "" }
+    let .Some(start) = words.index(b, ">", tag) else { return "" }
+    let .Some(end) = words.index(lower, "</title>", start + 1) else { return "" }
+    words.lossy(b[start + 1..end])
+}
+
+fn read_page(mut p: Parser, all: [u8]) fails { Stop } {
+    let from: u64 = 0
+    let b = all[0..std.num.min(all.len(), 4 << 20)] // the title is near the start
+    if b.is_empty() { return } // nothing answered
+    let page = casefile.PageSeen {}
+    loop {
+        let end = words.index(b, "\r\n\r\n", from)
+        let .Some(status) = status_of(b[from..end ?? b.len()]) else { fail bad("this is not a web answer") }
+        page.status = status
+        for line in std.text.split(words.lossy(b[from..end ?? b.len()]), "\n") {
+            if words.cut(line, ":") is .Some((name, value)) && std.text.eq_ignore_ascii_case(name, "location") { page.redirect = value.clone() }
+        }
+        from = if end is .Some(e) { e + 4 } else { b.len() }
+        // 100 Continue comes first.
+        if end is .None || status >= 200 || status_of(b[from..b.len()]) is .None { break }
+    }
+    page.size = (b.len() - from).to_i64()
+    page.title = title_of(b[from..b.len()])
+    add_page(mut p, p.hint.url.clone(), page)?
+}
+
+fn read_whatweb(mut p: Parser, b: [u8]) fails { Stop } {
+    let text = words.lossy(b)
+    if text.trim().is_empty() { return }
+    for found in try { whatweb_pages(text)? } catch { e => fail bad(e.why) } { add_page(mut p, found.0, found.1.clone())? }
+}
+
+/// The texts in a field that is one text or a list of them.
+fn texts(n: Option<std.json.DocNode>) -> Vec<str> {
+    let out: Vec<str> = []
+    let .Some(v) = n else { return out }
+    if v.as_str() is .Some(s) { if !s.is_empty() { out.push(clean(s)) } }
+    if v.is_array() {
+        let it = v.elems()
+        while it.next(v) is .Some(x) { if x.as_str() is .Some(s) && !s.is_empty() { out.push(clean(s)) } }
+    }
+    out
+}
+
+fn whatweb_pages(text: str) -> Vec<(str, casefile.PageSeen)> fails { words.Problem } {
+    let doc = json.parse(text)?
+    let out: Vec<(str, casefile.PageSeen)> = []
+    let list = doc.root()
+    if list.is_null() { return out }
+    if !list.is_array() { fail words.problem("this is not a list of results") }
+    let it = list.elems()
+    while it.next(list) is .Some(r) {
+        if r.is_null() { continue }
+        if !r.is_object() { fail words.problem("a result is not what it should be") }
+        let target = json.text(r, "target")?
+        let page = casefile.PageSeen { status: json.number(r, "http_status")? }
+        if json.object(r, "plugins")? is .Some(plugins) { page = add_plugins(page, plugins)? }
+        // whatweb ends its list with an empty entry.
+        if !target.is_empty() { out.push((target, page)) }
+    }
+    out
+}
+
+fn add_plugins(before: casefile.PageSeen, plugins: std.json.DocNode) -> casefile.PageSeen fails { words.Problem } {
+    let page = before.clone()
+    // The last one of a name counts.
+    let named: std.BTreeMap<str, Vec<str>> = std.BTreeMap.new()
+    let it = plugins.fields()
+    while it.next(plugins) is .Some(f) {
+        if !f.value.is_object() && !f.value.is_null() { fail words.problem("a plugin is not what it should be") }
+        let name = f.key_str()
+        let strings = if f.value.is_null() { [] } else { texts(json.field(f.value, "string")) }
+        let what: Vec<str> = [clean(name)]
+        if !f.value.is_null() { what.append_move(texts(json.field(f.value, "version"))) }
+        if name == "HTTPServer" { what.append_move(strings.clone()) }
+        if name == "Title" || name == "RedirectLocation" { what = [std.text.join(strings, " ")] }
+        named.insert(name, what)
+    }
+    for e in named.entries_cloned() {
+        let what = std.text.join(e.1, " ")
+        if e.0 == "Title" { page.title = what }
+        else if e.0 == "RedirectLocation" { page.redirect = what }
+        else if e.0 != "IP" && e.0 != "Country" && e.0 != "Cookies" { page.technologies.push(what) }
+    }
+    page.technologies.sort()
+    page
+}
+
+/// Works out the format from the content, and what to read. A file's name says
+/// nothing.
+pub fn sniff(b: [u8]) -> (Format, Vec<u8>) fails { words.Problem } {
+    let head = words.lossy(b[0..std.num.min(b.len(), 64 << 10)]).trim().clone()
+    if head.starts_with("<") && head.contains("<nmaprun") { return (.Nmap, b.to_vec()) }
+    if head.starts_with("{") {
+        // ffuf -of json writes one object that holds a list.
+        if ffuf_file(b) is .Some(lines) { return (.Ffuf, lines) }
+        let first = words.before(head, "\n")
+        if first.contains("\"template-id\"") { return (.Nuclei, b.to_vec()) }
+        if first.contains("\"redirectlocation\"") { return (.Ffuf, b.to_vec()) }
+    } else if head.contains("Gobuster v") || words.index(head, BASE, 0) is .Some(at) && gobuster_base(head[at..head.len()]) is .Some(_) {
+        return (.Gobuster, b.to_vec())
+    }
+    fail words.problem("this kind of file is not known. Rogue reads nmap XML, ffuf and nuclei JSON, and gobuster text")
+}
+
+/// The results in a file from ffuf, one on each line.
+fn ffuf_file(b: [u8]) -> Option<Vec<u8>> {
+    let doc = json.parse(words.lossy(b)) catch { _ => return .None }
+    let n = doc.root()
+    let .Some(list) = json.field(n, "results") else { return .None }
+    let command = json.text(n, "commandline") catch { _ => return .None }
+    if !list.is_array() || !command.contains("ffuf") { return .None }
+    let out: Vec<u8> = []
+    let it = list.elems()
+    while it.next(list) is .Some(r) {
+        if !out.is_empty() { out.push('\n') }
+        out.push_bytes(r.encode())
+    }
+    .Some(out)
+}
