@@ -50,7 +50,7 @@ pub layer Processes(): Helpers needs { runner.Root } {
             for i in 0..o.all.len() {
                 if o.all[i].id != id { continue }
                 let out = o.all[i].read(wait)
-                if out.any(|p| p is .Failed { .. } || p is .Done) { o.all[i].end(); let _ = try o.all.remove(i) }
+                if out.any(|p| p is .Failed { .. } || p is .Done) { o.all[i].end(); let _ = o.all.remove(i) catch { _ => return out } }
                 return out
             }
             []
@@ -58,7 +58,7 @@ pub layer Processes(): Helpers needs { runner.Root } {
     }
     fn stop(id: i64) {
         std.sync.Shared.with_mutex<Open, ()>(open, |mut o: Open| {
-            for i in 0..o.all.len() { if o.all[i].id == id { o.all[i].end(); let _ = try o.all.remove(i); return } }
+            for i in 0..o.all.len() { if o.all[i].id == id { o.all[i].end(); let _ = o.all.remove(i) catch { _ => return }; return } }
         })
     }
 }

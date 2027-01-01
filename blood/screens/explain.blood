@@ -70,7 +70,7 @@ fn Model.draw_explain(mut m: Model, w: u64) -> Vec<Line> {
     out
 }
 
-fn Model.explain_work(m: Model) -> Explanation needs { std.sys.Clock } {
+fn Model.explain_work(m: Model) -> Explanation {
     let a = m.about()
     if a.port.number != 0 { return explain_port(a.port) }
     if a.target is .Some(t) { return explain_target(t) }
