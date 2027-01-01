@@ -500,3 +500,75 @@ test "hosts: what a host says is cut and cleaned" {
         c.close()
     }
 }
+
+/// Starts the runner here with this made-up sudo, which writes down what it saw. What it
+/// starts keeps its input. It returns why no runner stayed.
+fn through(dir: str, script: str) -> str needs { Here } fails { words.Problem } {
+    let _ = plays(dir, "")? // for its helper
+    program("$dir/sudo", std.text.join([std.text.replace(r#"#!/bin/sh
+dir='DIR'
+printf '%s\n' "$@" >"$dir/args"; env >"$dir/env"
+SUDO_ASKPASS=$dir/asks
+helper= ignore= prompt=
+while [ "$1" != -- ]; do case $1 in -A) helper=1 ;; -k) ignore=1 ;; -p) prompt=$2; shift ;; *) exit 8 ;; esac; shift; done
+[ "$helper$ignore" = 11 ] || exit 8
+start() { echo ran >"$dir/ran"; cat >"$dir/input"; exit 0; }
+"#, "DIR", dir), script.clone()], ""))
+    let (input, output) = (runner.pipe()?, runner.pipe()?)
+    runner.close_all([input.write])
+    defer { runner.close_all([output.read]) }
+    code(try start_here("$dir/sudo", input.read, output.write))
+}
+
+const HELPED: str = r#"
+for i in 1 2 3; do
+  got=$("$SUDO_ASKPASS" "$prompt") || { echo 'sudo: no password was provided' >&2; exit 1; }
+  [ "$got" = "RIGHT" ] && start
+  echo 'Sorry, try again.' >&2
+done
+echo 'sudo: 3 incorrect password attempts' >&2; exit 1"#
+
+test "hosts: sudo on this computer" {
+    provide { Here } {
+        let asks = std.text.replace(HELPED, "RIGHT", right())
+        let wrong = ["a1", "b2", "c3", "d4"].to_vec()
+        for (script, answers, ran, want, times) in [
+            (asks.clone(), [right()].to_vec(), true, "did not start", 1u64), (asks.clone(), ["nope", right()].to_vec(), true, "did not start", 2), (asks.clone(), wrong, false, "3 incorrect password attempts", 3)
+            (asks, Vec.new(), false, askpass.CANCELLED, 1), ("start", [right()].to_vec(), true, "did not start", 0)
+            ("echo 'sudo: sorry, you must have a tty to run sudo' >&2; exit 1", [right()].to_vec(), false, askpass.TERMINAL, 0)
+        ] {
+            let t = std.r#test.TempDir.new()?
+            defer t.close_quiet()
+            operator.Plays.will(answers)
+            assert through(t.path(), script)?.contains(want)
+            assert files.about("${t.path()}/ran") is .Some(_) == ran
+            let asked = operator.Plays.asked()
+            assert asked.len() == times
+            for i in 0..asked.len() { assert asked[i] == askpass.Question { program: "sudo", why: "Rogue starts each tool as its own user", again: i > 0 } }
+            for name in ["input", "args", "env"] { assert !read_or("${t.path()}/$name").contains(right()) }
+            assert read_or("${t.path()}/input").is_empty()
+        }
+    }
+}
+
+test "hosts: sudo here that ends while it asks" {
+    provide { Here } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        operator.Plays.waits("")
+        assert through(t.path(), "\"$$SUDO_ASKPASS\" \"$$prompt\" & sleep 0.3; echo 'sudo: timed out reading password' >&2; kill $$!; exit 1")?.contains("timed out")
+        assert operator.Plays.hidden() == 1
+    }
+}
+
+test "hosts: closing Rogue while sudo asks here" {
+    provide { Here } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        operator.Plays.waits("")
+        operator.Plays.leaves()
+        let begin = std.sys.Clock.now()
+        assert through(t.path(), HELPED)? == ""
+        assert std.sys.Clock.now() - begin < 8_000_000_000 && files.about("${t.path()}/ran") is .None
+    }
+}

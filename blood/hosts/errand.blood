@@ -92,7 +92,7 @@ fn Conn.fit(c: Conn) needs { World, askpass.Operator } fails { words.Problem } {
 /// of sudo is the one of the runner, so the password never goes there: sudo gets it from
 /// its helper, which it starts only if it needs one. The runner's input and output were
 /// made by whoever talks to it.
-fn start_here(input: i32, output: i32) needs { World, askpass.Operator } fails { words.Problem } {
+fn start_here(sudo: str, input: i32, output: i32) needs { World, askpass.Operator } fails { words.Problem } {
     let d = askpass.open(askpass.Question { program: "sudo", why: "Rogue starts each tool as its own user" })?
     d.own = "Rogue: "
     let made = try {
@@ -101,7 +101,7 @@ fn start_here(input: i32, output: i32) needs { World, askpass.Operator } fails {
         // -k is for this command alone: sudo then neither uses a password from a moment
         // ago nor remembers this one. Without the terminal, or sudo would write in the
         // middle of the screens.
-        let argv = ["sudo", "-k", "-A", "-p", d.own.clone(), "--", runner.itself()?, "runner"].to_vec()
+        let argv = [sudo.clone(), "-k", "-A", "-p", d.own.clone(), "--", runner.itself()?, "runner"].to_vec()
         let pid = runner.spawn(argv, with_env(joined(d.env("SUDO_ASKPASS"), ["LC_ALL=C"])), [input, output, err.write], std.sys.SPAWN_SETSID) catch { e => { let _ = runner.Own.close(err.read); fail e } }
         Child { pid, to: -1, from: -1, err: err.read, out: std.bytes.Bytes.new(), said: std.bytes.Bytes.new(), exit: .None, ended: 0 }
     }
@@ -130,7 +130,7 @@ pub fn helper_part() needs { World, askpass.Operator, lab.Docker, helper.Says } 
         let o = std.json.decode<Order>(helper.first_order()?) catch { _ => fail words.problem("the order cannot be read") }
         if o.does == "here" {
             let a = Answer {}
-            if (try start_here(3, 4)) is .Err(x) { a.code = x.code.clone(); a.why = x.why.clone() }
+            if (try start_here("sudo", 3, 4)) is .Err(x) { a.code = x.code.clone(); a.why = x.why.clone() }
             a
         } else { carry_out(o, .Box) }
     }
