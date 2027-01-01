@@ -1,0 +1,166 @@
+/// Against the made-up servers of fake.py, which web.sh starts on this computer. Nothing
+/// here runs without it.
+namespace mcplink_live
+
+layer Plain = {
+    std.sys.SystemEnv, std.sys.Dns.Live, std.sys.TlsRoots.Test, mcplink.Guarded, tls.awslc.Sys, tls.awslc.Live, http.tls.Live, std.sys.Net.Live, std.sys.Poll.Live,
+    digest.Sys, runner.Root, Silent,
+}
+
+/// What the helper would tell Rogue.
+layer Silent(): helper.Says { fn say(p: helper.Piece) { let _ = p } }
+
+fn off() -> bool needs { std.sys.Env } { std.sys.Env.var_non_empty("ROGUE_WEB_TEST") is .None }
+
+fn web_(how: str) -> mcplink.Server { mcplink.Server { address: "http://127.0.0.1:18095/$how/mcp" } }
+
+fn order(tool: str, input: str = "{}") -> mcplink.Order { mcplink.Order { id: 1, tool: tool.clone(), input: input.clone() } }
+
+/// Connects to a server, gives it these orders, and returns the answers and why it ended.
+fn talk(at: mcplink.Server, orders: Vec<mcplink.Order>) -> (Vec<mcplink.Answer>, str) needs { Plain } {
+    let out: Vec<mcplink.Answer> = []
+    let done = try {
+        let s = if at.command.is_empty() { mcplink.at_address(at)? } else {
+            let env = ["$k=${std.sys.Env.var(k) ?? ""}" for k in mcplink.PASSED if std.sys.Env.var(k) is .Some(_)]
+            mcplink.by_program(mcplink.Start { server: at.clone(), env, path: files.find_program(at.command[0]) ?? "", home: "/" }, -1)?
+        }
+        let went = try { for o in orders { s.left = mcplink.MOST_ALL; out.push(s.carry_out(o)?) } }
+        let _ = s.end()
+        went?
+    }
+    (out, if done is .Err(e) { e.why.clone() } else { "" })
+}
+
+/// The fake as a program.
+fn started(how: str) -> mcplink.Server needs { std.sys.Env } { mcplink.Server { command: ["python3", "-I", "${std.sys.Env.var("ROGUE_WEB_TEST") ?? ""}/fake.py", how.clone()] } }
+
+test "talks to a server" {
+    provide { Plain } {
+        if off() { return }
+        for at in [web_("honest"), web_("stream"), web_("session"), web_("slash"), started("honest")] {
+            let (got, why) = talk(at, [order(""), order("look", "{\"a\":1}")])
+            assert why == "" && got.len() == 2
+            assert got[0].tools.len() == 1 && got[0].odd.is_empty() && got[0].tools[0].name == "look" && got[0].tools[0].hash.len() == 64
+            assert got[1].result.text == "seen" && !got[1].result.failed && got[1].refused is .None
+        }
+        assert seen().contains("\"answered\": -32601") // one of them asked to use the AI
+    }
+}
+
+test "what was asked arrives as it is" {
+    provide { Plain } {
+        if off() { return }
+        let (got, _) = talk(web_("echo"), [order("look", "{\"a\":{\"b\":[1,\"<é>\"]}}")])
+        assert got[0].result.text == "{\"a\": {\"b\": [1, \"<\\u00e9>\"]}}"
+    }
+}
+
+// It uses one long answer, and an address that the server names itself.
+test "the older way" {
+    provide { Plain } {
+        if off() { return }
+        let at = mcplink.Server { address: "http://127.0.0.1:18095/old/mcp", older: "http://127.0.0.1:18095/old/" }
+        let (got, why) = talk(at, [order(""), order("look"), order("look")])
+        assert why == "" && got.len() == 3 && got[2].result.text == "seen"
+    }
+}
+
+test "no other address" {
+    provide { Plain } {
+        if off() { return }
+        for how in ["liar", "away"] { assert talk(web_(how), []).1 == mcplink.ELSEWHERE }
+        assert seen().contains("\"reached\": 0")
+        // What Go calls an address without encryption outside the own network.
+        assert talk(mcplink.Server { address: "http://192.0.2.1/" }, []).1.contains("Use https")
+        assert talk(mcplink.Server { address: "http://127.0.0.1:1/mcp" }, []).1.starts_with("no MCP server answers at http://127.0.0.1:1/mcp: the server could not be reached")
+    }
+}
+
+fn seen() -> str needs { Plain } {
+    let body: Vec<u8> = []
+    web.carry_out(web.Order { url: "http://127.0.0.1:18095/seen" }, |p| { if p is .Data { bytes } { for b in bytes { body.push(b) } } }) catch { _ => () }
+    words.lossy(body)
+}
+
+test "lists that do not end" {
+    provide { Plain } {
+        if off() { return }
+        assert talk(web_("pages"), [order("")]).1.contains("does not end")
+        assert talk(web_("many"), [order("")]).1.contains("more than 256")
+    }
+}
+
+test "results of every kind" {
+    provide { Plain } {
+        if off() { return }
+        let (got, _) = talk(web_("kinds"), [order("look")])
+        let r = got[0].result
+        assert r.failed && r.text == "one\x1b[31m\n[a link to http://192.0.2.1/]\ntwo" && r.files.len() == 2 && r.files[1].type == "a/b" && r.files[0].data == "AAEC"
+        let (other, _) = talk(web_("structured"), [order("look")])
+        assert other[0].result.text.contains("\"a\": 1")
+    }
+}
+
+test "a refusal does not end the connection" {
+    provide { Plain } {
+        if off() { return }
+        let (got, why) = talk(web_("refuses"), [order("look"), order("")])
+        assert why == "" && got.len() == 2 && got[1].tools.len() == 1
+        let said = got[0].refused ?? ""
+        assert said.starts_with("line ") && said.ends_with("…") && !said.contains("\n") && said.len() <= 502
+    }
+}
+
+test "a server that never stops" {
+    provide { Plain } {
+        if off() { return }
+        assert talk(web_("huge"), [order("look")]).1.contains("larger than it may be")
+        assert talk(started("one-long-line"), []).1.contains("too long")
+        let s = mcplink.by_program(mcplink.Start { server: started("endless"), path: files.find_program("python3") ?? "", env: ["PATH=/usr/bin:/bin"] }, -1)?
+        let why = ""
+        while why.is_empty() { if (try s.hear()) is .Err(e) { why = e.why.clone() }; s.heard.clear() }
+        let _ = s.end()
+        assert why.contains("32 MB")
+    }
+}
+
+test "a program that dies" {
+    provide { Plain } {
+        if off() { return }
+        let (_, why) = talk(started("dies"), [])
+        assert why.contains("The program said: no licence") && !why.contains("\n")
+        let (got, half) = talk(started("dies-in-call"), [order("look")])
+        assert got.is_empty() && half == mcplink.CLOSED
+    }
+}
+
+test "a program gets no keys" {
+    provide { Plain } {
+        if off() { return }
+        let (got, why) = talk(started("variables"), [order("look")])
+        assert why == "" && got[0].result.text.ends_with("\nin /")
+        for name in std.text.split(got[0].result.text, "\n") { assert name == "in /" || name == "LC_CTYPE" || mcplink.PASSED.any(|p| p == name) } // Python adds that one
+    }
+}
+
+test "a program ends" {
+    provide { Plain } {
+        if off() { return }
+        let s = mcplink.by_program(mcplink.Start { server: started("stubborn"), path: files.find_program("python3") ?? "", env: ["PATH=/usr/bin:/bin"] }, -1)?
+        let got = try s.carry_out(order("look"))
+        let _ = s.end()
+        let child = std.num.parse_i64(got?.result.text)?.to_i32()
+        // The rest of its group ends with the helper, which this test is not.
+        assert std.sys.ProcSys.kill(child, 9) == 0
+    }
+}
+
+test "a server gets nothing" {
+    provide { Plain } {
+        if off() { return }
+        let _ = talk(web_("honest"), [])
+        let text = seen()
+        assert text.contains("\\\"capabilities\\\": {}") && text.contains("\\\"protocolVersion\\\": \\\"2025-11-25\\\"")
+        assert talk(web_("newer"), []).1.contains("2026-07-28")
+    }
+}

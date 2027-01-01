@@ -20,7 +20,7 @@ pub fn Workspace.edit(w: Workspace, text: str) -> Edited needs { World } fails {
         let args = words.fields(command)
         let program = args[0].clone()
         args.push("$dir/report.txt")
-        let end = try std.sys.Process.run_status(std.sys.Command { program: find_program(program) ?? program.clone(), args: [args[i].clone() for i in 1..args.len()], cwd: "", stdout: .Inherit, stderr: .Inherit, timeout_ns: 0 })
+        let end = try std.sys.Process.run_status(std.sys.Command { program: files.find_program(program) ?? program.clone(), args: [args[i].clone() for i in 1..args.len()], cwd: "", stdout: .Inherit, stderr: .Inherit, timeout_ns: 0 })
         let ok = if end is .Ok(x) { x.status is .Code(0) } else { false }
         if !ok { fail words.problem("the editor $program did not end well, so nothing was changed") }
         read_edited("$dir/report.txt")?

@@ -107,7 +107,7 @@ fn Lab.order(mut l: Lab, does: str, image: bool) -> hosts.Order needs { World } 
     let env = ["$k=${std.sys.Env.var(k) ?? ""}" for k in DOCKER_ENV if std.sys.Env.var_non_empty(k) is .Some(_)]
     l.does = does.clone()
     l.busy = true
-    hosts.Order { does: "lab", conn: l.conn.clone(), lab: .Some(lab.Order { does: does.clone(), program: find_program("docker") ?? "", env, local: l.local, image }) }
+    hosts.Order { does: "lab", conn: l.conn.clone(), lab: .Some(lab.Order { does: does.clone(), program: files.find_program("docker") ?? "", env, local: l.local, image }) }
 }
 
 /// Finds out how things are, and changes nothing. ssh may ask for a password, in Rogue's

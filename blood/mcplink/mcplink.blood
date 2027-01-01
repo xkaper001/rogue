@@ -1,0 +1,220 @@
+/// Talks to other security tools over the Model Context Protocol. It is only ever the
+/// client. Everything a server sends is treated as hostile: it is counted, cut to size
+/// and checked here, and nothing in it is believed.
+///
+/// The conversation itself is in a helper (see `session.blood`), so that the screens never
+/// wait for a server, and so that a stubborn one ends with a process.
+namespace mcplink
+
+/// For one request.
+const MOST_ALL: u64 = 32 << 20
+/// For one message.
+const MOST_ONE: u64 = 16 << 20
+const MOST_PAGES: u64 = 20
+const MOST_TOOLS: u64 = 256
+const MOST_DESCRIPTION: u64 = 16 << 10
+const MOST_SCHEMA: u64 = 64 << 10
+const MOST_FILES: u64 = 16
+const MOST_ERROR: u64 = 500
+
+pub const CLOSED: str = "the connection to the server is closed"
+
+/// How to reach a server: at an address, or by starting a program.
+@derive(std.Json, Eq)
+pub struct Server {
+    pub address: str = ""
+    /// Where the older way of talking is tried, if not at `address`.
+    pub older: str = ""
+    pub command: Vec<str> = []
+}
+
+/// A tool as its server describes it. The words are the server's own.
+@derive(std.Json, Eq)
+pub struct Tool {
+    pub name: str
+    pub title: str = ""
+    pub description: str = ""
+    /// JSON.
+    pub schema: str = "{}"
+    /// Changes when any of the above does.
+    pub hash: str = ""
+}
+
+/// A tool that Rogue does not take from a server.
+@derive(std.Json, Eq)
+pub struct Odd { pub name: str, pub why: str }
+
+/// Something in a result that is not text.
+@derive(std.Json, Eq)
+pub struct File {
+    /// As the server says.
+    pub type: str = ""
+    /// In base64.
+    pub data: str = ""
+}
+
+/// The answer to a call.
+@derive(std.Json, Eq)
+pub struct Result {
+    /// The tool says so.
+    pub failed: bool = false
+    pub text: str = ""
+    pub files: Vec<File> = []
+    /// There were more files than Rogue takes.
+    pub cut: bool = false
+}
+
+/// Takes the tools that can be used, and says why the others cannot. A name that appears
+/// twice is left out, whichever of them came first.
+fn sorted(list: [mcp.client.Tool]) -> (Vec<Tool>, Vec<Odd>) needs { digest.Sys } {
+    let count: Map<str, u64> = Map.new()
+    for t in list { let low = std.text.ascii_lower_str(t.name); count.insert(low.clone(), (count.get_cloned(low) ?? 0) + 1) }
+    let good: Vec<Tool> = []
+    let odd: Vec<Odd> = []
+    for t in list {
+        let low = std.text.ascii_lower_str(t.name)
+        let n = count.get_cloned(low) ?? 0
+        if n == 0 { continue }
+        let x = Tool { name: t.name.clone(), title: text_of(t.title), description: text_of(t.description), schema: words.json_again(std.json.Value.parse(t.input_schema.as_str().clone()) ?? .Null) }
+        let why = if !good_name(t.name) { "its name is odd" }
+            else if n > 1 { count.insert(low, 0); "its name appears twice" }
+            else if x.title.len() + x.description.len() > MOST_DESCRIPTION { "its description is too long" }
+            else if x.schema.len() > MOST_SCHEMA { "its list of fields is too long" }
+            else { "" }
+        if !why.is_empty() { odd.push(Odd { name: cut(t.name, 64), why: why.clone() }); continue }
+        x.hash = digest.of(words.to_bytes(words.json_strings([x.name.clone(), x.title.clone(), x.description.clone(), x.schema.clone()])))
+        good.push(x)
+    }
+    (good, odd)
+}
+
+fn text_of(o: Option<str>) -> str { if o is .Some(s) { s.clone() } else { "" } }
+
+fn good_name(s: str) -> bool {
+    let b: [u8] = s
+    b.len() > 0 && b.len() <= 64 && is_word(b[0]) && !b.any(|c| !is_word(c) && c != '_' && c != '.' && c != '-')
+}
+
+fn is_word(c: u8) -> bool { c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' }
+
+/// Keeps the text of a result, and puts anything else aside. A link is only written down:
+/// Rogue never follows it.
+fn read(r: mcp.client.ToolResult) -> Result {
+    let out = Result { failed: r.is_error }
+    let text: Vec<str> = []
+    for c in r.content {
+        match c {
+            .Text { text: said } => text.push(said.clone()),
+            .Image { data_base64, mime_type } => out.put(mime_type, data_base64),
+            .Audio { data_base64, mime_type } => out.put(mime_type, data_base64),
+            .ResourceLink { uri, .. } => text.push("[a link to $uri]"),
+            .Resource { resource } => match resource {
+                .Text { text: said, .. } => text.push(said.clone()),
+                .Blob { mime_type, blob_base64, .. } => out.put(text_of(mime_type), blob_base64),
+            },
+            .Unknown { .. } => {},
+        }
+    }
+    if text.is_empty() { if r.structured is .Some(v) { text.push(indented(v.as_str())) } }
+    out.text = std.text.join(text, "\n")
+    out
+}
+
+fn Result.put(mut r: Result, kind: str, data: str) {
+    if r.files.len() == MOST_FILES || (try runner.from_base64(data)) is .Err(_) { r.cut = true; return }
+    r.files.push(File { type: cut(kind, 100), data: data.clone() })
+}
+
+/// JSON, written so that people can read it.
+pub fn indented(json: str) -> str { std.json.encode_pretty(std.json.Value.parse(json) ?? .Null) }
+
+/// Shortens a text of a server, and makes it one line.
+pub fn cut(s: str, most: u64) -> str {
+    let line = std.text.join(words.fields(s[..s.floor_char_boundary(std.num.min(s.len(), 4 * most))]), " ")
+    let n: u64 = 0
+    let at = line.len()
+    for (i, _) in line.char_indices() {
+        n += 1
+        if n == most { at = i }
+        if n > most { return "${line[..at]}…" }
+    }
+    line
+}
+
+// Which addresses Rogue connects to.
+
+const TOO_FAR: str = "this address has no encryption and leads outside your own network, so Rogue does not use it. Use https"
+const NO_PLACE: str = "no server can be at this address"
+const ELSEWHERE: str = "the server sent Rogue to another address, which it does not follow"
+const LIKE_THIS: str = "type an address such as http://127.0.0.1:9876/mcp"
+
+/// The parts of an address.
+struct Url { https: bool, host: str, port: u16, rest: str }
+
+/// Reads the address of a server as someone types it.
+pub fn check_address(typed: str) -> str fails { words.Problem } {
+    let s = words.trim(typed)
+    if !s.contains("://") { s = "http://$s" }
+    let u = split(s)?
+    if (try scope.parse_addr(u.host)) is .Ok(a) { if may_dial(a, !u.https) is .Some(why) { fail words.problem(why) } }
+    s
+}
+
+fn split(s: str) -> Url fails { words.Problem } {
+    let .Some((scheme, rest)) = words.cut(s, "://") else { fail words.problem(LIKE_THIS) }
+    let all: [u8] = s
+    if all.any(|c| c <= 32 || c > 126) || rest.is_empty() { fail words.problem(LIKE_THIS) }
+    if scheme != "http" && scheme != "https" { fail words.problem("the address must start with http:// or https://") }
+    if rest.contains("#") { fail words.problem("leave out what comes after #") }
+    let b: [u8] = rest
+    let end = b.len()
+    for i in 0..b.len() { if b[i] == '/' || b[i] == '?' { end = i; break } }
+    if rest[..end].contains("@") { fail words.problem("leave the login out of the address. A token has its own place") }
+    let u = http.parse_url(s) catch { _ => fail words.problem(LIKE_THIS) }
+    let host = words.without_end(words.without_start(u.host, "["), "]")
+    if (try scope.parse_host(host)) is .Err(_) && (try scope.parse_addr(host)) is .Err(_) { fail words.problem(LIKE_THIS) }
+    Url { https: scheme == "https", host, port: u.port, rest: rest[end..].clone() }
+}
+
+/// Why Rogue does not connect there. It judges the address that is really dialled, not
+/// the name it came from.
+pub fn may_dial(address: scope.Addr, plain: bool) -> Option<str> {
+    let a = address.unmap()
+    let (first, second) = if a.is4() { (a.octet(0), a.octet(1)) } else { ((a.hi >> 56).to_u8(), ((a.hi >> 48) & 255).to_u8()) }
+    let nowhere = a.hi == 0 && a.lo == 0
+    let group = if a.is4() { first >= 224 && first < 240 } else { first == 0xff }
+    let link = if a.is4() { first == 169 && second == 254 } else { first == 0xfe && second & 0xc0 == 0x80 }
+    if nowhere || group || link || !a.is_valid() { return .Some(NO_PLACE) }
+    let own = if a.is4() { first == 127 || first == 10 || first == 172 && second & 0xf0 == 16 || first == 192 && second == 168 } else { a.hi == 0 && a.lo == 1 || first & 0xfe == 0xfc }
+    if plain && !own { .Some(TOO_FAR) } else { .None }
+}
+
+fn Url.same_place(u: Url, o: Url) -> bool { u.https == o.https && u.port == o.port && std.text.ascii_lower_str(u.host) == std.text.ascii_lower_str(o.host) }
+
+/// The address that a server named, if it is its own.
+fn at_home(here: str, named: str) -> str fails { words.Problem } {
+    let to = if named.contains("://") { named.clone() } else if named.starts_with("/") && !named.starts_with("//") {
+        let (scheme, rest) = words.cut(here, "://") ?? ("", "")
+        let b: [u8] = rest
+        let end = b.len()
+        for i in 0..b.len() { if b[i] == '/' || b[i] == '?' { end = i; break } }
+        "$scheme://${rest[..end]}$named"
+    } else { fail words.problem(ELSEWHERE) }
+    let .Ok(a) = (try split(to)) else { fail words.problem(ELSEWHERE) }
+    if !a.same_place(split(here)?) { fail words.problem(ELSEWHERE) }
+    to
+}
+
+// Programs.
+
+/// The only variables a server's program gets. Rogue's own may hold keys, so nothing else
+/// is passed on.
+pub const PASSED: [str; 7] = ["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR"]
+
+/// Finds the program of a command. There is no shell: each word is one argument, exactly
+/// as it is.
+pub fn check_command(line: [str]) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    if line.is_empty() || words.trim(line[0]).is_empty() { fail words.problem("type the program and its arguments") }
+    for w in line { if words.has_any(w, "\0\n\r") { fail words.problem("a command has no line breaks") } }
+    if files.find_program(line[0]) is .None { fail words.problem("there is no program ${words.quote(line[0])} on this computer") }
+}

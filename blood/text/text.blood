@@ -249,7 +249,9 @@ pub fn add_hex(mut s: str, c: u8, digits: str) {
 
 /// A text as Go writes it inside a JSON string, which also hides the signs that
 /// mean something in HTML.
-pub fn json_text(s: str) -> str {
+pub fn json_text(s: str) -> str { written(s, true) }
+
+fn written(s: str, html: bool) -> str {
     let out = ""
     for c in s.chars() {
         if c == '"' { out.push("\\\"") }
@@ -259,7 +261,7 @@ pub fn json_text(s: str) -> str {
         else if c == '\t' { out.push("\\t") }
         else if c == 8 { out.push("\\b") }
         else if c == 12 { out.push("\\f") }
-        else if c < 32 || c == '<' || c == '>' || c == '&' { out.push("\\u00"); add_hex(mut out, c.to_u8(), HEX) }
+        else if c < 32 || html && (c == '<' || c == '>' || c == '&') { out.push("\\u00"); add_hex(mut out, c.to_u8(), HEX) }
         else if c == 0x2028 { out.push("\\u2028") }
         else if c == 0x2029 { out.push("\\u2029") }
         else { out.push_char(c) }
@@ -311,3 +313,25 @@ pub fn json_float(f: f64) -> str {
     let s = "$f"
     if s.ends_with(".0") { s[0..s.len() - 2].clone() } else { s }
 }
+
+/// Any JSON as Go writes it again: the names are in order, and there is no space between
+/// the parts.
+pub fn json_again(v: std.json.Value) -> str { each_text(v, |s| s.clone(), json_string) }
+
+/// The same with every name and text changed. `write` is `json_string`, or `json_plain`
+/// where < > and & are to stay as they are.
+pub fn each_text(v: std.json.Value, change: str -> str, write: str -> str) -> str {
+    match v {
+        .Str { value } => write(change(value)),
+        .List { items } => "[${std.text.join([each_text(items[i], change, write) for i in 0..items.len()], ",")}]",
+        .Object { keys, values } => {
+            let out: std.BTreeMap<str, str> = std.BTreeMap.new()
+            for i in 0..keys.len() { let _ = out.insert(change(keys[i]), each_text(values[i], change, write)) }
+            "{${std.text.join(["${write(k)}:$x" for (k, x) in out.entries_cloned()], ",")}}"
+        },
+        _ => std.json.encode(v),
+    }
+}
+
+/// A text in JSON, with < > and & as they are.
+pub fn json_plain(s: str) -> str { "\"${written(s, false)}\"" }

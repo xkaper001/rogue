@@ -124,4 +124,12 @@ pub fn Fds.two(a: i32, b: i32) -> Fds {
     out
 }
 
+pub fn Fds.three(a: i32, b: i32, c: i32) -> Fds {
+    let out = Fds.two(a, b)
+    out.items[2] = std.os.PollFd { fd: c, events: READABLE, revents: 0 }
+    out
+}
+
+pub fn Fds.ready_at(f: Fds, i: u64) -> bool { f.items[i].revents != 0 }
+
 pub fn Fds.ready(f: Fds) -> bool { f.items[0].revents != 0 }

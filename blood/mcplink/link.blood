@@ -1,0 +1,88 @@
+namespace mcplink
+
+// What the rest of Rogue sees of a connection. It lives in a helper, so nobody waits for
+// it: `next` says what arrived since.
+
+const LIST_TIME: u64 = 15_000 // milliseconds
+const MS: u64 = 1_000_000
+
+/// What was asked and not answered yet, and how long it may take.
+struct Waiting { id: i64, limit: u64 }
+
+pub struct Link {
+    priv helper: i64
+    priv last: i64 = 0
+    priv waiting: Vec<Waiting> = [Waiting { id: 0, limit: CONNECT_TIME }]
+    /// When the first of them began.
+    priv since: u64
+    /// The server answered.
+    pub up: bool = false
+    /// It is gone, and why.
+    pub over: bool = false
+    pub problem: str = ""
+}
+
+pub const NOT_IN_TIME: str = "the server did not answer in time"
+
+/// Begins to connect.
+pub fn connect(at: Server) -> Link needs { helper.Helpers, std.sys.Env, std.sys.Fs, std.sys.Clock } fails { words.Problem } {
+    let o = Start { server: at.clone() }
+    if !at.command.is_empty() {
+        check_command(at.command)?
+        o.env = ["$k=${std.sys.Env.var(k) ?? ""}" for k in PASSED if std.sys.Env.var(k) is .Some(_)]
+        o.path = files.find_program(at.command[0]) ?? ""
+        o.home = std.sys.Env.var("HOME") ?? ""
+    }
+    Link { helper: helper.Helpers.ask(if at.command.is_empty() { BY_ADDRESS } else { BY_PROGRAM }, std.json.encode(o), [])?, since: std.sys.Clock.now() }
+}
+
+/// Asks for the tools the server has now. It returns the number of the answer.
+pub fn Link.list(mut l: Link) -> i64 needs { helper.Helpers, std.sys.Clock } { l.ask(Order { id: 0 }, LIST_TIME) }
+
+/// Uses a tool. The input is a JSON object, and the limit is in milliseconds.
+pub fn Link.call(mut l: Link, tool: str, input: str, limit: u64) -> i64 needs { helper.Helpers, std.sys.Clock } { l.ask(Order { id: 0, tool: tool.clone(), input: input.clone() }, limit) }
+
+fn Link.ask(mut l: Link, move o: Order, limit: u64) -> i64 needs { helper.Helpers, std.sys.Clock } {
+    l.last += 1
+    o.id = l.last
+    if l.waiting.is_empty() { l.since = std.sys.Clock.now() }
+    l.waiting.push(Waiting { id: o.id, limit })
+    if !l.over { helper.Helpers.reply(l.helper, helper.TYPED, words.to_bytes(std.json.encode(o))) }
+    l.last
+}
+
+/// Whether this is what the server works on, and not only waits for its turn.
+pub fn Link.works_on(l: Link, id: i64) -> bool { l.waiting.len() > 0 && l.waiting[0].id == id }
+
+pub fn Link.idle(l: Link) -> bool { l.waiting.is_empty() }
+
+/// What was answered, after waiting up to this many milliseconds for something.
+pub fn Link.next(mut l: Link, wait: i32) -> Vec<Answer> needs { helper.Helpers, std.sys.Clock } {
+    let out: Vec<Answer> = []
+    if l.over { return out }
+    for p in helper.Helpers.next(l.helper, wait) {
+        match p {
+            .Data { bytes } => {
+                let .Ok(a) = (try std.json.decode<Answer>(words.lossy(bytes))) else { l.fall(CLOSED); return out }
+                l.waiting = [w.clone() for w in l.waiting if w.id != a.id]
+                l.since = std.sys.Clock.now()
+                if a.id == 0 { l.up = true } else { out.push(a) }
+            },
+            .Failed { why } => { l.up = false; l.over = true; l.problem = why.clone() },
+            .Done => { l.up = false; l.over = true; l.problem = CLOSED.clone() },
+            _ => {}, // it says nothing else
+        }
+    }
+    if !l.over && l.waiting.len() > 0 && std.sys.Clock.now() - l.since > l.waiting[0].limit * MS { l.fall(NOT_IN_TIME) }
+    out
+}
+
+fn Link.fall(mut l: Link, why: str) needs { helper.Helpers } { l.close(); l.problem = why.clone() }
+
+/// Ends the connection, and the program if Rogue started one.
+pub fn Link.close(mut l: Link) needs { helper.Helpers } {
+    if !l.over { helper.Helpers.stop(l.helper) }
+    l.up = false
+    l.over = true
+    l.problem = CLOSED.clone()
+}

@@ -87,21 +87,10 @@ pub fn editor_command() -> (str, str) needs { std.sys.Env, std.sys.Fs } {
     ("", "")
 }
 
-fn can_run(p: str) -> bool needs { std.sys.Fs } {
-    if files.about(p) is .Some(x) { x.kind is .File && x.mode & 0o111 != 0 } else { false }
-}
-
-/// Where a program is, or None.
-pub fn find_program(name: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
-    if name.contains("/") { return if can_run(name) { .Some(name.clone()) } else { .None } }
-    for dir in std.text.split(std.sys.Env.var("PATH") ?? "", ":") { if !dir.is_empty() && can_run("$dir/$name") { return .Some("$dir/$name") } }
-    .None
-}
-
 /// Sets the program for long text. With an empty one, VISUAL and EDITOR count again.
 pub fn set_editor(command: str) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
     let f = words.fields(command)
-    if f.len() > 0 && find_program(f[0]) is .None { fail words.problem("there is no program ${words.quote(f[0])} on this computer") }
+    if f.len() > 0 && files.find_program(f[0]) is .None { fail words.problem("there is no program ${words.quote(f[0])} on this computer") }
     let text = std.text.join(f, " ")
     change_settings(|mut s| { s.editor = text.clone() })?
 }

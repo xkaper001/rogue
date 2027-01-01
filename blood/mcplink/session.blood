@@ -1,0 +1,486 @@
+namespace mcplink
+
+// The part that runs in a helper. One helper is one connection, and does one thing at a
+// time. It has no clock: whoever started it ends it when it takes too long.
+
+/// The helper for a server at an address, which ends at once when it is told to, and the
+/// one for a program, which may tidy up first.
+pub const BY_ADDRESS: str = "server"
+pub const BY_PROGRAM: str = "program"
+
+/// How the helper is started.
+@derive(std.Json)
+struct Start {
+    server: Server
+    /// Only these variables, as NAME=value, and the program itself with its folder.
+    env: Vec<str> = []
+    path: str = ""
+    home: str = ""
+}
+
+/// What it should do next.
+@derive(std.Json)
+struct Order {
+    id: i64
+    /// Empty to list the tools.
+    tool: str = ""
+    /// A JSON object.
+    input: str = "{}"
+}
+
+/// What came of an order. Number 0 is the connection itself.
+@derive(std.Json)
+pub struct Answer {
+    pub id: i64 = 0
+    pub tools: Vec<Tool> = []
+    pub odd: Vec<Odd> = []
+    pub result: Result = Result {}
+    /// The server refused, in its own words.
+    pub refused: Option<str> = .None
+}
+
+/// What the helper needs.
+pub layer World = { web.Net, Gate, runner.Root, helper.Says, digest.Sys }
+
+/// Remembers what may be dialled, for the lookup that comes right before it.
+pub shareable service Gate {
+    fn set_plain(on: bool)
+    /// Why the last name was refused, or nothing.
+    fn refused() -> str
+}
+
+struct Judge { plain: bool = true, why: str = "" }
+
+fn new_judge() -> std.sync.Shared<std.sync.Mutex<Judge>> { std.sync.Shared.new_mutex<Judge>(Judge {}) }
+
+/// Looks up names, and leaves out the addresses that Rogue does not connect to.
+pub layer Guarded(): http.HostLookup, Gate needs { std.sys.Dns } {
+    let state: std.sync.Shared<std.sync.Mutex<Judge>> = new_judge()
+    fn set_plain(on: bool) { std.sync.Shared.with_mutex<Judge, ()>(state, |mut j: Judge| { j.plain = on; j.why = "" }) }
+    fn refused() -> str { std.sync.Shared.with_mutex<Judge, str>(state, |mut j: Judge| j.why.clone()) }
+    fn resolve(host: str) -> Vec<str> fails { http.FetchError } {
+        let bare = words.without_end(words.without_start(host, "["), "]")
+        let found: Vec<str> = if (try scope.parse_plain(bare)) is .Ok(_) { [bare] } else {
+            std.sys.Dns.resolve(host) catch { _ => fail http.FetchError.NoAddress { host: host.clone() } }
+        }
+        let out = std.sync.Shared.with_mutex<Judge, Vec<str>>(state, |mut j: Judge| {
+            let good: Vec<str> = []
+            for f in found {
+                match try scope.parse_plain(f) {
+                    .Ok(a) => if may_dial(a, j.plain) is .Some(why) { j.why = why } else { good.push(f.clone()) },
+                    .Err(_) => {},
+                }
+            }
+            if good.len() > 0 { j.why = "" }
+            good
+        })
+        if out.is_empty() { fail http.FetchError.NoAddress { host: host.clone() } }
+        out
+    }
+}
+
+/// Codes of problems: the server said no, or another way of talking would not help.
+const SAID: str = "said"
+const FINAL: str = "final"
+
+fn final(why: str) -> words.Problem { words.Problem { why: why.clone(), code: FINAL } }
+
+const CONNECT_TIME: u64 = 15_000 // milliseconds
+const HALF_TIME: u64 = 7_500
+/// An order has its own limit, which Rogue keeps. This is only for when Rogue is gone.
+const LONGEST: u64 = 3_600_000
+const LONG_LIVED: u64 = 1_000_000_000_000
+
+/// A connection to a server.
+linear struct Session {
+    client: mcp.client.Client
+    heard: Vec<mcp.client.Event> = []
+    /// Bytes that the server may still send for this order.
+    left: u64 = MOST_ALL
+    orders: Vec<Order> = []
+    /// Milliseconds for one request.
+    limit: u64 = HALF_TIME
+
+    // At an address.
+    at: str = ""
+    /// What the server calls this conversation.
+    name: str = ""
+    /// The older way: one long answer, and where to send things.
+    streams: Vec<http.HttpStream> = []
+    parser: http.SseParser = http.SseParser.new()
+    counted: u64 = 0
+
+    // A program.
+    pid: i32 = 0
+    /// Where orders come from, which also says when Rogue is gone.
+    input: i32 = 0
+    to: i32 = -1
+    from: i32 = -1
+    err: i32 = -1
+    have: std.bytes.Bytes = std.bytes.Bytes.new()
+    said: str = ""
+}
+
+/// Offers the server nothing: no folders, no questions to the operator, no use of the AI.
+/// Newer versions let a server say how long its list of tools may be remembered, and Rogue
+/// always wants to look again.
+fn introduced() -> mcp.client.Client fails { words.Problem } {
+    let c = mcp.client.Client.Config.new("rogue", "1")
+    c.mode = .Legacy
+    c.max_message_bytes = MOST_ONE
+    mcp.client.Client.new(move c) catch { e => fail words.problem(e.message) }
+}
+
+/// The part of Rogue that runs in the helper.
+pub fn helper_part() needs { World } {
+    let done = try {
+        let o = std.json.decode<Start>(helper.first_order()?) catch { _ => fail words.problem("the order cannot be read") }
+        let s = if o.server.command.is_empty() { at_address(o.server)? } else { by_program(o, 0)? }
+        s.serve()
+    }
+    helper.Says.say(if done is .Err(e) { .Failed { why: e.why.clone() } } else { .Done })
+    // With whatever a program left behind.
+    let _ = std.sys.ProcSys.kill(0 - std.sys.Process.pid().to_i32(), runner.SIGKILL)
+}
+
+/// Connects over HTTP: the way of today first, then the older one. Each gets half of the
+/// time, so that one that never answers leaves some.
+fn at_address(at: Server) -> Session needs { World } fails { words.Problem } {
+    let address = check_address(at.address)?
+    let older = if at.older.is_empty() { address.clone() } else { check_address(at.older)? }
+    Gate.set_plain(!address.starts_with("https://"))
+    let s = Session { client: introduced()?, at: address.clone() }
+    let first = try s.greet()
+    let .Err(why) = first else { return s }
+    let _ = s.end()
+    if why.code == FINAL { fail why.clone() }
+    let o = Session { client: introduced()?, at: older.clone() }
+    let second = try { o.listen_to(older)?; o.greet()? }
+    let .Err(x) = second else { return o }
+    let _ = o.end()
+    fail if x.code == FINAL { x.clone() } else { words.problem("no MCP server answers at $address: ${why.why}") }
+}
+
+fn by_program(o: Start, input: i32) -> Session needs { World } fails { words.Problem } {
+    // Not where Rogue happens to be, which may be a workspace.
+    if !o.home.is_empty() { let _ = runner.Own.chdir(runner.for_c(o.home)) ?? 0 }
+    let s = Session { client: introduced()?, input }
+    let done = try { s.start(o)?; s.greet()? }
+    let .Err(why) = done else { return s }
+    let last = s.end()
+    fail words.problem(if last.is_empty() { why.why.clone() } else { "${why.why}. The program said: $last" })
+}
+
+fn Session.start(mut s: Session, o: Start) needs { World } fails { words.Problem } {
+    std.sys.Process.ignore_sigpipe()
+    let give = runner.pipe()?
+    let out = runner.pipe()?
+    let err = runner.pipe()?
+    let argv: Vec<str> = [o.path.clone()]
+    for w in o.server.command[1..] { argv.push(w.clone()) }
+    let made = try runner.spawn(argv, o.env, [give.read, out.write, err.write], 0)
+    runner.close_all([give.read, out.write, err.write])
+    s.to = give.write
+    s.from = out.read
+    s.err = err.read
+    match made { .Ok(pid) => { s.pid = pid }, .Err(e) => fail words.problem("the program could not start: ${e.why}") }
+}
+
+fn Session.greet(mut s: Session) needs { World } fails { words.Problem } {
+    let _ = s.client.start() catch { e => fail words.problem(e.message) }
+    loop {
+        s.send()?
+        while s.heard.len() > 0 {
+            match s.next_heard() {
+                .Ready { .. } => { s.limit = LONGEST; s.send()?; return },
+                .Failed { error, .. } => fail refusal(error),
+                .InvalidMessage { error } => fail words.problem(cut(error.message, MOST_ERROR)),
+                _ => {},
+            }
+        }
+        s.hear()?
+    }
+}
+
+fn Session.next_heard(mut s: Session) -> mcp.client.Event { s.heard.remove(0) catch { _ => .ListChanged { kind: .Tools } } }
+
+fn refusal(e: mcp.client.Error) -> words.Problem {
+    if e.kind is .Protocol { .. } { words.Problem { why: cut(e.message, MOST_ERROR), code: SAID } } else { words.problem(cut(e.message, MOST_ERROR)) }
+}
+
+fn Session.next_order(mut s: Session) -> Order { s.orders.remove(0) catch { _ => Order { id: 0 } } }
+
+/// Carries out orders until there are no more, or the server is gone.
+fn Session.serve(move s: Session) needs { World } {
+    helper.Says.say(answer(Answer {}))
+    loop {
+        let done = try {
+            while s.orders.is_empty() { s.hear()? }
+            let o = s.next_order()
+            s.left = MOST_ALL
+            s.carry_out(o)?
+        }
+        match done {
+            .Ok(a) => helper.Says.say(answer(a)),
+            .Err(e) => { if e.code != LEFT { helper.Says.say(.Failed { why: e.why.clone() }) }; break },
+        }
+    }
+    let _ = s.end()
+}
+
+fn answer(a: Answer) -> helper.Piece { .Data { bytes: words.to_bytes(std.json.encode(a)) } }
+
+fn Session.carry_out(mut s: Session, o: Order) -> Answer needs { World } fails { words.Problem } {
+    let out = Answer { id: o.id }
+    let done = try {
+        if o.tool.is_empty() {
+            let (good, odd) = s.tools()?
+            out.tools = good
+            out.odd = odd
+        } else {
+            let input = mcp.JsonObject.parse(o.input) catch { _ => fail words.problem("the input of a call must be an object") }
+            let id = s.client.call_tool(o.tool, .Some(input)) catch { e => fail words.problem(e.message) }
+            match s.answer(id)? {
+                .CallTool { outcome: .Complete { result } } => { out.result = read(result) },
+                _ => fail words.problem("the server answered with something else"),
+            }
+        }
+    }
+    if done is .Err(e) { if e.code != SAID { fail e.clone() }; out.refused = .Some(e.why.clone()) }
+    out
+}
+
+fn Session.tools(mut s: Session) -> (Vec<Tool>, Vec<Odd>) needs { World } fails { words.Problem } {
+    let list: Vec<mcp.client.Tool> = []
+    let skipped: u64 = 0
+    let cursor: Option<str> = .None
+    for _ in 0..MOST_PAGES {
+        let id = s.client.list_tools_page(cursor) catch { e => fail words.problem(e.message) }
+        let page = match s.answer(id)? { .Tools { page } => page, _ => fail words.problem("the server answered with something else") }
+        for t in page.tools { list.push(t.clone()) }
+        skipped += page.skipped.len()
+        if list.len() + skipped > MOST_TOOLS { fail words.problem("the server has more than $MOST_TOOLS tools, which Rogue does not take") }
+        cursor = page.next_cursor.clone()
+        if (cursor ?? "").is_empty() {
+            let (good, odd) = sorted(list)
+            for _ in 0..skipped { odd.push(Odd { name: "?", why: "it is not described as it should be" }) }
+            return (good, odd)
+        }
+    }
+    fail words.problem("the server's list of tools does not end")
+}
+
+/// Waits for the answer to one request.
+fn Session.answer(mut s: Session, id: mcp.client.CallId) -> mcp.client.Response needs { World } fails { words.Problem } {
+    loop {
+        s.send()?
+        while s.heard.len() > 0 {
+            match s.next_heard() {
+                .Response { call, response } => if call.wire_id() == id.wire_id() { return response },
+                .Failed { call, error } => if call.wire_id() == id.wire_id() { fail refusal(error) },
+                .InvalidMessage { error } => fail words.problem(cut(error.message, MOST_ERROR)),
+                _ => {},
+            }
+        }
+        s.hear()?
+    }
+}
+
+fn Session.count(mut s: Session, n: u64) fails { words.Problem } {
+    if n > s.left { fail words.problem("the server sent more than ${MOST_ALL >> 20} MB, so Rogue closed the connection") }
+    s.left -= n
+}
+
+fn Session.feed(mut s: Session, message: [u8]) { if s.client.feed(message) is .Some(e) { s.heard.push(e) } }
+
+/// Sends what is ready. At an address of today, the answer comes right after it.
+fn Session.send(mut s: Session) needs { World } fails { words.Problem } {
+    while s.client.has_outbound() {
+        for o in s.client.take_outbound() {
+            if s.pid != 0 {
+                let line = o.bytes.clone()
+                line.push('\n')
+                runner.write_all(s.to, line) catch { _ => fail words.problem(CLOSED) }
+            } else { s.post(o)? }
+        }
+    }
+}
+
+fn Session.post(mut s: Session, o: mcp.client.Outbound) needs { World } fails { words.Problem } {
+    let url = s.at.clone()
+    for _ in 0..4u64 {
+        let r = http.ClientRequest.new(.Post, url).with_json_body(words.lossy(o.bytes))
+            .with_timeout(http.ClientTimeout { connect_ms: CONNECT_TIME, headers_ms: s.limit, total_ms: s.limit, idle_ms: s.limit })
+        let version = if o.context.protocol_version is .Some(v) { v.clone() } else { "" }
+        for (name, value) in [("User-Agent", "rogue"), ("Accept", "application/json, text/event-stream"), (mcp.client.HEADER_PROTOCOL_VERSION, version), (mcp.client.HEADER_SESSION_ID, s.name.clone())] {
+            if !value.is_empty() { r = r.with_header(name, value) catch { _ => fail words.problem("this request cannot be sent") } }
+        }
+        let a = open(r, .Some(s.left))?
+        let done = try s.take(mut a, url, o.context.call is .Some(_))
+        a.close()
+        let .Some(next) = done? else { return }
+        url = next
+    }
+    fail final(ELSEWHERE)
+}
+
+fn open(r: http.ClientRequest, most: Option<u64>) -> http.HttpStream from {} needs { World } fails { words.Problem } {
+    // Where it may connect to is decided by `Guarded`, right before it does.
+    http.HttpStream.open(r, http.StreamConfig { allow_http: true, allow_private_ips: true, max_body_bytes: most }) catch { e => {
+        let why = Gate.refused()
+        fail if why.is_empty() { words.problem(reason(e)) } else { final(why) }
+    } }
+}
+
+/// The reasons are the ones of any service, except that this one is a server.
+fn reason(e: http.ClientError) -> str { web.why(e).replace("the service", "the server") }
+
+/// Reads the answer to what was sent, or says where else it has to go.
+fn Session.take(mut s: Session, mut a: http.HttpStream, url: str, answers: bool) -> Option<str> needs { World } fails { words.Problem } {
+    let code = a.status()
+    if a.is_redirect() {
+        // Any other kind would leave out what was sent.
+        if code != 307 && code != 308 { fail final(ELSEWHERE) }
+        return .Some(at_home(url, a.header("location") ?? "") catch { e => fail final(e.why) })
+    }
+    if code == 404 && !s.name.is_empty() { fail words.problem(CLOSED) }
+    if code < 200 || code > 299 { fail words.problem("the server answered with the code $code") }
+    if a.header(mcp.client.HEADER_SESSION_ID) is .Some(name) { s.name = name }
+    if s.streams.len() > 0 || !answers { return .None }
+    if words.trim(a.header("content-type") ?? "").starts_with("text/event-stream") {
+        let p = http.SseParser.new()
+        let before: u64 = 0
+        loop {
+            let e = a.next_sse(mut p) catch { e => fail words.problem(reason(e)) }
+            s.count(a.bytes_read() - before)?
+            before = a.bytes_read()
+            let .Some(x) = e else { break }
+            if !x.data.is_empty() { s.feed(words.to_bytes(x.data)) }
+            if s.heard.any(|h| h is .Response { .. } || h is .Failed { .. } || h is .Ready { .. } || h is .InvalidMessage { .. }) { break }
+        }
+    } else {
+        let all = a.read_all_bytes() catch { e => fail words.problem(reason(e)) }
+        s.count(all.len())?
+        s.feed(all)
+    }
+    if s.heard.is_empty() { fail words.problem(CLOSED) }
+    .None
+}
+
+/// Opens the one long answer of the older way. The server then says where to send things.
+fn Session.listen_to(mut s: Session, address: str) needs { World } fails { words.Problem } {
+    let r = http.ClientRequest.new(.Get, address).with_timeout(http.ClientTimeout { connect_ms: CONNECT_TIME, headers_ms: s.limit, total_ms: LONG_LIVED, idle_ms: LONG_LIVED })
+    for (name, value) in [("User-Agent", "rogue"), ("Accept", "text/event-stream")] { r = r.with_header(name, value) catch { _ => fail words.problem("this request cannot be sent") } }
+    let a = open(r, .None)?
+    if a.status() != 200 || !(a.header("content-type") ?? "").starts_with("text/event-stream") {
+        let away = a.is_redirect()
+        a.close()
+        fail if away { final(ELSEWHERE) } else { words.problem("the server does not answer in the older way either") }
+    }
+    s.streams.push(move a)
+    loop {
+        let (event, data) = s.next_event()?
+        if event == "endpoint" { s.at = at_home(address, words.trim(data)) catch { e => fail final(e.why) }; return }
+    }
+}
+
+fn Session.next_event(mut s: Session) -> (str, str) needs { World } fails { words.Problem } {
+    if s.streams.is_empty() { fail words.problem(CLOSED) }
+    let got = s.streams[0].next_sse(mut s.parser) catch { _ => fail words.problem(CLOSED) }
+    let n = s.streams[0].bytes_read()
+    s.count(n - s.counted)?
+    s.counted = n
+    let .Some(e) = got else { fail words.problem(CLOSED) }
+    (e.event.clone(), e.data.clone())
+}
+
+/// Nobody needs this connection any more.
+const LEFT: str = "left"
+
+/// Waits for one more thing: a message of the server, or an order.
+fn Session.hear(mut s: Session) needs { World } fails { words.Problem } {
+    // An answer over HTTP came with the request, so only an order is left.
+    if s.pid == 0 && (s.streams.is_empty() || s.client.in_flight_len() == 0) { s.take_order()?; return }
+    if s.pid == 0 {
+        let (event, data) = s.next_event()?
+        if event == "message" { s.feed(words.to_bytes(data)) }
+        return
+    }
+    let fds = runner.Fds.three(s.from, s.err, s.input)
+    let _ = runner.Own.poll(mut fds, 3, -1)
+    if fds.ready_at(1) { s.note() }
+    if fds.ready_at(2) { s.take_order()? }
+    if !fds.ready_at(0) { return }
+    let buf = Vec.filled(1 << 16, 0u8)
+    let n = std.os.Libc.read(s.from, mut buf[..]) ?? 0
+    if n <= 0 { fail words.problem(CLOSED) }
+    s.count(n.to_u64())?
+    s.have.push_bytes(buf.view_of()[0..n.to_u64()])
+    s.lines()?
+}
+
+/// Takes the whole lines out of what a program wrote.
+fn Session.lines(mut s: Session) fails { words.Problem } {
+    let all = s.have.view_of()
+    let at: u64 = 0
+    let whole: Vec<Vec<u8>> = []
+    for i in 0..all.len() { if all[i] == '\n' { if i > at { whole.push(all[at..i].to_vec()) }; at = i + 1 } }
+    if all.len() - at > MOST_ONE { fail words.problem("the server sent a message that is too long") }
+    if at > 0 {
+        let rest = std.bytes.Bytes.new()
+        rest.push_bytes(all[at..])
+        s.have = rest
+    }
+    for w in whole { s.feed(w) }
+}
+
+/// Keeps the end of what a program says beside its answers.
+fn Session.note(mut s: Session) needs { World } {
+    let buf = Vec.filled(1 << 12, 0u8)
+    let n = std.os.Libc.read(s.err, mut buf[..]) ?? 0
+    if n <= 0 { runner.closed(mut s.err); return }
+    s.said.push(words.lossy(buf.view_of()[0..n.to_u64()]))
+    if s.said.len() > 2048 { s.said = s.said[s.said.floor_char_boundary(s.said.len() - 1024)..].clone() }
+}
+
+fn Session.take_order(mut s: Session) needs { World } fails { words.Problem } {
+    let left = words.Problem { why: "", code: LEFT }
+    let .Some((_, size)) = helper.head() else { fail left }
+    let text = helper.body(size) catch { _ => fail left }
+    s.orders.push(std.json.decode<Order>(text) catch { _ => fail left })
+}
+
+const QUIETLY: i32 = 800 // milliseconds for a program to end by itself, and again after it was asked
+
+/// Ends the connection, and the program with what it started. It returns what the program
+/// said last.
+fn Session.end(move s: Session) -> str needs { World } {
+    let last = ""
+    if s.pid != 0 {
+        runner.closed(mut s.to)
+        if !s.gone(QUIETLY) { let _ = std.sys.ProcSys.kill(s.pid, runner.SIGTERM); let _ = s.gone(QUIETLY) }
+        while s.err >= 0 && s.more_said() { s.note() }
+        for l in std.text.split(s.said, "\n") { if !words.trim(l).is_empty() { last = cut(l, 200) } }
+    }
+    for fd in [s.from, s.err] { if fd >= 0 { let _ = runner.Own.close(fd) } }
+    let Session { streams, .. } = move s
+    for a in move streams { a.close() }
+    last
+}
+
+fn Session.more_said(s: Session) -> bool needs { runner.Own } {
+    let fds = runner.Fds.one(s.err)
+    let _ = runner.Own.poll(mut fds, 1, 0)
+    fds.ready()
+}
+
+/// Whether the program ends within this time.
+fn Session.gone(s: Session, most: i32) -> bool needs { World } {
+    let status = std.sys.SpawnStatus { value: 0 }
+    for _ in 0..most / 20 {
+        if (std.sys.ProcSys.wait(s.pid, mut status, 1) ?? s.pid) != 0 { return true }
+        let none = runner.Fds.one(-1)
+        let _ = runner.Own.poll(mut none, 1, 20)
+    }
+    false
+}

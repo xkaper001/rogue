@@ -40,9 +40,11 @@ const CUT_OFF: str = "the connection was cut off"
 const HEAD: u64 = 5
 const PATIENCE: u64 = 2_000_000_000 // nanoseconds
 const MOST: u64 = 1 << 26
+/// How many pieces of 64 KB are taken in one go.
+const AT_ONCE: u64 = 64
 
 /// A process that was started and is not over.
-struct Child { id: i64, pid: i32, to: i32 = -1, from: i32, have: std.bytes.Bytes = std.bytes.Bytes.new() }
+struct Child { id: i64, pid: i32, to: i32 = -1, from: i32, patient: bool = true, have: std.bytes.Bytes = std.bytes.Bytes.new() }
 
 struct Open { last: i64 = 0, all: Vec<Child> = [] }
 
@@ -106,7 +108,7 @@ fn start(part: str, order: str, files: Option<Vec<i32>>) -> Child needs { runner
     if files is .Some(_) { runner.write_all(give.write, frame('o', text.len())) catch { _ => () } }
     runner.write_all(give.write, text) catch { _ => () }
     if files is .None { runner.closed(mut give.write) }
-    Child { id: 0, pid, to: give.write, from: said.read }
+    Child { id: 0, pid, to: give.write, from: said.read, patient: part != "server" }
 }
 
 /// What stands before every piece: a letter, and the length in four bytes.
@@ -117,12 +119,16 @@ fn frame(kind: u8, size: u64) -> Vec<u8> {
 }
 
 fn Child.read(mut c: Child, wait: i32) -> Vec<Piece> needs { runner.Root } {
-    let fds = runner.Fds.one(c.from)
-    let _ = runner.Own.poll(mut fds, 1, wait)
-    if !fds.ready() { return [] }
     let buf = Vec.filled(1 << 16, 0u8)
-    let n = std.os.Libc.read(c.from, mut buf[..]) ?? 0
-    if n > 0 { c.have.push_bytes(buf.view_of()[0..n.to_u64()]) }
+    let n: i64 = 1
+    for turn in 0..AT_ONCE {
+        let fds = runner.Fds.one(c.from)
+        let _ = runner.Own.poll(mut fds, 1, if turn == 0 { wait } else { 0 })
+        if !fds.ready() { break }
+        n = std.os.Libc.read(c.from, mut buf[..]) ?? 0
+        if n <= 0 { break }
+        c.have.push_bytes(buf.view_of()[0..n.to_u64()])
+    }
     let out: Vec<Piece> = []
     while c.piece() is .Some(p) { out.push(p) }
     if n <= 0 && !out.any(|p| p is .Failed { .. } || p is .Done) { out.push(.Failed { why: CUT_OFF.clone() }) }
@@ -153,8 +159,8 @@ fn Child.piece(mut c: Child) -> Option<Piece> {
 }
 
 fn Child.end(mut c: Child) needs { runner.Root } {
-    // One that runs ssh or sudo tidies up first, once it notices that Rogue has left.
-    if c.to >= 0 {
+    // One that runs ssh, sudo or a server tidies up first, once it notices that Rogue has left.
+    if c.to >= 0 && c.patient {
         runner.closed(mut c.to)
         let begin = std.sys.Clock.now()
         while std.sys.Clock.now() - begin < PATIENCE {
@@ -164,6 +170,7 @@ fn Child.end(mut c: Child) needs { runner.Root } {
             if fds.ready() && (std.os.Libc.read(c.from, mut buf[..]) ?? 0) <= 0 { break }
         }
     }
+    if c.to >= 0 { runner.closed(mut c.to) }
     runner.closed(mut c.from)
     let _ = std.sys.ProcSys.kill(-c.pid, runner.SIGKILL) // with what it started, such as docker
     let status = std.sys.SpawnStatus { value: 0 }
@@ -196,6 +203,11 @@ pub fn order() -> str needs { std.os.Libc } fails { words.Problem } { words.loss
 /// The same for a part whose input stays open for answers.
 pub fn first_order() -> str needs { std.os.Libc } fails { words.Problem } {
     let .Some((_, size)) = head() else { fail words.problem(CUT_OFF) }
+    body(size)?
+}
+
+/// What follows a `head`.
+pub fn body(size: u64) -> str needs { std.os.Libc } fails { words.Problem } {
     let out: Vec<u8> = []
     while out.len() < size {
         let buf = Vec.filled(std.num.min(size - out.len(), 1 << 16), 0u8)

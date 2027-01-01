@@ -1,0 +1,91 @@
+namespace mcplink
+
+test "addresses" {
+    for (typed, want) in [
+        ("127.0.0.1:9876", "http://127.0.0.1:9876"), (" http://localhost:1/mcp ", "http://localhost:1/mcp"), ("https://mcp.example/x?y=1", "https://mcp.example/x?y=1"), ("http://[::1]:5/", "http://[::1]:5/"),
+        ("http://10.0.0.5/", "http://10.0.0.5/"),
+    ] { assert check_address(typed)? == want }
+    for bad in [
+        "", "http://", "ftp://10.0.0.5/", "file:///etc/passwd", "http://a:b@10.0.0.5/", "http://10.0.0.5/#x", "http://192.0.2.1/", "http://169.254.169.254/", "https://169.254.169.254/", "http://0.0.0.0:1/", "http://[fe80::1]/",
+        "http://[::ffff:169.254.169.254]/", "javascript:alert(1)", "http://a b/", "http://10.0.0.5\n/", "http://0xa9fea9fe/",
+    ] { assert (try check_address(bad)) is .Err(_) }
+}
+
+// What counts is the address that a name leads to, right when it is dialled.
+test "the dialled address is checked" {
+    for (a, plain, safe) in [
+        ("127.0.0.1", true, true), ("::1", true, true), ("192.168.1.4", true, true), ("fd00::1", true, true), ("172.16.0.1", true, true), ("192.0.2.1", false, true), ("2001:db8::1", false, true), ("172.32.0.1", false, true),
+        ("100.64.0.1", false, true), ("169.254.169.254", false, false), ("::ffff:192.0.2.1", false, true), ("::ffff:127.0.0.1", true, true), ("224.0.0.1", false, false), ("ff02::1", false, false), ("fe80::1", false, false), ("::", false, false), ("0.0.0.0", false, false),
+    ] {
+        let addr = scope.parse_plain(a)?
+        assert may_dial(addr, true) is .None == plain
+        assert may_dial(addr, false) is .None == safe
+    }
+}
+
+test "a name that leads somewhere else is not dialled" {
+    provide { std.sys.Dns.Memory, Guarded } {
+        std.sys.DnsTable.set("inside.test", ["169.254.169.254", "10.0.0.5"])
+        std.sys.DnsTable.set("outside.test", ["192.0.2.1"])
+        Gate.set_plain(true)
+        assert http.HostLookup.resolve("inside.test")? == ["10.0.0.5"] && Gate.refused().is_empty()
+        assert (try http.HostLookup.resolve("outside.test")) is .Err(_) && Gate.refused() == TOO_FAR
+        Gate.set_plain(false)
+        assert http.HostLookup.resolve("outside.test")? == ["192.0.2.1"]
+        std.sys.DnsTable.set("outside.test", ["169.254.169.254"]) // it changed since
+        assert (try http.HostLookup.resolve("outside.test")) is .Err(_) && Gate.refused() == NO_PLACE
+    }
+}
+
+test "only its own address" {
+    let here = "http://127.0.0.1:9876/sse?x=1"
+    for (named, want) in [("/take?session=1", "http://127.0.0.1:9876/take?session=1"), ("http://127.0.0.1:9876/a", "http://127.0.0.1:9876/a")] { assert at_home(here, named)? == want }
+    for bad in ["http://127.0.0.1:9877/a", "https://127.0.0.1:9876/a", "//192.0.2.1/a", "http://192.0.2.1:9876/a", "http://127.0.0.1:9876@192.0.2.1/a", "take", ""] { assert (try at_home(here, bad)) is .Err(_) }
+}
+
+/// A tool with what comes after its name in JSON.
+fn made(name: str, more: str = "", schema: str = "{\"type\":\"object\"}") -> mcp.client.Tool fails { mcp.Error } {
+    let _ = more
+    mcp.client.Tool { name: name.clone(), description: .Some(more.clone()), input_schema: mcp.JsonObject.parse(schema)?, raw: mcp.JsonObject.parse("{}")? }
+}
+
+test "tools that are not taken" {
+    provide { digest.Sys } {
+        let (good, odd) = sorted([
+            made("fine")?, made("twice")?, made("TWICE")?, made("has space")?, made("")?, made("a\x1b[2Jb")?, made("../up")?, made("раypal")?, made("n".repeat(65))?,
+            made("wordy", "x".repeat(MOST_DESCRIPTION + 1))?, made("huge", "", "{\"x\":\"${"y".repeat(MOST_SCHEMA)}\"}")?,
+        ])
+        assert [t.name.clone() for t in good] == ["fine"]
+        assert odd.len() == 9 && odd.any(|o| o.name == "twice" && o.why == "its name appears twice")
+    }
+}
+
+fn hash(t: mcp.client.Tool) -> str needs { digest.Sys } { let (good, _) = sorted([t.clone()]); good[0].hash.clone() }
+
+test "a change changes the hash" {
+    provide { digest.Sys } {
+        let base = hash(made("a", "b", "{\"type\":\"object\",\"x\":1,\"y\":2}")?)
+        // As Go writes it, so that both apps agree about what was allowed.
+        assert base == "3a8ddd2b868b098fe0fc98bfcdd23f9196e4c2a8feb5204afa880acff46e9468"
+        assert hash(made("a", "b", "{\"y\":2, \"x\":1, \"type\":\"object\"}")?) == base
+        let titled = made("a", "b", "{\"type\":\"object\",\"x\":1,\"y\":2}")?
+        titled.title = .Some("b")
+        assert hash(titled) != base
+        for t in [made("c", "b", "{\"type\":\"object\",\"x\":1,\"y\":2}")?, made("a", "b ", "{\"type\":\"object\",\"x\":1,\"y\":2}")?, made("a", "b", "{\"type\":\"object\",\"x\":1,\"y\":3}")?] { assert hash(t) != base }
+    }
+}
+
+test "one line of a server" {
+    assert cut("  a\n\tb  ", 10) == "a b"
+    assert cut("aaaaaaaaaa", 10) == "aaaaaaaaaa" && cut("aaaaaaaaaaa", 10) == "aaaaaaaaa…"
+    assert cut("ééééé", 3) == "éé…"
+}
+
+test "commands" {
+    provide { std.sys.Env.Test, std.sys.SystemFs } {
+        std.sys.Env.TestControl.set("PATH", "/usr/bin:/bin")
+        assert (try check_command([])) is .Err(_)
+        for bad in [[""].to_vec(), ["no-such-program-here"].to_vec(), ["sh", "a\nb"].to_vec(), ["sh -c true"].to_vec()] { assert (try check_command(bad)) is .Err(_) }
+        check_command(["sh", "$(id)", "; rm"])? // words, which nothing reads as a script
+    }
+}

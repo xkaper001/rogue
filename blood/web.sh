@@ -4,7 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 work=$(mktemp -d)
 server=
-trap '[ -z "$server" ] || kill "$server"; rm -rf "$work"' EXIT
+others=
+trap '[ -z "$server" ] || kill "$server"; [ -z "$others" ] || kill "$others"; rm -rf "$work"' EXIT
 echo "subjectAltName=DNS:localhost" >"$work/name"
 make() { # a name, and how many days it is good for
   openssl req -new -newkey rsa:2048 -nodes -keyout "$work/$1.key" -subj "/CN=$1" -out "$work/$1.csr" 2>/dev/null
@@ -76,5 +77,9 @@ serve(18093, "old")
 serve(18091)
 P
 server=$!
+cp mcplink/fake.py "$work"
+python3 -I mcplink/fake.py serve 18095 18096 2>/dev/null &
+others=$!
 for _ in $(seq 50); do curl -s -o /dev/null --noproxy '*' http://127.0.0.1:18091/up && break; sleep 0.1; done
-ROGUE_WEB_TEST=$work blood test web_live
+for _ in $(seq 50); do curl -s -o /dev/null --noproxy '*' http://127.0.0.1:18095/seen && break; sleep 0.1; done
+ROGUE_WEB_TEST=$work blood test web_live mcplink_live

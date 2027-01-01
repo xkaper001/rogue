@@ -550,7 +550,7 @@ fn Agent.circles(mut a: Agent, x: casefile.ToolCall) -> Option<words.Problem> ne
         if a.run.box.progress.news { a.run.seen = std.BTreeMap.new() } // then looking at the same list again makes sense
         return .None
     }
-    let input = each_text(std.json.Value.parse(x.input) ?? .Null, |s| words.trim(s))
+    let input = words.each_text(std.json.Value.parse(x.input) ?? .Null, |s| words.trim(s), words.json_string)
     let key = digest.of(words.to_bytes("${x.tool}\0$input\0${lasting(x.result)}"))
     let n = (a.run.seen.get_cloned(key) ?? 0) + 1
     let _ = a.run.seen.insert(key, n)

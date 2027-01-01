@@ -67,3 +67,14 @@ pub fn sync_dir(path: str) needs { std.sys.Fs } fails { words.Problem } {
 pub fn about(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } { try { .Some(std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?) } catch { _ => .None } }
 
 pub fn mode(path: str) -> u32 needs { std.sys.Fs } { try { std.sys.Fs.stat(path)?.mode.to_u32() & 0o777 } catch { _ => 0 } }
+
+fn can_run(p: str) -> bool needs { std.sys.Fs } {
+    if about(p) is .Some(x) { x.kind is .File && x.mode & 0o111 != 0 } else { false }
+}
+
+/// Where a program is, or None.
+pub fn find_program(name: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    if name.contains("/") { return if can_run(name) { .Some(name.clone()) } else { .None } }
+    for dir in std.text.split(std.sys.Env.var("PATH") ?? "", ":") { if !dir.is_empty() && can_run("$dir/$name") { return .Some("$dir/$name") } }
+    .None
+}

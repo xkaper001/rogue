@@ -162,21 +162,7 @@ pub fn Filter.real(f: Filter, text: str) -> str { f.names.back(text) }
 /// because it cannot be changed piece by piece.
 fn Filter.real_json(f: Filter, input: str) -> str {
     let v = std.json.Value.parse(input) catch { _ => return "{}" }
-    each_text(v, |s| f.real(s))
-}
-
-/// Changes every text in some JSON.
-fn each_text(v: std.json.Value, change: str -> str) -> str {
-    match v {
-        .Str { value } => words.json_string(change(value)),
-        .List { items } => "[${std.text.join([each_text(items[i], change) for i in 0..items.len()], ",")}]",
-        .Object { keys, values } => {
-            let out: std.BTreeMap<str, str> = std.BTreeMap.new()
-            for i in 0..keys.len() { let _ = out.insert(change(keys[i]), each_text(values[i], change)) }
-            object_of(out)
-        },
-        _ => std.json.encode(v),
-    }
+    words.each_text(v, |s| f.real(s), words.json_string)
 }
 
 /// Cleans every message once more. Nothing may be sent that did not come from here.
