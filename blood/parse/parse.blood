@@ -72,23 +72,14 @@ fn read_as(mut p: Parser, f: Format, b: [u8]) fails { Stop } {
     }
 }
 
-/// Signs that only change how text looks, such as marks that reverse it.
-fn invisible(c: u32) -> bool {
-    c == 0xAD || c >= 0x600 && c <= 0x605 || c == 0x61C || c == 0x6DD || c == 0x70F || c == 0x890 || c == 0x891 || c == 0x8E2 ||
-        c == 0x180E || c >= 0x200B && c <= 0x200F || c >= 0x202A && c <= 0x202E || c >= 0x2060 && c <= 0x2064 ||
-        c >= 0x2066 && c <= 0x206F || c == 0xFEFF || c >= 0xFFF9 && c <= 0xFFFB || c == 0x110BD || c == 0x110CD ||
-        c >= 0x13430 && c <= 0x1343F || c >= 0x1BCA0 && c <= 0x1BCA3 || c >= 0x1D173 && c <= 0x1D17A || c == 0xE0001 ||
-        c >= 0xE0020 && c <= 0xE007F
-}
-
 /// Makes text from a target safe to store and show on one line.
 pub fn clean(s: str) -> str {
     let out = ""
     for c in s.chars() {
         if c == '\n' || c == '\t' || c == '\r' { out.push(" ") }
-        else if c >= 32 && !(c >= 127 && c < 160) && !invisible(c) { out.push_char(c) }
+        else if c >= 32 && !(c >= 127 && c < 160) && !words.invisible(c) { out.push_char(c) }
     }
-    let t = out.trim()
+    let t = words.trim(out)
     let n: u64 = 0
     let at: u64 = 0
     for c in t.chars() {
@@ -107,7 +98,7 @@ fn read_lines(mut p: Parser, f: Format, b: [u8]) fails { Stop } {
         if to - from > MAX_LINE { fail bad("a line is too long to read") }
         let line = words.without_end(words.lossy(b[from..to]), "\r")
         from = to + 1
-        if line.trim().is_empty() { continue }
+        if words.trim(line).is_empty() { continue }
         let done = match f {
             .Ffuf => try read_ffuf(mut p, line),
             .Nuclei => try read_nuclei(mut p, line),
@@ -127,7 +118,7 @@ fn read_lines(mut p: Parser, f: Format, b: [u8]) fails { Stop } {
 
 /// Splits a web address into the site and a safe copy of the address.
 fn site(text: str) -> (casefile.Seen, str) fails { words.Problem } {
-    let u = weburl.parse(text.trim())?
+    let u = weburl.parse(words.trim(text))?
     if u.host.is_empty() || u.scheme != "http" && u.scheme != "https" { fail words.problem("not a web address") }
     let host = std.text.lower(u.name())
     if host.contains(":") { host = "[$host]" }
@@ -207,7 +198,7 @@ fn gobuster_base(line: str) -> Option<str> {
 /// A line such as "/admin  (Status: 301) [Size: 312] [--> http://a.test/admin/]".
 fn read_gobuster(mut p: Parser, line: str) fails { Stop } {
     if gobuster_base(line) is .Some(base) { p.hint.url = base.clone(); return }
-    let t = line.trim().clone()
+    let t = words.trim(line)
     let b: [u8] = t
     let end = skip_word(b, 0)
     let at = skip_space(b, end)
@@ -282,7 +273,7 @@ fn read_page(mut p: Parser, all: [u8]) fails { Stop } {
 
 fn read_whatweb(mut p: Parser, b: [u8]) fails { Stop } {
     let text = words.lossy(b)
-    if text.trim().is_empty() { return }
+    if words.trim(text).is_empty() { return }
     for found in try { whatweb_pages(text)? } catch { e => fail bad(e.why) } { add_page(mut p, found.0, found.1.clone())? }
 }
 
@@ -345,7 +336,7 @@ fn add_plugins(before: casefile.PageSeen, plugins: std.json.DocNode) -> casefile
 /// Works out the format from the content, and what to read. A file's name says
 /// nothing.
 pub fn sniff(b: [u8]) -> (Format, Vec<u8>) fails { words.Problem } {
-    let head = words.lossy(b[0..std.num.min(b.len(), 64 << 10)]).trim().clone()
+    let head = words.trim(words.lossy(b[0..std.num.min(b.len(), 64 << 10)]))
     if head.starts_with("<") && head.contains("<nmaprun") { return (.Nmap, b.to_vec()) }
     if head.starts_with("{") {
         // ffuf -of json writes one object that holds a list.

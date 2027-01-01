@@ -11,7 +11,7 @@ fn Element.get(e: Element, name: str) -> str {
 
 /// A number in an attribute. An empty one is 0.
 fn Element.number(e: Element, name: str) -> i64 fails { words.Problem } {
-    let s = e.get(name).trim().clone()
+    let s = words.trim(e.get(name))
     if s.is_empty() { return 0 }
     std.num.parse_i64(words.without_start(s, "+")) catch { _ => fail words.problem("$name is not a number") }
 }
@@ -50,6 +50,15 @@ fn element(t: xml.Token, b: [u8]) -> Element fails { words.Problem } {
     let it = t.attrs(b)
     while it.next(b) is .Some(a) { e.attrs.push((words.lossy(a.local(b)), plain_text(a.raw_value(b))?)) }
     e
+}
+
+/// What is in quotes after a name in the first line of the file.
+fn quoted(text: str, name: str) -> str {
+    let .Some((_, rest)) = words.cut(text, name) else { return "" }
+    for q in ["\"", "'"] {
+        if rest.starts_with(q) { return (words.cut(rest[1..rest.len()], q) ?? ("", "")).0.clone() }
+    }
+    ""
 }
 
 /// One machine in a scan, while it is being read.
@@ -104,7 +113,15 @@ fn read_nmap(mut p: Parser, b: [u8]) fails { Stop } {
                 if inside is .Some(depth) && open.len() < depth { inside = .None; add_host(mut p, host)? }
             }
             .Text => if (try plain_text(token.content(buf))) is .Err(x) { break x.why.clone() }
-            .Comment | .Cdata | .Pi => {}
+            // Rogue reads the file as UTF-8, so one that says otherwise is refused.
+            .Pi => {
+                let text = words.lossy(token.content(buf))
+                let (version, encoding) = (quoted(text, "version="), quoted(text, "encoding=").lower())
+                if words.lossy(token.local(buf)) == "xml" && (!version.is_empty() && version != "1.0" || !encoding.is_empty() && encoding != "utf-8") {
+                    break "its first line is not that of nmap"
+                }
+            }
+            .Comment | .Cdata => {}
         }
     }
     if whole { return }
