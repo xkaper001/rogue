@@ -110,16 +110,14 @@ fn Hider.pass(h: Hider, b: [u8], safe: u64, mut out: Vec<u8>) -> (u64, bool) {
     let found = false
     let i: u64 = 0
     while i < safe {
-        let hit = false
-        for f in h.forms {
+        let hit = for f in h.forms {
             if words.starts_at(b, f.text, i) {
                 out.push_bytes(placeholder(f.name))
                 i += f.text.len()
                 found = true
-                hit = true
-                break
+                break true
             }
-        }
+        } else { false }
         if !hit { out.push(b[i]); i += 1 }
     }
     (i, found)

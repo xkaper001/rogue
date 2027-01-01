@@ -35,7 +35,7 @@ fn Picked.take(mut p: Picked, i: u64) -> bool {
 /// and says what is missing and that `id` holds everything.
 pub fn shorten(text: str, most: u64, id: str) -> (str, bool) fails { words.Problem } {
     if text.len() <= most { return (text.clone(), false) }
-    let worth = regex.Matcher.compile(WORTH, regex.CompileOptions { budget: .Runtime }) catch { _ => fail words.problem("the rule for lines worth keeping cannot be read") }
+    let worth = regex.Matcher.compile(words.pattern(WORTH), regex.CompileOptions { budget: .Runtime }) catch { _ => fail words.problem("the rule for lines worth keeping cannot be read") }
     let cut = false
     let lines: Vec<str> = []
     for raw in std.text.split(without_ends(text), "\n") {
