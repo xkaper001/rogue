@@ -31,6 +31,7 @@ const (
 // Snapshot is the whole case at one moment, ready to draw.
 type Snapshot struct {
 	Mode       string
+	HasAI      bool       // an AI was added, so there is an agent
 	Lesson     *LessonNow // nil if none was started
 	Level      string     // how much help the coach gives
 	NoLessons  string     // why there are none here, or ""
@@ -126,7 +127,8 @@ func (w *Workspace) Load(ctx context.Context) (*Snapshot, error) {
 	s := &Snapshot{Name: c.Name(), Mode: w.Mode()}
 	var errs []error
 	keep := func(err error) { errs = append(errs, err) }
-	var err error
+	_, err := w.chosenAI()
+	s.HasAI = !errors.Is(err, ErrNoAI)
 	s.Goal, err = c.Setting(ctx, GoalSetting)
 	keep(err)
 	s.NoGateway, err = w.GatewayAllowed(ctx)

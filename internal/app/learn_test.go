@@ -196,8 +196,8 @@ func TestALearnerStaysInScope(t *testing.T) {
 			t.Errorf("%s ran", command)
 		}
 	}
-	// What was allowed in Direct is asked again in Learn.
-	must(t, ws.SetMode(t.Context(), app.Direct))
+	// What was allowed in Plan is asked again in Learn.
+	must(t, ws.SetMode(t.Context(), app.Plan))
 	c, err := ws.Check(t.Context(), app.OwnCommand, nil, "nmap -sV 192.0.2.7")
 	if err != nil || c.Answer != app.TypeHost {
 		t.Errorf("%+v %v", c, err)
@@ -217,7 +217,7 @@ func TestChangingModesKeepsTheLesson(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	pick(t, ws, "allowed to test")
-	for _, mode := range []string{app.Direct, app.Assist, app.Learn} {
+	for _, mode := range []string{app.Plan, app.Learn} {
 		must(t, ws.SetMode(t.Context(), mode))
 		if l := lesson(t, ws); ws.Mode() != mode || l.StepID != "choose" {
 			t.Errorf("%s: %+v", mode, l)
@@ -294,7 +294,7 @@ func TestTheLearnersFile(t *testing.T) {
 
 func TestTheModeOfNewWorkspaces(t *testing.T) {
 	w := apptest.New(t)
-	if w.App.StartMode() != app.Direct || w.App.SetStartMode("Something else") == nil {
+	if w.App.StartMode() != app.Plan || w.App.SetStartMode("Something else") == nil {
 		t.Error(w.App.StartMode())
 	}
 	must(t, w.App.SetStartMode(app.Learn))
@@ -305,10 +305,10 @@ func TestTheModeOfNewWorkspaces(t *testing.T) {
 	}
 
 	// Where nothing can work alone, the nearest mode takes its place.
-	must(t, w.App.SetStartMode(app.Autonomous))
+	must(t, w.App.SetStartMode(app.Auto))
 	alone := w.Workspace(t, app.Draft{Name: "lab2", Targets: rules("10.0.0.5")})
 	defer alone.Close()
-	if alone.Mode() != app.Assist {
+	if alone.Mode() != app.Plan {
 		t.Error(alone.Mode())
 	}
 }

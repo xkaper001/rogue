@@ -13,7 +13,7 @@ import (
 )
 
 // alone reports whether nobody watches: the agent works on a goal by its brief.
-func (r *run) alone() bool { return r.mode == action.Autonomous && r.phase == works }
+func (r *run) alone() bool { return r.mode == action.AutoMode && r.phase == works }
 
 const hoursCheck = time.Minute
 
@@ -118,13 +118,13 @@ func useful(b casefile.Brief) string {
 // SetBrief is SetGoal for work that nobody watches. The brief is what the
 // operator just approved.
 func (a *Agent) SetBrief(ctx context.Context, target, goal string, b casefile.Brief, l casefile.Limits) error {
-	if a.o.Mode() != action.Autonomous {
+	if a.o.Mode() != action.AutoMode {
 		return ErrMode
 	}
 	if err := a.o.Engine.CanWorkAlone(); err != nil {
 		return err
 	}
-	return a.newGoal(ctx, target, casefile.GoalJob{Goal: goal, Mode: casefile.Autonomous, Brief: &b, Limits: l})
+	return a.newGoal(ctx, target, casefile.GoalJob{Goal: goal, Mode: casefile.Auto, Brief: &b, Limits: l})
 }
 
 // ChangeBrief gives the goal another brief, or approves the same one for a scope
@@ -155,13 +155,13 @@ func (a *Agent) ScopeChanged(ctx context.Context) error {
 }
 
 // mayWorkOn reports whether the mode suits a goal. One that has a brief may also
-// go on in Assist, where the operator sees each step.
+// go on in Plan, where the operator sees each step.
 func (a *Agent) mayWorkOn(g casefile.GoalJob) error {
 	switch a.o.Mode() {
-	case action.Assist:
+	case action.PlanMode:
 		return nil
-	case action.Autonomous:
-		if g.Mode != casefile.Autonomous {
+	case action.AutoMode:
+		if g.Mode != casefile.Auto {
 			return ErrNeedsBrief
 		}
 		return nil

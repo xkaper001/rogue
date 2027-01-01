@@ -60,15 +60,16 @@ func TestTheAgentNeedsAnAI(t *testing.T) {
 	if err := ws.Say(t.Context(), "", "hello"); !errors.Is(err, app.ErrNoAI) {
 		t.Error(err)
 	}
-	if ws.Mode() != app.Direct {
+	if ws.Mode() != app.Plan {
 		t.Error(ws.Mode())
 	}
 }
 
-func TestDirectOnlySuggests(t *testing.T) {
+func TestLearnOnlySuggests(t *testing.T) {
 	w, ws := withAgent(t)
 	addAI(t, w)
 	ctx := t.Context()
+	must(t, ws.SetMode(ctx, app.Learn))
 	w.AI.Does("run_action", `{"kind":"service_scan","fields":{"target":"10.0.0.5"},"why":"to see"}`).Says("I suggested a scan. See E-999.")
 	must(t, ws.Say(ctx, "10.0.0.5", "what now?"))
 	until(t, ws, still)
@@ -83,21 +84,21 @@ func TestDirectOnlySuggests(t *testing.T) {
 		t.Errorf("%+v, ran %q", s.Jobs, w.Started())
 	}
 	if err := ws.SetGoal(ctx, "", "find it"); err == nil {
-		t.Error("a goal in Direct mode")
+		t.Error("a goal in Learn")
 	}
 }
 
-func TestAssistAsksBeforeEachStep(t *testing.T) {
+func TestPlanAsksBeforeEachStep(t *testing.T) {
 	w, ws := withAgent(t, "10.0.0.10")
 	addAI(t, w)
 	ctx := t.Context()
-	must(t, ws.SetMode(ctx, app.Assist))
+	must(t, ws.SetMode(ctx, app.Plan))
 	w.AI.Does("propose_plan", `{"steps":[{"what":"Scan the host","why":"to see what runs"}]}`)
 	must(t, ws.SetGoal(ctx, "", "look at 10.0.0.5"))
 	until(t, ws, still)
 	s, err := ws.Load(ctx)
 	must(t, err)
-	if s.Mode != app.Assist || s.Work == nil || len(s.Work.Plan) != 1 || len(w.Started()) != 0 {
+	if s.Mode != app.Plan || s.Work == nil || len(s.Work.Plan) != 1 || len(w.Started()) != 0 {
 		t.Fatalf("%+v", s.Work)
 	}
 	w.Answer("nmap", apptest.NmapXML("10.0.0.5", "22 ssh OpenSSH"))
@@ -129,7 +130,7 @@ func TestTheOperatorsOwnVersion(t *testing.T) {
 	w, ws := withAgent(t)
 	addAI(t, w)
 	ctx := t.Context()
-	must(t, ws.SetMode(ctx, app.Assist))
+	must(t, ws.SetMode(ctx, app.Plan))
 	w.AI.Does("run_action", `{"kind":"service_scan","fields":{"target":"10.0.0.5"},"why":"to see"}`).Says("Fine.")
 	must(t, ws.Say(ctx, "", "scan it"))
 	v := until(t, ws, asks)
@@ -166,12 +167,12 @@ func TestSwitchingTheModeStopsTheAgent(t *testing.T) {
 	addAI(t, w)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	must(t, ws.SetMode(ctx, app.Assist))
+	must(t, ws.SetMode(ctx, app.Plan))
 	w.AI.Does("run_action", `{"kind":"service_scan","fields":{"target":"10.0.0.5"},"why":"to see"}`)
 	must(t, ws.Say(ctx, "", "scan it"))
 	until(t, ws, asks)
-	must(t, ws.SetMode(ctx, app.Direct))
-	if v := ws.Agent(); v.Busy || ws.Mode() != app.Direct || ws.Busy() != 0 {
+	must(t, ws.SetMode(ctx, app.Learn))
+	if v := ws.Agent(); v.Busy || ws.Mode() != app.Learn || ws.Busy() != 0 {
 		t.Errorf("%+v, %d busy", v, ws.Busy())
 	}
 }

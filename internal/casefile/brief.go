@@ -27,8 +27,9 @@ type Brief struct {
 	ApprovedAt time.Time `json:"approved_at"`
 }
 
-// Autonomous is the mode of a job that works alone.
-const Autonomous = "autonomous"
+// Auto is the mode of a job that works alone. It is saved under the name this
+// mode had when the first cases were written.
+const Auto = "autonomous"
 
 // ErrScopeMoved means the scope is not the one a brief was approved for.
 var ErrScopeMoved = errors.New("the scope changed since the brief was approved. Look at the brief again")
@@ -107,7 +108,7 @@ func (c *Case) BriefInForce(ctx context.Context, job int64) (Brief, time.Duratio
 		return Brief{}, 0, err
 	}
 	i := slices.IndexFunc(list, func(j GoalJob) bool { return j.ID == job })
-	if i < 0 || list[i].Mode != Autonomous || list[i].Brief == nil {
+	if i < 0 || list[i].Mode != Auto || list[i].Brief == nil {
 		return Brief{}, 0, ErrNoBrief
 	}
 	j := list[i]

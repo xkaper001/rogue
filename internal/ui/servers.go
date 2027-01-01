@@ -147,7 +147,7 @@ func (m *Model) useServer(x app.Server, next func(*Model) tea.Cmd) tea.Cmd {
 			return tea.Batch(next(m), m.say(x.Name+" is off in "+w.snap.Name+"."), m.leftBehind(next))
 		})
 	}
-	help := x.Name + " is outside Rogue’s firewall. If a tool of it may reach a target, you are asked each time, and Autonomous leaves it out."
+	help := x.Name + " is outside Rogue’s firewall. If a tool of it may reach a target, you are asked each time, and Auto leaves it out."
 	if x.UsesProxy() {
 		help = "Rogue changes its network settings, so that everything it sends goes through Rogue’s firewall, your own browsing in it too. It keeps the old settings, and asks before it gives them back."
 		if on, _ := w.ws.Gateway(); !on {
@@ -304,9 +304,9 @@ func (s *serverList) draw(m *Model, open bool, w, h int) []string {
 // serverRules are the rules nobody can switch off.
 func serverRules(s app.Server) []string {
 	if s.UsesProxy() {
-		return []string{"The proxy is set and checked once, when it connects.", "Assist asks before anything active.", "Everything it sends goes through Rogue’s firewall and VPN."}
+		return []string{"The proxy is set and checked once, when it connects.", "Plan asks before anything active.", "Everything it sends goes through Rogue’s firewall and VPN."}
 	}
-	return []string{"If a tool may reach a target, Assist asks each time.", "Autonomous leaves those steps out, and lists them."}
+	return []string{"If a tool may reach a target, Plan asks each time.", "Auto leaves those steps out, and lists them."}
 }
 
 func traffic(l look, covered bool) span {

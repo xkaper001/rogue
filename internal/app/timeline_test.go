@@ -53,13 +53,13 @@ func TestTimeline(t *testing.T) {
 	if _, err := ws.SaveNote(ctx, "The client says\ntesting may go on"); err != nil {
 		t.Fatal(err)
 	}
-	if err := ws.SetMode(ctx, app.Assist); err != nil {
+	if err := ws.SetMode(ctx, app.Learn); err != nil {
 		t.Fatal(err)
 	}
 	tl := timeline(t, ws)
 	got := story(tl)
 	for _, want := range []string{
-		"mode | Changed to Assist | you | \n",
+		"mode | Changed to Learn | you | \n",
 		"note | The client says testing may go on | you | E-003\n",
 		"scan | Service scan of 10.0.0.5, 1 new service, 1 not seen this time | you | E-002\n",
 		"scan | Service scan of 10.0.0.5 | you | E-001\n",

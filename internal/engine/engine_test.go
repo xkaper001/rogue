@@ -175,11 +175,11 @@ func (w *world) scope(t *testing.T, terms scope.Terms, texts ...string) []int64 
 }
 
 func command(text string) Ask {
-	return Ask{Actor: action.Operator, Mode: action.Direct, Kind: action.Command, Command: text}
+	return Ask{Actor: action.Operator, Mode: action.ByHand, Kind: action.Command, Command: text}
 }
 
 func builtin(k action.Kind, field, value string) Ask {
-	return Ask{Actor: action.Operator, Mode: action.Direct, Kind: k, Fields: map[string]string{field: value}}
+	return Ask{Actor: action.Operator, Mode: action.ByHand, Kind: k, Fields: map[string]string{field: value}}
 }
 
 func (w *world) propose(t *testing.T, a Ask, want action.Answer) Proposal {
@@ -262,11 +262,11 @@ func TestNothingRefusedEverRuns(t *testing.T) {
 		}
 	}
 	agent := command("nmap 192.0.2.1")
-	agent.Actor, agent.Mode = action.Agent, action.Assist
+	agent.Actor, agent.Mode = action.Agent, action.PlanMode
 	w.propose(t, agent, action.Refuse)
 	agent.Mode, agent.Command = action.Learn, "nmap 10.0.0.5"
 	w.propose(t, agent, action.Suggest)
-	agent.Mode = action.Autonomous
+	agent.Mode = action.AutoMode
 	w.propose(t, agent, action.Hold)
 	if got := w.run.started(); len(got) != 0 {
 		t.Errorf("ran %v", got)
@@ -282,9 +282,9 @@ func TestNeedsPermissionToRunWithoutTheGateway(t *testing.T) {
 		t.Error(p.Reason)
 	}
 	agent := command("nmap 10.0.0.5")
-	agent.Actor, agent.Mode = action.Agent, action.Assist
+	agent.Actor, agent.Mode = action.Agent, action.PlanMode
 	w.propose(t, agent, action.Refuse)
-	agent.Mode = action.Direct // a suggestion runs nothing, so it may be made
+	agent.Mode = action.Learn // a suggestion runs nothing, so it may be made
 	p := w.propose(t, agent, action.Suggest)
 	if err := w.Approve(ctx, p.ID, "", true); !errors.Is(err, casefile.ErrWrongState) || len(w.run.started()) != 0 {
 		t.Errorf("a suggestion can run: %v", err)
@@ -315,14 +315,14 @@ func TestApproval(t *testing.T) {
 func TestAgentCannotRepeatWhatWasDeclined(t *testing.T) {
 	w := newWorld(t)
 	ask := builtin(action.ServiceScan, "target", "10.0.0.5")
-	ask.Actor, ask.Mode = action.Agent, action.Assist
+	ask.Actor, ask.Mode = action.Agent, action.PlanMode
 	p := w.propose(t, ask, action.Ask)
 	if err := w.Decline(ctx, p.ID); err != nil {
 		t.Fatal(err)
 	}
 	w.propose(t, ask, action.Refuse)
 	raw := command("masscan -p80 10.0.0.0/29")
-	raw.Actor, raw.Mode = action.Agent, action.Assist
+	raw.Actor, raw.Mode = action.Agent, action.PlanMode
 	w.propose(t, raw, action.Refuse)
 	// Until the operator asks for it.
 	own := w.propose(t, builtin(action.ServiceScan, "target", "10.0.0.5"), action.Run)

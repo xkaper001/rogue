@@ -248,8 +248,8 @@ func (a *App) Create(ctx context.Context, d Draft) (dir string, err error) {
 
 func (a *App) createWith(ctx context.Context, d Draft, more func(dir string) error) (dir string, err error) {
 	mode, host := a.StartMode(), a.defaultHost()
-	if guarded, _ := a.Options.Gateway(); mode == Autonomous && host == "" && !guarded {
-		mode = Assist // nothing works alone here
+	if guarded, _ := a.Options.Gateway(); mode == Auto && host == "" && !guarded {
+		mode = Plan // nothing works alone here
 	}
 	return a.create(ctx, d, mode, host, more)
 }
@@ -275,7 +275,7 @@ func (a *App) create(ctx context.Context, d Draft, mode, host string, more func(
 	if err == nil && d.Goal != "" {
 		err = c.SetSetting(ctx, who, GoalSetting, d.Goal)
 	}
-	if err == nil && mode != Direct {
+	if err == nil && mode != Plan {
 		err = c.SetSetting(ctx, who, modeSetting, mode)
 	}
 	if err == nil && host != "" {

@@ -23,7 +23,7 @@ func TestOperatorIsWarnedAboutLockingAccounts(t *testing.T) {
 		{cmdscan.Exploits, scope.InScope, Run, false},
 		{0, scope.InScope, Run, false},
 	} {
-		d := Decide(Request{Actor: Operator, Mode: Direct, Kind: Command, Effects: c.effects, Verdict: c.verdict})
+		d := Decide(Request{Actor: Operator, Mode: ByHand, Kind: Command, Effects: c.effects, Verdict: c.verdict})
 		if d.Answer != c.want || (d.Confirm == LockWarning) != c.warn {
 			t.Errorf("%v %v: %+v", c.effects, c.verdict, d)
 		}
@@ -34,7 +34,7 @@ func TestOperatorIsWarnedAboutLockingAccounts(t *testing.T) {
 }
 
 func TestPasswordGuessingIsOffInABriefByDefault(t *testing.T) {
-	r := Request{Actor: Agent, Mode: Autonomous, Kind: Command, Gateway: true, Verdict: scope.InScope, Effects: cmdscan.GuessesPasswords | cmdscan.ManyPasswords, Brief: &Brief{Commands: true}}
+	r := Request{Actor: Agent, Mode: AutoMode, Kind: Command, Gateway: true, Verdict: scope.InScope, Effects: cmdscan.GuessesPasswords | cmdscan.ManyPasswords, Brief: &Brief{Commands: true}}
 	if d := Decide(r); d.Answer != Skip {
 		t.Errorf("%+v", d)
 	}

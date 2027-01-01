@@ -39,8 +39,8 @@ func (t *toolList) chosen(s app.Server) (app.ServerTool, bool) {
 }
 
 var labelHelp = map[string]string{
-	"passive": "It sends nothing to a target. The agent uses it without asking.", "active": "It reaches a target. Assist asks you each time.",
-	"intrusive": "It attacks, guesses or changes data. Assist asks you each time.",
+	"passive": "It sends nothing to a target. The agent uses it without asking.", "active": "It reaches a target. Plan asks you each time.",
+	"intrusive": "It attacks, guesses or changes data. Plan asks you each time.",
 }
 
 func (t *toolList) key(m *Model, s app.Server, k tea.KeyPressMsg) (tea.Cmd, bool) {

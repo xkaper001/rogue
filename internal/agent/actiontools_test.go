@@ -105,10 +105,10 @@ func TestExclusionsAndTheAgent(t *testing.T) {
 	b.gives("run_action", `{"kind":"service_scan","fields":{"target":"10.0.0.0/28","ports":"10"},"why":"x"}`, "left out what is excluded")
 }
 
-func TestSuggestionsInDirectMode(t *testing.T) {
+func TestSuggestionsInLearnMode(t *testing.T) {
 	l := newLab(t)
 	b := l.box()
-	b.mode = action.Direct
+	b.mode = action.Learn
 	b.gives("run_action", `{"kind":"service_scan","target":"10.0.0.5","why":"x"}`, "suggestion")
 	if len(l.ran()) != 0 {
 		t.Error("it ran")

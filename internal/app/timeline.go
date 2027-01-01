@@ -248,6 +248,7 @@ func (b *teller) setting(e casefile.Entry) (Event, bool) {
 	switch e.Text("name") {
 	case modeSetting:
 		was := b.mode
+		value = modeThen(value)
 		b.mode = value
 		if was == "" { // until then it is the mode a workspace begins with
 			return Event{Kind: "mode", Text: "Changed to " + value}, true
@@ -330,6 +331,15 @@ func (b *teller) plain(e casefile.Entry) (Event, bool) {
 		return say("chat", "Deleted a chat")
 	}
 	return say("other", sentenceOf(strings.ReplaceAll(e.Event, "_", " ")))
+}
+
+// modeThen names a saved mode. One that had another name keeps it beside the
+// new one, so that the history still says what was chosen.
+func modeThen(saved string) string {
+	if now, ok := before[saved]; ok {
+		return now + " (then called " + saved + ")"
+	}
+	return saved
 }
 
 func sentenceOf(s string) string {

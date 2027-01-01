@@ -92,8 +92,8 @@ type View struct {
 var (
 	ErrWorking    = errors.New("the agent is still working. Stop it first, or wait")
 	ErrOtherAI    = errors.New("another AI has read this chat until now. Say what the new one may see")
-	ErrMode       = errors.New("the agent works on goals only in Assist and Autonomous mode")
-	ErrNeedsBrief = errors.New("this goal was set in Assist mode, so it has no brief. Go on in Assist, or end it and write a brief")
+	ErrMode       = errors.New("the agent works on goals only in Plan and Auto")
+	ErrNeedsBrief = errors.New("this goal was set in Plan, so it has no brief. Go on in Plan, or end it and write a brief")
 	ErrOtherGoal  = errors.New("there is already a goal. Finish it or end it first")
 	ErrClosed     = errors.New("closing Rogue stopped the agent")
 	errStopped    = errors.New("you stopped it")
@@ -194,10 +194,10 @@ func (a *Agent) steer(ctx context.Context, chat casefile.Chat, words string) err
 // SetGoal lets the agent write a plan for a goal. It only reads until the plan
 // is approved.
 func (a *Agent) SetGoal(ctx context.Context, target, goal string) error {
-	if a.o.Mode() != action.Assist {
+	if a.o.Mode() != action.PlanMode {
 		return ErrMode
 	}
-	return a.newGoal(ctx, target, casefile.GoalJob{Goal: goal, Mode: string(action.Assist)})
+	return a.newGoal(ctx, target, casefile.GoalJob{Goal: goal, Mode: string(action.PlanMode)})
 }
 
 func (a *Agent) newGoal(ctx context.Context, target string, j casefile.GoalJob) error {

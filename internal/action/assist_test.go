@@ -8,7 +8,7 @@ import (
 )
 
 func TestAlwaysAllowIsNarrow(t *testing.T) {
-	r := Request{Actor: Agent, Mode: Assist, Kind: ServiceScan, Targets: at("10.0.0.5"), Fields: map[string]string{"target": "10.0.0.5", "ports": "100"}}
+	r := Request{Actor: Agent, Mode: PlanMode, Kind: ServiceScan, Targets: at("10.0.0.5"), Fields: map[string]string{"target": "10.0.0.5", "ports": "100"}}
 	g, ok := r.Allowance(map[string]int{"ports": 100})
 	if !ok {
 		t.Fatal("a scan in scope cannot be allowed")
@@ -34,7 +34,7 @@ func TestAlwaysAllowIsNarrow(t *testing.T) {
 		"intrusive": func(r *Request) { r.Effects = cmdscan.Exploits },
 		"unclear":   func(r *Request) { r.Verdict = scope.Unclear },
 		"operator":  func(r *Request) { r.Actor = Operator },
-		"mode":      func(r *Request) { r.Mode = Autonomous },
+		"mode":      func(r *Request) { r.Mode = AutoMode },
 		"many":      func(r *Request) { r.Targets = at("10.0.0.5", "10.0.0.6") },
 		"none":      func(r *Request) { r.Targets = nil },
 	} {
@@ -50,7 +50,7 @@ func TestAlwaysAllowIsNarrow(t *testing.T) {
 
 // A no also covers a script whose targets Rogue cannot read.
 func TestNoCoversTextInsideACommand(t *testing.T) {
-	r := Request{Actor: Agent, Mode: Assist, Kind: Command, Programs: []string{"bash"}, Verdict: scope.Unclear, Text: "bash -c 'nmap 10.0.0.5'"}
+	r := Request{Actor: Agent, Mode: PlanMode, Kind: Command, Programs: []string{"bash"}, Verdict: scope.Unclear, Text: "bash -c 'nmap 10.0.0.5'"}
 	decide(t, "nothing declined", r, Ask)
 	r.Declined = []Decline{{Kind: ServiceScan, Target: "10.0.0.5"}}
 	decide(t, "inside bash", r, Refuse)
@@ -62,7 +62,7 @@ func TestNoCoversTextInsideACommand(t *testing.T) {
 
 // The agent's password guessing gets the same question as the operator's own.
 func TestAgentAndLockedAccounts(t *testing.T) {
-	r := Request{Actor: Agent, Mode: Assist, Kind: Command, Programs: []string{"hydra"}, Targets: at("10.0.0.5"), Effects: cmdscan.GuessesPasswords | cmdscan.ManyPasswords}
+	r := Request{Actor: Agent, Mode: PlanMode, Kind: Command, Programs: []string{"hydra"}, Targets: at("10.0.0.5"), Effects: cmdscan.GuessesPasswords | cmdscan.ManyPasswords}
 	if d := Decide(r); d.Answer != Ask || d.Confirm != LockWarning {
 		t.Errorf("%+v", d)
 	}

@@ -70,7 +70,7 @@ func TestSkippingTheFirstLaunch(t *testing.T) {
 		d.fresh()
 		d.press("enter", "down", "enter", "enter", "down", "down", "enter", "down", "down", "enter")
 		d.sees("No workspaces yet")
-		if got := d.world.App.StartMode(); got != app.Direct {
+		if got := d.world.App.StartMode(); got != app.Plan {
 			t.Error(got)
 		}
 	})

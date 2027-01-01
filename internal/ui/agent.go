@@ -26,11 +26,15 @@ func (w *work) agentSays(m *Model, v app.AgentView) {
 	w.agent = v
 }
 
-// assists reports whether the agent works on goals in this mode.
-func (w *work) assists() bool { return w.snap.Mode == app.Assist || w.alone() }
+// assists reports whether the agent works on goals here. In Plan without an AI
+// the operator works by hand, and nothing on the screen waits for an agent.
+func (w *work) assists() bool {
+	g := w.snap.Work
+	return w.snap.Mode == app.Plan && (w.snap.HasAI || g != nil && !g.State.Ended()) || w.alone()
+}
 
-// goal is what the agent works on, unless it is over. In Direct it stands still
-// and stays out of the way, and so does one without a brief in Autonomous.
+// goal is what the agent works on, unless it is over. In Learn it stands still
+// and stays out of the way, and so does one without a brief in Auto.
 func (w *work) goal() *app.Goal {
 	if g := w.snap.Work; g != nil && !g.State.Ended() && w.assists() && (g.Brief != nil || !w.alone()) {
 		return g
@@ -178,9 +182,9 @@ func (m *Model) giveGoal() tea.Cmd {
 	if w.alone() {
 		return m.openBrief()
 	}
-	if !w.assists() {
-		return m.ask(question{title: "Switch to Assist mode?", help: "The agent plans and works there. You approve each step that reaches a target.", yes: "Switch", no: "Stay in " + w.snap.Mode, then: func(m *Model) tea.Cmd {
-			return m.setMode(app.Assist, (*Model).giveGoal)
+	if w.snap.Mode != app.Plan {
+		return m.ask(question{title: "Switch to Plan mode?", help: "The agent plans one step at a time there. You approve each one that reaches a target.", yes: "Switch", no: "Stay in " + w.snap.Mode, then: func(m *Model) tea.Cmd {
+			return m.setMode(app.Plan, (*Model).giveGoal)
 		}})
 	}
 	return m.withAI(func(m *Model) tea.Cmd {
@@ -211,13 +215,13 @@ func (m *Model) chooseMode() tea.Cmd {
 	if w.agent.Busy {
 		p.help = "Switching stops what the agent does now."
 	}
-	for _, x := range [][2]string{{app.Learn, "A coach guides you, one question at a time. You start every step"}, {app.Direct, "You run everything. The agent only answers and suggests"}, {app.Assist, "The agent plans and works. You approve each step that reaches a target"},
-		{app.Autonomous, "The agent works alone, inside limits you set first"}} {
+	for _, x := range [][2]string{{app.Plan, "The AI plans each step. You approve it before it runs"}, {app.Learn, "The AI asks what you would do and why. You run every step"},
+		{app.Auto, "The AI works alone towards your goal, inside limits you set first"}} {
 		if x[0] == w.snap.Mode {
 			p.at = len(p.items)
 		}
 		missing := error(nil)
-		if x[0] == app.Autonomous {
+		if x[0] == app.Auto {
 			if missing = w.ws.MayWorkAlone(); missing != nil {
 				x[1] = "Not here: " + missing.Error()
 			}
@@ -229,15 +233,15 @@ func (m *Model) chooseMode() tea.Cmd {
 				return nil
 			case missing != nil:
 				return m.problem(missing)
-			case x[0] == app.Autonomous && (g == nil || g.Brief == nil || g.State.Ended()):
+			case x[0] == app.Auto && (g == nil || g.Brief == nil || g.State.Ended()):
 				return m.openBrief() // the mode changes once the brief is approved
 			}
 			return m.setMode(x[0], func(m *Model) tea.Cmd {
 				said := m.say("This workspace is in " + x[0] + " mode now.")
-				if x[0] == app.Autonomous {
+				if x[0] == app.Auto {
 					w.left, w.toRight = navWork, true
 				}
-				if x[0] != app.Assist {
+				if x[0] != app.Plan || !w.assists() {
 					return said
 				}
 				// A no still leaves an agent that reads and plans.

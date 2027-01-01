@@ -129,7 +129,7 @@ func TestACallTakesTheWholePath(t *testing.T) {
 	f.do = func(context.Context, string) (mcp.Result, error) {
 		return mcp.Result{Text: "hello", Files: []mcp.File{{Type: "image/png", Data: []byte("PNG")}, {Data: []byte("x")}}}, nil
 	}
-	p := w.propose(t, toServer(action.Assist, "send", map[string]any{"b": "<1>", "a": 2}), action.Ask)
+	p := w.propose(t, toServer(action.PlanMode, "send", map[string]any{"b": "<1>", "a": 2}), action.Ask)
 	if p.Always || p.Call == nil || p.Call.Covered || p.Call.Input != `{"a":2,"b":"<1>"}` || !strings.Contains(strings.Join(p.Warnings, " "), "outside Rogue's firewall") {
 		t.Errorf("%+v %+v", p, p.Call)
 	}
@@ -169,30 +169,30 @@ func TestNoOtherCallReachesTheServer(t *testing.T) {
 	for _, bad := range []string{
 		"10.0.0.10", "http://10.0.0.10:80/x", "0x0a00000a", "http%3A%2F%2F10%2E0%2E0%2E10", "see 10.0.0.10, please",
 	} {
-		w.propose(t, toServer(action.Assist, "send", text(bad)), action.Refuse)
+		w.propose(t, toServer(action.PlanMode, "send", text(bad)), action.Refuse)
 	}
-	p := w.propose(t, toServer(action.Assist, "send", map[string]any{"x": []any{map[string]any{"10.0.0.10": 1}}}), action.Refuse)
+	p := w.propose(t, toServer(action.PlanMode, "send", map[string]any{"x": []any{map[string]any{"10.0.0.10": 1}}}), action.Refuse)
 	w.ends(t, p.ID, casefile.StateRefused)
-	w.propose(t, toServer(action.Direct, "send", text("10.0.0.5")), action.Suggest)
 	w.propose(t, toServer(action.Learn, "send", text("10.0.0.5")), action.Suggest)
-	p = w.propose(t, alone(toServer(action.Assist, "send", text("10.0.0.5")), job), action.Skip)
+	w.propose(t, toServer(action.Learn, "send", text("10.0.0.5")), action.Suggest)
+	p = w.propose(t, alone(toServer(action.PlanMode, "send", text("10.0.0.5")), job), action.Skip)
 	if a := w.ends(t, p.ID, casefile.StateSkipped); !strings.Contains(a.Reason, "outside the network gateway") {
 		t.Error(a.Reason)
 	}
 
-	p = w.propose(t, toServer(action.Assist, "send", text("10.0.0.5")), action.Ask)
+	p = w.propose(t, toServer(action.PlanMode, "send", text("10.0.0.5")), action.Ask)
 	if err := w.Decline(ctx, p.ID); err != nil {
 		t.Fatal(err)
 	}
-	w.propose(t, toServer(action.Assist, "send", text("10.0.0.5")), action.Refuse)
+	w.propose(t, toServer(action.PlanMode, "send", text("10.0.0.5")), action.Refuse)
 
 	for name, a := range map[string]Ask{
-		"off":              toServer(action.Assist, "off", nil),
-		"unknown":          toServer(action.Assist, "nothing", nil),
-		"unknown server":   {Actor: action.Agent, Mode: action.Assist, Kind: action.Call, Call: &Call{Server: "s2", Tool: "send"}},
-		"no call":          {Actor: action.Agent, Mode: action.Assist, Kind: action.Call},
-		"a credential":     toServer(action.Assist, "read", text("{{cred:x}}")),
-		"too much to read": toServer(action.Assist, "read", text(strings.Repeat("a", mostInput))),
+		"off":              toServer(action.PlanMode, "off", nil),
+		"unknown":          toServer(action.PlanMode, "nothing", nil),
+		"unknown server":   {Actor: action.Agent, Mode: action.PlanMode, Kind: action.Call, Call: &Call{Server: "s2", Tool: "send"}},
+		"no call":          {Actor: action.Agent, Mode: action.PlanMode, Kind: action.Call},
+		"a credential":     toServer(action.PlanMode, "read", text("{{cred:x}}")),
+		"too much to read": toServer(action.PlanMode, "read", text(strings.Repeat("a", mostInput))),
 	} {
 		if p, err := w.Propose(ctx, a); err == nil {
 			t.Errorf("%s: %+v", name, p)
@@ -206,7 +206,7 @@ func TestNoOtherCallReachesTheServer(t *testing.T) {
 func TestAChangedToolIsOff(t *testing.T) {
 	w := newWorld(t)
 	f := serves(t, w, servers.Other)
-	p := w.propose(t, toServer(action.Assist, "send", nil), action.Ask)
+	p := w.propose(t, toServer(action.PlanMode, "send", nil), action.Ask)
 	f.change(func() { f.tools[1].Hash = "other" })
 	if err := w.Approve(ctx, p.ID, strings.Join(p.Names, " "), true); err != nil {
 		t.Fatal(err)
@@ -214,7 +214,7 @@ func TestAChangedToolIsOff(t *testing.T) {
 	if a := w.ends(t, p.ID, casefile.StateFailed); !strings.Contains(a.Reason, "changed since") {
 		t.Error(a.Reason)
 	}
-	if _, err := w.Propose(ctx, toServer(action.Assist, "send", nil)); err == nil {
+	if _, err := w.Propose(ctx, toServer(action.PlanMode, "send", nil)); err == nil {
 		t.Error("the changed tool is still on")
 	}
 	if len(f.got()) != 0 {
@@ -235,8 +235,8 @@ func TestAServerIsOffUntilTheWorkspaceUsesIt(t *testing.T) {
 		<-ctx.Done()
 		return mcp.Result{}, ctx.Err()
 	}
-	running := w.propose(t, toServer(action.Assist, "read", nil), action.Run)
-	waiting := w.propose(t, toServer(action.Assist, "send", nil), action.Ask)
+	running := w.propose(t, toServer(action.PlanMode, "read", nil), action.Run)
+	waiting := w.propose(t, toServer(action.PlanMode, "send", nil), action.Ask)
 	<-started
 	if err := w.UseServer(ctx, "s1", false); err != nil {
 		t.Fatal(err)
@@ -244,7 +244,7 @@ func TestAServerIsOffUntilTheWorkspaceUsesIt(t *testing.T) {
 	w.ends(t, running.ID, casefile.StateCancelled)
 	w.ends(t, waiting.ID, casefile.StateCancelled)
 	dials := f.dials
-	if _, err := w.Propose(ctx, toServer(action.Assist, "read", nil)); err == nil || !strings.Contains(err.Error(), "off in this workspace") {
+	if _, err := w.Propose(ctx, toServer(action.PlanMode, "read", nil)); err == nil || !strings.Contains(err.Error(), "off in this workspace") {
 		t.Error(err)
 	}
 	if list, err := w.ServerTools(ctx); err != nil || len(list) != 0 || f.dials != dials {
@@ -269,7 +269,7 @@ func TestHowACallEnds(t *testing.T) {
 		"broken":  {mcp.Result{}, errors.New("odd words"), casefile.StateInterrupted, ""},
 	} {
 		f.change(func() { f.do = func(context.Context, string) (mcp.Result, error) { return x.r, x.err } })
-		p := w.propose(t, toServer(action.Assist, "read", nil), action.Run)
+		p := w.propose(t, toServer(action.PlanMode, "read", nil), action.Run)
 		a := w.ends(t, p.ID, x.want)
 		if strings.Contains(a.Reason, "odd words") || strings.Contains(a.Reason, "go away") {
 			t.Errorf("%s: the words of the server are in the reason: %s", name, a.Reason)
@@ -281,7 +281,7 @@ func TestHowACallEnds(t *testing.T) {
 	f.change(func() {
 		f.do = func(ctx context.Context, _ string) (mcp.Result, error) { <-ctx.Done(); return mcp.Result{}, ctx.Err() }
 	})
-	slow := toServer(action.Assist, "read", nil)
+	slow := toServer(action.PlanMode, "read", nil)
 	slow.TimeLimit = 20 * time.Millisecond
 	w.ends(t, w.propose(t, slow, action.Run).ID, casefile.StateFailed)
 }
@@ -291,7 +291,7 @@ func TestSecretsInACallAreNotSaved(t *testing.T) {
 	f := serves(t, w, servers.Other)
 	word := strings.Join([]string{"hunter", "2222"}, "")
 	header := "Authorization: " + "Bearer " + strings.Repeat("abc123", 5)
-	p := w.propose(t, toServer(action.Assist, "read", map[string]any{"line": header, "form": "pass" + "word=" + word}), action.Run)
+	p := w.propose(t, toServer(action.PlanMode, "read", map[string]any{"line": header, "form": "pass" + "word=" + word}), action.Run)
 	a := w.ends(t, p.ID, casefile.StateDone)
 	if strings.Contains(a.Command, word) || strings.Contains(a.Command, "abc123") {
 		t.Errorf("saved %s", a.Command)
@@ -310,11 +310,11 @@ func TestAChangedScopeEndsCalls(t *testing.T) {
 		<-ctx.Done()
 		return mcp.Result{}, ctx.Err()
 	}
-	send := w.propose(t, toServer(action.Assist, "send", nil), action.Ask)
+	send := w.propose(t, toServer(action.PlanMode, "send", nil), action.Ask)
 	if err := w.Approve(ctx, send.ID, strings.Join(send.Names, " "), true); err != nil {
 		t.Fatal(err)
 	}
-	read := w.propose(t, toServer(action.Assist, "read", nil), action.Run)
+	read := w.propose(t, toServer(action.PlanMode, "read", nil), action.Run)
 	<-started
 	<-started
 	if stopped := w.scope(t, scope.Terms{Permission: scope.OwnLab}, "10.0.0.0/25"); !slices.Equal(stopped, []int64{send.ID}) {

@@ -190,9 +190,13 @@ func (e *Engine) pickUp(ctx context.Context) error {
 		pending = true
 		// Until it is known what it reaches, a new scope stops it, and nothing
 		// starts next to it.
+		mode := action.ByHand
+		if a.Actor == string(action.Agent) { // only to hear what the scope says now
+			mode = action.PlanMode
+		}
 		j := &job{id: a.ID, running: true, away: true, waiting: true, unclear: true, rate: allRates, revision: a.ScopeRevision,
 			done: make(chan struct{}), attach: make(chan RemoteRunner, 1),
-			ask: Ask{Actor: action.Actor(a.Actor), Mode: action.Direct, Kind: action.Kind(a.Kind), Fields: a.Fields, Command: a.Command}}
+			ask: Ask{Actor: action.Actor(a.Actor), Mode: mode, Kind: action.Kind(a.Kind), Fields: a.Fields, Command: a.Command}}
 		var run context.Context
 		run, j.cancel = context.WithCancelCause(e.ctx)
 		e.jobs[a.ID] = j

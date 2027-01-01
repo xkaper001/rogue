@@ -33,9 +33,6 @@ Rules:
 - Do the least that answers the question. Look at what the case already holds before you ask for a new scan.
 `
 
-const suggesting = `The operator works by hand in this mode. You can read the case and answer. If you ask for an action, it becomes a suggestion that the operator may start. It does not run now, so do not wait for its result.
-`
-
 const asking = `If you ask for an action that reaches a target, the operator sees the exact command and says yes or no. Say in "why" what you expect to learn.
 `
 
@@ -73,16 +70,14 @@ func (p instructions) text() string {
 	switch {
 	case p.phase == makesPlan:
 		b.WriteString(planning)
-	case p.phase == works && p.mode == action.Autonomous && p.job != nil && p.job.Brief != nil:
+	case p.phase == works && p.mode == action.AutoMode && p.job != nil && p.job.Brief != nil:
 		b.WriteString(unattended + briefText(*p.job.Brief) + strings.ReplaceAll(working, "- If you need an answer from the operator, write the question without calling a tool.\n", ""))
 	case p.phase == works:
 		b.WriteString(asking + working)
 	case p.mode == action.Learn:
 		b.WriteString(p.teach.text())
-	case p.mode == action.Assist:
-		b.WriteString(asking)
 	default:
-		b.WriteString(suggesting)
+		b.WriteString(asking)
 	}
 	b.WriteString("\n" + styleRules[p.style] + "\n")
 	if p.chat.Target != "" {

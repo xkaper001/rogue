@@ -46,15 +46,15 @@ func TestNoToolChangesTheRules(t *testing.T) {
 	}
 	r := &run{a: &Agent{o: Options{Skills: noSkills{}}}, servers: true}
 	for i := range 8 {
-		r.phase, r.mode = []phase{talks, makesPlan, works, drafts}[i%4], []action.Mode{action.Assist, action.Autonomous}[i/4]
+		r.phase, r.mode = []phase{talks, makesPlan, works, drafts}[i%4], []action.Mode{action.PlanMode, action.AutoMode}[i/4]
 		for _, x := range r.tools() {
-			if r.phase == talks && r.mode == action.Autonomous && slices.Contains([]string{"run_action", "shell", "use_server_tool"}, x.Name) {
+			if r.phase == talks && r.mode == action.AutoMode && slices.Contains([]string{"run_action", "shell", "use_server_tool"}, x.Name) {
 				t.Errorf("%q works in Autonomous without a brief", x.Name)
 			}
 			if (r.phase == drafts) != (x.Name == "write_report_draft") {
 				t.Errorf("%q is there when the operator did not ask for it", x.Name)
 			}
-			if r.phase == drafts && r.mode == action.Autonomous {
+			if r.phase == drafts && r.mode == action.AutoMode {
 				t.Errorf("%q writes in Autonomous without a brief", x.Name)
 			}
 			if !slices.Contains(allowed, x.Name) {
@@ -128,7 +128,7 @@ func TestMadeUpAndMisplacedTools(t *testing.T) {
 	ok(t, err)
 	jobs, err := o.Case().Jobs(t.Context())
 	ok(t, err)
-	if after.Number != before.Number || len(found) != 0 || len(jobs) != 0 || o.mode != action.Assist || len(o.ran()) != 0 {
+	if after.Number != before.Number || len(found) != 0 || len(jobs) != 0 || o.mode != action.PlanMode || len(o.ran()) != 0 {
 		t.Errorf("revision %v, findings %v, jobs %v, ran %q", after.Number, found, jobs, o.ran())
 	}
 }
@@ -226,7 +226,7 @@ func TestNothingRunsAfterStop(t *testing.T) {
 func TestTheAgentHasNoPasswordBox(t *testing.T) {
 	r := &run{a: &Agent{o: Options{Skills: noSkills{}}}, servers: true}
 	for i := range 8 {
-		r.phase, r.mode = []phase{talks, makesPlan, works, drafts}[i%4], []action.Mode{action.Assist, action.Autonomous}[i/4]
+		r.phase, r.mode = []phase{talks, makesPlan, works, drafts}[i%4], []action.Mode{action.PlanMode, action.AutoMode}[i/4]
 		for _, x := range r.tools() {
 			b, err := json.Marshal(x.Tool)
 			ok(t, err)

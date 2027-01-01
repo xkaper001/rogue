@@ -118,7 +118,7 @@ func TestTheDraftChangesNothingOfAPerson(t *testing.T) {
 func TestNoDraftInAutonomous(t *testing.T) {
 	o := newOffice(t)
 	o.evidence("x", &casefile.Facts{Services: []casefile.ServiceSeen{seen("10.0.0.5", 22, "OpenSSH")}})
-	o.mode = action.Autonomous
+	o.mode = action.AutoMode
 	o.model.does("write_report_draft", `{"summary":"s","method":"m"}`)
 	if _, err := o.DraftReport(t.Context()); err == nil || !strings.Contains(err.Error(), "only what its brief says") {
 		t.Error(err)
@@ -127,7 +127,7 @@ func TestNoDraftInAutonomous(t *testing.T) {
 		t.Error("it wrote something, or asked the AI")
 	}
 	// Without a brief the tool is not there either, whatever the model calls.
-	r := &run{a: o.Agent, phase: talks, mode: action.Autonomous}
+	r := &run{a: o.Agent, phase: talks, mode: action.AutoMode}
 	if slices.ContainsFunc(r.tools(), func(x tool) bool { return x.Name == "write_report_draft" }) {
 		t.Error("the tool is offered in a chat")
 	}

@@ -38,7 +38,7 @@ func TestAnUnattendedJobAndItsResults(t *testing.T) {
 	w, ws := guarded(t)
 	started(t, w, ws)
 	s := load(t, ws)
-	if s.Mode != app.Autonomous || s.Work.Limits.Time != 4*time.Hour || s.Work.Limits.Dollars+float64(s.Work.Limits.Tokens) == 0 || s.Away != nil || len(w.Started()) != 0 {
+	if s.Mode != app.Auto || s.Work.Limits.Time != 4*time.Hour || s.Work.Limits.Dollars+float64(s.Work.Limits.Tokens) == 0 || s.Away != nil || len(w.Started()) != 0 {
 		t.Fatalf("%+v %q", s.Work, w.Started())
 	}
 	w.Answer("nmap", apptest.NmapXML("10.0.0.5", "22 ssh OpenSSH"))
@@ -108,7 +108,7 @@ func TestNothingWorksAloneWithoutTheGateway(t *testing.T) {
 	d, err := ws.BriefDraft(t.Context())
 	must(t, err)
 	d.Goal = "look around"
-	if ws.MayWorkAlone() == nil || ws.StartBrief(t.Context(), d, 1) == nil || ws.Mode() != app.Direct || w.AI.Requests() != 0 {
+	if ws.MayWorkAlone() == nil || ws.StartBrief(t.Context(), d, 1) == nil || ws.Mode() != app.Plan || w.AI.Requests() != 0 {
 		t.Error("it may work alone here", ws.Mode())
 	}
 }

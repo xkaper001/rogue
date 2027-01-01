@@ -219,7 +219,7 @@ func (e *Engine) check(ctx context.Context, ask Ask) (checked, error) {
 			return out, err
 		}
 	}
-	if ask.Actor == action.Agent && ask.Mode == action.Autonomous {
+	if ask.Actor == action.Agent && ask.Mode == action.AutoMode {
 		known, err := e.known(ctx, sc)
 		if err != nil {
 			return out, err

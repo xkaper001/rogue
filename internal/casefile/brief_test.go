@@ -19,7 +19,7 @@ func TestBrief(t *testing.T) {
 	b := Brief{Revision: number, Kinds: []string{"service_scan"}, Rate: 100}
 	l := Limits{Time: time.Hour, Dollars: 5}
 	add := func(who string, b *Brief, l Limits) (int64, error) {
-		return c.AddJob(ctx, who, GoalJob{Chat: ch.ID, Goal: "look", Mode: Autonomous, Brief: b, Limits: l})
+		return c.AddJob(ctx, who, GoalJob{Chat: ch.ID, Goal: "look", Mode: Auto, Brief: b, Limits: l})
 	}
 	for what, err := range map[string]error{
 		"the agent":            second(add("agent", &b, l)),

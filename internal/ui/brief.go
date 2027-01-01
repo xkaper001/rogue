@@ -11,8 +11,8 @@ import (
 	"github.com/xkaper001/rogue/internal/app"
 )
 
-// alone reports whether the workspace is in Autonomous mode.
-func (w *work) alone() bool { return w.snap.Mode == app.Autonomous }
+// alone reports whether the workspace is in Auto.
+func (w *work) alone() bool { return w.snap.Mode == app.Auto }
 
 // oldBrief reports whether a goal's brief was approved for another scope.
 func (w *work) oldBrief(g *app.Goal) bool {
@@ -337,9 +337,9 @@ func (w *work) aloneKey(m *Model, key string) (tea.Cmd, bool) {
 		}
 	case "t":
 		if g != nil && g.State != "draft" {
-			return m.ask(question{title: "Take over?", help: "This switches to Assist. The agent stops what it does now, and asks you before each step from then on.", yes: "Take over", no: "Leave it",
+			return m.ask(question{title: "Take over?", help: "This switches to Plan. The agent stops what it does now, and asks you before each step from then on.", yes: "Take over", no: "Leave it",
 				then: func(m *Model) tea.Cmd {
-					return m.setMode(app.Assist, func(m *Model) tea.Cmd {
+					return m.setMode(app.Plan, func(m *Model) tea.Cmd {
 						w.toRight = true
 						return m.say("You approve each step now. Press enter to go on.")
 					})

@@ -257,10 +257,8 @@ func (a *App) Theme() string {
 // StartMode is the mode that new workspaces open in.
 func (a *App) StartMode() string {
 	var s settings
-	if _ = readFile(settingsFile, &s); modes[s.Mode] == "" {
-		return Direct
-	}
-	return s.Mode
+	_ = readFile(settingsFile, &s) // then it is the usual one
+	return readMode(s.Mode)
 }
 
 // Steps of the first launch that are not a question.

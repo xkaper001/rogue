@@ -39,7 +39,7 @@ func (a *app) runCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "run <workspace> <action> <target>", Short: "Run one action", Long: long.String(), Args: cobra.ExactArgs(3),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ask := engine.Ask{Actor: action.Operator, Mode: action.Direct, Kind: action.Kind(strings.ReplaceAll(args[1], "-", "_"))}
+			ask := engine.Ask{Actor: action.Operator, Mode: action.ByHand, Kind: action.Kind(strings.ReplaceAll(args[1], "-", "_"))}
 			var err error
 			if ask.Folder, err = os.Getwd(); err != nil {
 				return err

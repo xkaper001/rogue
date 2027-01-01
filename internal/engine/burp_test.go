@@ -49,7 +49,7 @@ func request(host, page string) map[string]any {
 // yes starts a call of the agent and agrees to it.
 func (w *world) yes(t *testing.T, tool string, in map[string]any) Proposal {
 	t.Helper()
-	p := w.propose(t, toServer(action.Assist, tool, in), action.Ask)
+	p := w.propose(t, toServer(action.PlanMode, tool, in), action.Ask)
 	if p.Call == nil || !p.Call.Covered {
 		t.Errorf("%+v", p.Call)
 	}
@@ -109,7 +109,7 @@ func TestARequestThatIsMissedStopsBurp(t *testing.T) {
 	}
 	until(t, "Burp to be off", func() bool { ids, err := w.ServersOn(ctx); return err == nil && len(ids) == 0 })
 	until(t, "the proxy to end", func() bool { return !w.ProxyState().On })
-	if _, err := w.Propose(ctx, toServer(action.Assist, "send_http1_request", request("app.acme.test", "/three"))); err == nil {
+	if _, err := w.Propose(ctx, toServer(action.PlanMode, "send_http1_request", request("app.acme.test", "/three"))); err == nil {
 		t.Error("it can still be used")
 	}
 	w.mu.Lock()
@@ -168,9 +168,9 @@ func TestBurpClosesInTheMiddle(t *testing.T) {
 func TestWithoutTheGatewayBurpOnlyReads(t *testing.T) {
 	w := newWorld(t) // tools may run without it, and Burp still may not
 	f, b := burps(t, w)
-	w.ends(t, w.propose(t, toServer(action.Assist, "get_proxy_http_history", nil), action.Run).ID, casefile.StateDone)
+	w.ends(t, w.propose(t, toServer(action.PlanMode, "get_proxy_http_history", nil), action.Run).ID, casefile.StateDone)
 	for _, tool := range []string{"send_http1_request", "create_repeater_tab", "send_to_intruder"} {
-		p := w.propose(t, toServer(action.Assist, tool, request("app.acme.test", "/")), action.Refuse)
+		p := w.propose(t, toServer(action.PlanMode, tool, request("app.acme.test", "/")), action.Refuse)
 		if !strings.Contains(p.Reason, "gateway") || !strings.Contains(p.Reason, "Linux tools host") {
 			t.Errorf("%s: %s", tool, p.Reason)
 		}
@@ -191,7 +191,7 @@ func TestABurpThatDoesNotTakeTheProxyIsNotConnected(t *testing.T) {
 	} {
 		w, _, b := burpWorld(t)
 		change(b)
-		if _, err := w.Propose(ctx, toServer(action.Assist, "get_proxy_http_history", nil)); err == nil || !strings.Contains(err.Error(), "not connected") {
+		if _, err := w.Propose(ctx, toServer(action.PlanMode, "get_proxy_http_history", nil)); err == nil || !strings.Contains(err.Error(), "not connected") {
 			t.Errorf("%s: %v", name, err)
 		}
 		if st, err := w.ServerState(ctx, "s1"); err != nil || st.Connected || st.Problem == "" {
@@ -250,12 +250,12 @@ func TestBurpLeftBehindHasNoConnection(t *testing.T) {
 func TestAWebsiteWithAnExcludedPageIsNotForBurp(t *testing.T) {
 	w, _, _ := burpWorld(t, "10.0.0.0/24", "app.acme.test", "!http://app.acme.test/admin", "http://203.0.113.70/shop")
 	for host, page := range map[string]string{"app.acme.test": "/ok", "203.0.113.70": "/shop/1"} {
-		p := w.propose(t, toServer(action.Assist, "send_http1_request", request(host, page)), action.Refuse)
+		p := w.propose(t, toServer(action.PlanMode, "send_http1_request", request(host, page)), action.Refuse)
 		if !strings.Contains(p.Reason, "sees no pages") {
 			t.Errorf("%s: %s", host, p.Reason)
 		}
 	}
-	w.propose(t, toServer(action.Assist, "send_http1_request", request("10.0.0.5", "/")), action.Ask)
+	w.propose(t, toServer(action.PlanMode, "send_http1_request", request("10.0.0.5", "/")), action.Ask)
 }
 
 func TestNothingIsSentWhileTheProxyIsDown(t *testing.T) {
@@ -274,7 +274,7 @@ func TestNothingIsSentWhileTheProxyIsDown(t *testing.T) {
 
 func TestAutonomousNeverSendsThroughBurp(t *testing.T) {
 	w, _, b := burpWorld(t)
-	p, err := w.Propose(ctx, toServer(action.Autonomous, "send_http1_request", request("app.acme.test", "/")))
+	p, err := w.Propose(ctx, toServer(action.AutoMode, "send_http1_request", request("app.acme.test", "/")))
 	if err != nil || p.Answer == action.Run || p.Answer == action.Ask {
 		t.Errorf("%+v, %v", p, err)
 	}

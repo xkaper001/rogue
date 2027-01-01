@@ -24,12 +24,15 @@ const (
 // Mode says how much the agent may do. The values match the database.
 type Mode string
 
-// The modes.
+// The modes. Plan and Auto keep the values they had under their older names,
+// because saved goals and the log hold them, and neither is ever rewritten.
 const (
-	Learn      Mode = "learn"
-	Direct     Mode = "direct"
-	Assist     Mode = "assist"
-	Autonomous Mode = "autonomous"
+	Learn    Mode = "learn"
+	PlanMode Mode = "assist"
+	AutoMode Mode = "autonomous"
+	// ByHand is for what the operator starts outside Learn. It gives an agent
+	// nothing.
+	ByHand Mode = ""
 )
 
 // Risk says what an action does to a target. The values match the database.
@@ -52,11 +55,11 @@ const (
 	TypeHost Answer = "type_host" // the operator types the host name to approve it once
 	Suggest  Answer = "suggest"   // show the step, and leave it to the person
 	Hold     Answer = "hold"      // wait until something is working again
-	Skip     Answer = "skip"      // Autonomous leaves it out and lists it
+	Skip     Answer = "skip"      // Auto leaves it out and lists it
 	Refuse   Answer = "refuse"
 )
 
-// Brief is what the operator allowed an Autonomous job to do.
+// Brief is what the operator allowed a job in Auto to do.
 type Brief struct {
 	Kinds     []Kind // built-in actions
 	Commands  bool   // the agent's own commands
@@ -122,7 +125,7 @@ func (r Request) Risk() Risk {
 	return Active
 }
 
-// CallsWorkAlone lets Autonomous reach targets through a server that the gateway
+// CallsWorkAlone lets Auto reach targets through a server that the gateway
 // holds to the scope, which is Burp. It stays off until the test in
 // docs/17-burp-test.md has passed. No setting changes it.
 const CallsWorkAlone = false
@@ -151,7 +154,7 @@ func Decide(r Request) Decision {
 	if r.Actor != Operator && r.Actor != Agent {
 		return say(Refuse, "Rogue does not know who is asking")
 	}
-	if r.Actor == Agent && !slices.Contains([]Mode{Learn, Direct, Assist, Autonomous}, r.Mode) {
+	if r.Actor == Agent && !slices.Contains([]Mode{Learn, PlanMode, AutoMode}, r.Mode) {
 		return say(Refuse, "Rogue does not know the mode %q", r.Mode)
 	}
 	risk := r.Risk()
@@ -203,7 +206,7 @@ func Decide(r Request) Decision {
 		if r.ForClient {
 			return say(Refuse, "Learn mode only explains on client work. Practise on your own lab or a training platform")
 		}
-	case Assist:
+	case PlanMode:
 		if r.grantable() && !r.Interrupted && slices.ContainsFunc(r.Grants, r.granted) {
 			return Decision{Answer: Run}
 		}
@@ -215,7 +218,7 @@ func Decide(r Request) Decision {
 			d.Confirm = LockWarning
 		}
 		return d
-	case Autonomous:
+	case AutoMode:
 		return r.unattended()
 	}
 	return say(Suggest, "in this mode the person starts each step")
@@ -226,15 +229,15 @@ func (r Request) unattended() Decision {
 	skip := func(reason string) Decision { return Decision{Answer: Skip, Reason: reason} }
 	switch b := r.Brief; {
 	case !r.Gateway:
-		return hold("Autonomous works only while the network gateway is on")
+		return hold("Auto works only while the network gateway is on")
 	case r.Stuck != nil:
 		return hold(r.Stuck.Error())
 	case b == nil:
 		return hold("the operator has not approved a brief")
 	case r.Kind == Call && !r.Covered:
-		return skip("this server is outside the network gateway, so it reaches targets only in Assist")
+		return skip("this server is outside the network gateway, so it reaches targets only in Plan")
 	case r.Kind == Call && !CallsWorkAlone:
-		return skip("Burp has not passed its test for work that nobody watches, so it reaches targets only in Assist")
+		return skip("Burp has not passed its test for work that nobody watches, so it reaches targets only in Plan")
 	case r.Verdict != scope.InScope:
 		if r.Why != "" {
 			return skip(r.Why)
@@ -270,7 +273,7 @@ type Grant struct {
 
 // grantable reports whether "always allow" can cover a request at all.
 func (r Request) grantable() bool {
-	return r.Actor == Agent && r.Mode == Assist && r.Kind.BuiltIn() && r.Risk() == Active && r.Verdict == scope.InScope && len(r.Targets) == 1
+	return r.Actor == Agent && r.Mode == PlanMode && r.Kind.BuiltIn() && r.Risk() == Active && r.Verdict == scope.InScope && len(r.Targets) == 1
 }
 
 // Allowance is the "always allow" for a request, with the number fields up to

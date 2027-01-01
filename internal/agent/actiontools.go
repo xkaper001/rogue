@@ -149,7 +149,7 @@ func (b *toolbox) wait(ctx context.Context, id int64) (casefile.Action, error) {
 		if !a.StartedAt.IsZero() && a.EndedAt.After(a.StartedAt) {
 			ran = a.EndedAt.Sub(a.StartedAt)
 		}
-		if b.mode != action.Autonomous { // nobody is waited for there, so all of it counts
+		if b.mode != action.AutoMode { // nobody is waited for there, so all of it counts
 			b.waited += max(0, time.Since(since)-ran)
 		}
 		return a, err

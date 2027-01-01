@@ -31,7 +31,7 @@ func (m *Model) offLimits(target string) string {
 func (m *Model) status(w int) []span {
 	l := m.look
 	mark, host, away := span{"● ", l.good}, span{"this computer", l.dim}, false
-	mode := app.Direct
+	mode := app.Plan
 	if m.work != nil {
 		if mode = m.work.snap.Mode; mode == app.Learn {
 			mode += " · " + app.LevelName(m.work.snap.Level)

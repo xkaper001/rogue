@@ -39,7 +39,7 @@ func (w *world) works(t *testing.T, b casefile.Brief) int64 {
 		t.Fatal(err)
 	}
 	b.Revision = rev.Number
-	id, err := w.c.AddJob(ctx, "operator", casefile.GoalJob{Chat: w.chat(t), Goal: "look around", Mode: casefile.Autonomous, Brief: &b, Limits: casefile.Limits{Time: time.Hour, Dollars: 5}})
+	id, err := w.c.AddJob(ctx, "operator", casefile.GoalJob{Chat: w.chat(t), Goal: "look around", Mode: casefile.Auto, Brief: &b, Limits: casefile.Limits{Time: time.Hour, Dollars: 5}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func (w *world) works(t *testing.T, b casefile.Brief) int64 {
 }
 
 func alone(a Ask, job int64) Ask {
-	a.Actor, a.Mode, a.Job = action.Agent, action.Autonomous, job
+	a.Actor, a.Mode, a.Job = action.Agent, action.AutoMode, job
 	return a
 }
 

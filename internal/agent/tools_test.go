@@ -26,7 +26,7 @@ func (l *lab) box() *box {
 		l.t.Fatal(err)
 	}
 	b := &box{t: l.t, cards: make(chan Card, 10)}
-	b.toolbox = &toolbox{mode: action.Assist, card: func(c *Card) {
+	b.toolbox = &toolbox{mode: action.PlanMode, card: func(c *Card) {
 		if c != nil {
 			b.cards <- *c
 		}

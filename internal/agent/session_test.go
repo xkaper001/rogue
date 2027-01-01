@@ -102,7 +102,7 @@ type office struct {
 
 func newOffice(t *testing.T) *office {
 	t.Helper()
-	o := &office{lab: newLab(t), model: &script{}, mode: action.Assist, changed: make(chan struct{}, 1)}
+	o := &office{lab: newLab(t), model: &script{}, mode: action.PlanMode, changed: make(chan struct{}, 1)}
 	o.lab.prints = func(string) string { return scanXML }
 	o.ai = priced()
 	o.hire(t)
@@ -254,14 +254,14 @@ func TestOnlyApprovedPlansRun(t *testing.T) {
 	if err := o.Approve(t.Context(), j.Plan); !errors.Is(err, casefile.ErrOldPlan) {
 		t.Error("an old plan was approved:", err)
 	}
-	o.mode = action.Direct
+	o.mode = action.Learn
 	if err := o.Approve(t.Context(), mine); !errors.Is(err, ErrMode) {
 		t.Error(err)
 	}
 	if err := o.SetGoal(t.Context(), "", "x"); !errors.Is(err, ErrMode) {
 		t.Error(err)
 	}
-	o.mode = action.Assist
+	o.mode = action.PlanMode
 	if err := o.SetGoal(t.Context(), "", "x"); !errors.Is(err, ErrOtherGoal) {
 		t.Error(err)
 	}
@@ -524,9 +524,9 @@ func TestStoppingAndSteering(t *testing.T) {
 	}
 }
 
-func TestDirectModeOnlySuggests(t *testing.T) {
+func TestLearnModeTurnsStepsIntoSuggestions(t *testing.T) {
 	o := newOffice(t)
-	o.mode = action.Direct
+	o.mode = action.Learn
 	o.model.does("run_action", `{"kind":"service_scan","fields":{"target":"10.0.0.5"},"why":"x"}`).says("You could scan it.")
 	ok(t, o.Say(t.Context(), "10.0.0.5", "what now?"))
 	if v := o.idle(t); v.Problem != "" || len(o.ran()) != 0 || !strings.Contains(all(o.model.sent()[1]), "now a suggestion") {

@@ -19,10 +19,10 @@ import (
 )
 
 // CanWorkAlone says why no agent may work without the operator just now, or nil.
-// Autonomous needs the gateway, and the VPN and connection if there are any.
+// Auto needs the gateway, and the VPN and connection if there are any.
 func (e *Engine) CanWorkAlone() error {
 	if on, why := e.Gateway(); !on {
-		return fmt.Errorf("the network gateway is not on (%s), and Autonomous mode never works without it", why)
+		return fmt.Errorf("the network gateway is not on (%s), and Auto never works without it", why)
 	}
 	if err := e.Connection(); err != nil {
 		return fmt.Errorf("the connection to %s was lost: %w", e.toolsHost(), err)

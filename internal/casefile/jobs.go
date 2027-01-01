@@ -91,7 +91,7 @@ func (c *Case) AddJob(ctx context.Context, who string, j GoalJob) (id int64, err
 	}
 	err = c.Tx(ctx, func(tx *Tx) error {
 		brief := "{}"
-		if j.Mode == Autonomous {
+		if j.Mode == Auto {
 			if brief, err = tx.approve(who, j.Brief, j.Limits); err != nil {
 				return err
 			}
@@ -116,7 +116,7 @@ func (c *Case) Jobs(ctx context.Context) ([]GoalJob, error) {
 			return err
 		}
 		j.ApprovedAt = when(at)
-		if j.Mode == Autonomous {
+		if j.Mode == Auto {
 			j.Brief = &Brief{}
 			if err := json.Unmarshal([]byte(brief), j.Brief); err != nil {
 				return err
@@ -208,7 +208,7 @@ func (c *Case) RaiseLimits(ctx context.Context, who string, id int64, more Limit
 	if err != nil {
 		return err
 	}
-	if j.Mode == Autonomous {
+	if j.Mode == Auto {
 		return errors.New("the limits of this job are in its brief. Change the brief")
 	}
 	l := Limits{Steps: j.Used.Steps + more.Steps, Time: j.Used.Time + more.Time}

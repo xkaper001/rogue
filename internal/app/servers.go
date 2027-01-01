@@ -478,7 +478,7 @@ func (w *Workspace) CheckCall(ctx context.Context, id int64) (Check, error) {
 	if !ok {
 		return Check{}, errors.New("this was suggested before Rogue opened this workspace, and what is saved has its secrets hidden. Ask the agent to suggest it again")
 	}
-	ask.Actor, ask.Mode, ask.Job, ask.Step = action.Operator, action.Direct, 0, 0
+	ask.Actor, ask.Mode, ask.Job, ask.Step = action.Operator, action.ByHand, 0, 0
 	if w.mode.Load() == action.Learn {
 		ask.Mode = action.Learn
 	}

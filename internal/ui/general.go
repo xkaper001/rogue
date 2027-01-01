@@ -119,7 +119,7 @@ func (g *general) chooseMode(m *Model) tea.Cmd {
 			p.at = i
 		}
 		p.items = append(p.items, menuItem{o.right, o.help, func(m *Model) tea.Cmd {
-			if on, _ := m.app.Options.Gateway(); o.value == app.Autonomous && !on {
+			if on, _ := m.app.Options.Gateway(); o.value == app.Auto && !on {
 				return m.problem(errNotAlone)
 			}
 			return do(m, func(context.Context) error { return m.app.SetStartMode(o.value) }, g.load)
@@ -188,7 +188,7 @@ func lookChoices(m *Model) []choice {
 func (m *Model) drawPreview(w int) []string {
 	l := m.look
 	out := []string{"", l.bold.Render("Preview"), ""}
-	head := l.header(w, !m.bare(), []span{{"acme-external", l.bold}}, []span{{"Assist", l.plain}})
+	head := l.header(w, !m.bare(), []span{{"acme-external", l.bold}}, []span{{"Plan", l.plain}})
 	if out = append(out, "  "+head[0][2:]); !m.prefs.Compact {
 		out = append(out, head[1])
 	}

@@ -9,7 +9,7 @@ import (
 	"github.com/xkaper001/rogue/internal/scope"
 )
 
-func agents(a Ask) Ask { a.Actor, a.Mode = action.Agent, action.Assist; return a }
+func agents(a Ask) Ask { a.Actor, a.Mode = action.Agent, action.PlanMode; return a }
 
 func TestAlwaysAllow(t *testing.T) {
 	w := newWorld(t)

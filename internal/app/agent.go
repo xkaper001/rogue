@@ -17,18 +17,31 @@ import (
 	"github.com/xkaper001/rogue/internal/skills"
 )
 
-// The modes.
+// The modes, in the order people see them.
 const (
-	Learn      = "Learn"
-	Direct     = "Direct"
-	Assist     = "Assist"
-	Autonomous = "Autonomous"
+	Plan  = "Plan"
+	Learn = "Learn"
+	Auto  = "Auto"
 )
 
 const modeSetting = "mode"
 
 // modes are the names that are saved and shown.
-var modes = map[string]action.Mode{Learn: action.Learn, Direct: action.Direct, Assist: action.Assist, Autonomous: action.Autonomous}
+var modes = map[string]action.Mode{Plan: action.PlanMode, Learn: action.Learn, Auto: action.AutoMode}
+
+// before are the names that older versions saved, and what they are called now.
+var before = map[string]string{"Direct": Plan, "Assist": Plan, "Autonomous": Auto}
+
+// readMode gives the mode for a saved name. Nothing unknown ever works alone.
+func readMode(saved string) string {
+	if now, ok := before[saved]; ok {
+		return now
+	}
+	if _, ok := modes[saved]; ok {
+		return saved
+	}
+	return Plan
+}
 
 // Goal is something the agent works towards, with its plan.
 type Goal = casefile.GoalJob
@@ -80,10 +93,7 @@ func (w *Workspace) hire(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	w.mode.Store(action.Direct)
-	if m, ok := modes[mode]; ok {
-		w.mode.Store(m)
-	}
+	w.mode.Store(modes[readMode(mode)])
 	w.agentNow.Store(&AgentView{})
 	ledger, err := w.a.ledger()
 	if err != nil {
@@ -209,7 +219,7 @@ func (w *Workspace) Mode() string {
 			return name
 		}
 	}
-	return Direct
+	return Plan
 }
 
 // SetMode changes the mode. An agent that works stops first.

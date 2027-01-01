@@ -39,7 +39,7 @@ type Env struct {
 // Effect says what a command does, apart from where it goes.
 type Effect uint8
 
-// The effects. In Autonomous mode the brief has to allow the first two.
+// The effects. In Auto the brief has to allow the first two.
 const (
 	GuessesPasswords Effect = 1 << iota
 	Exploits

@@ -76,7 +76,7 @@ func TestStartingWhereYouLeft(t *testing.T) {
 		d.press("down", "down", "enter") // from Direct to Autonomous
 		d.sees("Nothing works alone without")
 		d.press("enter", "down", "enter")
-		if got := d.world.App.StartMode(); got != app.Assist {
+		if got := d.world.App.StartMode(); got != app.Plan {
 			t.Error(got)
 		}
 		d.press("down", "down", "down", "down", "enter")

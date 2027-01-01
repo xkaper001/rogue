@@ -34,7 +34,7 @@ type work struct {
 	card      stepCard
 	planAt    int // in a plan, or in what the agent suggests
 	planSince time.Time
-	asked     bool // the agent has a pane in Direct
+	asked     bool // the agent has a pane in Learn, or without an AI
 	toRight   bool // it has the keys
 	chat      app.Chat
 	chatOf    string

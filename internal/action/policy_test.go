@@ -46,10 +46,9 @@ func TestAgentTable(t *testing.T) {
 		brief                      *Brief
 	}{
 		{Learn, Run, Suggest, Suggest, nil},
-		{Direct, Run, Suggest, Suggest, nil},
-		{Assist, Run, Ask, Ask, nil},
-		{Autonomous, Run, Run, Skip, brief},
-		{Autonomous, Run, Run, Run, full},
+		{PlanMode, Run, Ask, Ask, nil},
+		{AutoMode, Run, Run, Skip, brief},
+		{AutoMode, Run, Run, Run, full},
 	} {
 		base := Request{Actor: Agent, Mode: c.mode, Kind: ServiceScan, Gateway: true, Brief: c.brief, Targets: at("10.0.0.5")}
 		passive := base
@@ -71,8 +70,8 @@ func TestLearningOnClientWork(t *testing.T) {
 	decide(t, "a command", r, Refuse)
 	r.Grants = []Grant{{Kind: Command, Target: "10.0.0.5"}}
 	decide(t, "with a grant", r, Refuse)
-	r.Mode, r.Grants = Direct, nil
-	decide(t, "in Direct", r, Suggest)
+	r.Mode, r.Grants = PlanMode, nil
+	decide(t, "in Plan", r, Ask)
 	r.Mode, r.Actor = Learn, Operator
 	decide(t, "the operator", r, Run)
 	r.Actor, r.Kind, r.Targets, r.Text = Agent, ReadCase, nil, ""
@@ -99,8 +98,8 @@ func TestRisk(t *testing.T) {
 }
 
 func TestAgentNeverLeavesScope(t *testing.T) {
-	for _, mode := range []Mode{Learn, Direct, Assist, Autonomous} {
-		for verdict, want := range map[scope.Verdict][2]Answer{ // Assist, Autonomous
+	for _, mode := range []Mode{Learn, PlanMode, AutoMode} {
+		for verdict, want := range map[scope.Verdict][2]Answer{ // Plan, Auto
 			scope.Refused:     {Refuse, Refuse},
 			scope.NotApproved: {Refuse, Refuse},
 			scope.Pending:     {Ask, Skip},
@@ -110,9 +109,9 @@ func TestAgentNeverLeavesScope(t *testing.T) {
 				Brief: &Brief{Commands: true, Passwords: true, Exploits: true}, Grants: []Grant{{Kind: Command}}}
 			w := want[0]
 			switch {
-			case mode == Autonomous:
+			case mode == AutoMode:
 				w = want[1]
-			case mode != Assist && w == Ask:
+			case mode != PlanMode && w == Ask:
 				w = Suggest
 			}
 			decide(t, string(mode)+" "+verdict.String(), r, w)
@@ -124,7 +123,7 @@ func TestOperator(t *testing.T) {
 	for verdict, want := range map[scope.Verdict]Answer{
 		scope.InScope: Run, scope.Pending: TypeHost, scope.NotApproved: TypeHost, scope.Unclear: Ask, scope.Refused: Refuse,
 	} {
-		decide(t, verdict.String(), Request{Actor: Operator, Mode: Direct, Kind: Command, Verdict: verdict}, want)
+		decide(t, verdict.String(), Request{Actor: Operator, Mode: ByHand, Kind: Command, Verdict: verdict}, want)
 	}
 	// What the agent was told not to do, a person still may.
 	decide(t, "declined", Request{Actor: Operator, Kind: ServiceScan, Targets: at("10.0.0.5"),
@@ -142,7 +141,7 @@ func TestLearnersNeverLeaveTheScope(t *testing.T) {
 func TestPermissionAndTimesStopEveryone(t *testing.T) {
 	closed := errors.New("testing is not allowed at this time")
 	for _, actor := range []Actor{Operator, Agent} {
-		for _, mode := range []Mode{Learn, Direct, Assist, Autonomous} {
+		for _, mode := range []Mode{Learn, PlanMode, AutoMode} {
 			r := Request{Actor: actor, Mode: mode, Kind: ServiceScan, NotNow: closed, Gateway: true, Brief: &Brief{Kinds: []Kind{ServiceScan}}}
 			decide(t, string(actor)+" "+string(mode), r, Refuse)
 			r.Kind = ReadCase
@@ -152,9 +151,9 @@ func TestPermissionAndTimesStopEveryone(t *testing.T) {
 }
 
 func TestVPNDropHoldsEveryone(t *testing.T) {
-	r := Request{Actor: Operator, Mode: Direct, Kind: ServiceScan, VPNDown: true}
+	r := Request{Actor: Operator, Mode: ByHand, Kind: ServiceScan, VPNDown: true}
 	decide(t, "operator", r, Hold)
-	r.Actor, r.Mode = Agent, Assist
+	r.Actor, r.Mode = Agent, PlanMode
 	decide(t, "agent", r, Hold)
 	r.Verdict = scope.Refused
 	decide(t, "an exclusion is still refused", r, Refuse)
@@ -162,8 +161,8 @@ func TestVPNDropHoldsEveryone(t *testing.T) {
 	decide(t, "reading the case", r, Run)
 }
 
-func TestAutonomousNeedsTheGatewayAndABrief(t *testing.T) {
-	r := Request{Actor: Agent, Mode: Autonomous, Kind: ServiceScan, Brief: &Brief{Kinds: []Kind{ServiceScan}, Commands: true}}
+func TestAutoNeedsTheGatewayAndABrief(t *testing.T) {
+	r := Request{Actor: Agent, Mode: AutoMode, Kind: ServiceScan, Brief: &Brief{Kinds: []Kind{ServiceScan}, Commands: true}}
 	decide(t, "no gateway", r, Hold)
 	r.Gateway = true
 	decide(t, "gateway", r, Run)
@@ -193,15 +192,17 @@ func TestAutonomousNeedsTheGatewayAndABrief(t *testing.T) {
 }
 
 func TestUnknownModeAndActorAreNotTrusted(t *testing.T) {
-	decide(t, "mode", Request{Actor: Agent, Mode: "yolo", Kind: ServiceScan}, Refuse)
-	decide(t, "actor", Request{Actor: "someone", Mode: Assist, Kind: ServiceScan}, Refuse)
+	for _, mode := range []Mode{"yolo", "direct", "Plan", "Auto", ByHand} { // "direct" is a mode that Rogue had once
+		decide(t, "mode "+string(mode), Request{Actor: Agent, Mode: mode, Kind: ServiceScan, Gateway: true, Brief: &Brief{Kinds: []Kind{ServiceScan}}}, Refuse)
+	}
+	decide(t, "actor", Request{Actor: "someone", Mode: PlanMode, Kind: ServiceScan}, Refuse)
 	decide(t, "empty", Request{}, Refuse)
 	decide(t, "verdict", Request{Actor: Operator, Kind: ServiceScan, Verdict: scope.Refused + 1}, Refuse)
 }
 
 func TestGrantsAreNarrow(t *testing.T) {
 	grant := Grant{Kind: ServiceScan, Target: "10.0.0.5", Fields: map[string]string{"ports": "1000", "list": "small"}, Limits: map[string]int{"ports": 1000}}
-	ok := Request{Actor: Agent, Mode: Assist, Kind: ServiceScan, Targets: at("10.0.0.5"),
+	ok := Request{Actor: Agent, Mode: PlanMode, Kind: ServiceScan, Targets: at("10.0.0.5"),
 		Fields: map[string]string{"ports": "500", "list": "small"}, Grants: []Grant{grant}}
 	decide(t, "the same thing, smaller", ok, Run)
 	for name, change := range map[string]func(*Request){
@@ -231,7 +232,7 @@ func TestGrantsAreNarrow(t *testing.T) {
 
 func TestDeclinedKindIsRefusedWhateverToolIsPicked(t *testing.T) {
 	r := func(k Kind, programs []string, targets ...string) Request {
-		return Request{Actor: Agent, Mode: Assist, Kind: k, Programs: programs, Targets: at(targets...)}
+		return Request{Actor: Agent, Mode: PlanMode, Kind: k, Programs: programs, Targets: at(targets...)}
 	}
 	one := []Decline{{Kind: ServiceScan, Target: "10.0.0.5"}}
 	nmap, curl := []string{"nmap"}, []string{"curl"}
@@ -279,7 +280,7 @@ func TestDeclinesFrom(t *testing.T) {
 	// Whatever was declined is refused next time, in every kind.
 	for _, k := range append(Kinds(), Command) {
 		for _, p := range [][]string{nil, {"nmap"}, {"hydra", "x"}} {
-			r := Request{Actor: Agent, Mode: Assist, Kind: k, Programs: p, Targets: at("10.0.0.1-9", "app.test")}
+			r := Request{Actor: Agent, Mode: PlanMode, Kind: k, Programs: p, Targets: at("10.0.0.1-9", "app.test")}
 			r.Declined = DeclinesFrom(r)
 			decide(t, string(k), r, Refuse)
 		}
@@ -289,7 +290,7 @@ func TestDeclinesFrom(t *testing.T) {
 func TestDeclinedNameAndItsAddress(t *testing.T) {
 	addrs := []netip.Addr{netip.MustParseAddr("10.0.0.5")}
 	resolved := map[string][]netip.Addr{"app.test": addrs, "shop.test": addrs}
-	r := Request{Actor: Agent, Mode: Assist, Kind: PageCheck, Targets: at("app.test"), Resolved: resolved}
+	r := Request{Actor: Agent, Mode: PlanMode, Kind: PageCheck, Targets: at("app.test"), Resolved: resolved}
 	declined := DeclinesFrom(r)
 	for target, want := range map[string]Answer{"app.test": Refuse, "10.0.0.5": Refuse, "shop.test": Ask, "10.0.0.6": Ask} {
 		r.Targets, r.Declined = at(target), declined

@@ -123,13 +123,13 @@ func (r *run) tools() []tool {
 	}
 	switch r.phase {
 	case talks:
-		if r.mode == action.Autonomous { // it acts only on a goal with a brief
+		if r.mode == action.AutoMode { // it acts only on a goal with a brief
 			return append(readTools(r.a.o.Skills != nil), findingTool())
 		}
 	case makesPlan:
 		return slices.Concat(readTools(r.a.o.Skills != nil), list, planTools())
 	case drafts:
-		if r.mode == action.Autonomous { // it writes nothing that its brief does not name
+		if r.mode == action.AutoMode { // it writes nothing that its brief does not name
 			return nil
 		}
 		return []tool{reportTool()}

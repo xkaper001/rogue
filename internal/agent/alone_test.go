@@ -15,7 +15,7 @@ import (
 // away is an office on a Linux tools host with the gateway, in Autonomous mode.
 func away(t *testing.T) *office {
 	t.Helper()
-	o := &office{lab: guardedLab(t), model: &script{}, mode: action.Autonomous, changed: make(chan struct{}, 1)}
+	o := &office{lab: guardedLab(t), model: &script{}, mode: action.AutoMode, changed: make(chan struct{}, 1)}
 	o.lab.prints = func(string) string { return scanXML }
 	o.ai = priced()
 	o.hire(t)
@@ -97,7 +97,7 @@ func TestWorkingAlone(t *testing.T) {
 
 func TestNoAutonomousWithoutTheGateway(t *testing.T) {
 	o := newOffice(t) // here the operator allowed tools without it
-	o.mode = action.Autonomous
+	o.mode = action.AutoMode
 	if err := o.SetBrief(t.Context(), "", "x", o.brief(t), hour); err == nil || !strings.Contains(err.Error(), "gateway") {
 		t.Fatal(err)
 	}
@@ -108,9 +108,9 @@ func TestNoAutonomousWithoutTheGateway(t *testing.T) {
 		t.Errorf("%v %v", list, err)
 	}
 	// A goal from Assist cannot go on alone either.
-	o.mode = action.Assist
+	o.mode = action.PlanMode
 	j := o.planned(t)
-	o.mode = action.Autonomous
+	o.mode = action.AutoMode
 	if err := o.Approve(t.Context(), j.Plan); !errors.Is(err, ErrNeedsBrief) {
 		t.Error(err)
 	}
@@ -254,7 +254,7 @@ func TestGoingOnInAssist(t *testing.T) {
 	if o.idle(t); o.goal(t).Reason != Asked {
 		t.Fatalf("%+v", o.goal(t))
 	}
-	o.mode = action.Assist
+	o.mode = action.PlanMode
 	ok(t, o.Resume(t.Context(), false))
 	o.until(t, func(v View) bool { return v.Card != nil && o.Undecided(v.Card.ID) })
 	ok(t, o.Agent.Stop(t.Context()))

@@ -157,7 +157,7 @@ func (c Check) same(o Check) bool {
 }
 
 func (w *Workspace) askFor(kind string, fields map[string]string, command string) (engine.Ask, error) {
-	ask := engine.Ask{Actor: action.Operator, Mode: action.Direct, Kind: action.Kind(kind), Fields: fields}
+	ask := engine.Ask{Actor: action.Operator, Mode: action.ByHand, Kind: action.Kind(kind), Fields: fields}
 	if w.mode.Load() == action.Learn {
 		ask.Mode = action.Learn
 	}

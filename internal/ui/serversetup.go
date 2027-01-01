@@ -240,7 +240,7 @@ func (c *serverCheck) draw(m *Model, w, h int) []string {
 		var after []string
 		note := "Everything Burp sends goes through Rogue’s firewall, including your own browsing in it. One workspace at a time."
 		if !s.UsesProxy() {
-			note = "Nothing on the network holds this server to your scope. If a tool may reach a target, Assist asks each time and Autonomous leaves it out."
+			note = "Nothing on the network holds this server to your scope. If a tool may reach a target, Plan asks each time and Auto leaves it out."
 		}
 		if room >= 20 {
 			after = append([]string{""}, wrap(note, bw, l.dim)...)

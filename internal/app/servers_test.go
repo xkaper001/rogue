@@ -180,7 +180,7 @@ func TestAServerInAWorkspace(t *testing.T) {
 	}
 }
 
-// What the agent suggests in Direct mode is started by the operator, with
+// What the agent suggests in Learn is started by the operator, with
 // everything that is hidden in the saved copy.
 func TestStartingASuggestedCall(t *testing.T) {
 	w, ws := lab(t)
@@ -191,6 +191,9 @@ func TestStartingASuggestedCall(t *testing.T) {
 	ai := app.AI{ID: "a", Address: "https://ai.example/v1", Model: "example-large", KeyFrom: "none"}
 	ai.Fill()
 	if err := w.App.SaveAI(ai); err != nil {
+		t.Fatal(err)
+	}
+	if err := ws.SetMode(ctx, app.Learn); err != nil {
 		t.Fatal(err)
 	}
 	word := "pass" + "word=" + "hunter2222"

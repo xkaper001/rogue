@@ -180,8 +180,8 @@ func (w *Workspace) StartBrief(ctx context.Context, d BriefDraft, seen int64) er
 	if err := w.agent.EndGoal(ctx); err != nil {
 		return err
 	}
-	if w.Mode() != Autonomous {
-		if err := w.SetMode(ctx, Autonomous); err != nil {
+	if w.Mode() != Auto {
+		if err := w.SetMode(ctx, Auto); err != nil {
 			return err
 		}
 	}

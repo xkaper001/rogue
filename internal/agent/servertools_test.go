@@ -203,7 +203,7 @@ func TestServerCallsThatMustNotHappen(t *testing.T) {
 // A request that Burp sent another way ends the work, also of an agent that
 // would go on.
 func TestAMissedRequestPausesTheAgent(t *testing.T) {
-	o := &office{lab: guardedLab(t), model: &script{}, mode: action.Assist, changed: make(chan struct{}, 1), ai: priced()}
+	o := &office{lab: guardedLab(t), model: &script{}, mode: action.PlanMode, changed: make(chan struct{}, 1), ai: priced()}
 	o.hire(t)
 	o.lab.Leads("app.acme.test", "203.0.113.5")
 	m := &o.lab.servers

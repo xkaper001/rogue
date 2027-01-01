@@ -23,22 +23,22 @@ func TestCalls(t *testing.T) {
 		r    Request
 		want Answer
 	}{
-		"passive runs in every mode": {call(Direct, func(r *Request) { r.Label, r.Targets = Passive, nil }), Run},
-		"passive with a target":      {call(Assist, func(r *Request) { r.Label = Passive }), Ask},
-		"no label":                   {call(Assist, func(r *Request) { r.Label = "" }), Ask},
-		"active asks":                {call(Assist, nil), Ask},
-		"intrusive asks":             {call(Assist, func(r *Request) { r.Label = Intrusive }), Ask},
-		"unclear asks":               {call(Assist, func(r *Request) { r.Verdict, r.Targets = scope.Unclear, nil }), Ask},
-		"direct":                     {call(Direct, nil), Suggest},
+		"passive in Learn":           {call(Learn, func(r *Request) { r.Label, r.Targets = Passive, nil }), Run},
+		"passive in Plan":            {call(PlanMode, func(r *Request) { r.Label, r.Targets = Passive, nil }), Run},
+		"passive with a target":      {call(PlanMode, func(r *Request) { r.Label = Passive }), Ask},
+		"no label":                   {call(PlanMode, func(r *Request) { r.Label = "" }), Ask},
+		"active asks":                {call(PlanMode, nil), Ask},
+		"intrusive asks":             {call(PlanMode, func(r *Request) { r.Label = Intrusive }), Ask},
+		"unclear asks":               {call(PlanMode, func(r *Request) { r.Verdict, r.Targets = scope.Unclear, nil }), Ask},
 		"learn":                      {call(Learn, nil), Suggest},
 		"learn on client work":       {call(Learn, func(r *Request) { r.ForClient = true }), Refuse},
-		"excluded":                   {call(Assist, func(r *Request) { r.Verdict = scope.Refused }), Refuse},
-		"outside the scope":          {call(Assist, func(r *Request) { r.Verdict = scope.NotApproved }), Refuse},
-		"no VPN":                     {call(Assist, func(r *Request) { r.VPNDown = true }), Hold},
-		"alone":                      {call(Autonomous, func(r *Request) { r.Brief = brief }), Skip},
-		"alone, unclear":             {call(Autonomous, func(r *Request) { r.Brief, r.Verdict = brief, scope.Unclear }), Skip},
-		"alone, outside the gateway": {call(Autonomous, func(r *Request) { r.Brief, r.Covered = brief, false }), Skip},
-		"alone, only reading":        {call(Autonomous, func(r *Request) { r.Label, r.Targets = Passive, nil }), Run},
+		"excluded":                   {call(PlanMode, func(r *Request) { r.Verdict = scope.Refused }), Refuse},
+		"outside the scope":          {call(PlanMode, func(r *Request) { r.Verdict = scope.NotApproved }), Refuse},
+		"no VPN":                     {call(PlanMode, func(r *Request) { r.VPNDown = true }), Hold},
+		"alone":                      {call(AutoMode, func(r *Request) { r.Brief = brief }), Skip},
+		"alone, unclear":             {call(AutoMode, func(r *Request) { r.Brief, r.Verdict = brief, scope.Unclear }), Skip},
+		"alone, outside the gateway": {call(AutoMode, func(r *Request) { r.Brief, r.Covered = brief, false }), Skip},
+		"alone, only reading":        {call(AutoMode, func(r *Request) { r.Label, r.Targets = Passive, nil }), Run},
 	} {
 		if d := Decide(x.r); d.Answer != x.want {
 			t.Errorf("%s: %+v", name, d)
@@ -50,22 +50,22 @@ func TestCalls(t *testing.T) {
 	if CallsWorkAlone {
 		t.Error("Burp works alone, which needs the test in docs/17-burp-test.md first")
 	}
-	if d := Decide(call(Autonomous, func(r *Request) { r.Brief = brief })); !strings.Contains(d.Reason, "Burp has not passed its test") {
+	if d := Decide(call(AutoMode, func(r *Request) { r.Brief = brief })); !strings.Contains(d.Reason, "Burp has not passed its test") {
 		t.Error(d.Reason)
 	}
-	if call(Assist, func(r *Request) { r.Effects = cmdscan.Exploits }).Risk() != Intrusive {
+	if call(PlanMode, func(r *Request) { r.Effects = cmdscan.Exploits }).Risk() != Intrusive {
 		t.Error("a request that changes data is not intrusive")
 	}
 }
 
 // A no to one way of sending a web request is a no to the others.
 func TestADeclinedCallStaysDeclined(t *testing.T) {
-	burp := call(Assist, nil)
-	curl := Request{Actor: Agent, Mode: Assist, Kind: Command, Programs: []string{"curl"}, Text: "curl https://app.acme.test", Targets: burp.Targets, Gateway: true}
-	page := Request{Actor: Agent, Mode: Assist, Kind: PageCheck, Targets: burp.Targets, Gateway: true}
-	scan := Request{Actor: Agent, Mode: Assist, Kind: ServiceScan, Targets: burp.Targets, Gateway: true}
-	other := call(Assist, func(r *Request) { r.Web, r.Covered = false, false })
-	hidden := call(Assist, func(r *Request) {
+	burp := call(PlanMode, nil)
+	curl := Request{Actor: Agent, Mode: PlanMode, Kind: Command, Programs: []string{"curl"}, Text: "curl https://app.acme.test", Targets: burp.Targets, Gateway: true}
+	page := Request{Actor: Agent, Mode: PlanMode, Kind: PageCheck, Targets: burp.Targets, Gateway: true}
+	scan := Request{Actor: Agent, Mode: PlanMode, Kind: ServiceScan, Targets: burp.Targets, Gateway: true}
+	other := call(PlanMode, func(r *Request) { r.Web, r.Covered = false, false })
+	hidden := call(PlanMode, func(r *Request) {
 		r.Web, r.Targets, r.Verdict, r.Text = false, nil, scope.Unclear, `{"place":"https://app.acme.test/x"}`
 	})
 	for _, x := range []struct {

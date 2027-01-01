@@ -55,8 +55,8 @@ func (a *Agent) DraftReport(ctx context.Context) (version int64, err error) {
 	}
 	r := &run{a: a, phase: drafts}
 	mode := a.o.Mode()
-	if mode == action.Autonomous {
-		return 0, errors.New("in Autonomous mode the agent does only what its brief says, and a report is not in one. Change to Assist or Direct first")
+	if mode == action.AutoMode {
+		return 0, errors.New("in Auto the agent does only what its brief says, and a report is not in one. Change to Plan first")
 	}
 	if r.chat, err = a.c().OpenChat(ctx, ""); err != nil {
 		return 0, err
