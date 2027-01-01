@@ -1,0 +1,261 @@
+namespace casefile
+
+/// What the app needs from the system to work with a case.
+pub layer System = { std.sys.SystemFs, std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemProcess, std.sys.SystemEnv, digest.Sys }
+
+/// The folder holds no Rogue workspace.
+pub const NOT_WORKSPACE: str = "not_workspace"
+/// Another copy of the app has the workspace open.
+pub const IN_USE: str = "in_use"
+/// The record is not there.
+pub const NOT_THERE: str = "not_there"
+
+pub fn coded(code: str, why: str) -> words.Problem { words.Problem { why: why.clone(), code: code.clone() } }
+
+/// An open workspace. Only one copy of Rogue can hold it at a time.
+pub linear struct Case {
+    priv folder: str
+    priv id: str
+    priv name: str
+    // Without a connection this is an empty database in memory.
+    priv db: bsqlite.Database
+    priv connected: bool = false
+    priv lock: Option<std.os.Fd>
+    priv index: bsqlite.Database
+    priv indexed: bool = false
+    // The time of the change that is being made, in milliseconds since 1970.
+    priv now: i64 = 0
+    priv depth: u64 = 0
+    // Text was deleted or replaced, and may still be in the file.
+    priv stale: bool = false
+}
+
+pub fn Case.dir(c: Case) -> str { c.folder.clone() }
+/// It identifies the workspace for good.
+pub fn Case.id(c: Case) -> str { c.id.clone() }
+/// What the operator called the workspace.
+pub fn Case.name(c: Case) -> str { c.name.clone() }
+
+fn inside(dir: str, name: str) -> str { "$dir/.rogue/$name" }
+
+const LETTERS: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+
+/// 26 letters and digits, as Go's rand.Text makes them.
+pub fn random_name() -> str needs { std.sys.Random } fails { words.Problem } {
+    let out = ""
+    let b = std.sys.Random.bytes(26) catch { _ => fail words.problem("the system gives no random numbers") }
+    for x in b { words.add_byte(mut out, LETTERS.byte((x % 32).to_u64())) }
+    out
+}
+
+/// Makes a new workspace. It never replaces an existing one.
+pub fn create(dir: str, name: str) -> Case needs { System } fails { words.Problem } {
+    let id = random_name()?
+    files.make_dirs(dir)?
+    files.make_dir("$dir/.rogue") catch { e => fail words.problem("creating the workspace: ${e.why}") }
+    for d in [inside(dir, "vpn"), "$dir/evidence", "$dir/reports", "$dir/exports"] { files.make_dirs(d)? }
+    let text = "{\n  \"version\": 1,\n  \"id\": ${words.json_string(id)},\n  \"name\": ${words.json_string(name)}\n}\n"
+    files.replace(inside(dir, "workspace.json"), text)?
+    open(dir)?
+}
+
+/// Opens a workspace, and brings its database up to date.
+pub fn open(dir: str) -> Case needs { System } fails { words.Problem } {
+    let settings = inside(dir, "workspace.json")
+    if !files.exists(settings) { fail coded(NOT_WORKSPACE, "this folder is not a Rogue workspace") }
+    let text = words.lossy(files.read(settings)?)
+    let (version, id, name) = read_settings(text) catch { e => fail coded(NOT_WORKSPACE, "the workspace settings cannot be read: ${e.why}") }
+    if id.is_empty() { fail coded(NOT_WORKSPACE, "the workspace settings cannot be read") }
+    if version != 1 { fail words.problem("this workspace was made by a newer version of Rogue") }
+    let c = Case { folder: dir.clone(), id: move id, name: move name, db: nothing()?, index: nothing()?, lock: .Some(take_lock(inside(dir, "lock"))?) }
+    errdefer c.close_quiet()
+    let file = c.file()
+    std.sys.Fs.close_quiet(files.open(file)?) // so that it is never readable by others
+    settle(file)?
+    restore(file)?
+    c.connect()?
+    c.migrate(STEPS)?
+    c.interrupt()?
+    c
+}
+
+fn read_settings(text: str) -> (i64, str, str) fails { words.Problem } {
+    let doc = json.parse(text)?
+    let n = json.root(doc)?
+    (json.number(n, "version")?, json.text(n, "id")?, json.text(n, "name")?)
+}
+
+fn Case.file(c: Case) -> str { inside(c.folder, "case.sqlite") }
+
+/// Closes the database and lets another copy of Rogue open the workspace. Reading
+/// or writing afterwards is a problem and not a crash, because a screen may still be
+/// loading when its workspace closes.
+pub fn Case.shut(mut c: Case) needs { System } fails { words.Problem } {
+    defer c.unlock()
+    if c.stale { c.clean()? }
+    c.disconnect()?
+}
+
+/// Closes it for good.
+pub fn Case.close(move c: Case) needs { System } fails { words.Problem } {
+    defer c.drop()
+    c.shut()?
+}
+
+fn Case.close_quiet(move c: Case) needs { System } { c.close() catch { _ => () } }
+
+fn Case.drop(move c: Case) needs { System } {
+    c.unlock()
+    let Case { db, index, lock, .. } = move c
+    release(move db)
+    release(move index)
+    if move lock is .Some(fd) { std.sys.Fs.close_quiet(move fd) }
+}
+
+fn release(move db: bsqlite.Database) needs { std.sys.Fs } { provide { Disguise } { db.close() } }
+
+fn nothing() -> bsqlite.Database needs { std.sys.Fs } fails { words.Problem } {
+    bsqlite.Database.open_memory_rw() catch { e => fail words.problem(what(e)) }
+}
+
+fn Case.unlock(mut c: Case) needs { std.sys.Fs } {
+    let lock = std.mem.replace(mut c.lock, .None)
+    if move lock is .Some(fd) { std.sys.Fs.close_quiet(move fd) } // this also drops the lock
+}
+
+/// Uses a lock that the system drops by itself if Rogue crashes.
+fn take_lock(name: str) -> std.os.Fd from {} needs { System } fails { words.Problem } {
+    let fd = files.open(name)?
+    errdefer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.lock(fd, .ExclusiveNonBlocking) catch { e => {
+        let where = words.lossy(std.sys.Fs.read_exact_at(fd, 0, std.num.min(std.sys.Fs.size(fd) ?? 0, 200)) ?? [])
+        if where.is_empty() { where = "another process" }
+        fail coded(IN_USE, "this workspace is already open in $where")
+    } }
+    let where = "process ${std.sys.Process.pid()} on ${std.sys.Env.hostname() ?? "this computer"}"
+    try {
+        std.sys.Fs.truncate(fd, 0)?
+        let _ = std.sys.Fs.write_at(fd, 0, where)?
+    } catch { e => fail files.fault(e) }
+    fd
+}
+
+fn Case.connect(mut c: Case) needs { System } fails { words.Problem } {
+    let db = provide { Disguise } { bsqlite.Database.open_rw(c.file()) catch { e => fail words.problem("opening the case database: ${what(e)}") } }
+    db.seed_random() catch { e => { provide { Disguise } { db.close() }; fail words.problem("opening the case database: ${what(e)}") } }
+    release(std.mem.replace(mut c.db, move db))
+    c.connected = true
+    for p in ["busy_timeout = 5000", "journal_mode = WAL", "synchronous = FULL", "foreign_keys = 1", "trusted_schema = 0"] { c.run("PRAGMA $p")? }
+}
+
+/// Closes the database and leaves the file as Go needs it.
+fn Case.disconnect(mut c: Case) needs { System } fails { words.Problem } {
+    if !c.connected { return }
+    c.connected = false
+    c.forget_index()?
+    release(std.mem.replace(mut c.db, nothing()?))
+    settle(c.file())?
+    restore(c.file())?
+}
+
+/// What went wrong, as far as the engine says.
+fn what(e: bsqlite.Error) -> str {
+    match e {
+        .Io => "the file cannot be read or written", .Corrupt | .Truncated | .InvalidHeader => "the case database is damaged", .Full => "the disk is full",
+        .Busy => "the database is locked", .Constraint => "the database refused a value", .Unsupported => "this is not supported",
+        .Sql { at } => "there is a mistake in the question at $at", .ResourceLimit => "this is too large for the database", _ => "the database refused it",
+    }
+}
+
+fn closed() -> words.Problem { words.problem("this workspace is closed") }
+
+// Values for a question.
+fn int(n: i64) -> bsqlite.OwnedVal { .Int(n) }
+fn text(s: str) -> bsqlite.OwnedVal { .Text(words.to_bytes(s)) }
+fn yes(b: bool) -> bsqlite.OwnedVal { .Int(if b { 1 } else { 0 }) }
+const NULL: bsqlite.OwnedVal = .Null
+/// Nothing in place of 0.
+fn some(n: i64) -> bsqlite.OwnedVal { if n == 0 { .Null } else { .Int(n) } }
+
+pub struct Row { priv cells: Vec<bsqlite.OwnedVal> }
+
+fn Row.int(r: Row, i: u64) -> i64 { match r.cells[i] { .Int(n) => n, .Real(f) => f.to_i64(), _ => 0 } }
+fn Row.real(r: Row, i: u64) -> f64 { match r.cells[i] { .Int(n) => n.to_f64(), .Real(f) => f, _ => 0.0 } }
+fn Row.yes(r: Row, i: u64) -> bool { r.int(i) != 0 }
+fn Row.text(r: Row, i: u64) -> str { match r.cells[i] { .Text(t) => words.lossy(t), .Int(n) => "$n", _ => "" } }
+fn Row.is_null(r: Row, i: u64) -> bool { r.cells[i] is .Null }
+
+/// Reads every row of a question.
+fn Case.rows(mut c: Case, sql: str, values: [bsqlite.OwnedVal] = []) -> Vec<Row> needs { std.sys.Fs } fails { words.Problem } {
+    if !c.connected { fail closed() }
+    let set = provide { Disguise } { c.db.query_params(sql, values) catch { e => fail words.problem(what(e)) } }
+    [Row { cells: r.vals.clone() } for r in set.rows]
+}
+
+/// The first row, if there is one.
+fn Case.row(mut c: Case, sql: str, values: [bsqlite.OwnedVal] = []) -> Option<Row> needs { std.sys.Fs } fails { words.Problem } {
+    let all = c.rows(sql, values)?
+    all.truncate(1)
+    try { .Some(all.pop()?) } catch { std.NotFound { .. } => .None }
+}
+
+/// Changes something and returns how many rows that was.
+fn Case.run(mut c: Case, sql: str, values: [bsqlite.OwnedVal] = []) -> i64 needs { std.sys.Fs } fails { words.Problem } {
+    if !c.connected { fail closed() }
+    provide { Disguise } {
+        if values.len() > 0 { return c.db.exec_params(sql, values) catch { e => fail words.problem(what(e)) } }
+        let out = c.db.exec(sql) catch { e => fail words.problem(what(e)) }
+        out.changes
+    }
+}
+
+/// Deletes or replaces text that should not stay in the file.
+fn Case.erase(mut c: Case, sql: str, values: [bsqlite.OwnedVal] = []) needs { std.sys.Fs } fails { words.Problem } {
+    if c.run(sql, values)? > 0 { c.stale = true }
+}
+
+/// Adds a row and returns its ID.
+fn Case.insert(mut c: Case, sql: str, values: [bsqlite.OwnedVal]) -> i64 needs { std.sys.Fs } fails { words.Problem } {
+    let _ = c.run(sql, values)?
+    c.db.last_insert_rowid()
+}
+
+/// Starts one change to the case. All of it is saved by commit, or none of it. Each
+/// one looks like this:
+///
+///     c.begin()?
+///     errdefer c.undo()
+///     ..
+///     c.commit()?
+fn Case.begin(mut c: Case) needs { System } fails { words.Problem } {
+    if c.depth == 0 {
+        let _ = c.run("BEGIN IMMEDIATE")?
+        c.now = std.sys.Clock.wall().ns / 1_000_000
+    }
+    c.depth = c.depth + 1 // it can be a part of a larger one
+}
+
+fn Case.commit(mut c: Case) needs { System } fails { words.Problem } {
+    if c.depth == 1 { let _ = c.run("COMMIT")? }
+    c.depth = c.depth - 1
+}
+
+fn Case.undo(mut c: Case) needs { System } {
+    if c.depth == 0 { return } // the part inside did it
+    let _ = c.run("ROLLBACK") catch { _ => 0 }
+    c.depth = 0
+    c.forget_index() catch { _ => () } // it is made again from what is saved
+}
+
+/// Gives out the next readable number for T, E, F or R.
+fn Case.next(mut c: Case, prefix: str) -> i64 needs { std.sys.Fs } fails { words.Problem } {
+    let _ = c.run("UPDATE counters SET last = last + 1 WHERE prefix = ?", [text(prefix)])?
+    let .Some(r) = c.row("SELECT last FROM counters WHERE prefix = ?", [text(prefix)])? else { fail broken() }
+    r.int(0)
+}
+
+/// Only a person may do some things.
+fn person(who: str) fails { words.Problem } {
+    if who.is_empty() || who == "agent" { fail coded(PERSON_ONLY, "only a person can do this") }
+}
+pub const PERSON_ONLY: str = "person_only"

@@ -1,0 +1,166 @@
+namespace casefile
+
+// The database of a case is the same file for both apps, with one table that
+// Blood's SQLite engine refuses: it has FTS5, but not its UNINDEXED columns, and
+// then it opens nothing at all. That table is one row in the list of tables. The
+// file always keeps the row as Go needs it. The engine is shown a view of the same
+// length in its place, and uses the tables behind it, which are ordinary ones.
+const REAL: str = "CREATE VIRTUAL TABLE search USING fts5 (kind UNINDEXED, record UNINDEXED, text)"
+const SHOWN: str = "CREATE VIEW search AS SELECT c0 kind,c1 record,c2 text FROM       search_content"
+
+/// The row in the format of SQLite: how long the header is, the type and length of
+/// each of five columns, and then the columns. The length of sql takes two bytes, so
+/// this is not for less than 58 letters. Text never holds the byte 8 with the
+/// byte 129 after it, so nothing else in a case can look like this.
+fn row(kind: str, sql: str) -> Vec<u8> {
+    let size = 13 + 2 * sql.len()
+    let out: Vec<u8> = [7, (13 + 2 * kind.len()).to_u8(), 25, 25, 8, (0x80 + size / 128).to_u8(), (size % 128).to_u8()]
+    out.push_bytes(kind)
+    out.push_bytes("searchsearch")
+    out.push_bytes(sql)
+    out
+}
+
+fn real_row() -> Vec<u8> { row("table", REAL) }
+fn shown_row() -> Vec<u8> { row("view", SHOWN) }
+
+layer Disguise: std.sys.Fs needs { std.sys.Fs } {
+    // Without this the engine could read the file behind this layer.
+    fn native_fd(_fd: std.os.Fd) -> Option<std.sys.NativeFileFd> { .None }
+    fn read_at(fd: std.os.Fd, at: u64, len: u64, mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } {
+        let before = into.len()
+        let n = std.sys.Fs.read_at(fd, at, len, mut into)?
+        exchange(mut into, before, real_row(), shown_row())
+        n
+    }
+    ..
+}
+
+/// Puts a row of the same length in the place of another.
+fn exchange(mut b: std.bytes.Bytes, from: u64, old: [u8], new: [u8]) {
+    let all: [u8] = b.view_of()
+    let found = std.bytes.find(all, from, all.len(), old)
+    if found >= all.len() { return }
+    for i in 0..new.len() { b.set(found + i, new[i]) }
+}
+
+fn broken() -> words.Problem { words.problem("the case database is damaged") }
+
+fn n32(b: [u8], at: u64) -> u32 { (b[at].to_u32() << 24) | (b[at + 1].to_u32() << 16) | (b[at + 2].to_u32() << 8) | b[at + 3].to_u32() }
+
+fn n16(b: [u8], at: u64) -> u64 { (b[at].to_u64() << 8) | b[at + 1].to_u64() }
+
+/// Writes what is still in the write-ahead log into the database, as SQLite does
+/// when it opens one that was not closed. It has to happen before the engine looks:
+/// a page in the log has a checksum, so it cannot be shown differently there. Only
+/// for a workspace that is locked.
+fn settle(file: str) needs { std.sys.Fs } fails { words.Problem } {
+    let log = "$file-wal"
+    if files.exists(log) {
+        let b = files.read(log)?
+        let pages = committed(b)
+        if pages.is_some() {
+            let .Some((size, count, list)) = pages else { return }
+            let fd = files.open(file)?
+            defer std.sys.Fs.close_quiet(move fd)
+            try {
+                for (page, at) in list {
+                    if page <= count { let _ = std.sys.Fs.write_at(fd, (page - 1) * size, b.view_of()[at..at + size])? }
+                }
+                std.sys.Fs.truncate(fd, count * size)?
+                std.sys.Fs.sync(fd, .Stable)?
+            } catch { e => fail files.fault(e) }
+        }
+        files.remove(log)?
+    }
+    files.remove("$file-shm")?
+}
+
+/// The size of a page, how many pages the database has, and where the newest
+/// content of each changed page is in the log. Everything after the last complete
+/// change, or after a wrong checksum, was never saved.
+fn committed(b: [u8]) -> Option<(u64, u64, Vec<(u64, u64)>)> {
+    if b.len() < 32 { return .None }
+    let magic = n32(b, 0)
+    let size = n32(b, 8).to_u64()
+    if magic | 1 != 0x377f0683 || n32(b, 4) != 3007000 || size < 512 || size > 65536 || size % 8 != 0 { return .None }
+    let big = magic & 1 == 1
+    let (x, y) = sum(b, 0, 24, 0, 0, big)
+    if x != n32(b, 24) || y != n32(b, 28) { return .None }
+    let pages: std.BTreeMap<u64, u64> = std.BTreeMap.new()
+    let waiting: Vec<(u64, u64)> = []
+    let count: u64 = 0
+    let at: u64 = 32
+    while at + 24 + size <= b.len() {
+        if n32(b, at + 8) != n32(b, 16) || n32(b, at + 12) != n32(b, 20) { break }
+        let (s, t) = sum(b, at, at + 8, x, y, big)
+        let (s, t) = sum(b, at + 24, at + 24 + size, s, t, big)
+        x = s
+        y = t
+        let page = n32(b, at).to_u64()
+        if x != n32(b, at + 16) || y != n32(b, at + 20) || page == 0 { break }
+        waiting.push((page, at + 24))
+        if n32(b, at + 4) > 0 {
+            count = n32(b, at + 4).to_u64()
+            for (p, where) in waiting { let _ = pages.insert(p, where) }
+            waiting = []
+        }
+        at = at + 24 + size
+    }
+    if count == 0 { return .None }
+    .Some((size, count, pages.entries_cloned()))
+}
+
+@overflow(wrap)
+fn sum(b: [u8], from: u64, to: u64, x: u32, y: u32, big: bool) -> (u32, u32) {
+    let (s, t) = (x, y)
+    let i = from
+    while i < to {
+        let (one, two) = (n32(b, i), n32(b, i + 4))
+        if !big { one = one.swap_bytes(); two = two.swap_bytes() }
+        s = s + one + t
+        t = t + two + s
+        i = i + 8
+    }
+    (s, t)
+}
+
+/// Puts back the row that Go needs, after the engine wrote the list of tables. It
+/// runs on a settled file, and also at every start, in case the app stopped between
+/// the two.
+fn restore(file: str) needs { std.sys.Fs } fails { words.Problem } {
+    let fd = files.open(file)?
+    defer std.sys.Fs.close_quiet(move fd)
+    try {
+        let size = std.sys.Fs.size(fd)?
+        if size == 0 { return }
+        let head = std.sys.Fs.read_exact_at(fd, 0, 100)?
+        let page = n16(head, 16)
+        if page == 1 { page = 65536 }
+        if page < 512 { fail broken() }
+        let todo: Vec<u64> = [1]
+        let most = size / page // a damaged file could point in circles
+        while !todo.is_empty() {
+            let number = todo.pop() ?? 0
+            if most == 0 || number == 0 || number > size / page { fail broken() }
+            most = most - 1
+            let b = std.sys.Fs.read_exact_at(fd, (number - 1) * page, page)?
+            let shown = shown_row()
+            let found = std.bytes.find(b, 0, b.len(), shown)
+            if found < b.len() {
+                let _ = std.sys.Fs.write_at(fd, (number - 1) * page + found, real_row())?
+                std.sys.Fs.sync(fd, .Stable)?
+                return
+            }
+            let start: u64 = if number == 1 { 100 } else { 0 }
+            if b[start] == 5 { // it only says where the rest is
+                todo.push(n32(b, start + 8).to_u64())
+                for i in 0..n16(b, start + 3) {
+                    let cell = n16(b, start + 12 + 2 * i)
+                    if cell + 4 > page { fail broken() }
+                    todo.push(n32(b, cell).to_u64())
+                }
+            }
+        }
+    } catch { std.sys.IoError { .. } => fail broken(), words.Problem { .. } => fail broken() }
+}

@@ -1,0 +1,279 @@
+namespace casefile
+
+fn new_case(t: std.r#test.TempDir) -> Case needs { System } fails { words.Problem } { create("${t.path()}/acme", "acme-external")? }
+
+fn count(mut c: Case, sql: str) -> i64 needs { System } fails { words.Problem } {
+    let .Some(r) = c.row(sql)? else { fail words.problem("no row") }
+    r.int(0)
+}
+
+fn refused(mut c: Case, sql: str) -> bool needs { System } { (try c.run(sql)) is .Err(_) }
+
+/// Why a workspace does not open.
+fn refusal(dir: str) -> words.Problem needs { System } {
+    let c = open(dir) catch { e => return e }
+    c.close_quiet()
+    words.problem("it opened")
+}
+
+test "create and open" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        assert c.name() == "acme-external"
+        assert c.id().len() == 26
+        c.begin()?
+        assert c.next("F")? == 1
+        c.commit()?
+        for p in [".rogue", ".rogue/vpn", "evidence", "reports", "exports"] { assert files.mode("${c.dir()}/$p") == 0o700 }
+        for p in ["case.sqlite", "case.sqlite-wal", "workspace.json", "lock"] { assert files.mode(inside(c.dir(), p)) == 0o600 }
+        assert count(mut c, "PRAGMA foreign_keys")? == 1
+        assert count(mut c, "PRAGMA integrity_check")? == 0
+        let (id, dir) = (c.id(), c.dir())
+        c.shut()?
+        let again = open(dir)?
+        defer again.close()?
+        assert again.id() == id
+        assert refusal("${t.path()}/other").code == NOT_WORKSPACE
+        // It never replaces an existing workspace.
+        let twice = try { create(dir, "x")?.close()?; true } catch { _ => false }
+        assert !twice
+    }
+}
+
+test "only one copy may open" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        let dir = c.dir()
+        let second = refusal(dir)
+        assert second.code == IN_USE && second.why.starts_with("this workspace is already open in process ")
+        c.shut()?
+        assert refusal(dir).why == "it opened"
+    }
+}
+
+// A change that fails gives its number back.
+test "numbers are never shared" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close()?
+        for i in 1..21i64 {
+            c.begin()?
+            assert c.next("E")? == i
+            c.commit()?
+        }
+        c.begin()?
+        assert c.next("E")? == 21
+        c.undo()
+        assert count(mut c, "SELECT last FROM counters WHERE prefix = 'E'")? == 20
+    }
+}
+
+test "migrations" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        files.make_dirs("${t.path()}/.rogue")?
+        let c = Case { folder: t.path(), id: "x", name: "x", db: nothing()?, index: nothing()?, lock: .None }
+        defer c.close_quiet()
+        c.connect()?
+        let one = "CREATE TABLE a (x TEXT); INSERT INTO a VALUES ('kept');"
+        c.migrate([one.clone()])?
+        assert count(mut c, "PRAGMA user_version")? == 1
+        let backups = inside(c.dir(), "backups")
+        assert !files.exists(backups)
+
+        // A step that fails halfway changes nothing.
+        assert (try c.migrate([one.clone(), "ALTER TABLE a ADD y TEXT; CREATE TABLE oops ("])) is .Err(_)
+        assert count(mut c, "PRAGMA user_version")? == 1
+        assert refused(mut c, "UPDATE a SET y = ''")
+        let saved = std.sys.Fs.list(backups)?
+        assert saved.len() == 1
+        assert files.mode("$backups/${saved[0].name}") == 0o600
+        let old = bsqlite.Database.open("$backups/${saved[0].name}")?
+        defer old.close()
+        let row = Row { cells: old.query("SELECT x FROM a")?.rows[0].vals.clone() }
+        assert row.text(0) == "kept"
+
+        c.migrate([one.clone(), "ALTER TABLE a ADD y TEXT;"])?
+        assert count(mut c, "PRAGMA user_version")? == 2
+        assert (try c.migrate([one.clone()])) is .Err(_) // from a newer Rogue
+    }
+}
+
+test "the log is a chain" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close()?
+        for event in ["one", "two", "three"] {
+            c.begin()?
+            c.log("operator", event, [("command", said("nmap <x> & y"))])?
+            c.commit()?
+        }
+        assert c.verify_log()?.len() == 64
+        assert refused(mut c, "UPDATE log SET actor = 'agent' WHERE event = 'two'")
+        assert refused(mut c, "DELETE FROM log")
+        // Someone with the file can remove the triggers. The chain still tells.
+        let _ = c.run("DROP TRIGGER log_no_update")?
+        let _ = c.run("DROP TRIGGER log_no_delete")?
+        let _ = c.run("UPDATE log SET actor = 'agent' WHERE event = 'two'")?
+        assert (try c.verify_log()) is .Err(_)
+        let _ = c.run("UPDATE log SET actor = 'operator' WHERE event = 'two'")?
+        let _ = c.verify_log()?
+        let _ = c.run("DELETE FROM log WHERE event = 'two'")?
+        assert (try c.verify_log()) is .Err(_)
+    }
+}
+
+test "the database enforces values" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close()?
+        for q in [
+            "INSERT INTO findings (number, written_by, title, severity) VALUES (1, 'agent', 'x', 'critical')",
+            "INSERT INTO findings (number, written_by, title, severity, state) VALUES (1, 'agent', 'x', 'low', 'draft')",
+            "INSERT INTO services (asset, port, protocol) VALUES (99, 80, 'tcp')",
+            "INSERT INTO assets (kind, value, first_seen, last_seen) VALUES ('host', 'x', 'today', 1)",
+            "INSERT INTO evidence (number, kind, file, sha256, size, created_at) VALUES (1, 'output', 'f', 'short', 1, 1)",
+        ] { assert refused(mut c, q) }
+    }
+}
+
+test "reading after it was closed is a problem and not a crash" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close()?
+        c.shut()?
+        c.shut()?
+        assert (try c.rows("SELECT 1")) is .Err(_)
+        assert refused(mut c, "DELETE FROM settings")
+        assert (try c.begin()) is .Err(_)
+    }
+}
+
+// Text that was deleted must not stay in any file.
+test "forgotten text is gone" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close()?
+        c.begin()?
+        c.add_search("evidence", "E-001", "the hidden zebracrossing of acme")?
+        c.add_search("evidence", "E-002", "another word")?
+        c.commit()?
+        assert c.search("zebra")? == [Hit { kind: "evidence", record: "E-001" }]
+        c.begin()?
+        c.drop_search("evidence", "E-001")?
+        c.commit()?
+        c.forget()?
+        assert c.search("zebra")?.is_empty()
+        assert c.search("anoth \"wor")?.len() == 1
+        for f in std.sys.Fs.list("${c.dir()}/.rogue")? {
+            if f.name == "vpn" { continue }
+            let b = files.read(inside(c.dir(), f.name))?
+            for part in ["zebra", "ebracros"] { assert words.index(b, part, 0) is .None }
+        }
+    }
+}
+
+test "scope revisions" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        assert code_of(try c.current_scope()) == NO_SCOPE
+        let rev = Revision {
+            reference: "ACME-2026-114",
+            terms: scope.Terms {
+                permission: .Client, expires: .Some(1_800_057_600),
+                hours: .Some(scope.Hours { days: 6, start: 9 * 3600, end: 17 * 3600, zone: .Some(scope.load_zone("UTC")?), zone_name: "UTC" }),
+            },
+        }
+        for s in ["10.0.0.0/24", "!10.0.0.10", "app.acme.test", "*.acme.test", "!https://www.acme.test/pay", "2001:db8::/64"] { rev.entries.push(scope.parse_entry(s)?) }
+        rev.entries[2].covers = .Server
+        rev.entries[2].ports = [443, 8443]
+        rev.entries[2].confirmed = [scope.parse_addr("203.0.113.5")?]
+        assert c.save_scope("operator", rev)? == 1
+        let got = c.current_scope()?
+        assert got.number == 1
+        assert got.reference == "ACME-2026-114"
+        assert got.terms.expires == rev.terms.expires
+        let .Some(h) = got.terms.hours else { assert false; return }
+        assert h.days == 6
+        assert h.zone_name == "UTC"
+        assert got.entries == rev.entries
+
+        rev.entries.truncate(2)
+        assert c.save_scope("operator", rev)? == 2
+        assert count(mut c, "SELECT count(*) FROM targets")? == 6
+        for q in ["UPDATE scope_entries SET rule = 'include'", "DELETE FROM scope_entries", "UPDATE scope_revisions SET permission = 'client'", "DELETE FROM scope_revisions"] { assert refused(mut c, q) }
+        assert (try c.save_scope("operator", Revision {})) is .Err(_) // without a permission answer
+        rev.terms.hours = .Some(scope.Hours { days: 0, start: 0, end: 0, zone: .Some(scope.load_zone("UTC")?), zone_name: "UTC" })
+        assert (try c.save_scope("operator", rev)) is .Err(_)
+    }
+}
+
+fn code_of(r: Result<Revision, words.Problem>) -> str { match r { .Ok(_) => "", .Err(e) => e.code.clone() } }
+
+test "lookups are remembered" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        let a = [scope.parse_addr("10.0.0.77")?, scope.parse_addr("2001:db8::7")?]
+        c.save_lookup("payroll.acme.test", scope.Lookup { addrs: [a[0]] })?
+        c.save_lookup("payroll.acme.test", scope.Lookup { addrs: a.to_vec(), alias: "x.test" })?
+        for (name, l) in c.last_lookups()?.entries_cloned() {
+            assert name == "payroll.acme.test"
+            assert l.addrs.len() == 2
+            assert l.alias == "x.test"
+            assert l.stale
+        }
+        assert c.last_lookups()?.len() == 1
+        assert (try c.save_lookup("payroll.acme.test", scope.Lookup { stale: true })) is .Err(_)
+    }
+}
+
+test "settings and credentials belong to a person" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        let x = Credential { name: "acme-web", source: ENVIRONMENT.clone(), reference: "ACME_WEB" }
+        for who in ["agent", ""] {
+            assert (try c.set_setting(who, "a", "b")) is .Err(_)
+            assert (try c.add_credential(who, x)) is .Err(_)
+            assert (try c.remove_credential(who, "acme-web")) is .Err(_)
+        }
+        assert c.setting("a")? == ""
+        c.set_setting("operator", "a", "b")?
+        c.set_setting("operator", "a", "c")?
+        assert c.setting("a")? == "c"
+        c.add_credential("operator", x)?
+        assert (try c.add_credential("operator", x)) is .Err(_) // the name is taken
+        assert c.credentials()? == [x.clone()]
+        c.remove_credential("operator", "acme-web")?
+        assert c.credentials()?.is_empty()
+        // The same value keeps its stand-in.
+        let first = c.alias("HOST", "10.0.0.5")?
+        assert c.alias("HOST", "10.0.0.5")? == first
+        assert c.alias("HOST", "10.0.0.6")? != first
+    }
+}

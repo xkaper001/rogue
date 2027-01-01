@@ -1,0 +1,46 @@
+namespace casefile
+
+/// A detail of a log entry, as JSON.
+pub fn said(s: str) -> str { words.json_string(s) }
+
+/// Adds an entry in the same change as whatever it describes. Details must never
+/// hold evidence content or a credential, because the log is kept forever.
+pub fn Case.log(mut c: Case, actor: str, event: str, details: [(str, str)] = []) needs { System } fails { words.Problem } {
+    let d = words.json_object(details)
+    let id: i64 = 1
+    let prev = ""
+    if c.row("SELECT id, hash FROM log ORDER BY id DESC LIMIT 1")? is .Some(r) { id = r.int(0) + 1; prev = r.text(1) }
+    let at = c.now
+    let hash = log_hash(prev, id, at, actor, event, d)
+    let _ = c.run("INSERT INTO log (id, at, actor, event, details, prev_hash, hash) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [int(id), int(at), text(actor), text(event), text(d), text(prev), text(hash)])?
+}
+
+/// The hash covers every field. JSON keeps the borders between them clear.
+fn log_hash(prev: str, id: i64, at: i64, actor: str, event: str, details: str) -> str needs { digest.Sys } {
+    digest.of("[${said(prev)},$id,$at,${said(actor)},${said(event)},${said(details)}]")
+}
+
+/// Checks the whole chain and returns the latest hash, which reports print. An empty
+/// log has an empty hash.
+pub fn Case.verify_log(mut c: Case) -> str needs { System } fails { words.Problem } {
+    let head = ""
+    let next: i64 = 1
+    for r in c.rows("SELECT id, at, actor, event, details, prev_hash, hash FROM log ORDER BY id")? {
+        let hash = r.text(6)
+        if r.int(0) != next || r.text(5) != head || hash != log_hash(head, next, r.int(1), r.text(2), r.text(3), r.text(4)) {
+            fail words.problem("the log was changed at entry $next")
+        }
+        head = move hash
+        next = next + 1
+    }
+    head
+}
+
+/// Writes down what left the workspace.
+pub fn Case.exported(mut c: Case, who: str, details: [(str, str)]) needs { System } fails { words.Problem } {
+    c.begin()?
+    errdefer c.undo()
+    c.log(who, "exported", details)?
+    c.commit()?
+}

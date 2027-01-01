@@ -1,0 +1,75 @@
+namespace casefile
+
+const SEARCH_GO: str = "CREATE VIRTUAL TABLE search USING fts5 (kind UNINDEXED, record UNINDEXED, text);\nINSERT INTO search (search, rank) VALUES ('secure-delete', 1);\n"
+
+// What SQLite makes for those two lines, with the view in place of the first.
+const SEARCH_TABLES: str = r#";
+CREATE TABLE search_data(id INTEGER PRIMARY KEY, block BLOB);
+CREATE TABLE search_idx(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID;
+CREATE TABLE search_content(id INTEGER PRIMARY KEY, c0, c1, c2);
+CREATE TABLE search_docsize(id INTEGER PRIMARY KEY, sz BLOB);
+CREATE TABLE search_config(k PRIMARY KEY, v) WITHOUT ROWID;
+INSERT INTO search_data VALUES (1, x''), (10, x'00000000000000');
+INSERT INTO search_config VALUES ('version', 4), ('secure-delete', 1);
+"#
+
+/// Runs the numbered steps a database has not had yet. Each step is one change. An
+/// existing case is copied to the backups folder first.
+fn Case.migrate(mut c: Case, steps: [str]) needs { System } fails { words.Problem } {
+    let .Some(r) = c.row("PRAGMA user_version")? else { fail broken() }
+    let version = r.int(0).to_u64()
+    if version > steps.len() { fail words.problem("this case was saved by a newer version of Rogue") }
+    if version == steps.len() { return }
+    if version > 0 { c.backup(version) catch { e => fail words.problem("copying the case before updating it: ${e.why}") } }
+    for i in version..steps.len() {
+        let .Some((before, after)) = words.cut(steps[i], SEARCH_GO) else { c.step(steps[i], i + 1)?; continue }
+        c.step("$before$SHOWN$SEARCH_TABLES$after", i + 1)?
+    }
+    // The engine wrote the list of tables as it sees it.
+    c.disconnect()?
+    c.connect()?
+}
+
+fn Case.step(mut c: Case, sql: str, version: u64) needs { System } fails { words.Problem } {
+    c.begin()?
+    errdefer c.undo()
+    let _ = c.run(sql) catch { e => fail words.problem("updating the case with step $version: ${e.why}") }
+    let _ = c.run("PRAGMA user_version = $version")?
+    c.commit()?
+}
+
+/// Copies the file as it is, because the engine has no VACUUM INTO.
+fn Case.backup(mut c: Case, version: u64) needs { System } fails { words.Problem } {
+    files.make_dirs(inside(c.folder, "backups"))?
+    c.disconnect()?
+    let t = std.sys.Clock.wall()
+    files.replace(inside(c.folder, "backups/case-v$version-${stamp(t.ns)}.sqlite"), files.read(c.file())?)?
+    c.connect()?
+}
+
+/// 20260102T150405.000000000
+fn stamp(ns: i64) -> str {
+    let second = std.time.format_civil(std.time.utc(std.time.Timestamp { ns }), "%Y%m%dT%H%M%S")
+    "$second.${"${1_000_000_000 + ns % 1_000_000_000}"[1..10]}"
+}
+
+/// Removes deleted text from the files around the database: unused space in it, the
+/// write-ahead log, and copies made before an update. The engine does not write over
+/// what it deletes, as Go's does, so the whole file is written again.
+fn Case.forget(mut c: Case) needs { System } fails { words.Problem } {
+    c.clean()?
+    let dir = inside(c.folder, "backups")
+    if !files.exists(dir) { return }
+    for f in std.sys.Fs.list(dir) catch { e => fail files.fault(e) } {
+        if f.name.starts_with("case-v") && f.name.ends_with(".sqlite") { files.remove("$dir/${f.name}")? }
+    }
+}
+
+/// Writes the file again without what was deleted. The engine cannot overwrite
+/// deleted text by itself.
+fn Case.clean(mut c: Case) needs { System } fails { words.Problem } {
+    let _ = c.run("VACUUM")?
+    c.disconnect()?
+    c.connect()?
+    c.stale = false
+}
