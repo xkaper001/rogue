@@ -1,0 +1,243 @@
+namespace learn
+
+// The lessons, the coach that walks through them and what a learner has practised.
+// This part only knows words and plain facts about a case. It cannot start anything.
+
+/// One lesson file.
+pub struct Lesson {
+    pub id: str = ""
+    pub version: i64 = 0
+    pub title: str = ""
+    pub summary: str = ""
+    pub minutes: i64 = 0
+    pub after: Vec<str> = []
+    pub needs_: Vec<str> = []
+    pub skills: Vec<str> = []
+    pub steps: Vec<Step> = []
+    pub recap: str = ""
+}
+
+/// Teaches one idea with one question.
+pub struct Step {
+    pub id: str = ""
+    pub idea: str = ""
+    /// A condition, or "" for always.
+    pub when: str = ""
+    pub say: str = ""
+    pub ask: str = ""
+    pub choices: Vec<Choice> = []
+    pub accept: Vec<str> = []
+    pub hints: Vec<str> = []
+    pub action: Option<Action> = .None
+    pub check: Check = Check {}
+}
+
+/// An answer to pick.
+pub struct Choice { pub text: str = "", pub ok: bool = false, pub reply: str = "" }
+
+/// A built-in action that a step offers. The learner starts it.
+pub struct Action { pub kind: str = "", pub target: str = "", pub fields: Vec<(str, str)> = [] }
+
+/// What must be true to finish a step.
+@derive(Eq)
+pub struct Check {
+    pub kind: str = ""
+    /// For BY_EVIDENCE, the kind of action.
+    pub action: str = ""
+}
+
+// The checks. A lesson cannot invent others.
+pub const BY_ANSWER: str = "answered"
+pub const BY_EVIDENCE: str = "evidence"
+pub const BY_OPEN_PORT: str = "open_port"
+pub const BY_SERVICE: str = "service_seen"
+pub const BY_NOTE: str = "note"
+
+// The conditions of a step.
+const OPEN_PORT: str = "open_port"
+const NO_OPEN_PORT: str = "no_open_port"
+
+const NEEDS_TARGET: str = "in_scope_target"
+const MOST_BYTES: u64 = 262_144
+const MOST_STEPS: u64 = 50
+/// How many every step has: nudge, technique, partial, full answer.
+pub const HINTS: i64 = 4
+
+/// The words in braces that a step may use.
+const VALUES: [str; 4] = ["{target}", "{port}", "{service}", "{evidence}"]
+
+/// Every part of a map, which may only have these names.
+fn parts(doc: yaml.Doc, id: yaml.NodeId, names: [str]) -> Vec<(str, yaml.NodeId)> fails { words.Problem } {
+    if !(doc.kind(id) is .Map) { fail words.problem("a part that should have names has none") }
+    let out: Vec<(str, yaml.NodeId)> = []
+    let next = doc.first_child(id)
+    loop {
+        let .Some(k) = next else { return out }
+        let .Some(v) = doc.next_child(id, k) else { return out }
+        let name = text(doc, k)?
+        if !names.is_empty() && !names.any(|n| n == name) { fail words.problem("there is no field ${words.quote(name)}") }
+        out.push((name, v))
+        next = doc.next_child(id, v)
+    }
+}
+
+fn text(doc: yaml.Doc, id: yaml.NodeId) -> str fails { words.Problem } {
+    if !(doc.kind(id) is .Scalar) { fail words.problem("a text is missing") }
+    if doc.is_null(id) { return "" }
+    (doc.as_str(id) ?? "").clone()
+}
+
+fn number(doc: yaml.Doc, id: yaml.NodeId) -> i64 fails { words.Problem } { if doc.as_i64(id) is .Some(n) { n } else { fail words.problem("a number is missing") } }
+
+fn items(doc: yaml.Doc, id: yaml.NodeId) -> Vec<yaml.NodeId> fails { words.Problem } {
+    if !(doc.kind(id) is .Seq) { fail words.problem("a list is missing") }
+    let out: Vec<yaml.NodeId> = []
+    let next = doc.first_child(id)
+    while next is .Some(x) { out.push(x); next = doc.next_child(id, x) }
+    out
+}
+
+fn texts(doc: yaml.Doc, id: yaml.NodeId) -> Vec<str> fails { words.Problem } {
+    let out: Vec<str> = []
+    for x in items(doc, id)? { out.push(text(doc, x)?) }
+    out
+}
+
+/// Reads "answered" and "evidence: service_scan" alike.
+fn read_check(doc: yaml.Doc, id: yaml.NodeId) -> Check fails { words.Problem } {
+    if doc.kind(id) is .Scalar { return Check { kind: text(doc, id)? } }
+    let list = parts(doc, id, [])?
+    if list.len() != 1 { fail words.problem("a check has one part") }
+    let (name, x) = (list[0].0.clone(), list[0].1)
+    if name == BY_EVIDENCE { return Check { kind: name, action: text(doc, x)? } }
+    if doc.as_bool(x) is .Some(yes) { if yes { return Check { kind: name } } }
+    fail words.problem("this check makes no sense")
+}
+
+fn read_step(doc: yaml.Doc, id: yaml.NodeId) -> Step fails { words.Problem } {
+    let s = Step {}
+    for (name, x) in parts(doc, id, ["id", "idea", "when", "say", "ask", "choices", "accept", "hints", "action", "check"])? {
+        match name {
+            "id" => s.id = text(doc, x)?,
+            "idea" => s.idea = text(doc, x)?,
+            "when" => s.when = text(doc, x)?,
+            "say" => s.say = text(doc, x)?,
+            "ask" => s.ask = text(doc, x)?,
+            "accept" => s.accept = texts(doc, x)?,
+            "hints" => s.hints = texts(doc, x)?,
+            "check" => s.check = read_check(doc, x)?,
+            "choices" => for c in items(doc, x)? {
+                let one = Choice {}
+                for (k, v) in parts(doc, c, ["text", "ok", "reply"])? {
+                    match k {
+                        "text" => one.text = text(doc, v)?,
+                        "reply" => one.reply = text(doc, v)?,
+                        _ => one.ok = if doc.as_bool(v) is .Some(yes) { yes } else { fail words.problem("ok is true or false") },
+                    }
+                }
+                s.choices.push(one)
+            },
+            _ => {
+                let a = Action {}
+                for (k, v) in parts(doc, x, ["kind", "target", "fields"])? {
+                    match k {
+                        "kind" => a.kind = text(doc, v)?,
+                        "target" => a.target = text(doc, v)?,
+                        _ => for (f, y) in parts(doc, v, [])? { a.fields.push((f.clone(), text(doc, y)?)) },
+                    }
+                }
+                s.action = .Some(a)
+            },
+        }
+    }
+    s
+}
+
+fn unreadable(why: str) -> words.Problem { words.problem("the lesson file cannot be read: $why") }
+
+fn read(doc: yaml.Doc) -> Lesson fails { words.Problem } {
+    let .Some(root) = doc.root_id() else { fail words.problem("it is empty") }
+    let l = Lesson {}
+    for (name, x) in parts(doc, root, ["id", "version", "title", "summary", "minutes", "after", "needs", "skills", "steps", "recap"])? {
+        match name {
+            "id" => l.id = text(doc, x)?,
+            "version" => l.version = number(doc, x)?,
+            "title" => l.title = text(doc, x)?,
+            "summary" => l.summary = text(doc, x)?,
+            "minutes" => l.minutes = number(doc, x)?,
+            "after" => l.after = texts(doc, x)?,
+            "needs" => l.needs_ = texts(doc, x)?,
+            "skills" => l.skills = texts(doc, x)?,
+            "recap" => l.recap = text(doc, x)?,
+            _ => for s in items(doc, x)? { l.steps.push(read_step(doc, s)?) },
+        }
+    }
+    l
+}
+
+/// Reads a lesson.
+pub fn parse(file: str) -> Lesson fails { words.Problem } {
+    if file.len() > MOST_BYTES { fail words.problem("the lesson file is too large") }
+    let doc = yaml.Doc.parse(file, yaml.Options { max_depth: 20, allow_duplicate_keys: false, validate_aliases: true }) catch { e => fail unreadable(e.msg) }
+    let l = read(doc) catch { x => fail unreadable(x.why) }
+    l.check() catch { x => fail words.problem("lesson ${words.quote(l.id)}: ${x.why}") }
+    l
+}
+
+fn good_id(s: str) -> bool { words.only(s, "abcdefghijklmnopqrstuvwxyz0123456789-") && !std.text.split(s, "-").any(|p| p.is_empty()) }
+
+/// The words in braces in a text.
+fn blanks(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: Option<u64> = .None
+    for i in 0..s.len() {
+        if s.byte(i) == '{' { from = .Some(i) }
+        if s.byte(i) == '}' { if from is .Some(a) { out.push(s[a..i + 1].clone()); from = .None } }
+    }
+    out
+}
+
+fn Lesson.check(l: Lesson) fails { words.Problem } {
+    if !good_id(l.id) || l.version < 1 || l.minutes < 1 { fail words.problem("its name, version or length is missing") }
+    if l.title.is_empty() || l.summary.is_empty() || l.recap.is_empty() || l.skills.is_empty() { fail words.problem("its title, summary, recap or skills are missing") }
+    if l.steps.is_empty() || l.steps.len() > MOST_STEPS { fail words.problem("the number of steps is wrong") }
+    for n in l.needs_ { if n != NEEDS_TARGET { fail words.problem("it needs ${words.quote(n)}, which Rogue does not know") } }
+    let seen: Vec<str> = []
+    for s in l.steps {
+        if seen.contains(s.id) { fail words.problem("step ${words.quote(s.id)} is there twice") }
+        seen.push(s.id.clone())
+        s.check() catch { x => fail words.problem("step ${words.quote(s.id)}: ${x.why}") }
+    }
+    let plain = [l.title.clone(), l.summary.clone(), l.recap.clone()].to_vec()
+    for s in l.skills { plain.push(s.clone()) }
+    if plain.any(|t| !blanks(t).is_empty()) { fail words.problem("only steps can have values to fill in") }
+}
+
+fn Step.check(s: Step) fails { words.Problem } {
+    if !good_id(s.id) || s.idea.is_empty() || s.say.is_empty() || s.ask.is_empty() { fail words.problem("its name, idea, text or question is missing") }
+    if std.text.split(s.ask, "?").len() > 2 { fail words.problem("it asks more than one question") }
+    if !["", OPEN_PORT, NO_OPEN_PORT].any(|w| w == s.when) { fail words.problem("there is no condition ${words.quote(s.when)}") }
+    if s.hints.len() != HINTS.to_u64() || s.hints.any(|h| h.is_empty()) { fail words.problem("it needs exactly four hints") }
+    if s.accept.is_empty() || s.accept.any(|a| a.is_empty()) { fail words.problem("it does not say which ideas count") }
+    if !s.choices.any(|c| c.ok) { fail words.problem("no choice is right") }
+    if ![BY_ANSWER, BY_EVIDENCE, BY_OPEN_PORT, BY_SERVICE, BY_NOTE].any(|k| k == s.check.kind) { fail words.problem("there is no check ${words.quote(s.check.kind)}") }
+    if s.check.kind == BY_EVIDENCE && !action.is_built_in(s.check.action) { fail words.problem("there is no action ${words.quote(s.check.action)}") }
+    let texts = [s.say.clone(), s.ask.clone(), s.idea.clone()].to_vec()
+    for t in s.hints { texts.push(t.clone()) }
+    for t in s.accept { texts.push(t.clone()) }
+    for c in s.choices {
+        if c.text.is_empty() || c.reply.is_empty() { fail words.problem("a choice has no text or reply") }
+        texts.push(c.text.clone())
+        texts.push(c.reply.clone())
+    }
+    if s.action is .Some(a) {
+        if !action.is_built_in(a.kind) { fail words.problem("there is no action ${words.quote(a.kind)}") }
+        // A lesson never names a machine of its own.
+        if a.target != "{target}" { fail words.problem("its action may only be about {target}") }
+        for (_, v) in a.fields { texts.push(v.clone()) }
+    }
+    for t in texts { for b in blanks(t) { if !VALUES.any(|v| v == b) { fail words.problem("there is no value for $b") } } }
+}
+
+/// The lessons that Rogue comes with.
+pub fn built() -> Vec<Lesson> fails { words.Problem } { [parse(FIRST_SCAN)?] }

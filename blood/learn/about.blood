@@ -1,0 +1,28 @@
+namespace learn
+
+/// Tells a beginner what an action does, before the first time they use it.
+@derive(Eq)
+pub struct About { pub sends: str, pub wrong: str, pub undo: str }
+
+fn about(sends: str, wrong: str, undo: str) -> Option<About> { .Some(About { sends: sends.clone(), wrong: wrong.clone(), undo: undo.clone() }) }
+
+const NO_CHANGE: str = "It changes nothing, so there is nothing to undo."
+const PRESS_X: str = "It changes nothing on the target. Press x to stop it while it runs."
+const ONE_VISIT: str = "Very little. The website writes the visit in its log."
+
+/// Says what a kind of action sends, what could go wrong and how to undo it.
+pub fn explain(kind: str) -> Option<About> {
+    match kind {
+        "find_hosts" => about("A few small messages to every address, to see which ones answer.", "Almost nothing. A network that watches for scans will notice it.", NO_CHANGE),
+        "dns_lookup" => about("One question to a name server: which address belongs to this name?", "Almost nothing. The name server can see what was asked.", NO_CHANGE),
+        "service_scan" => about("It knocks on the most common ports, then asks the open ones what they are.", "Old or fragile machines can slow down or stop. The owner can see it.", PRESS_X),
+        "full_port_scan" => about("It knocks on all 65,535 ports of one machine.", "It takes long and is easy to notice. Old or fragile machines can slow down or stop.", PRESS_X),
+        "udp_scan" => about("It sends messages to common UDP ports. Many of them never answer, so the result is less certain.", "It is slow, and old or fragile machines can slow down or stop.", PRESS_X),
+        "web_fingerprint" => about("It opens one web page and compares it with known software.", ONE_VISIT, NO_CHANGE),
+        "page_check" => about("It asks for one web page, as a browser does.", ONE_VISIT, NO_CHANGE),
+        "content_discovery" => about("It asks a website for hundreds of common names, to find pages that nothing links to.", "It fills the website's log and can slow a small site down. Some sites block you for it.", "The requests cannot be taken back. Press x to stop sending more."),
+        "known_issues" => about("It sends many requests that look for known weaknesses.", "It is easy to notice, and a badly built site can misbehave.", "The requests cannot be taken back. Press x to stop sending more."),
+        "command" => about("Exactly what is written, and nothing else. Read each part before you run it.", "That depends on the command. If you do not know what a part does, find out first.", "Rogue can stop a command, but it cannot undo what the command did."),
+        _ => .None,
+    }
+}

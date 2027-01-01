@@ -1,0 +1,374 @@
+namespace learn
+
+// Levels, from the most help to the least: how much the coach gives without being asked.
+pub const GUIDED: str = "guided"
+pub const COACHED: str = "coached"
+pub const CHALLENGE: str = "challenge"
+/// The levels in order.
+pub const LEVELS: [str; 3] = [GUIDED, COACHED, CHALLENGE]
+
+/// Whether there is such a level.
+pub fn is_level(s: str) -> bool { LEVELS.any(|l| l == s) }
+
+/// What the case knows about the target of a lesson. All of it may come from the
+/// target, so it fills in words and never decides what happens next.
+pub struct Facts {
+    pub target: str = ""
+    /// The open port the lesson talks about, or "".
+    pub port: str = ""
+    /// What the scan calls it.
+    pub service: str = ""
+    /// The newest result that the lesson asked for.
+    pub evidence: str = ""
+    /// Kinds of action that finished since the start, with their evidence.
+    pub done: Vec<(str, str)> = []
+    pub open_ports: Vec<str> = []
+    /// The learner saved a note since the step began.
+    pub noted: bool = false
+}
+
+// Who says what.
+pub const YOU: str = "you"
+pub const COACH: str = "coach"
+
+/// Something that was said.
+@derive(std.Json, Eq)
+pub struct Line { pub who: str, pub text: str }
+
+/// Where a learner is in a lesson. It is saved with the workspace, in the form of the
+/// Go app.
+@derive(std.Json)
+pub struct Position {
+    pub lesson: str = ""
+    pub version: i64 = 0
+    pub level: str = ""
+    pub target: str = ""
+    pub started: str = ""
+    /// "" once the lesson is over.
+    pub step: str = ""
+    pub since: str = ""
+    /// On this step.
+    pub hints: i64 = 0
+    pub shown: bool = false
+    /// The choices show, whatever the level.
+    pub options: bool = false
+    pub answered: bool = false
+    /// Answers that were not right yet, on this step.
+    pub tries: i64 = 0
+    pub helped: i64 = 0
+    pub skipped: i64 = 0
+    /// Lines said on this step.
+    pub talk: i64 = 0
+    @std.Json(omit_empty) pub said: Vec<Line> = []
+}
+
+const MOST_SAID: u64 = 60
+
+/// A lesson and where the learner is in it. Moments are text, as they are saved.
+pub struct Session { pub lesson: Lesson, pub at: Position }
+
+/// Starts a lesson.
+pub fn begin(l: Lesson, level: str, target: str, now: str) -> Session {
+    Session { lesson: l.clone(), at: Position {
+        lesson: l.id.clone(), version: l.version, level: if is_level(level) { level.clone() } else { GUIDED.clone() }, target: target.clone(),
+        started: now.clone(), since: now.clone(), step: l.steps[0].id.clone(),
+    } }
+}
+
+/// Goes on where a learner was. A lesson that changed since starts again.
+pub fn resume(l: Lesson, p: Position) -> Session fails { words.Problem } {
+    if p.lesson != l.id || p.version != l.version || !is_level(p.level) || !p.step.is_empty() && l.index(p.step) is .None { fail words.problem("this lesson has changed, so it starts again") }
+    Session { lesson: l.clone(), at: p.clone() }
+}
+
+fn Lesson.index(l: Lesson, step: str) -> Option<u64> {
+    for i in 0..l.steps.len() { if l.steps[i].id == step { return .Some(i) } }
+    .None
+}
+
+/// Whether the lesson has ended.
+pub fn Session.over(s: Session) -> bool { s.at.step.is_empty() }
+
+/// The present step. There must be one.
+pub fn Session.step(s: Session) -> Step { s.lesson.steps[s.lesson.index(s.at.step) ?? 0].clone() }
+
+fn shorter(v: str, other: str) -> str {
+    let t = std.text.join(words.fields(v), " ")
+    if t.is_empty() { return other.clone() }
+    let out = ""
+    let n: u64 = 0
+    for c in t.chars() {
+        if n == 80 { out.push("…"); break }
+        out.push_char(c)
+        n += 1
+    }
+    out
+}
+
+/// Puts the facts into a text. The result is only ever shown.
+pub fn Facts.fill(f: Facts, text: str) -> str {
+    // From left to right, so that a value which looks like a blank is not filled again.
+    let out = ""
+    let rest = text.clone()
+    loop {
+        let .Some((before, after)) = words.cut(rest, "{") else { break }
+        let .Some((name, more)) = words.cut(after, "}") else { break }
+        let value = match name {
+            "target" => shorter(f.target, "the target"),
+            "port" => shorter(f.port, "that port"),
+            "service" => shorter(f.service, "unknown"),
+            "evidence" => shorter(f.evidence, "your result"),
+            _ => "{$name}",
+        }
+        out.push("$before$value")
+        rest = more.clone()
+    }
+    out.push(rest)
+    words.trim(out)
+}
+
+/// The action of a step, ready for the learner to start.
+pub struct Offer { pub kind: str, pub target: str, pub fields: Vec<(str, str)> }
+
+/// What the coach's pane shows.
+pub struct Look {
+    pub title: str = ""
+    pub step: i64 = 0
+    pub of: i64 = 0
+    pub level: str = ""
+    pub say: str = ""
+    pub ask: str = ""
+    pub choices: Vec<str> = []
+    /// The last one given, and how many were.
+    pub hint: str = ""
+    pub hints: i64 = 0
+    pub action: Option<Offer> = .None
+    /// What the step waits for, once its question is answered.
+    pub waits: str = ""
+    pub need_note: bool = false
+    pub said: Vec<Line> = []
+    /// How many of them belong to this step.
+    pub talk: i64 = 0
+    pub over: bool = false
+    pub recap: str = ""
+    /// At the end of a challenge.
+    pub ideas: Vec<str> = []
+}
+
+/// Describes the present step.
+pub fn Session.look(s: Session, f: Facts) -> Look {
+    let out = Look {
+        title: s.lesson.title.clone(), of: s.lesson.steps.len().to_i64(), level: s.at.level.clone(), said: s.at.said.clone(),
+        talk: std.num.min(s.at.talk, s.at.said.len().to_i64()), over: s.over(),
+    }
+    if out.over {
+        out.step = out.of
+        out.recap = words.trim(s.lesson.recap)
+        if s.at.level == CHALLENGE { out.ideas = [f.fill(x.idea) for x in s.lesson.steps if applies(x, f)] }
+        return out
+    }
+    let x = s.step()
+    out.step = (s.lesson.index(x.id) ?? 0).to_i64() + 1
+    out.hints = s.at.hints
+    out.say = f.fill(x.say)
+    out.ask = f.fill(x.ask)
+    if s.at.level == CHALLENGE { out.say = words.trim(s.lesson.summary); out.ask = goal(x, f) }
+    if !s.at.answered && (s.at.level == GUIDED || s.at.options) { out.choices = [f.fill(c.text) for c in x.choices] }
+    if s.at.hints > 0 { out.hint = f.fill(x.hints[(s.at.hints - 1).to_u64()]) }
+    // Coached and Challenge leave the choice of the action to the learner, until they
+    // ask to be shown.
+    if x.action is .Some(a) { if s.at.level == GUIDED || s.at.shown { out.action = .Some(Offer { kind: a.kind.clone(), target: f.target.clone(), fields: [(k.clone(), f.fill(v)) for (k, v) in a.fields] }) } }
+    out.need_note = x.check.kind == BY_NOTE
+    if s.at.answered && !met(x, s.at, f) { out.waits = goal(x, f) }
+    out
+}
+
+/// Says what finishes a step.
+fn goal(x: Step, f: Facts) -> str {
+    match x.check.kind {
+        "evidence" => f.fill("Run a ${x.check.action.replace("_", " ")} of {target}."),
+        "open_port" => f.fill("Find an open port on {target}."),
+        "service_seen" => f.fill("Find out what runs on {target}."),
+        "note" => "Save a note about what you found.",
+        _ => f.fill(x.ask),
+    }
+}
+
+fn Session.say(mut s: Session, who: str, text: str) {
+    s.at.said.push(Line { who: who.clone(), text: text.clone() })
+    s.at.talk += 1
+    let n = s.at.said.len()
+    if n > MOST_SAID { s.at.said = s.at.said[n - MOST_SAID..].to_vec() }
+}
+
+/// Answers with one of the choices.
+pub fn Session.choose(mut s: Session, i: u64, f: Facts, now: str) fails { words.Problem } {
+    if s.over() || s.at.answered { return }
+    let x = s.step()
+    if i >= x.choices.len() { fail words.problem("there is no such answer") }
+    s.say(YOU, f.fill(x.choices[i].text))
+    s.reply(x.choices[i].ok, f.fill(x.choices[i].reply))
+    let _ = s.move_on(f, now)
+}
+
+fn Session.reply(mut s: Session, right: bool, text: str) {
+    s.say(COACH, text)
+    if right { s.at.answered = true } else { s.at.tries += 1 }
+}
+
+/// Answers in the learner's own words, as far as Rogue can judge that without an AI.
+/// When it cannot, the answer is false.
+pub fn Session.known(mut s: Session, text: str, f: Facts, now: str) -> bool {
+    if s.over() || s.at.answered || words.trim(text).is_empty() { return true }
+    let x = s.step()
+    for i in 0..x.choices.len() { if spoken(text) == spoken(f.fill(x.choices[i].text)) { return (try s.choose(i, f, now)) is .Ok(_) } }
+    let accept = x.accept.clone()
+    // Any port that is open is a right answer.
+    if x.check.kind == BY_OPEN_PORT { for p in f.open_ports { accept.push(words.before(p, "/")) } }
+    for a in accept {
+        if !mentions(text, f.fill(a)) { continue }
+        for c in x.choices {
+            if !c.ok { continue }
+            s.say(YOU, words.trim(text))
+            s.reply(true, f.fill(c.reply))
+            let _ = s.move_on(f, now)
+            return true
+        }
+    }
+    false
+}
+
+/// For when there is no AI to judge the learner's own words: it shows the choices.
+pub fn Session.unjudged(mut s: Session, text: str) {
+    if s.over() || s.at.answered { return }
+    s.say(YOU, words.trim(text))
+    s.say(COACH, "Without an AI I can't judge your own words. That doesn't make them wrong. Pick the answer that comes closest.")
+    s.at.options = true
+}
+
+/// Takes what a model thinks of an answer. It decides only whether the question is
+/// answered, never whether something was done.
+pub fn Session.judged(mut s: Session, step: str, text: str, right: bool, reply: str, f: Facts, now: str) {
+    if s.over() || s.at.step != step || s.at.answered { return } // the learner went on meanwhile
+    s.say(YOU, words.trim(text))
+    s.reply(right, words.trim(reply))
+    let _ = s.move_on(f, now)
+}
+
+/// Gives the next hint. Where nothing can judge open answers, the choices appear too.
+pub fn Session.hint(mut s: Session, with_ai: bool) {
+    if s.over() { return }
+    if s.at.hints == 0 { s.at.helped += 1 }
+    s.at.hints = std.num.min(HINTS, s.at.hints + 1)
+    s.at.shown = s.at.shown || s.at.hints == HINTS
+    if !with_ai { s.at.options = true }
+}
+
+/// Gives the full answer. The learner still uses it once themselves.
+pub fn Session.show(mut s: Session) {
+    if s.over() { return }
+    if s.at.hints == 0 { s.at.helped += 1 }
+    s.at.hints = HINTS
+    s.at.shown = true
+    s.at.options = true
+}
+
+/// Goes to the next step, without any judgement.
+pub fn Session.skip(mut s: Session, f: Facts, now: str) {
+    if s.over() { return }
+    s.at.skipped += 1
+    s.next(f, now)
+}
+
+/// Goes on when the case shows that the step is done.
+pub fn Session.move_on(mut s: Session, facts: Facts, now: str) -> bool {
+    let f = facts.clone()
+    let moved = false
+    while !s.over() && met(s.step(), s.at, f) {
+        s.next(f, now)
+        // What was noted before a step does not finish the next one.
+        f.noted = false
+        moved = true
+    }
+    moved
+}
+
+fn Session.next(mut s: Session, f: Facts, now: str) {
+    s.at.talk = 0
+    s.at.since = now.clone()
+    for i in (s.lesson.index(s.at.step) ?? 0) + 1..s.lesson.steps.len() {
+        if !applies(s.lesson.steps[i], f) { continue }
+        s.at.step = s.lesson.steps[i].id.clone()
+        s.at.hints = 0
+        s.at.shown = false
+        s.at.options = false
+        s.at.answered = false
+        s.at.tries = 0
+        return
+    }
+    s.at.step = ""
+}
+
+fn applies(x: Step, f: Facts) -> bool { x.when.is_empty() || (x.when == OPEN_PORT) != f.open_ports.is_empty() }
+
+/// Whether a step is done. A question must be answered as well, except where doing the
+/// thing is the answer.
+fn met(x: Step, p: Position, f: Facts) -> bool {
+    match x.check.kind {
+        "answered" => p.answered,
+        "evidence" => !words.value_of(f.done, x.check.action).is_empty(),
+        "open_port" => p.answered && !f.open_ports.is_empty(),
+        "service_seen" => p.answered && !f.service.is_empty(),
+        "note" => f.noted,
+        _ => false,
+    }
+}
+
+/// Suggests another level after a lesson, or "" if this one fits. It is only ever a
+/// question to the learner.
+pub fn Session.harder(s: Session) -> str {
+    if !s.over() || s.at.skipped > 0 { return "" }
+    let i: u64 = 0
+    for k in 0..LEVELS.len() { if LEVELS[k] == s.at.level { i = k } }
+    if s.at.helped == 0 && i + 1 < LEVELS.len() { LEVELS[i + 1].clone() }
+    else if s.at.helped * 2 > s.lesson.steps.len().to_i64() && i > 0 { LEVELS[i - 1].clone() }
+    else { "" }
+}
+
+/// The words of a text in small letters, without what stands between them.
+fn spoken(text: str) -> Vec<str> {
+    let clean = ""
+    for c in std.text.lower(text).chars() { if std.text.is_alphanumeric(c) || c == '.' || c == ':' { clean.push_char(c) } else { clean.push(" ") } }
+    words.fields(clean)
+}
+
+fn bare(w: str) -> str {
+    let (a, b) = (0u64, w.len())
+    while a < b && (w.byte(a) == '.' || w.byte(a) == ':') { a += 1 }
+    while b > a && (w.byte(b - 1) == '.' || w.byte(b - 1) == ':') { b -= 1 }
+    w[a..b].clone()
+}
+
+const SMALL: [str; 12] = ["a", "an", "the", "it", "to", "in", "on", "of", "my", "own", "any", "is"]
+const SAYS_NO: [str; 8] = ["not", "no", "don", "without", "never", "nothing", "isn", "doesn"]
+
+/// Whether a text has every word of an idea, except the small ones. "I am not sure"
+/// must not count, so a text that says no never matches.
+fn mentions(text: str, idea: str) -> bool {
+    let have = [bare(w) for w in spoken(text)]
+    if have.any(|w| SAYS_NO.any(|n| n == w)) { return false }
+    let found = false
+    for w in spoken(idea) {
+        if SMALL.any(|s| s == w) { continue }
+        if !have.contains(bare(w)) { return false }
+        found = true
+    }
+    found
+}
+
+/// Starts a note that the learner puts into their own words.
+pub fn note_draft(f: Facts) -> str {
+    if f.open_ports.is_empty() { return f.fill("The scan of {target} found no open ports. It is saved as {evidence}.") }
+    let some = std.text.join(f.open_ports[..std.num.min(5u64, f.open_ports.len())].to_vec(), ", ")
+    f.fill("The scan of {target} found $some open. It is saved as {evidence}.")
+}

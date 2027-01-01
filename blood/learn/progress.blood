@@ -1,0 +1,73 @@
+namespace learn
+
+// How well a skill or a lesson went, from the least to the best. They are saved as
+// numbers.
+pub const INTRODUCED: i64 = 1
+pub const HELPED: i64 = 2
+pub const ALONE: i64 = 3
+
+/// The words for it.
+pub fn state_text(s: i64) -> str { if s <= 0 { "not started" } else if s == INTRODUCED { "introduced" } else if s == HELPED { "done with help" } else { "done alone" } }
+
+/// What a learner practised.
+@derive(std.Json)
+pub struct Skill {
+    pub state: i64 = 0
+    /// Steps that needed help, the last time.
+    pub hints: i64 = 0
+    pub last: str = ""
+}
+
+/// What Rogue remembers about a learner. It holds no target names, evidence or answers.
+@derive(std.Json)
+pub struct Progress {
+    pub level: str = GUIDED
+    /// Suggest another level when it fits.
+    pub offer: bool = true
+    pub skills: std.BTreeMap<str, Skill> = std.BTreeMap.new()
+    pub lessons: std.BTreeMap<str, i64> = std.BTreeMap.new()
+    /// Kinds of action that were explained once. The Go app writes null for none.
+    pub told: Option<Vec<str>> = .None
+    pub exams: bool = false
+}
+
+fn Progress.practise(mut p: Progress, skill: str, state: i64, hints: i64, now: str) {
+    let old = p.skills.get_cloned(skill) ?? Skill {}
+    let _ = p.skills.insert(skill.clone(), Skill { state: std.num.max(old.state, state), hints, last: now.clone() })
+}
+
+/// Notes that a lesson was started. What was known before stays.
+pub fn Progress.introduce(mut p: Progress, l: Lesson, now: str) { for k in l.skills { if p.skills.get_cloned(k) is .None { p.practise(k, INTRODUCED, 0, now) } } }
+
+/// A skill in a list.
+pub struct Practised { pub id: str, pub title: str, pub skill: Skill }
+
+/// Turns the name of a skill into words.
+pub fn title(skill: str) -> str {
+    let t = skill.replace("-", " ")
+    if t.is_empty() { t } else { "${std.text.upper(t[0..1])}${t[1..]}" }
+}
+
+/// Every practised skill in the order of the alphabet.
+pub fn Progress.list(p: Progress) -> Vec<Practised> {
+    let out: Vec<Practised> = []
+    for (id, s) in p.skills.entries_cloned() { out.push(Practised { id: id.clone(), title: title(id), skill: s.clone() }) }
+    out.sort_by(|a, b| a.title.cmp(b.title))
+    out
+}
+
+/// The skill that needed the most help the last time, if any did.
+pub fn Progress.again(p: Progress) -> Option<Practised> {
+    let best: Option<Practised> = .None
+    let most: i64 = 0
+    for x in p.list() { if x.skill.hints > most { most = x.skill.hints; best = .Some(x.clone()) } }
+    best
+}
+
+/// Adds a finished lesson to what the learner has practised.
+pub fn Session.remember(s: Session, mut p: Progress, now: str) {
+    if !s.over() { return }
+    let state = if s.at.skipped > 0 { INTRODUCED } else if s.at.helped > 0 { HELPED } else { ALONE }
+    for k in s.lesson.skills { p.practise(k, state, s.at.helped, now) }
+    let _ = p.lessons.insert(s.lesson.id.clone(), std.num.max(p.lessons.get_cloned(s.lesson.id) ?? 0, state))
+}
