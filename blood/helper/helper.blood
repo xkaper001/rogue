@@ -1,5 +1,5 @@
 /// Second copies of Rogue that do one thing and end: they talk to an AI service, fetch
-/// guides, look after the practice lab or run ssh and sudo. The screens never wait for any of it that way,
+/// guides, or run ssh, sudo and Docker. The screens never wait for any of it that way,
 /// and stopping one is ending a process. It knows nothing but its order, which comes through its input
 /// because everyone can read arguments.
 namespace helper

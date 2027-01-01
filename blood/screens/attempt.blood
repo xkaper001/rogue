@@ -4,7 +4,7 @@ namespace screens
 /// did begins one of these, so nothing in the background and nothing the agent does can
 /// open the box for it.
 @derive(Copy, Eq)
-enum Who { Nobody, Tools, Host }
+enum Who { Nobody, Tools, Host, Lab }
 
 struct Attempt {
     who: Who = .Nobody
@@ -45,6 +45,14 @@ fn Model.try_on(mut m: Model, u: app.Update) -> bool needs { app.World } {
                 .Ok(true) => { m.tried_it(.None); true },
                 .Ok(_) => m.see(m.host.set[0].question()),
                 .Err(x) => { m.tried_it(.Some(x.clone())); true },
+            }
+        },
+        .Lab => {
+            if m.lab_.set.is_empty() { return false }
+            match m.lab_.set[0].listen(0) {
+                .Nothing => m.see(m.lab_.set[0].question()),
+                .Done => { m.tried_it(.None); true },
+                .Failed { why } => { m.tried_it(.Some(why.clone())); true },
             }
         },
     }
@@ -97,16 +105,20 @@ fn Attempt.because(t: Attempt, x: words.Problem) -> str {
     x.why.clone()
 }
 
-fn Model.went_well(mut m: Model, who: Who) { if who is .Host { m.host_step_done() } else { m.soon(m.pending.clone()) } }
+fn Model.went_well(mut m: Model, who: Who) { match who { .Host => m.host_step_done(), .Lab => m.lab_after(""), _ => m.soon(m.pending.clone()) } }
 
 fn Model.went_wrong(mut m: Model, who: Who, why: str) needs { std.sys.Clock } {
-    if who is .Host { m.host_step_failed(why) } else { m.tell(words.trim("${m.sorry} ${app.sentence(why)}"), true) }
+    match who { .Host => m.host_step_failed(why), .Lab => m.lab_after(why), _ => m.tell(words.trim("${m.sorry} ${app.sentence(why)}"), true) }
 }
 
 /// Ends it, because the operator wants that.
 fn Model.stop_try(mut m: Model) needs { app.World } {
     if !m.trying() { return }
-    if m.try_.who is .Host { for i in 0..m.host.set.len() { m.host.set[i].give_up() } } else { for i in 0..m.ws.len() { m.ws[i].stop_start() } }
+    match m.try_.who {
+        .Host => for i in 0..m.host.set.len() { m.host.set[i].give_up() },
+        .Lab => for i in 0..m.lab_.set.len() { m.lab_.set[i].leave() },
+        _ => for i in 0..m.ws.len() { m.ws[i].stop_start() },
+    }
     m.try_.ended = true
     m.tried_it(.Some(words.problem("")))
 }
@@ -126,7 +138,7 @@ fn Model.offer_terminal(mut m: Model, why: str) needs { std.sys.Clock } {
 
 /// What the terminal shows before ssh or sudo asks there.
 pub fn Model.terminal_says(m: Model) -> str needs { app.World } {
-    if m.try_.next is .Host { return "Connecting to ${app.escape(m.host.name)}. If SSH or sudo needs a password, it asks you here, in the terminal." }
+    if m.try_.next is .Host || m.try_.next is .Lab { return "Connecting to ${app.escape(if m.try_.next is .Lab { m.lab_at() } else { m.host.name })}. If SSH or sudo needs a password, it asks you here, in the terminal." }
     if m.ws.is_empty() { "" } else { m.ws[0].why_password() }
 }
 
@@ -134,7 +146,7 @@ pub fn Model.terminal_says(m: Model) -> str needs { app.World } {
 pub fn Model.in_terminal(mut m: Model) needs { app.World } {
     m.outside = .Nothing
     let who = m.try_.next
-    let done: Result<(), words.Problem> = if who is .Host { m.host_in_terminal() } else if m.ws.is_empty() { .Ok(()) } else { try m.ws[0].prepare() }
+    let done: Result<(), words.Problem> = if who is .Host { m.host_in_terminal() } else if who is .Lab { try m.lab_in_terminal() } else if m.ws.is_empty() { .Ok(()) } else { try m.ws[0].prepare() }
     if done is .Err(x) { m.went_wrong(who, x.why) } else { m.went_well(who) }
 }
 
@@ -154,7 +166,11 @@ fn Model.password_key(mut m: Model, k: Key) needs { app.World } {
     if m.box_early() { return }
     if k.name == "esc" {
         if q.notice { m.stop_try(); return }
-        if m.try_.who is .Host { for i in 0..m.host.set.len() { m.host.set[i].cancel() } } else { for i in 0..m.ws.len() { m.ws[i].cancel_question() } }
+        match m.try_.who {
+            .Host => for i in 0..m.host.set.len() { m.host.set[i].cancel() },
+            .Lab => for i in 0..m.lab_.set.len() { m.lab_.set[i].cancel() },
+            _ => for i in 0..m.ws.len() { m.ws[i].cancel_question() },
+        }
         m.shut_box()
         m.busy = "Stopping…"
         return
@@ -185,7 +201,11 @@ fn Model.password_paste(mut m: Model, text: str) needs { std.sys.Clock } {
 fn Model.send_password(mut m: Model) needs { app.World } {
     if m.typed.len() == 0 { m.try_.error = "Type it first, or press esc to stop."; return }
     if (try askpass.check(m.typed.view())) is .Err(x) { m.try_.error = "${app.sentence(x.why)}."; return }
-    if m.try_.who is .Host { for i in 0..m.host.set.len() { m.host.set[i].reply(m.typed.view()) } } else { for i in 0..m.ws.len() { m.ws[i].reply(m.typed.view()) } }
+    match m.try_.who {
+        .Host => for i in 0..m.host.set.len() { m.host.set[i].reply(m.typed.view()) },
+        .Lab => for i in 0..m.lab_.set.len() { m.lab_.set[i].reply(m.typed.view()) },
+        _ => for i in 0..m.ws.len() { m.ws[i].reply(m.typed.view()) },
+    }
     m.shut_box()
 }
 

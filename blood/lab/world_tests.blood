@@ -127,7 +127,7 @@ fn Hull.run(mut h: Hull, all: [str]) -> str fails { words.Problem } {
 
 pub layer Harbour(): lab.Docker, Dock {
     let st: std.sync.Shared<std.sync.Mutex<Hull>> = new_hull()
-    fn run(program: str, env: [str], args: [str]) -> str fails { words.Problem } {
+    fn run(at: Option<hosts.Conn>, program: str, env: [str], args: [str]) -> str fails { words.Problem } {
         let got = std.sync.Shared.with_mutex<Hull, Result<str, words.Problem>>(st, |mut h: Hull| try h.run(args))
         got?
     }
@@ -152,9 +152,10 @@ pub layer Harbour(): lab.Docker, Dock {
 pub fn sail() needs { Model, lab.Docker, Dock, std.sys.Clock } {
     if Dock.waiting() { return }
     for (id, order) in Model.labs() {
-        let .Ok(o) = (try std.json.decode<lab.Order>(order)) else { continue }
+        let .Ok(all) = (try std.json.decode<hosts.Order>(order)) else { continue }
+        let .Some(o) = all.lab.clone() else { continue }
         // Tests have no docker of their own.
         if !o.env.any(|e| e == "PATH=") { o.program = "/usr/bin/docker" }
-        Model.sailed(id, std.json.encode(lab.carry_out(o, 0)))
+        Model.sailed(id, std.json.encode(hosts.Answer { lab: lab.carry_out(o, all.conn, 0) }))
     }
 }

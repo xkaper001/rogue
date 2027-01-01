@@ -159,13 +159,13 @@ test "giving up leaves nothing half made" {
 
 test "the helper tells the state and the problem" {
     provide { fake.Harbour, std.sys.Clock.Test } {
-        let a = carry_out(Order { does: "start", program: "/usr/bin/docker" }, 0)
+        let a = carry_out(Order { does: "start", program: "/usr/bin/docker" }, .None, 0)
         assert a.state.running && a.why.is_empty()
-        let b = carry_out(Order { does: "remove", program: "/usr/bin/docker", image: true }, 0)
+        let b = carry_out(Order { does: "remove", program: "/usr/bin/docker", image: true }, .None, 0)
         assert b.state == State {} && b.why.is_empty()
-        assert !carry_out(Order { does: "dance", program: "/usr/bin/docker" }, 0).why.is_empty()
+        assert !carry_out(Order { does: "dance", program: "/usr/bin/docker" }, .None, 0).why.is_empty()
         fake.Dock.bend("files")
-        let c = carry_out(Order { does: "start", program: "/usr/bin/docker" }, 0)
+        let c = carry_out(Order { does: "start", program: "/usr/bin/docker" }, .None, 0)
         assert c.why.contains("more rights") && !c.state.running
     }
 }

@@ -1,5 +1,5 @@
-/// The practice lab: a web shop that is full of holes on purpose, in Docker, on this
-/// computer. Nothing else may ever reach it from a network, so every step checks what
+/// The practice lab: a web shop that is full of holes on purpose, in Docker, on
+/// the computer that runs the tools. Nothing else may ever reach it from a network, so every step checks what
 /// Docker really did.
 namespace lab
 
@@ -26,7 +26,7 @@ const NOT_OURS: str = "not_ours"
 fn because(code: str, why: str) -> words.Problem { words.Problem { code: code.clone(), why: why.clone() } }
 
 /// What is there now.
-@derive(std.Json, Eq)
+@derive(std.Json, Eq, Show)
 pub struct State {
     /// Downloaded already.
     pub image: bool = false
@@ -38,8 +38,10 @@ pub struct State {
     pub address: str = ""
 }
 
-/// The practice lab on this computer.
+/// The practice lab on one computer.
 pub struct Lab {
+    /// The tools host it is on, or none for this computer.
+    pub on: Option<hosts.Conn> = .None
     pub program: str
     pub env: Vec<str> = []
     /// Only this computer's own address leads to the lab, because Docker runs in a virtual
@@ -56,13 +58,13 @@ pub struct Lab {
 fn Lab.docker(l: Lab, args: [str]) -> str needs { Docker } fails { words.Problem } {
     let all = ["--host", l.at.clone()].to_vec()
     for a in args { all.push(a.clone()) }
-    words.trim(Docker.run(l.program, l.env, all)?)
+    words.trim(Docker.run(l.on, l.program, l.env, all)?)
 }
 
 /// Makes sure that Docker runs on this computer, in a way the lab can use.
 fn Lab.find(mut l: Lab) needs { Docker } fails { words.Problem } {
-    if l.program.is_empty() { fail because(NO_DOCKER, "docker is not installed here") }
-    l.at = words.trim(Docker.run(l.program, l.env, ["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"])?)
+    if l.program.is_empty() && l.on is .None { fail no_docker() }
+    l.at = words.trim(Docker.run(l.on, l.program, l.env, ["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"])?)
     if !l.at.starts_with("unix:///") || words.has_any(l.at, " \n") { fail because(ELSEWHERE, "the program docker is set up to control another computer, and the lab may run only on this one") }
     let about = l.docker(["info", "--format", "{{.OperatingSystem}} {{json .SecurityOptions}}"]) catch { x => {
         let said = std.text.lower(x.why)
@@ -248,4 +250,37 @@ fn Lab.clear(l: Lab) needs { Docker } fails { words.Problem } {
     if !l.exists("network")? { return }
     if !l.network()?.ours { fail not_ours() }
     let _ = l.docker(["network", "rm", NAME])?
+}
+
+/// What should be done with the lab.
+@derive(std.Json, Show)
+pub struct Order {
+    /// "look", "start", "stop", "remove" or "tidy".
+    pub does: str
+    /// The docker of this computer and its variables.
+    pub program: str = ""
+    pub env: Vec<str> = []
+    pub local: bool = false
+    /// For "remove": the download too.
+    pub image: bool = false
+}
+
+/// What came of it. There is a state beside a problem too.
+@derive(std.Json, Show)
+pub struct Answer { pub state: State = State {}, pub code: str = "", pub why: str = "" }
+
+/// Does what was asked, and then looks how things are.
+pub fn carry_out(o: Order, on: Option<hosts.Conn>, wait: i64) -> Answer needs { Docker, std.sys.Clock } {
+    let l = Lab { on: on.clone(), program: o.program.clone(), env: o.env.clone(), local: o.local, wait }
+    let done = try { match o.does {
+        "look" => l.look()?,
+        "start" => l.start()?,
+        "stop" => { l.stop()?; l.look()? },
+        "remove" => { l.remove(o.image)?; l.look()? },
+        "tidy" => l.tidy()?,
+        _ => fail words.problem("the order cannot be read"),
+    } }
+    let out = Answer { state: l.state.clone() }
+    if done is .Err(x) { out.code = x.code.clone(); out.why = x.why.clone() }
+    out
 }

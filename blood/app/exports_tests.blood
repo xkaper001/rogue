@@ -265,3 +265,47 @@ test "a workspace named like a path" {
         }
     }
 }
+
+fn set_up_with_password() needs { fake.StillWhole } fails { words.Problem } {
+    let set = set_up_host("kali", "")?
+    set.sign_in(IN_BOX)?
+    for typed in ["not ${made_up()}", made_up()] { let _ = set.turn(0)?; set.reply(words.to_bytes(typed)) }
+    must(set.turn(0)?, "signing in did not end")?
+    set.save()?
+    set.close()
+}
+
+test "a password for sudo is in no file" {
+    provide { fake.StillWhole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = reopened(t.path())?
+        fake.arrange(|mut s: fake.Station| { s.login = fake.Login { password: made_up(), prompt: "password: " } })
+        let set = try set_up_with_password()
+        let given: Vec<(str, str)> = []
+        let done = try {
+            let (_, why) = w.asked(["not ${made_up()}", made_up()])
+            must(why.is_empty(), why)?
+            w.allow_without_gateway()?
+            fake.Control.answer("nmap", fake.nmap_xml("10.0.0.5", ["22 ssh OpenSSH"]))
+            w.begin("service_scan", "target", "10.0.0.5")?
+            let _ = w.save_report(casefile.ReportText { summary: "Hello" })?
+            let _ = w.save_finding(FindingDraft { title: "Old", summary: "Old", severity: "low", host: "10.0.0.5", evidence: [1] })?
+            w.move_finding(1, 1, 0)?
+            for f in export_formats() { for (name, text) in w.out(ExportOptions { what: f.id.clone(), secrets: true })?.1 { given.push((name.clone(), text.clone())) } }
+        }
+        w.close()?
+        set?
+        done?
+        for (_, text) in given { assert !text.contains(made_up()) }
+        // And nothing in the folders of Rogue, where what was saved is found.
+        let hits: u64 = 0
+        for f in std.fs_ops.walk_dir(t.path())? {
+            if f.is_dir { continue }
+            let text = words.lossy(files.read(f.path)?)
+            assert !text.contains(made_up()) && !f.path.contains(made_up())
+            if text.contains("Hello") { hits += 1 }
+        }
+        assert hits >= 2 && given.len() > 3
+    }
+}

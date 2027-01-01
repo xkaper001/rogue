@@ -59,13 +59,14 @@ pub fn arrange(change: fn(mut Station) -> ()) needs { Far } {
 pub fn touched() needs { Far } { Far.touch() }
 
 /// One piece of work for the helper that runs ssh and sudo.
-struct Play { id: i64, order: hosts.Order, terminal: bool = false, tries: u64 = 0, says: Vec<helper.Piece> = [], answer: Option<hosts.Answer> = .None }
+struct Play { id: i64, order: hosts.Order, terminal: bool = false, tries: u64 = 0, says: Vec<helper.Piece> = [], answer: Option<hosts.Answer> = .None, carries: bool = false }
 
-fn Play.login(p: Play, s: Station) -> Login { match p.order.does { "here" => s.here.clone(), "reach" | "sign_in" => s.login.clone(), "install" | "start" => s.sudo.clone(), _ => Login {} } }
+fn Play.login(p: Play, s: Station) -> Login { match p.order.does { "here" => s.here.clone(), "reach" | "sign_in" | "lab" => s.login.clone(), "install" | "start" => s.sudo.clone(), _ => Login {} } }
 
-fn Play.set_login(p: Play, mut s: Station, l: Login) { match p.order.does { "here" => { s.here = l.clone() }, "reach" | "sign_in" => { s.login = l.clone() }, _ => { s.sudo = l.clone() } } }
+fn Play.set_login(p: Play, mut s: Station, l: Login) { match p.order.does { "here" => { s.here = l.clone() }, "reach" | "sign_in" | "lab" => { s.login = l.clone() }, _ => { s.sudo = l.clone() } } }
 
 fn Play.begin(mut p: Play, mut s: Station) -> str {
+    if p.order.does == "lab" && p.order.conn is .None { p.carries = true; return "" }
     if p.order.does == "reach" || p.order.does == "sign_in" { s.visits += 1 }
     if !s.trouble.why.is_empty() { return p.over(s.trouble) }
     let l = p.login(s)
@@ -98,7 +99,7 @@ fn Play.hear(mut p: Play, typed: str, mut s: Station) -> str {
     if p.tries < 3 { p.question(mut s); return "" }
     p.over(match p.order.does {
         "here" => hosts.Answer { why: "the runner did not start, so no tool can run. It said: sudo: 3 incorrect password attempts" },
-        "reach" | "sign_in" => hosts.Answer { code: hosts.SIGN_IN, why: "the host did not let you in" },
+        "reach" | "sign_in" | "lab" => hosts.Answer { code: hosts.SIGN_IN, why: "the host did not let you in" },
         _ => hosts.Answer { why: "the tools host could not do that. It said: sudo: 3 incorrect password attempts" },
     })
 }
@@ -106,6 +107,7 @@ fn Play.hear(mut p: Play, typed: str, mut s: Station) -> str {
 fn Play.fine(mut p: Play, mut s: Station) -> str {
     let a = hosts.Answer {}
     let does = p.order.does.clone()
+    if does == "lab" && !p.terminal { p.carries = true; p.says.push(.Gone); return does }
     if does == "key" { a.key = s.key.clone() }
     if does == "install" { s.installed += 1; s.is_ready() }
     if does == "install" || does == "sign_in" {

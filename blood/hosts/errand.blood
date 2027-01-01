@@ -1,20 +1,22 @@
 namespace hosts
 
-// ssh and sudo take a while and may ask something, so a second copy of Rogue does the
-// work. On the command line, and when the operator goes on in the terminal, Rogue does
+// ssh, sudo and Docker take a while, and the first two may ask something, so a second copy
+// of Rogue does the work. On the command line, and when the operator goes on in the terminal, Rogue does
 // it itself.
 
 /// What should be done with a host.
 @derive(std.Json, Show)
 pub struct Order {
-    /// "key", "sign_in", "reach", "install" or "start". Or "here", which starts the
-    /// runner on this computer.
+    /// "key", "sign_in", "reach", "install", "start" or "lab". Or "here", which
+    /// starts the runner on this computer.
     pub does: str
     pub conn: Option<Conn> = .None
     /// For "start".
     pub workspace: str = ""
     /// For "install".
     pub program: Program = Program {}
+    /// For "lab", which needs no host.
+    pub lab: Option<lab.Order> = .None
 }
 
 /// What came of it.
@@ -32,14 +34,21 @@ pub struct Answer {
     pub update: bool = false
     /// And it cannot be used.
     pub must: bool = false
+    pub lab: lab.Answer = lab.Answer {}
     pub code: str = ""
     pub why: str = ""
 }
 
 /// Does what was asked. `way` says where ssh and sudo may ask for a password.
-fn carry_out(o: Order, way: Way) -> Answer needs { World, askpass.Operator } {
+fn carry_out(o: Order, way: Way) -> Answer needs { World, askpass.Operator, lab.Docker } {
     let a = Answer {}
     let done = try {
+        if o.lab is .Some(x) {
+            // Only a look signs in, because that is when somebody waits for a question.
+            if o.conn is .Some(c) { if x.does == "look" || x.does == "tidy" { c.sign_in(way)? } }
+            a.lab = lab.carry_out(x, o.conn, 1000)
+            return a
+        }
         let .Some(c) = o.conn.clone() else { fail words.problem("the order cannot be read") }
         match o.does {
             "key" => { a.key = c.read_key(way)? },
@@ -116,7 +125,7 @@ fn start_here(input: i32, output: i32) needs { World, askpass.Operator } fails {
 }
 
 /// The part of Rogue that runs in the helper.
-pub fn helper_part() needs { World, askpass.Operator, helper.Says } {
+pub fn helper_part() needs { World, askpass.Operator, lab.Docker, helper.Says } {
     let done = try {
         let o = std.json.decode<Order>(helper.first_order()?) catch { _ => fail words.problem("the order cannot be read") }
         if o.does == "here" {
@@ -211,7 +220,7 @@ pub service Ssh {
     fn at_terminal(o: Order) -> Answer
 }
 
-pub layer Computer(): Ssh needs { World, std.sys.Env, askpass.Operator } {
+pub layer Computer(): Ssh needs { World, std.sys.Env, askpass.Operator, lab.Docker } {
     fn names() -> Vec<str> { from_settings() }
     fn user_of(h: Host) -> str { user_of(h) }
     fn open(h: Host, pins: str) -> Conn fails { words.Problem } { new(h, pins)? }

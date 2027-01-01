@@ -6,7 +6,7 @@ fn Lab.settle(mut l: Lab) -> str needs { fake.Whole } {
     match l.listen(0) { .Nothing => "nothing came", .Done => "", .Failed { why } => why.why.clone() }
 }
 
-fn looked(mut l: Lab) needs { fake.Whole } fails { words.Problem } { l.look()?; must(l.settle().is_empty(), "looking failed")? }
+fn looked(mut l: Lab) needs { fake.Whole } fails { words.Problem } { l.look(false)?; must(l.settle().is_empty(), "looking failed")? }
 
 fn started(mut l: Lab) needs { fake.Whole } fails { words.Problem } {
     l.start()?
@@ -31,7 +31,7 @@ test "the lab gets its own workspace" {
         let t = std.r#test.TempDir.new()?
         defer t.close_quiet()
         fresh(t.path())
-        let l = lab_here(false)?
+        let l = lab_at("", false)?
         looked(mut l)?
         assert !fake.Dock.did("pull") && !fake.Dock.did("container create") && l.now.folder.is_empty() && l.now.ready && !has_lab()?
         started(mut l)?
@@ -57,7 +57,7 @@ test "the download of somebody else stays" {
         defer t.close_quiet()
         fresh(t.path())
         fake.Dock.downloaded()
-        let l = lab_here(false)?
+        let l = lab_at("", false)?
         looked(mut l)?
         started(mut l)?
         l.remove()?
@@ -71,7 +71,7 @@ test "a lab that failed is not set up" {
         defer t.close_quiet()
         fresh(t.path())
         fake.Dock.busy(true)
-        let l = lab_here(true)?
+        let l = lab_at("", true)?
         looked(mut l)?
         l.start()?
         assert l.settle().contains("port 3000") && !has_lab()?
@@ -85,7 +85,7 @@ test "giving up on a start" {
         let t = std.r#test.TempDir.new()?
         defer t.close_quiet()
         fresh(t.path())
-        let l = lab_here(false)?
+        let l = lab_at("", false)?
         looked(mut l)?
         l.start()?
         fake.Dock.dies_at("container start")
@@ -106,7 +106,7 @@ test "the lab on a Mac" {
         defer t.close_quiet()
         fresh(t.path())
         fake.Dock.leads("unix:///var/run/docker.sock", "Docker Desktop []")
-        let l = lab_here(true)?
+        let l = lab_at("", true)?
         looked(mut l)?
         started(mut l)?
         assert !l.now.alone && l.now.address == "127.0.0.1"
@@ -129,7 +129,7 @@ test "the lab says what is missing" {
         let t = std.r#test.TempDir.new()?
         defer t.close_quiet()
         fresh(t.path())
-        let l = lab_here(false)?
+        let l = lab_at("", false)?
         l.found(LabRecord {}, lab.Answer { code: "no_docker", why: "docker is not installed here" })
         assert !l.now.ready && l.now.problem.contains("not installed") && l.now.command.contains("docker.io")
         fake.Dock.off("docker: permission denied while trying to connect to the Docker daemon socket")
@@ -141,14 +141,59 @@ test "the lab says what is missing" {
     }
 }
 
-// The Go app can set the lab up on a tools host. Two would make Rogue forget one.
-test "a lab on another machine stays there" {
+/// Adds a tools host and lets new workspaces use it.
+fn with_host(dir: str) needs { fake.Whole } fails { words.Problem } {
+    fresh(dir)
+    fake.arrange(|mut s: fake.Station| { s.is_ready() })
+    let s = set_up_host("kali-cloud", "kali")?
+    s.sign_in(IN_BOX)?
+    while !s.turn(0)? {}
+    s.save()?
+    s.close()
+    set_usual_host("kali-cloud")?
+}
+
+test "the lab runs beside the tools" {
     provide { fake.Whole } {
         let t = std.r#test.TempDir.new()?
         defer t.close_quiet()
-        fresh(t.path())
-        write_file(LAB_FILE, LabRecord { set: true, host: "kali-cloud" })?
-        assert (try open_lab()) is .Err(_)
-        assert has_lab()?
+        with_host(t.path())?
+        let l = open_lab(lab_places()?.host)?
+        looked(mut l)?
+        started(mut l)?
+        assert l.now.host == "kali-cloud" && l.now.alone
+        let w = open(l.now.folder, [])?
+        let at = w.host().name
+        w.close()?
+        assert at == "kali-cloud"
+        // The lab stays where it is when new workspaces go elsewhere.
+        set_usual_host("")?
+        let again = open_lab(lab_places()?.host)?
+        looked(mut again)?
+        assert again.now.host == "kali-cloud" && again.now.running
+    }
+}
+
+test "the lab goes where the operator wants" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        with_host(t.path())?
+        // A tools host is another computer than the operator may think.
+        for own in ["127.0.0.1", "127.3.0.1", "::1", "localhost", "my.localhost"] { assert (try check_practice(own)) is .Err(_) }
+        let l = open_lab("")? // here, though the tools of others run elsewhere
+        looked(mut l)?
+        started(mut l)?
+        let w = open(l.now.folder, [])?
+        let far = w.host().remote
+        w.close()?
+        assert !far && l.now.host.is_empty()
+        // A second one would make Rogue forget the first.
+        assert if (try open_lab("kali-cloud")) is .Err(x) { x.why.contains("already set up on this computer") } else { false }
+        assert (try open_lab("stranger")) is .Err(_)
+        l.remove()?
+        assert l.settle() == ""
+        let _ = open_lab("kali-cloud")?
+        assert (try open_lab("stranger")) is .Err(_)
     }
 }

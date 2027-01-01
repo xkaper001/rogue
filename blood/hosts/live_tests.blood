@@ -196,3 +196,25 @@ test "a real runner on a host" {
         done?
     }
 }
+
+// What a look finds depends on the machine. It changes nothing, so it can only say what
+// Docker is like there.
+test "looking for the practice lab through SSH" {
+    provide { World, hosts.Docker } {
+        if binary() is .None { return }
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let s = serve(t.path())?
+        let c = s.conn.clone()
+        let docker = (try shell(["docker info"])) is .Ok(_)
+        let done = try {
+            c.confirm(c.read_key(.Silent)?)?
+            c.sign_in(.Silent)?
+            lab.carry_out(lab.Order { does: "look" }, .Some(c.clone()), 0)
+        }
+        c.close()
+        s.play("down") ?? ()
+        let a = done?
+        assert if docker { a.why.is_empty() } else { [lab.NO_DOCKER, lab.OFF, lab.NO_RIGHTS].any(|x| x == a.code) }
+    }
+}

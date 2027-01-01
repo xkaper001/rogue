@@ -20,18 +20,25 @@ struct LabScreen {
     gave_up: bool = false
     // The answers about where it runs.
     at: str = LAB_HERE
+    hosts: Vec<str> = []
+    /// The host that new workspaces use, if it is not this computer.
+    tools: str = ""
     address: str = ""
 }
 
 const LAB_HERE: str = "here"
 const LAB_OWN: str = "own"
+const LAB_HOST: str = "host "
 
 /// Shows the practice lab. If there is none yet, it asks where it should run.
 fn Model.open_lab(mut m: Model) needs { app.World } {
-    let has = app.has_lab() catch { x => { m.problem(x); return } }
+    let p = app.lab_places() catch { x => { m.problem(x); return } }
     m.lab_ = LabScreen { from: if m.place is .Form { .Home } else { m.place }, first: m.place is .Form && m.form.kind is .Setup }
-    if has { m.lab_on(); return }
+    if p.set { m.lab_on(p.host); return }
     m.lab_.asked = true
+    m.lab_.hosts = p.hosts.clone()
+    m.lab_.tools = p.host.clone()
+    if !p.host.is_empty() { m.lab_.at = "$LAB_HOST${p.host}" }
     m.ask_lab()
 }
 
@@ -42,24 +49,25 @@ fn Model.ask_lab(mut m: Model) needs { app.World } {
 }
 
 fn lab_pages(x: LabScreen) -> Vec<Page> {
+    let places = [Item { value: LAB_HERE, label: "This computer", help: "Rogue starts it here, and its tools run here too" }].to_vec()
+    for h in x.hosts { places.push(Item { value: "$LAB_HOST$h", label: h.clone(), help: "Rogue starts it there, and its tools run there too" }) }
+    places.push(Item { value: LAB_OWN, label: "I already have one running", help: "Your own lab, on any machine. You type its address" })
+    let tools = if x.tools.is_empty() { "this computer" } else { x.tools.clone() }
     [
         Page {
             id: "where", step: "Where", kind: .Choices, title: "Where should the practice lab run?", help: "It needs Docker there. Nobody else can reach a lab that Rogue starts."
             tip: "To use another machine, add it in Settings under Tools hosts first.", value: x.at.clone()
-            options: [
-                Item { value: LAB_HERE, label: "This computer", help: "Rogue starts it here, and its tools run here too" },
-                Item { value: LAB_OWN, label: "I already have one running", help: "Your own lab, on any machine. You type its address" },
-            ]
+            options: places
         },
         Page {
-            id: "address", step: "Where", hidden: true, next: "done", title: "What is the address of your lab?", help: "As this computer reaches it, because your tools run there. Without a port.", placeholder: "10.0.0.5"
+            id: "address", step: "Where", hidden: true, next: "done", title: "What is the address of your lab?", help: "As $tools reaches it, because your tools run there. Without a port.", placeholder: "10.0.0.5"
             tip: "Everything on that machine may then be tested, so only give one that is yours. Rogue never starts, stops or checks it. Keep it off the internet: it is easy to break into.", value: x.address.clone()
         },
     ]
 }
 
 fn Model.lab_answered(mut m: Model) needs { app.World } {
-    if m.lab_.at != LAB_OWN { m.lab_on(); return }
+    if m.lab_.at != LAB_OWN { m.lab_on(words.without_start(if m.lab_.at == LAB_HERE { "" } else { m.lab_.at }, LAB_HOST)); return }
     let folder = app.practice_at(m.lab_.address) catch { x => { m.form.error = app.sentence(x.why); return } }
     m.practise(folder)
 }
@@ -71,9 +79,9 @@ fn Model.lab_back(mut m: Model) needs { app.World } {
     match m.place { .Home => m.load_home(), .Settings => m.load_settings(), _ => () }
 }
 
-/// Looks at the practice lab of this computer.
-fn Model.lab_on(mut m: Model) needs { app.World } {
-    let way = app.open_lab() catch { x => { m.lab_back(); m.problem(x); return } }
+/// Shows the practice lab of one computer.
+fn Model.lab_on(mut m: Model, host: str) needs { app.World } {
+    let way = app.open_lab(host) catch { x => { m.lab_back(); m.problem(x); return } }
     m.lab_.set = [way]
     m.place = .Lab
     m.lab_look()
@@ -81,8 +89,18 @@ fn Model.lab_on(mut m: Model) needs { app.World } {
 
 fn Model.lab_look(mut m: Model) needs { app.World } {
     m.lab_.stage = .Looking
-    let r = try m.lab_.set[0].look()
-    if r is .Err(x) { m.lab_after(x.why) }
+    m.await(.Lab, "Asking ${m.lab_at()}…")
+    let r = try m.lab_.set[0].look(false)
+    if r is .Err(x) { m.tried_it(.Some(x.clone())) }
+}
+
+fn Model.lab_at(m: Model) -> str { if m.lab_.set.is_empty() || m.lab_.set[0].now.host.is_empty() { "this computer" } else { m.lab_.set[0].now.host.clone() } }
+
+/// The same while the terminal is free for ssh.
+fn Model.lab_in_terminal(mut m: Model) needs { app.World } fails { words.Problem } {
+    if m.lab_.set.is_empty() { return }
+    m.lab_.set[0].look(true)?
+    if m.lab_.set[0].listen(0) is .Failed { why } { fail why.clone() }
 }
 
 fn Model.lab_after(mut m: Model, why: str) {
@@ -100,7 +118,7 @@ fn Model.lab_work(mut m: Model, doing: str, r: Result<(), words.Problem>) {
 
 /// Takes what came of it, if anything did.
 fn Model.take_lab(mut m: Model) -> bool needs { app.World } {
-    if m.lab_.set.is_empty() { return false }
+    if m.lab_.set.is_empty() || m.try_.who is .Lab { return false }
     match m.lab_.set[0].listen(0) { .Nothing => return false, .Done => m.lab_after(""), .Failed { why } => m.lab_after(why.why) }
     true
 }
@@ -167,7 +185,7 @@ fn Model.draw_lab(mut m: Model, w: u64, h: u64) -> Vec<Line> {
     let (l, rows, bw) = (m.look, m.head(w, [], []), std.num.min(76, w - 4))
     let (body, left, back) = (Vec.new<Line>(), Vec.new<Hint>(), "back")
     match m.lab_.stage {
-        .Looking => { body = wrap("Looking for Docker on this computer", bw, l.bold); body.append_move(wrap("This changes nothing.", bw, l.dim)) },
+        .Looking => { body = wrap("Looking for Docker on ${m.lab_at()}", bw, l.bold); body.append_move(wrap("This changes nothing.", bw, l.dim)) },
         .Working => { body = wrap(m.lab_.doing, bw, l.bold); body.append_move(wrap("This can take a few minutes the first time.", bw, l.dim)); back = "give up" },
         .Failed => { body = wrap("That did not work", bw, l.bold); body.append_move(wrap(m.lab_.err, bw, l.danger)); left = [hint("enter", "look again")] },
         .Shown => if m.lab_.set.len() > 0 { let (shown, keys) = l.lab(m.lab_.set[0].now, bw); body = shown; left = keys },
@@ -182,7 +200,8 @@ fn Model.draw_lab(mut m: Model, w: u64, h: u64) -> Vec<Line> {
 
 fn Look.lab(l: Look, now: app.LabNow, w: u64) -> (Vec<Line>, Vec<Hint>) {
     let out: Vec<Line> = []
-    let reach = if now.alone { "only programs on this computer" } else { "only this computer" }
+    let at = if now.host.is_empty() { "this computer" } else { now.host.clone() }
+    let reach = if now.alone { "only programs on $at" } else { "only this computer" }
     if !now.ready {
         out.append_move(wrap("The practice lab needs Docker", w, l.bold))
         out.append_move(wrap(now.problem, w, l.attention))
@@ -194,7 +213,7 @@ fn Look.lab(l: Look, now: app.LabNow, w: u64) -> (Vec<Line>, Vec<Hint>) {
         out.append_move(wrap("The practice lab is running", w, l.bold))
         out.append_move(wrap("Everything in it may be tested. Open its workspace to begin.", w, l.dim))
         out.push(blank())
-        for (name, value) in [("Address", "${now.address}, port ${app.LAB_PORT}"), ("Runs on", "this computer"), ("Reachable by", reach.clone())] { out.push(l.fact(w, name, [span(value, l.plain)])) }
+        for (name, value) in [("Address", "${now.address}, port ${app.LAB_PORT}"), ("Runs on", at.clone()), ("Reachable by", reach.clone())] { out.push(l.fact(w, name, [span(value, l.plain)])) }
         let (stop, remove) = app.lab_by_hand()
         out.append_move([blank(), line("To stop or remove it without Rogue:", l.dim)])
         out.append_move(wrap_command(stop, w, l.plain))
@@ -208,14 +227,14 @@ fn Look.lab(l: Look, now: app.LabNow, w: u64) -> (Vec<Line>, Vec<Hint>) {
     }
     if now.there {
         out.append_move(wrap("The practice lab is not running", w, l.bold))
-        out.append_move(if now.problem.is_empty() { wrap("It is set up on this computer, and starts in a few seconds.", w, l.dim) } else { wrap("${now.problem} Rogue sets it up again before it starts.", w, l.attention) })
+        out.append_move(if now.problem.is_empty() { wrap("It is set up on $at, and starts in a few seconds.", w, l.dim) } else { wrap("${now.problem} Rogue sets it up again before it starts.", w, l.attention) })
         return (out, [hint("enter", "start it"), hint("x", "remove")])
     }
     out.append_move(wrap("Start the practice lab?", w, l.bold))
     out.append_move(wrap("It is OWASP Juice Shop, a web shop that is full of holes on purpose. Rogue starts it with Docker and makes a workspace for it, so you can try everything there.", w, l.dim))
     out.push(blank())
     if !now.problem.is_empty() { out.append_move(wrap(now.problem, w, l.attention)); out.push(blank()) }
-    for (name, value) in [("Runs on", "this computer"), ("Download", if now.image { "none, it is here already" } else { "about 115 MB, from Docker Hub" }), ("Reachable by", reach)] { out.push(l.fact(w, name, [span(value, l.plain)])) }
+    for (name, value) in [("Runs on", at), ("Download", if now.image { "none, it is here already" } else { "about 115 MB, from Docker Hub" }), ("Reachable by", reach)] { out.push(l.fact(w, name, [span(value, l.plain)])) }
     (out, [hint("enter", "yes, start it")])
 }
 

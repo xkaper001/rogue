@@ -22,10 +22,10 @@ fn Model.add_first_host(mut m: Model, name: str) needs { World } {
 
 /// The three things that may need a password, each with whose it is.
 @derive(Copy, Eq, Show)
-enum Asks { Here, Setup }
+enum Asks { Here, Setup, Lab }
 
 fn Asks.asks(w: Asks) -> str { if w is .Here { "sudo, on this computer" } else { "ssh, on this computer" } }
-fn Asks.works(w: Asks) -> str { if w is .Here { "10.0.0.5" } else { "Put Rogue’s runner on kali-cloud?" } }
+fn Asks.works(w: Asks) -> str { if w is .Here { "10.0.0.5" } else if w is .Lab { "Start the practice lab?" } else { "Put Rogue’s runner on kali-cloud?" } }
 fn Asks.fails(w: Asks) -> str { if w is .Here { "Nothing was run." } else { "That did not work" } }
 
 /// What is still asked, and how often it was asked in the terminal.
@@ -48,6 +48,12 @@ fn Asks.begin(w: Asks, mut m: Model) needs { World } {
         fake.Control.set_cloud(c)
         fake.Control.answer("-sn", one_up())
         m.scan()
+    } else if w is .Lab {
+        fake.arrange(|mut s: fake.Station| { s.names = ["kali-cloud"] })
+        m.add_first_host("kali-cloud")
+        m.keys("enter enter enter") // the key, the runner, and yes
+        fake.arrange(|mut s: fake.Station| { s.login.password = made_up() })
+        m.keys("esc p down enter")
     } else {
         fake.arrange(|mut s: fake.Station| { s.login.password = made_up(); s.names = ["kali-cloud"] })
         m.add_first_host("kali-cloud")
@@ -70,7 +76,7 @@ fn Asks.close(w: Asks, move m: Model) needs { World } {
 }
 
 test "the right password" {
-    for w in [Asks.Here, .Setup] {
+    for w in [Asks.Here, .Setup, .Lab] {
         provide { World } {
             let t = std.r#test.TempDir.new()?
             defer t.close_quiet()
@@ -85,7 +91,7 @@ test "the right password" {
 }
 
 test "a wrong password first" {
-    for w in [Asks.Here, .Setup] {
+    for w in [Asks.Here, .Setup, .Lab] {
         provide { World } {
             let t = std.r#test.TempDir.new()?
             defer t.close_quiet()
@@ -100,7 +106,7 @@ test "a wrong password first" {
 }
 
 test "only wrong passwords" {
-    for w in [Asks.Here, .Setup] {
+    for w in [Asks.Here, .Setup, .Lab] {
         provide { World } {
             let t = std.r#test.TempDir.new()?
             defer t.close_quiet()
@@ -113,7 +119,7 @@ test "only wrong passwords" {
 }
 
 test "a closed question" {
-    for w in [Asks.Here, .Setup] {
+    for w in [Asks.Here, .Setup, .Lab] {
         provide { World } {
             let t = std.r#test.TempDir.new()?
             defer t.close_quiet()
@@ -131,7 +137,7 @@ test "a closed question" {
 }
 
 test "the connection ends with a question open" {
-    for w in [Asks.Here, .Setup] {
+    for w in [Asks.Here, .Setup, .Lab] {
         provide { World } {
             let t = std.r#test.TempDir.new()?
             defer t.close_quiet()
@@ -148,7 +154,7 @@ test "the connection ends with a question open" {
 
 // Rogue ends only after ssh or sudo did, so that nothing of the question stays.
 test "closing Rogue with the box open" {
-    for w in [Asks.Here, .Setup] {
+    for w in [Asks.Here, .Setup, .Lab] {
         provide { World } {
             let t = std.r#test.TempDir.new()?
             defer t.close_quiet()
@@ -279,7 +285,7 @@ test "pasting a password" {
 }
 
 test "when only the terminal will do" {
-    for w in [Asks.Here, .Setup] {
+    for w in [Asks.Here, .Setup, .Lab] {
         provide { World } {
             let t = std.r#test.TempDir.new()?
             defer t.close_quiet()
@@ -573,3 +579,23 @@ const HERE: [str; 13] = [
     "your tools behind a firewall that keeps them\n  inside your scope. Rogue copies one file to /opt/rogue,\n  where only root can change it. It never listens on the\n  network,|your tools there, each one as its own user,\n  without a firewall. Rogue copies one file to /opt/rogue-\n  blood, where only root can change it. It never listens\n  on the network,"
     "to /opt/rogue, where only root can change it. It never\n|to /opt/rogue-blood, where only root can change it. It\n", "  listens on the network, and runs only while you work.\n|  never listens on the network, and runs only while you work.\n"
 ]
+
+test "the practice lab on another host" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        fake.arrange(|mut s: fake.Station| { s.names = ["kali-cloud"] })
+        m.add_first_host("kali-cloud")
+        m.keys("enter enter enter") // the key, the runner, and yes
+        m.keys("esc p")
+        assert m.sees(["Where should the practice lab run?", "› This computer", "kali-cloud"])
+        m.keys("down enter")
+        assert m.sees(["Start the practice lab?", "only programs on kali-cloud"])
+        m.keys("enter")
+        assert m.sees(["The practice lab is running"])
+        m.keys("esc p") // it is there now, so there is nothing to ask
+        assert m.sees(["The practice lab is running", "kali-cloud"])
+        m.stop()
+    }
+}

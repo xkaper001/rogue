@@ -1,0 +1,24 @@
+namespace hosts
+
+const DOCKER: str = "command -v docker >/dev/null 2>&1 || exit 127\nexec docker \"$$@\""
+
+/// Runs the program docker of the host, as the user who signed in. It needs the shared
+/// connection.
+fn Conn.docker(c: Conn, args: [str]) -> str needs { World, askpass.Operator } fails { words.Problem } {
+    let all = ["sh", "-c", DOCKER.clone(), "rogue"].to_vec()
+    for a in args { all.push(a.clone()) }
+    let r = run(c.command(false, quote(all)), never_ask(), .Nothing, .None)?
+    match r.code {
+        .Some(0) => r.out,
+        .Some(127) => fail lab.no_docker(),
+        .Some(255) => fail explain(r.said, r.said, true, r.how()) ?? silent(r.how()), // from ssh itself
+        _ => fail lab.refused(r.said),
+    }
+}
+
+/// The program docker of this computer, or of a host.
+pub layer Docker(): lab.Docker needs { World, askpass.Operator } {
+    fn run(at: Option<Conn>, program: str, env: [str], args: [str]) -> str fails { words.Problem } {
+        if at is .Some(c) { c.docker(args)? } else { lab.run_here(program, env, args)? }
+    }
+}

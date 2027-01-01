@@ -1,21 +1,26 @@
 namespace lab
 
-/// The program docker of this computer, run as the signed-in user.
-pub shareable service Docker {
-    /// Returns what it printed. A problem holds what docker said.
-    fn run(program: str, env: [str], args: [str]) -> str fails { words.Problem }
+/// The program docker, run as the signed-in user of this computer or of a tools host.
+pub service Docker {
+    /// Returns what it printed. A problem holds what docker said. `program` and `env` are
+    /// for this computer.
+    fn run(at: Option<hosts.Conn>, program: str, env: [str], args: [str]) -> str fails { words.Problem }
 }
 
-pub layer Here(): Docker needs { std.sys.Process } {
-    fn run(program: str, env: [str], args: [str]) -> str fails { words.Problem } {
-        let end = try std.sys.Process.run_status(std.sys.Command { program: program.clone(), args: args.to_vec(), cwd: "", env: .Some(env.to_vec()), stdout: .Capture, stderr: .Capture, timeout_ns: 0 })
-        let .Ok(got) = end else { fail words.problem("docker did not start") }
-        if got.status is .Code { code: 0 } { return got.stdout.clone() }
-        let said = words.trim(got.stderr)
-        if said.is_empty() { fail words.problem("docker stopped with an error") }
-        let from = if said.len() > 500 { said.floor_char_boundary(said.len() - 500) } else { 0u64 }
-        fail words.problem("docker: ${said[from..]}")
-    }
+pub fn no_docker() -> words.Problem { because(NO_DOCKER, "docker is not installed here") }
+
+pub fn refused(all: str) -> words.Problem {
+    let said = words.trim(all)
+    if said.is_empty() { return words.problem("docker stopped with an error") }
+    let from = if said.len() > 500 { said.floor_char_boundary(said.len() - 500) } else { 0u64 }
+    words.problem("docker: ${said[from..]}")
+}
+
+pub fn run_here(program: str, env: [str], args: [str]) -> str needs { std.sys.Process } fails { words.Problem } {
+    let end = try std.sys.Process.run_status(std.sys.Command { program: program.clone(), args: args.to_vec(), cwd: "", env: .Some(env.to_vec()), stdout: .Capture, stderr: .Capture, timeout_ns: 0 })
+    let .Ok(got) = end else { fail words.problem("docker did not start") }
+    if got.status is .Code { code: 0 } { return got.stdout.clone() }
+    fail refused(got.stderr)
 }
 
 /// What docker says about a container, as far as it matters.

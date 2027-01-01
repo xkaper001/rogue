@@ -10,11 +10,11 @@ pub fn main() {
         if args.len() > 1 && args[0] == "helper" {
             provide {
                 helper.Output, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Dns.Live, std.sys.TlsRoots.Live, http.DnsLookup, tls.awslc.Sys, tls.awslc.Live, http.tls.Live,
-                digest.Sys, crypto.awslc.Sys, crypto.awslc.Live, skills.Website, lab.Here, std.sys.Unix.Live, hosts.Asks,
+                digest.Sys, crypto.awslc.Sys, crypto.awslc.Live, skills.Website, std.sys.Unix.Live, hosts.Asks, hosts.Docker,
             } { helper_part(args[1]) }
             return
         }
-        provide { std.sys.Net.Live, std.sys.Unix.Live, askpass.Nobody, byhand.World, std.os.ExitCleanup, terminal.HostSys } {
+        provide { std.sys.Net.Live, std.sys.Unix.Live, askpass.Nobody, hosts.Docker, byhand.World, std.os.ExitCleanup, terminal.HostSys } {
             let own = engine.own_addresses()
             if byhand.for_screens(args) is .Some(workspace) {
                 let done = try window.run(workspace, own)
@@ -53,12 +53,11 @@ fn runner_part(args: [str]) needs { runner.Root, std.sys.Env, std.sys.Stdio, std
     std.sys.Process.exit(1)
 }
 
-/// One of the helpers that wait for a website, for Docker or for ssh and sudo. Rogue starts them too.
+/// One of the helpers that wait for a website, or for ssh, sudo and Docker. Rogue starts them too.
 fn helper_part(part: str) needs { skills.World, skills.Site, web.Net, lab.Docker, hosts.World, askpass.Operator, helper.Says } {
     match part {
         "web" => web.helper_part(),
         "skills" => skills.helper_part(),
-        "lab" => lab.helper_part(),
         "host" => hosts.helper_part(),
         _ => helper.Says.say(.Failed { why: "there is no helper called $part" }),
     }

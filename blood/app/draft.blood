@@ -159,10 +159,11 @@ pub fn Draft.revision(d: Draft) -> casefile.Revision needs { World } fails { wor
 pub fn create(d: Draft) -> str needs { World } fails { words.Problem } {
     let mode = start_mode()
     // Nothing works alone here.
-    create_in(d, if mode == AUTO { PLAN.clone() } else { mode })?
+    create_on(d, if mode == AUTO { PLAN.clone() } else { mode }, usual_host())?
 }
 
-pub fn create_in(d: Draft, mode: str) -> str needs { World } fails { words.Problem } {
+/// The same for tools on this host, or on this computer if it is empty.
+pub fn create_on(d: Draft, mode: str, host: str) -> str needs { World } fails { words.Problem } {
     let rev = d.revision()?
     let dir = folder(d.name)?
     if files.exists("$dir/.rogue") { fail words.problem("there is already a workspace at $dir") }
@@ -170,7 +171,6 @@ pub fn create_in(d: Draft, mode: str) -> str needs { World } fails { words.Probl
     let done = try {
         let _ = c.save_scope(action.OPERATOR, rev)?
         if !d.goal.is_empty() { c.set_setting(action.OPERATOR, GOAL_SETTING, d.goal)? }
-        let host = usual_host()
         if !host.is_empty() { c.set_setting(action.OPERATOR, engine.HOST_SETTING, host)? }
         if mode != PLAN { c.set_setting(action.OPERATOR, MODE_SETTING, mode)? }
     }

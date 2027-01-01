@@ -52,7 +52,6 @@ pub layer Ai(): helper.Helpers, Model, hosts.Ssh, Far needs { Control } {
         std.sync.Shared.with_mutex<Room, i64>(st, |mut r: Room| {
             r.count += 1
             if part == "skills" { r.errands.push((r.count, order.clone())); return r.count }
-            if part == "lab" { r.labs.push((r.count, order.clone())); return r.count }
             if by_itself(r, order) is .Some(s) {
                 if !order.contains("/models\"") { r.tests += 1 }
                 r.open.push((r.count, s.clone()))
@@ -69,6 +68,7 @@ pub layer Ai(): helper.Helpers, Model, hosts.Ssh, Far needs { Control } {
             r.count += 1
             let p = Play { id: r.count, order: std.json.decode<hosts.Order>(order) ?? hosts.Order { does: "" } }
             let effect = p.begin(mut r.far)
+            if p.carries { r.labs.push((r.count, order.clone())) }
             r.plays.push(p)
             (r.count, effect)
         })
@@ -79,7 +79,12 @@ pub layer Ai(): helper.Helpers, Model, hosts.Ssh, Far needs { Control } {
         let effect = std.sync.Shared.with_mutex<Room, str>(st, |mut r: Room| {
             for i in 0..r.plays.len() {
                 if r.plays[i].id != id { continue }
-                return if kind == helper.TYPED { r.plays[i].hear(words.lossy(typed), mut r.far) } else { r.plays[i].over(hosts.Answer { code: askpass.CANCELLED, why: askpass.cancelled().why }) }
+                if kind == helper.TYPED {
+                    let effect = r.plays[i].hear(words.lossy(typed), mut r.far)
+                    if r.plays[i].carries { r.labs.push((id, std.json.encode(r.plays[i].order))) }
+                    return effect
+                }
+                return { r.plays[i].over(hosts.Answer { code: askpass.CANCELLED, why: askpass.cancelled().why }) }
             }
             ""
         })
@@ -137,7 +142,7 @@ pub layer Ai(): helper.Helpers, Model, hosts.Ssh, Far needs { Control } {
     fn errands() -> Vec<(i64, str)> { std.sync.Shared.with_mutex<Room, Vec<(i64, str)>>(st, |mut r: Room| std.mem.replace(mut r.errands, [])) }
     fn carried_out(id: i64, why: str) { std.sync.Shared.with_mutex<Room, ()>(st, |mut r: Room| { r.open.push((id, Script { status: 0, events: [why.clone()] })) }) }
     fn labs() -> Vec<(i64, str)> { std.sync.Shared.with_mutex<Room, Vec<(i64, str)>>(st, |mut r: Room| std.mem.replace(mut r.labs, [])) }
-    fn sailed(id: i64, answer: str) { std.sync.Shared.with_mutex<Room, ()>(st, |mut r: Room| { r.open.push((id, Script { status: 200, events: [answer.clone()], plain: true })) }) }
+    fn sailed(id: i64, answer: str) { std.sync.Shared.with_mutex<Room, ()>(st, |mut r: Room| { for i in 0..r.plays.len() { if r.plays[i].id == id { r.plays[i].says.push(.Data { bytes: words.to_bytes(answer) }); r.plays[i].says.push(.Done) } } }) }
     fn stopped() -> u64 { std.sync.Shared.with_mutex<Room, u64>(st, |mut r: Room| r.stopped) }
 }
 
