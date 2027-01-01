@@ -102,6 +102,8 @@ type Request struct {
 	// SaidNo means the operator declined this very command before, and has not
 	// run it themselves since.
 	SaidNo bool
+	// StepUsed means that this step of the agent's plan already had its action.
+	StepUsed bool
 	// Interrupted means the same thing was cut off before, for example by a
 	// crash. It may have done half its work, so a person decides.
 	Interrupted bool
@@ -129,6 +131,10 @@ func (r Request) Risk() Risk {
 // holds to the scope, which is Burp. It stays off until the test in
 // docs/17-burp-test.md has passed. No setting changes it.
 const CallsWorkAlone = false
+
+// OnePerStep is why a second action in one step of Plan is refused. The operator
+// said yes to what they were shown, and to nothing after it.
+const OnePerStep = "a step has one action that reaches a target: plan it as the next step"
 
 // Decision is an answer and the reason for it.
 type Decision struct {
@@ -207,6 +213,9 @@ func Decide(r Request) Decision {
 			return say(Refuse, "Learn mode only explains on client work. Practise on your own lab or a training platform")
 		}
 	case PlanMode:
+		if r.StepUsed {
+			return say(Refuse, OnePerStep)
+		}
 		if r.grantable() && !r.Interrupted && slices.ContainsFunc(r.Grants, r.granted) {
 			return Decision{Answer: Run}
 		}

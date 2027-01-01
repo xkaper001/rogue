@@ -78,6 +78,24 @@ func TestLearningOnClientWork(t *testing.T) {
 	decide(t, "reading", r, Run)
 }
 
+// One yes covers one action. In Auto nobody says yes, so a step may hold more.
+func TestAStepOfPlanHoldsOneAction(t *testing.T) {
+	grant := Grant{Kind: ServiceScan, Target: "10.0.0.5"}
+	r := Request{Actor: Agent, Mode: PlanMode, Kind: ServiceScan, Gateway: true, StepUsed: true, Targets: at("10.0.0.5"), Grants: []Grant{grant}}
+	decide(t, "a second action, even one that is always allowed", r, Refuse)
+	if d := Decide(r); d.Reason != OnePerStep {
+		t.Error(d.Reason)
+	}
+	r.Kind, r.Text = Command, "nmap 10.0.0.5"
+	decide(t, "a second command", r, Refuse)
+	r.Kind, r.Targets, r.Text = ReadCase, nil, ""
+	decide(t, "reading", r, Run)
+	r.Kind, r.Targets, r.Mode, r.Brief = ServiceScan, at("10.0.0.5"), AutoMode, &Brief{Kinds: []Kind{ServiceScan}}
+	decide(t, "in Auto", r, Run)
+	r.Actor, r.Mode = Operator, ByHand
+	decide(t, "the operator", r, Run)
+}
+
 func TestRisk(t *testing.T) {
 	for _, c := range []struct {
 		r    Request
