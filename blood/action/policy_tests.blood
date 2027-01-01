@@ -1,0 +1,299 @@
+namespace action_tests
+
+fn at(list: [str]) -> Vec<scope.Target> {
+    let out: Vec<scope.Target> = []
+    for a in list {
+        out.push(if (try scope.parse_cidr(a)) is .Ok(r) { scope.Target { addrs: .Range(r) } }
+            else if (try scope.parse_addr(a)) is .Ok(x) { scope.Target { addrs: .Range(scope.single(x)) } }
+            else if (try scope.parse_pattern(a)) is .Ok(p) { scope.Target { addrs: .Pattern(p.clone()) } }
+            else { scope.Target { host: a.clone() } })
+    }
+    out
+}
+
+const BASH: cmdscan.Effects = cmdscan.Effects {}
+const GUESSES: cmdscan.Effects = cmdscan.Effects { guesses_passwords: true }
+const MANY: cmdscan.Effects = cmdscan.Effects { guesses_passwords: true, many_passwords: true }
+const ATTACKS: cmdscan.Effects = cmdscan.Effects { exploits: true }
+
+fn decides(name: str, r: action.Request, want: action.Answer) {
+    let got = action.decide(r)
+    if got.answer != want { let _ = dbg((name.clone(), got.answer, got.reason.clone())) }
+    assert got.answer == want
+    assert got.answer == .Run || !got.reason.is_empty()
+}
+
+fn agent(mode: str, kind: str, targets: [str]) -> action.Request {
+    action.Request { actor: action.AGENT, mode: mode.clone(), kind: kind.clone(), targets: at(targets) }
+}
+
+fn with(r: action.Request, change: (mut action.Request) -> ()) -> action.Request {
+    let out = r.clone()
+    change(mut out)
+    out
+}
+
+const MODES: [str; 3] = [action.LEARN, action.PLAN, action.AUTO]
+
+test "who gets asked, as in docs/02-safety.md" {
+    for (mode, want) in [(action.LEARN, action.Answer.Suggest), (action.PLAN, .Ask), (action.AUTO, .Hold)] {
+        let r = agent(mode, action.SERVICE_SCAN, ["10.0.0.5"])
+        decides("$mode active", r, want)
+        decides("$mode passive", agent(mode, action.READ_CASE, []), .Run)
+        decides("$mode intrusive", with(r, |mut r| { r.kind = action.COMMAND; r.effects = cmdscan.Effects { guesses_passwords: true, exploits: true } }), want)
+    }
+}
+
+test "nothing that reaches a target ever runs in Auto" {
+    let grant = action.Grant { kind: action.SERVICE_SCAN, target: "10.0.0.5" }
+    for kind in action.KINDS {
+        for verdict in [scope.Verdict.InScope, .Pending, .NotApproved, .Unclear, .Refused] {
+            for effects in [BASH, GUESSES, MANY, ATTACKS] {
+                let r = with(agent(action.AUTO, kind, ["10.0.0.5"]), |mut r| { r.verdict = verdict; r.effects = effects; r.grants = [grant.clone()] })
+                let got = action.decide(r).answer
+                assert got == .Hold || got == .Refuse
+                assert r.allowance([]) is .None
+            }
+        }
+    }
+    let d = action.decide(agent(action.AUTO, action.COMMAND, ["10.0.0.5"]))
+    assert d.reason.contains("network gateway")
+}
+
+test "learning on client work only explains" {
+    let r = with(agent(action.LEARN, action.SERVICE_SCAN, ["10.0.0.5"]), |mut r| { r.for_client = true })
+    decides("a scan", r, .Refuse)
+    decides("a command", with(r, |mut r| { r.kind = action.COMMAND; r.text = "nmap 10.0.0.5" }), .Refuse)
+    decides("with a grant", with(r, |mut r| { r.grants = [action.Grant { kind: action.SERVICE_SCAN, target: "10.0.0.5" }] }), .Refuse)
+    decides("in Plan", with(r, |mut r| { r.mode = action.PLAN }), .Ask)
+    decides("the operator", with(r, |mut r| { r.actor = action.OPERATOR }), .Run)
+    decides("reading", with(r, |mut r| { r.kind = action.READ_CASE; r.targets = [] }), .Run)
+}
+
+test "a step of Plan holds one action" {
+    let r = with(agent(action.PLAN, action.SERVICE_SCAN, ["10.0.0.5"]), |mut r| {
+        r.step_used = true
+        r.grants = [action.Grant { kind: action.SERVICE_SCAN, target: "10.0.0.5" }]
+    })
+    decides("a second action, even one that is always allowed", r, .Refuse)
+    assert action.decide(r).reason == action.ONE_PER_STEP
+    decides("a second command", with(r, |mut r| { r.kind = action.COMMAND; r.text = "nmap 10.0.0.5" }), .Refuse)
+    decides("reading", with(r, |mut r| { r.kind = action.READ_CASE; r.targets = [] }), .Run)
+    decides("the operator", with(r, |mut r| { r.actor = action.OPERATOR; r.mode = action.BY_HAND }), .Run)
+}
+
+fn risk(kind: str, targets: [str], e: cmdscan.Effects) -> str { action.Request { kind: kind.clone(), targets: at(targets), effects: e }.risk() }
+
+test "the level comes from what an action does" {
+    assert risk(action.READ_CASE, [], BASH) == action.PASSIVE
+    assert risk(action.READ_CASE, ["10.0.0.5"], BASH) == action.ACTIVE // it says one thing and does another
+    assert risk(action.WEB_FINGERPRINT, [], BASH) == action.ACTIVE
+    assert risk(action.COMMAND, [], BASH) == action.ACTIVE // even when it reaches nothing Rogue can see
+    assert risk("made_up", [], BASH) == action.ACTIVE
+    assert risk(action.COMMAND, [], ATTACKS) == action.INTRUSIVE
+    assert risk(action.COMMAND, [], GUESSES) == action.INTRUSIVE
+}
+
+test "the agent never leaves the scope" {
+    for mode in MODES {
+        for (verdict, plan) in [(scope.Verdict.Refused, action.Answer.Refuse), (.NotApproved, .Refuse), (.Pending, .Ask), (.Unclear, .Ask)] {
+            let r = with(agent(mode, action.COMMAND, []), |mut r| { r.verdict = verdict; r.grants = [action.Grant { kind: action.COMMAND }] })
+            let want: action.Answer = if plan == .Refuse || mode == action.PLAN { plan } else if mode == action.AUTO { .Hold } else { .Suggest }
+            decides("$mode $verdict", r, want)
+        }
+    }
+}
+
+test "the operator" {
+    for (verdict, by_hand, learning) in [(scope.Verdict.InScope, action.Answer.Run, action.Answer.Run), (.Pending, .TypeHost, .Refuse),
+        (.NotApproved, .TypeHost, .Refuse), (.Unclear, .Ask, .Ask), (.Refused, .Refuse, .Refuse)] {
+        let r = action.Request { actor: action.OPERATOR, kind: action.COMMAND, verdict }
+        decides("$verdict", r, by_hand)
+        decides("$verdict while learning", with(r, |mut r| { r.mode = action.LEARN }), learning)
+    }
+    // What the agent was told not to do, a person still may.
+    let r = with(agent("", action.SERVICE_SCAN, ["10.0.0.5"]), |mut r| {
+        r.actor = action.OPERATOR
+        r.declined = [action.Decline { kind: action.SERVICE_SCAN, target: "10.0.0.5" }]
+    })
+    decides("declined", r, .Run)
+}
+
+test "permission and testing times stop everyone" {
+    for actor in [action.OPERATOR, action.AGENT] {
+        for mode in MODES {
+            let r = with(agent(mode, action.SERVICE_SCAN, []), |mut r| { r.actor = actor.clone(); r.not_now = "testing is not allowed at this time" })
+            decides("$actor $mode", r, .Refuse)
+            decides("passive", with(r, |mut r| { r.kind = action.READ_CASE }), .Run)
+        }
+    }
+}
+
+test "an unknown mode or person is not trusted" {
+    for mode in ["yolo", "direct", "Plan", "Auto", action.BY_HAND] { decides("mode $mode", agent(mode, action.SERVICE_SCAN, []), .Refuse) }
+    decides("actor", action.Request { actor: "someone", mode: action.PLAN, kind: action.SERVICE_SCAN }, .Refuse)
+    decides("empty", action.Request {}, .Refuse)
+}
+
+test "always allow is narrow" {
+    let grant = action.Grant { kind: action.SERVICE_SCAN, target: "10.0.0.5", fields: [("ports", "1000"), ("list", "small")], limits: [("ports", 1000)] }
+    let ok = with(agent(action.PLAN, action.SERVICE_SCAN, ["10.0.0.5"]), |mut r| { r.fields = [("ports", "500"), ("list", "small")]; r.grants = [grant.clone()] })
+    decides("the same thing, smaller", ok, .Run)
+    decides("another target", with(ok, |mut r| { r.targets = at(["10.0.0.6"]) }), .Ask)
+    decides("a wider target", with(ok, |mut r| { r.targets = at(["10.0.0.0/24"]) }), .Ask)
+    decides("two targets", with(ok, |mut r| { r.targets = at(["10.0.0.5", "10.0.0.6"]) }), .Ask)
+    decides("no target", with(ok, |mut r| { r.targets = [] }), .Ask)
+    decides("another kind", with(ok, |mut r| { r.kind = action.UDP_SCAN }), .Ask)
+    decides("more ports", with(ok, |mut r| { r.fields = [("ports", "1001"), ("list", "small")] }), .Ask)
+    decides("odd number", with(ok, |mut r| { r.fields = [("ports", "-1"), ("list", "small")] }), .Ask)
+    decides("another list", with(ok, |mut r| { r.fields = [("ports", "500"), ("list", "big")] }), .Ask)
+    decides("a new field", with(ok, |mut r| { r.fields = [("ports", "500"), ("list", "small"), ("x", "")] }), .Ask)
+    decides("a missing field", with(ok, |mut r| { r.fields = [("ports", "500")] }), .Ask)
+    decides("unclear", with(ok, |mut r| { r.verdict = .Unclear }), .Ask)
+    decides("pending", with(ok, |mut r| { r.verdict = .Pending }), .Ask)
+    decides("intrusive", with(ok, |mut r| { r.effects = ATTACKS }), .Ask)
+    decides("cut off before", with(ok, |mut r| { r.interrupted = true }), .Ask)
+    decides("a raw command", with(ok, |mut r| { r.kind = action.COMMAND; r.grants = [action.Grant { kind: action.COMMAND, target: "10.0.0.5", fields: r.fields.clone() }] }), .Ask)
+    decides("a no counts more", with(ok, |mut r| { r.said_no = true }), .Refuse)
+}
+
+test "what can always be allowed" {
+    let r = with(agent(action.PLAN, action.SERVICE_SCAN, ["10.0.0.5"]), |mut r| { r.fields = [("target", "10.0.0.5"), ("ports", "100")] })
+    let .Some(g) = r.allowance([("ports", 100)]) else { assert false; return }
+    decides("the same again", with(r, |mut r| { r.grants = [g.clone()] }), .Run)
+    assert with(r, |mut r| { r.kind = action.COMMAND }).allowance([]) is .None
+    assert with(r, |mut r| { r.effects = ATTACKS }).allowance([]) is .None
+    assert with(r, |mut r| { r.verdict = .Unclear }).allowance([]) is .None
+    assert with(r, |mut r| { r.actor = action.OPERATOR }).allowance([]) is .None
+    assert with(r, |mut r| { r.mode = action.AUTO }).allowance([]) is .None
+    assert with(r, |mut r| { r.targets = at(["10.0.0.5", "10.0.0.6"]) }).allowance([]) is .None
+    assert with(r, |mut r| { r.targets = [] }).allowance([]) is .None
+}
+
+fn after_no(kind: str, programs: [str], targets: [str], no_kind: str, no_target: str) -> action.Request {
+    let r = agent(action.PLAN, kind, targets)
+    r.programs = programs.to_vec()
+    r.declined = [action.Decline { kind: no_kind.clone(), target: no_target.clone() }]
+    r
+}
+
+test "what was declined is refused, whatever tool is picked" {
+    let scan = action.SERVICE_SCAN
+    decides("the same", after_no(scan, [], ["10.0.0.5"], scan, "10.0.0.5"), .Refuse)
+    decides("inside a larger scan", after_no(scan, [], ["10.0.0.0/24"], scan, "10.0.0.5"), .Refuse)
+    decides("inside a pattern", after_no(action.COMMAND, ["nmap"], ["10.0.0.1-9"], scan, "10.0.0.5"), .Refuse)
+    decides("typed by hand", after_no(action.COMMAND, ["nmap"], ["10.0.0.5"], scan, "10.0.0.5"), .Refuse)
+    decides("typed with another scanner", after_no(action.COMMAND, ["masscan"], ["10.0.0.5"], scan, "10.0.0.5"), .Refuse)
+    decides("with a harmless program in front", after_no(action.COMMAND, ["curl", "nmap"], ["10.0.0.5"], scan, "10.0.0.5"), .Refuse)
+    decides("a program Rogue cannot place", after_no(action.COMMAND, ["thing"], ["10.0.0.5"], scan, "10.0.0.5"), .Refuse)
+    decides("no program Rogue can see", after_no(action.COMMAND, [], ["10.0.0.5"], scan, "10.0.0.5"), .Refuse)
+    decides("another host", after_no(scan, [], ["10.0.0.6"], scan, "10.0.0.5"), .Ask)
+    decides("another kind", after_no(action.PAGE_CHECK, [], ["10.0.0.5"], scan, "10.0.0.5"), .Ask)
+    decides("another kind by hand", after_no(action.COMMAND, ["curl"], ["10.0.0.5"], scan, "10.0.0.5"), .Ask)
+    decides("another scan", after_no(action.UDP_SCAN, [], ["10.0.0.5"], scan, "10.0.0.5"), .Ask)
+    decides("a range was declined", after_no(scan, [], ["10.0.0.5"], scan, "10.0.0.0/24"), .Refuse)
+    decides("a pattern was declined", after_no(scan, [], ["10.0.0.5"], scan, "10.0.0.1-9"), .Refuse)
+    decides("a name was declined", after_no(action.PAGE_CHECK, [], ["app.test"], action.PAGE_CHECK, "app.test"), .Refuse)
+    decides("a hand-typed scan was declined", after_no(action.UDP_SCAN, [], ["10.0.0.5"], "command:scan", "10.0.0.5"), .Refuse)
+    decides("a hand-typed page was declined", after_no(scan, [], ["10.0.0.5"], "command:web", "10.0.0.5"), .Ask)
+    decides("an unknown program was declined", after_no(scan, [], ["10.0.0.5"], "command:unknown", "10.0.0.5"), .Refuse)
+}
+
+test "what to remember of a no" {
+    let got = action.declines_from(action.Request { kind: action.COMMAND, programs: ["nmap", "curl"], targets: at(["10.0.0.5", "app.test"]) })
+    assert got.len() == 4
+    for kind in ["command:scan", "command:web"] {
+        for target in ["10.0.0.5", "app.test"] { assert got.contains(action.Decline { kind: kind.clone(), target: target.clone() }) }
+    }
+    // Whatever was declined is refused next time, in every kind.
+    let kinds: Vec<str> = action.KINDS.to_vec()
+    kinds.push(action.COMMAND.clone())
+    let used: Vec<Vec<str>> = [[], ["nmap"], ["hydra", "x"]]
+    for kind in kinds {
+        for programs in used {
+            let r = with(agent(action.PLAN, kind, ["10.0.0.1-9", "app.test"]), |mut r| { r.programs = programs.clone() })
+            decides(kind, with(r, |mut x| { x.declined = action.declines_from(r) }), .Refuse)
+        }
+    }
+}
+
+test "a declined name and its address" {
+    let r = agent(action.PLAN, action.PAGE_CHECK, ["app.test"])
+    for name in ["app.test", "shop.test"] { r.resolved.insert(name.clone(), [scope.parse_addr("10.0.0.5")?]) }
+    let no = action.declines_from(r)
+    for (target, want) in [("app.test", action.Answer.Refuse), ("10.0.0.5", .Refuse), ("shop.test", .Ask), ("10.0.0.6", .Ask)] {
+        decides("a name was declined, then $target", with(r, |mut r| { r.targets = at([target.clone()]); r.declined = no.clone() }), want)
+    }
+    decides("an address was declined, then the name", with(r, |mut r| { r.declined = [action.Decline { kind: action.PAGE_CHECK, target: "10.0.0.5" }] }), .Refuse)
+}
+
+test "a no covers text inside a command that Rogue cannot read" {
+    let r = with(agent(action.PLAN, action.COMMAND, []), |mut r| { r.programs = ["bash"]; r.verdict = .Unclear; r.text = "bash -c 'nmap 10.0.0.5'" })
+    decides("nothing declined", r, .Ask)
+    r.declined = [action.Decline { kind: action.SERVICE_SCAN, target: "10.0.0.5" }]
+    decides("inside bash", r, .Refuse)
+    decides("another host", with(r, |mut r| { r.text = "bash -c 'nmap 10.0.0.6'" }), .Ask)
+    decides("another kind", with(r, |mut r| { r.text = "curl $$X/10.0.0.5"; r.programs = ["curl"] }), .Ask)
+}
+
+test "nobody locks accounts without a warning" {
+    let d = action.decide(with(agent(action.PLAN, action.COMMAND, ["10.0.0.5"]), |mut r| { r.programs = ["hydra"]; r.effects = MANY }))
+    assert d.answer == .Ask
+    assert d.confirm == action.LOCK_WARNING
+    for (effects, verdict, want, warn) in [
+        (MANY, scope.Verdict.InScope, action.Answer.Ask, true), (MANY, .Unclear, .Ask, true), (MANY, .NotApproved, .TypeHost, true), (MANY, .Refused, .Refuse, false),
+        (GUESSES, .InScope, .Run, false), // a single login
+        (ATTACKS, .InScope, .Run, false), (BASH, .InScope, .Run, false)] {
+        let got = action.decide(action.Request { actor: action.OPERATOR, kind: action.COMMAND, effects, verdict })
+        assert got.answer == want
+        assert (got.confirm == action.LOCK_WARNING) == warn
+    }
+    assert action.LOCK_WARNING == "This may lock accounts. Does the client allow it?"
+}
+
+// ---- Calls of a server
+
+fn call(mode: str, change: (mut action.Request) -> ()) -> action.Request {
+    let r = action.Request { actor: action.AGENT, mode: mode.clone(), kind: action.CALL, label: action.ACTIVE, web: true,
+        targets: [scope.Target { host: "app.acme.test", web: true, ports: [443] }] }
+    change(mut r)
+    r
+}
+
+fn quiet(mut r: action.Request) { r.label = action.PASSIVE; r.targets = [] }
+fn none(mut _r: action.Request) {}
+
+test "calls of a server" {
+    for (name, r, want) in [
+        ("passive in Learn", call(action.LEARN, quiet), action.Answer.Run),
+        ("passive in Plan", call(action.PLAN, quiet), .Run),
+        ("passive in Auto", call(action.AUTO, quiet), .Run),
+        ("passive with a target", call(action.PLAN, |mut r| { r.label = action.PASSIVE }), .Ask),
+        ("no label", call(action.PLAN, |mut r| { r.label = "" }), .Ask),
+        ("active asks", call(action.PLAN, none), .Ask),
+        ("intrusive asks", call(action.PLAN, |mut r| { r.label = action.INTRUSIVE }), .Ask),
+        ("unclear asks", call(action.PLAN, |mut r| { r.verdict = .Unclear; r.targets = [] }), .Ask),
+        ("learn", call(action.LEARN, none), .Suggest),
+        ("learn on client work", call(action.LEARN, |mut r| { r.for_client = true }), .Refuse),
+        ("excluded", call(action.PLAN, |mut r| { r.verdict = .Refused }), .Refuse),
+        ("outside the scope", call(action.PLAN, |mut r| { r.verdict = .NotApproved }), .Refuse),
+        ("alone", call(action.AUTO, none), .Hold)] {
+        decides(name, r, want)
+        assert r.allowance([]) is .None
+    }
+    assert call(action.PLAN, |mut r| { r.effects = ATTACKS }).risk() == action.INTRUSIVE
+}
+
+test "a no to one way of sending a web request is a no to the others" {
+    let burp = call(action.PLAN, |mut _r| {})
+    let curl = with(burp, |mut r| { r.kind = action.COMMAND; r.programs = ["curl"]; r.text = "curl https://app.acme.test" })
+    let page = with(burp, |mut r| { r.kind = action.PAGE_CHECK })
+    let scan = with(burp, |mut r| { r.kind = action.SERVICE_SCAN })
+    let other = with(burp, |mut r| { r.web = false })
+    let hidden = with(other, |mut r| { r.targets = []; r.verdict = .Unclear; r.text = r#"{"place":"https://app.acme.test/x"}"# })
+    let all = [burp, curl, page, scan, other, hidden]
+    for (no, next, want) in [(0u64, 1u64, action.Answer.Refuse), (0, 2, .Refuse), (0, 0, .Refuse), (0, 4, .Refuse), (0, 5, .Refuse), (0, 3, .Ask),
+        (1, 0, .Refuse), (2, 0, .Refuse), (3, 0, .Ask), (3, 4, .Refuse), (4, 0, .Refuse)] {
+        decides("$next after a no to $no", with(all[next], |mut r| { r.declined = action.declines_from(all[no]) }), want)
+    }
+}

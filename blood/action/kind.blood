@@ -1,0 +1,79 @@
+/// The one path that every command and network action takes: what it does, who
+/// must agree, and the exact command.
+namespace action
+
+// The kinds. One is saved with each action. All but the first three are built-in
+// actions, described in docs/10-action-catalogue.md.
+
+/// Reads what is already saved.
+pub const READ_CASE: str = "read_case"
+/// Written by a person or the agent.
+pub const COMMAND: str = "command"
+/// A tool of an MCP server.
+pub const CALL: str = "server_call"
+pub const FIND_HOSTS: str = "find_hosts"
+pub const DNS_LOOKUP: str = "dns_lookup"
+pub const SERVICE_SCAN: str = "service_scan"
+pub const FULL_PORT_SCAN: str = "full_port_scan"
+pub const UDP_SCAN: str = "udp_scan"
+pub const WEB_FINGERPRINT: str = "web_fingerprint"
+pub const PAGE_CHECK: str = "page_check"
+pub const CONTENT_DISCOVERY: str = "content_discovery"
+pub const KNOWN_ISSUES: str = "known_issues"
+
+/// The built-in actions, in the order people see them.
+pub const KINDS: [str; 9] = [FIND_HOSTS, DNS_LOOKUP, SERVICE_SCAN, FULL_PORT_SCAN, UDP_SCAN, WEB_FINGERPRINT, PAGE_CHECK, CONTENT_DISCOVERY, KNOWN_ISSUES]
+
+/// Whether Rogue builds the command itself.
+pub fn is_built_in(kind: str) -> bool { KINDS.any(|k| k == kind) }
+
+// A command is grouped by the programs it starts, so that a declined action cannot
+// come back as a command that does the same thing.
+const SCANNING: str = "scan"
+const WEB: str = "web"
+const ISSUES: str = "issues"
+const LOGINS: str = "login"
+const NAMES: str = "dns"
+/// It may do anything, so it counts as every group.
+const UNKNOWN: str = "unknown"
+
+fn group_of_program(p: str) -> str {
+    if words.has_word("nmap masscan nc", p) { SCANNING }
+    else if words.has_word("curl wget whatweb httpx ffuf gobuster feroxbuster", p) { WEB }
+    else if words.has_word("nuclei nikto sqlmap", p) { ISSUES }
+    else if words.has_word("hydra netexec nxc smbclient ssh", p) { LOGINS }
+    else if words.has_word("dig host nslookup", p) { NAMES }
+    else { UNKNOWN }
+}
+
+const PREFIX: str = "command:"
+
+fn group_of(kind: str) -> str {
+    if kind.starts_with(PREFIX) { kind[PREFIX.len()..].clone() }
+    else if words.has_word("find_hosts service_scan full_port_scan udp_scan", kind) { SCANNING }
+    else if words.has_word("web_fingerprint page_check content_discovery", kind) { WEB }
+    else if kind == KNOWN_ISSUES { ISSUES }
+    else if kind == DNS_LOOKUP { NAMES }
+    else { UNKNOWN }
+}
+
+/// The request's own kind, or one for each group its programs are in.
+fn Request.kinds(r: Request) -> Vec<str> {
+    if r.kind == CALL { return ["$PREFIX${if r.web { WEB } else { UNKNOWN }}"] }
+    if r.kind != COMMAND { return [r.kind.clone()] }
+    let out: Vec<str> = []
+    for p in r.programs {
+        let k = "$PREFIX${group_of_program(p)}"
+        if !out.contains(k) { out.push(k) }
+    }
+    if out.is_empty() { out.push("$PREFIX$UNKNOWN") }
+    out
+}
+
+/// Two built-in actions must be the same. Anything typed by hand only needs the
+/// same group.
+fn same_kind(a: str, b: str) -> bool {
+    if is_built_in(a) && is_built_in(b) { return a == b }
+    let (x, y) = (group_of(a), group_of(b))
+    x == y || x == UNKNOWN || y == UNKNOWN
+}

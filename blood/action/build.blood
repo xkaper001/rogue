@@ -1,0 +1,405 @@
+namespace action
+
+// Limits on speed, in packets or requests a second. See docs/10-action-catalogue.md.
+const HOST_RATE: i64 = 50
+const MAX_RATE: i64 = 300
+
+const MAX_SERVICE_SCAN: u64 = 256
+const MAX_FIND_HOSTS: u64 = 4096
+const MAX_WORD_LIST: u64 = 1048576
+
+/// The word list Rogue brings with it.
+const COMMON: str = "common"
+const WORD_FILE: str = "words.txt"
+/// What a scan leaves out unless the operator says so.
+const NOTHING: str = "nothing"
+
+const MINUTE: i64 = 60000
+const HOUR: i64 = 3600000
+
+/// What building a command needs to know.
+pub struct Setup {
+    pub scope: scope.Context = scope.Context {}
+    /// Of the tools host: "linux" or "darwin".
+    pub os: str = "linux"
+    /// The tool may send its own packets.
+    pub raw_sockets: bool = false
+    /// Folder of accepted nuclei templates, if there is one.
+    pub templates: str = ""
+    /// The word list the operator named, or why it cannot be read.
+    pub list: Result<Vec<u8>, words.Problem> = .Err(words.problem("word lists cannot be read here"))
+}
+
+/// One question about a built-in action. The first is always the target.
+pub struct Field {
+    pub name: str
+    pub label: str
+    pub default: str = ""
+    /// For a number: the highest value.
+    pub most: i64 = 0
+    /// If only these are allowed.
+    pub choices: Vec<str> = []
+}
+
+/// A built-in action that is ready for the scope check.
+pub struct Plan {
+    pub kind: str = ""
+    pub fields: Vec<(str, str)> = []
+    /// The number fields, for an "always allow".
+    pub limits: Vec<(str, i64)> = []
+    pub argv: Vec<str> = []
+    pub targets: Vec<scope.Target> = []
+    pub effects: cmdscan.Effects = cmdscan.Effects {}
+    /// To put in the folder the tool runs in.
+    pub files: Vec<cmdscan.File> = []
+    /// Both in milliseconds. An estimate of 0 means that Rogue cannot tell.
+    pub time_limit: i64 = 0
+    pub estimate: i64 = 0
+    /// The most it sends each second.
+    pub rate: i64 = HOST_RATE
+    pub notes: Vec<str> = []
+}
+
+/// The exact command, as it is shown and logged.
+pub fn Plan.command(p: Plan) -> str { shell.join(p.argv) }
+
+fn Plan.field(p: Plan, name: str) -> str { words.value_of(p.fields, name) }
+
+fn Plan.set(mut p: Plan, name: str, move value: str) {
+    for i in 0..p.fields.len() { if p.fields[i].0 == name { p.fields[i] = (name.clone(), value.clone()); return } }
+    p.fields.push((name.clone(), value))
+}
+
+fn Plan.limit(p: Plan, name: str) -> i64 {
+    for (n, v) in p.limits { if n == name { return v } }
+    0
+}
+
+const SEVERITIES: [str; 5] = ["info", "low", "medium", "high", "critical"]
+
+/// The name people see.
+pub fn title(kind: str) -> str {
+    if kind == READ_CASE { "Read the case" }
+    else if kind == COMMAND { "Command" }
+    else if kind == FIND_HOSTS { "Find live hosts" }
+    else if kind == DNS_LOOKUP { "DNS lookup" }
+    else if kind == SERVICE_SCAN { "Service scan" }
+    else if kind == FULL_PORT_SCAN { "Full port scan" }
+    else if kind == UDP_SCAN { "UDP scan" }
+    else if kind == WEB_FINGERPRINT { "Web fingerprint" }
+    else if kind == PAGE_CHECK { "Page check" }
+    else if kind == CONTENT_DISCOVERY { "Content discovery" }
+    else if kind == KNOWN_ISSUES { "Known issues check" }
+    else { "" }
+}
+
+/// The program a built-in action needs.
+pub fn tool(kind: str) -> str {
+    if group_of(kind) == SCANNING { "nmap" }
+    else if kind == DNS_LOOKUP { "dig" }
+    else if kind == WEB_FINGERPRINT { "whatweb" }
+    else if kind == PAGE_CHECK { "curl" }
+    else if kind == CONTENT_DISCOVERY { "ffuf" }
+    else if kind == KNOWN_ISSUES { "nuclei" }
+    else { "" }
+}
+
+fn usual_limit(kind: str) -> i64 {
+    if kind == FIND_HOSTS { 10 * MINUTE }
+    else if kind == SERVICE_SCAN { 30 * MINUTE }
+    else if kind == FULL_PORT_SCAN { 4 * HOUR }
+    else if kind == UDP_SCAN || kind == CONTENT_DISCOVERY { HOUR }
+    else if kind == WEB_FINGERPRINT { 5 * MINUTE }
+    else if kind == KNOWN_ISSUES { 2 * HOUR }
+    else { MINUTE }
+}
+
+/// The questions for a built-in action.
+pub fn fields(kind: str) -> Vec<Field> {
+    let range = Field { name: "target", label: "Address or range" }
+    let address = Field { name: "target", label: "Address" }
+    let url = Field { name: "url", label: "Web address" }
+    let ports = Field { name: "ports", label: "How many ports?", default: if kind == UDP_SCAN { "100" } else { "1000" }, most: 65535 }
+    let speed = Field { name: "speed", label: "Most requests a second", default: "$HOST_RATE", most: HOST_RATE }
+    let without = Field { name: "without", label: "Leave out", default: NOTHING }
+    if kind == FIND_HOSTS { [range, without] }
+    else if kind == SERVICE_SCAN { [range, ports, without] }
+    else if kind == FULL_PORT_SCAN { [address] }
+    else if kind == UDP_SCAN { [address, ports] }
+    else if kind == DNS_LOOKUP {
+        [Field { name: "name", label: "Name" },
+            Field { name: "type", label: "Record type", default: "A", choices: ["A", "AAAA", "CNAME", "MX", "NS", "TXT", "SOA", "SRV", "CAA"] }]
+    }
+    else if kind == WEB_FINGERPRINT || kind == PAGE_CHECK { [url] }
+    else if kind == CONTENT_DISCOVERY { [url, Field { name: "words", label: "Word list", default: COMMON }, speed] }
+    else if kind == KNOWN_ISSUES { [url, Field { name: "severity", label: "Lowest severity", default: "low", choices: SEVERITIES.to_vec() }, speed] }
+    else { [] }
+}
+
+/// Why an action cannot run on this host, or "" if it can. Nobody knows which tools
+/// there are before the runner has started.
+pub fn unavailable(kind: str, s: Setup, installed: Option<Vec<str>>) -> str {
+    if !is_built_in(kind) { return "" }
+    if kind == UDP_SCAN && !s.raw_sockets {
+        return if s.os == "darwin" { "nmap needs root for a UDP scan on a Mac, and Rogue never runs tools as root. Use a Linux tools host" }
+            else { "nmap may not send its own packets here, and a UDP scan needs that" }
+    }
+    if installed is .Some(list) { if !list.contains(tool(kind)) { return "${tool(kind)} is not installed on the tools host" } }
+    if kind == KNOWN_ISSUES && s.templates.is_empty() { return "there are no accepted nuclei templates yet" }
+    ""
+}
+
+/// Checks every field and makes the command. It does not decide whether the targets
+/// are in scope.
+pub fn build(kind: str, given: [(str, str)], s: Setup) -> Plan fails { words.Problem } {
+    if !is_built_in(kind) { fail words.problem("${words.quote(kind)} is not a built-in action") }
+    let p = Plan { kind: kind.clone(), time_limit: usual_limit(kind) }
+    for f in fields(kind) {
+        let v = words.trim(words.value_of(given, f.name))
+        if v.is_empty() { v = f.default.clone() }
+        if v.is_empty() { fail words.problem("${std.text.ascii_lower_str(f.label)} is missing") }
+        if f.most > 0 {
+            let n = std.num.parse_i64(v) ?? 0
+            if n < 1 || n > f.most { fail words.problem("${f.name} must be a number from 1 to ${f.most}") }
+            p.limits.push((f.name.clone(), n))
+            v = "$n"
+        }
+        if !f.choices.is_empty() && !f.choices.contains(v) { fail words.problem("${f.name} must be one of ${std.text.join(f.choices, ", ")}") }
+        p.fields.push((f.name.clone(), v))
+    }
+    for (name, _) in given {
+        if !p.fields.any(|f| f.0 == name) { fail words.problem("${title(kind)} has no field called ${words.quote(name)}") }
+    }
+    if kind == FIND_HOSTS { p.nmap(s, MAX_FIND_HOSTS, 4, ["-sn"])? }
+    else if kind == SERVICE_SCAN { p.nmap(s, MAX_SERVICE_SCAN, p.limit("ports"), [connects(s), "-sV", "--top-ports", p.field("ports")])? }
+    else if kind == FULL_PORT_SCAN { p.nmap(s, 1, 65535, [connects(s), "-p", "1-65535"])? }
+    else if kind == UDP_SCAN { p.nmap(s, 1, p.limit("ports"), ["-sU", "--top-ports", p.field("ports")])? }
+    else if kind == DNS_LOOKUP { p.dns()? }
+    else if kind == WEB_FINGERPRINT { p.fingerprint()? }
+    else if kind == PAGE_CHECK { p.page(s)? }
+    else if kind == CONTENT_DISCOVERY { p.content(s)? }
+    else { p.issues(s)? }
+    if p.estimate > p.time_limit {
+        fail words.problem("this would take about ${duration((p.estimate + MINUTE / 2) / MINUTE * MINUTE)}, longer than the limit of ${duration(p.time_limit)}. Choose a smaller range or fewer ports")
+    }
+    p
+}
+
+fn connects(s: Setup) -> str { if s.raw_sockets { "-sS" } else { "-sT" } }
+
+/// A length of time as Go writes it, such as `1h30m0s`. It takes milliseconds.
+pub fn duration(ms: i64) -> str {
+    if ms < 1000 { return if ms == 0 { "0s" } else { "${ms}ms" } }
+    let sec = ms / 1000
+    let rest = ms % 1000
+    let out = ""
+    if sec >= 3600 { out.push("${sec / 3600}h") }
+    if sec >= 60 { out.push("${sec % 3600 / 60}m") }
+    out.push("${sec % 60}")
+    if rest > 0 {
+        let digits = "${1000 + rest}"
+        let part = digits[1..].clone()
+        while part.ends_with("0") { part = part[..part.len() - 1].clone() }
+        out.push(".$part")
+    }
+    "${out}s"
+}
+
+/// Reads the target of a scan. It answers the words nmap gets and how many
+/// addresses they hold.
+fn Plan.hosts(mut p: Plan, s: Setup, most: u64) -> (Vec<str>, u64) fails { words.Problem } {
+    let text = p.field("target")
+    let too_many = if most == 1 { "this action takes one address" } else { "this action takes at most $most addresses" }
+    match try scope.parse_addr(text) {
+        .Ok(a) => {
+            p.set("target", a.text())
+            p.targets = [scope.Target { addrs: .Range(scope.single(a)) }]
+            return ([a.text()], 1)
+        },
+        .Err(e) => if e is .Ambiguous { fail words.problem(e.why()) },
+    }
+    let set: scope.Addrs = .None
+    if text.contains("/") {
+        match try scope.parse_cidr(text) {
+            .Ok(r) => { set = .Range(r); text = as_cidr(r, text) },
+            .Err(e) => if plain_prefix(text) { fail words.problem(e.why()) },
+        }
+    } else if (try scope.parse_pattern(text)) is .Ok(x) { set = .Pattern(x.clone()) }
+    if !set.is_none() {
+        let count = scope.size(set)
+        if count > most { fail words.problem(too_many) }
+        p.set("target", text.clone())
+        p.targets = [scope.Target { addrs: set.clone() }]
+        return ([text], count)
+    }
+    let name = scope.parse_host(text) catch { _ => fail words.problem("${words.quote(text)} is not an address or a range") }
+    // Scan the addresses that were checked, not whatever the name says later.
+    let out: Vec<str> = []
+    if s.scope.lookups.get_view(name) is .Some(l) { for a in l.addrs { out.push(a.unmap().text()) } }
+    if out.is_empty() { fail words.problem("$name has no known address") }
+    p.set("target", name.clone())
+    p.targets = [scope.Target { host: name }]
+    let count = out.len()
+    (out, count)
+}
+
+/// The range as an address and the length after the slash, which nmap reads.
+fn as_cidr(r: scope.Range, text: str) -> str {
+    let (_, bits) = words.cut(text, "/") ?? ("", "")
+    "${r.first.text()}/${std.num.parse_u64(bits) ?? 0}"
+}
+
+fn plain_prefix(text: str) -> bool {
+    let (addr, _) = words.cut(text, "/") ?? ("", "")
+    (try scope.parse_plain(addr)) is .Ok(_)
+}
+
+/// Makes nmap skip addresses. It takes only spellings that nmap reads the way Rogue
+/// does, because nmap ignores the rest.
+fn Plan.leave_out(mut p: Plan) -> Vec<str> fails { words.Problem } {
+    let text = p.field("without")
+    if text.is_empty() || text == NOTHING { return [] }
+    let out: Vec<str> = []
+    for part in std.text.split(text, ",") {
+        let item = words.trim(part)
+        let found: Option<scope.Range> = .None
+        if item.contains("%") {} // a network card of this computer
+        else if (try scope.parse_plain(item)) is .Ok(a) && !mapped(a) { found = .Some(scope.single(a)) }
+        else if (try scope.parse_cidr(item)) is .Ok(r) && !mapped(r.first) && as_cidr(r, item) == item { found = .Some(r) }
+        let .Some(r) = found else { fail words.problem("${words.quote(item)} cannot be left out. Write addresses or ranges such as 10.0.0.8/29, with commas between them") }
+        p.targets[0].except.push(r)
+        out.push(item)
+    }
+    if p.targets[0].addrs.within(p.targets[0].except) { fail words.problem("this leaves out everything") }
+    let list = std.text.join(out, ",")
+    p.set("without", list.clone())
+    ["--exclude", list]
+}
+
+fn mapped(a: scope.Addr) -> bool { a.unmap() != a }
+
+fn Plan.nmap(mut p: Plan, s: Setup, most: u64, per_host: i64, args: [str]) fails { words.Problem } {
+    let (list, count) = p.hosts(s, most)?
+    let without = p.leave_out()?
+    let argv: Vec<str> = ["nmap", "-n"] // -n: Rogue does its own name lookups
+    let six = list.filter(|w| w.contains(":"))
+    if !six.is_empty() {
+        if six.len() < list.len() {
+            p.notes.push("nmap scans IPv4 and IPv6 separately. This scan covers only the IPv4 addresses")
+            list = list.filter(|w| !w.contains(":"))
+        } else { argv.push("-6") }
+    }
+    argv.push(if s.raw_sockets { "--privileged" } else { "--unprivileged" })
+    if count == 1 && p.kind != FIND_HOSTS { argv.push("-Pn") } // one address was asked for, so do not skip it
+    let all = count.to_i64()
+    p.rate = std.num.min(all * HOST_RATE, MAX_RATE)
+    argv.append_move(["--max-rate", "${p.rate}"])
+    argv.append_move(args.to_vec())
+    argv.append_move(without)
+    argv.append_move(["-oX", "-"])
+    argv.append_move(list)
+    p.argv = argv
+    // Counted twice, because nmap asks again when nothing answers.
+    p.estimate = all * per_host * 2000 / p.rate
+}
+
+fn Plan.dns(mut p: Plan) fails { words.Problem } {
+    let name = scope.parse_host(p.field("name"))?
+    if (try scope.parse_addr(name)) is .Ok(_) { fail words.problem("type a name, not an address") }
+    p.set("name", name.clone())
+    p.targets = [scope.Target { host: name.clone(), name_only: true }]
+    p.argv = ["dig", "+noall", "+comments", "+answer", "+time=5", "+tries=2", name, p.field("type")]
+    p.estimate = 1000
+}
+
+/// Reads the web address of an action that only sends web requests.
+fn Plan.site(mut p: Plan) -> scope.Target fails { words.Problem } {
+    let (t, effects) = cmdscan.web_address(p.field("url"))?
+    if !p.field("url").contains("://") { p.set("url", "http://${p.field("url")}") }
+    p.effects = effects
+    t
+}
+
+fn Plan.fingerprint(mut p: Plan) fails { words.Problem } {
+    let t = p.site()?
+    t.avoids_pages = true // level 1 asks for this one page
+    p.targets = [t]
+    p.argv = ["whatweb", "--aggression=1", "--follow-redirect=never", "--color=never", "--quiet", "--log-json=-", p.field("url")]
+    p.estimate = 10000
+}
+
+fn Plan.page(mut p: Plan, s: Setup) fails { words.Problem } {
+    let t = p.site()?
+    t.avoids_pages = true
+    // -q: no settings file. -g: [1-5] in the address is plain text.
+    p.argv = ["curl", "-q", "-g", "-sS", "-i", "--max-time", "50"]
+    if !t.host.is_empty() {
+        let first: Option<str> = .None
+        if s.scope.lookups.get_view(t.host) is .Some(l) { if !l.addrs.is_empty() { first = .Some(l.addrs[0].unmap().text()) } }
+        let .Some(a) = first else { fail words.problem("${t.host} has no known address") }
+        let at = if a.contains(":") { "[$a]" } else { a.clone() }
+        p.argv.append_move(["--resolve", "${t.host}:${t.ports[0]}:$at"])
+    }
+    p.argv.push(p.field("url"))
+    p.targets = [t]
+    p.estimate = 5000
+}
+
+fn Plan.content(mut p: Plan, s: Setup) fails { words.Problem } {
+    let t = p.site()?
+    let base = p.field("url")
+    if words.has_any(base, "?#") || base.contains("FUZZ") || (try weburl.parse(base)) is .Err(_) { fail words.problem("type the address of a folder, without ? or #") }
+    if !base.ends_with("/") || t.path.is_empty() {
+        base = "${words.without_end(base, "/")}/"
+        t.path.push("/")
+    }
+    p.set("url", base.clone())
+    t.avoids_pages = true
+    p.targets = [t.clone()]
+
+    let list = std.text.join(words.fields(COMMON_WORDS), "\n")
+    if p.field("words") != COMMON {
+        match s.list {
+            .Ok(b) => {
+                if b.len() > MAX_WORD_LIST { fail words.problem("the word list is larger than 1 MB") }
+                list = words.lossy(b)
+            },
+            .Err(e) => fail words.problem("reading the word list: ${e.why}"),
+        }
+    }
+    let (good, dropped) = safe_words(list, t, s.scope)
+    if good.is_empty() { fail words.problem("no word in the list may be tried here") }
+    if dropped > 0 { p.notes.push("$dropped words were left out, because they lead to pages outside the scope") }
+    p.files = [cmdscan.File { name: WORD_FILE, content: words.to_bytes("${std.text.join(good, "\n")}\n") }]
+    p.rate = p.limit("speed")
+    p.argv = ["ffuf", "-u", "${base}FUZZ", "-w", WORD_FILE, "-json", "-s", "-noninteractive", "-t", "10", "-timeout", "10", "-rate", "${p.rate}"]
+    p.estimate = good.len().to_i64() * 1000 / p.rate
+}
+
+/// Leaves out words that lead somewhere the address itself does not, such as an
+/// excluded page.
+fn safe_words(list: str, t: scope.Target, c: scope.Context) -> (Vec<str>, u64) {
+    let base = c.check(t).verdict
+    let good: Vec<str> = []
+    let dropped: u64 = 0
+    let at = t.clone()
+    for line in std.text.split(list, "\n") {
+        let w = words.trim(line)
+        if w.is_empty() { continue }
+        at.path = "${t.path}$w"
+        if c.check(at).verdict > base { dropped += 1 } else { good.push(w) }
+    }
+    (good, dropped)
+}
+
+fn Plan.issues(mut p: Plan, s: Setup) fails { words.Problem } {
+    let t = p.site()?
+    if s.templates.is_empty() { fail words.problem("there are no accepted nuclei templates yet") }
+    p.targets = [t]
+    p.rate = p.limit("speed")
+    let from: Vec<str> = []
+    for x in SEVERITIES { if !from.is_empty() || x == p.field("severity") { from.push(x.clone()) } }
+    p.argv = ["nuclei", "-duc", "-ni", "-dr", "-jsonl", "-silent", "-nc", "-t", s.templates.clone(),
+        "-etags", "dos,fuzz,intrusive,bruteforce,brute-force,default-login,oast,oob",
+        "-severity", std.text.join(from, ","), "-rl", "${p.rate}", "-u", p.field("url")]
+}

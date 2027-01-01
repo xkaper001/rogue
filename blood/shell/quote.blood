@@ -1,0 +1,36 @@
+namespace shell
+
+const RESERVED: str = "! [[ ]] { } case coproc do done elif else esac fi for function if in select then time until while"
+
+/// One word as bash must see it to read exactly this text. It writes what Go's
+/// shell library does, because the command is shown, logged and compared.
+pub fn quote(word: str) -> str {
+    if word.is_empty() { return "''" }
+    let plain = words.quote(word) == "\"${word.replace("\\", "\\\\").replace("\"", "\\\"")}\"" && !word.contains("\u{FFFD}")
+    if plain {
+        if !words.has_any(word, ";\"'()$$|&><` \\#{}~*?[]=") && !words.has_word(RESERVED, word) { return word.clone() }
+        if !word.contains("'") { return "'$word'" }
+        let out = "\""
+        for c in word.chars() {
+            if c == '"' || c == '\\' || c == '`' || c == '$' { out.push("\\") }
+            out.push_char(c)
+        }
+        return "$out\""
+    }
+    let out = "$$'"
+    for c in word.chars() {
+        let n: u32 = c
+        if c == '\'' { out.push("\\'") }
+        else if c == '"' { out.push("\"") }
+        else {
+            let text = ""
+            text.push_char(c)
+            let shown = if n == 0xFFFD { "\\ufffd" } else { words.quote(text) }
+            out.push(if n == 0xFFFD { shown } else { shown[1..shown.len() - 1].clone() })
+        }
+    }
+    "$out'"
+}
+
+/// A command as it is shown and logged.
+pub fn join(argv: [str]) -> str { std.text.join([quote(a) for a in argv], " ") }

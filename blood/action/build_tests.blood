@@ -1,0 +1,182 @@
+namespace action_build_tests
+
+fn addr(s: str) -> scope.Addr { scope.parse_addr(s) ?? scope.Addr {} }
+
+fn setup_for(entries: [str]) -> action.Setup fails { words.Problem } {
+    let c = scope.Context {}
+    c.lookups.insert("app.acme.test", scope.Lookup { addrs: [addr("203.0.113.5")] })
+    c.lookups.insert("srv.acme.test", scope.Lookup { addrs: [addr("203.0.113.7"), addr("2001:db8::7")] })
+    for s in entries {
+        let e = scope.parse_entry(s)?
+        if c.lookups.get_view(s) is .Some(l) { e.confirmed = l.addrs.clone() }
+        if s == "srv.acme.test" { e.covers = .Server }
+        c.entries.push(e)
+    }
+    action.Setup { scope: c, raw_sockets: true, templates: "/opt/templates", list: .Ok(words.to_bytes("admin\nlogin\n")) }
+}
+
+fn setup() -> action.Setup fails { words.Problem } { setup_for(["10.0.0.0/8", "!10.0.0.10", "2001:db8::/64", "app.acme.test", "srv.acme.test"])? }
+
+fn build(kind: str, target: str, s: action.Setup) -> action.Plan fails { words.Problem } { action.build(kind, [(action.fields(kind)[0].name.clone(), target.clone())], s)? }
+
+fn scan(command: str, s: action.Setup) -> cmdscan.Result {
+    let e = cmdscan.Env { scope: s.scope.clone() }
+    e.files.insert("words.txt", .Some(words.to_bytes("admin\nlogin\n")))
+    cmdscan.scan(command, e)
+}
+
+test "every built-in action can be built" {
+    let s = setup()?
+    for kind in action.KINDS {
+        let target = if kind == action.DNS_LOOKUP { "app.acme.test" } else if action.fields(kind)[0].name == "url" { "http://10.0.0.5/" } else { "10.0.0.5" }
+        let p = build(kind, target, s)?
+        assert !p.targets.is_empty()
+        assert p.time_limit > 0 && p.rate > 0 && p.rate <= 300 && p.estimate <= p.time_limit
+        assert !action.title(kind).is_empty()
+        assert action.tool(kind) == p.argv[0]
+        for f in action.fields(kind) { assert !words.value_of(p.fields, f.name).is_empty() }
+        for t in p.targets { assert s.scope.check(t).verdict == .InScope }
+    }
+}
+
+// The scanner reads the command without knowing how it was built. Both must agree
+// on where it goes.
+test "the scanner agrees with the commands that were built" {
+    let s = setup()?
+    for (kind, target, want) in [
+        (action.FIND_HOSTS, "10.1.0.0/24", scope.Verdict.InScope), (action.FIND_HOSTS, "10.0.0.0/24", .Refused),
+        (action.SERVICE_SCAN, "10.0.0.5", .InScope), (action.SERVICE_SCAN, "10.0.0.10", .Refused), (action.SERVICE_SCAN, "10.0.0.1-9", .InScope),
+        (action.SERVICE_SCAN, "2001:db8::5", .InScope), (action.SERVICE_SCAN, "192.0.2.1", .NotApproved), (action.SERVICE_SCAN, "167772165", .InScope),
+        (action.FULL_PORT_SCAN, "10.0.0.5", .InScope), (action.UDP_SCAN, "10.0.0.5", .InScope),
+        (action.PAGE_CHECK, "http://10.0.0.5/a?b=c'd", .InScope), (action.PAGE_CHECK, "https://10.0.0.10/", .Refused), (action.PAGE_CHECK, "http://[2001:db8::5]:8080/", .InScope),
+        (action.CONTENT_DISCOVERY, "http://10.0.0.5/", .InScope), (action.CONTENT_DISCOVERY, "http://192.0.2.1/", .NotApproved),
+        (action.WEB_FINGERPRINT, "http://10.0.0.5/", .InScope)] {
+        let p = build(kind, target, s)?
+        let worst = scope.Verdict.InScope
+        for t in p.targets { worst = std.num.max(worst, s.scope.check(t).verdict) }
+        let got = scan(p.command(), s)
+        if worst != want || got.verdict != want { let _ = dbg((p.command(), worst, got.verdict, got.reasons.clone())) }
+        assert worst == want
+        assert got.verdict == want
+    }
+}
+
+test "every field is checked" {
+    let s = setup()?
+    let bad: Vec<(str, Vec<(str, str)>)> = [
+        (action.SERVICE_SCAN, []),
+        (action.SERVICE_SCAN, [("target", "-iR")]),
+        (action.SERVICE_SCAN, [("target", "10.0.0.5 10.0.0.6")]),
+        (action.SERVICE_SCAN, [("target", "10.0.0.5"), ("ports", "0")]),
+        (action.SERVICE_SCAN, [("target", "10.0.0.5"), ("ports", "70000")]),
+        (action.SERVICE_SCAN, [("target", "10.0.0.5"), ("ports", "1 -iR 5")]),
+        (action.SERVICE_SCAN, [("target", "10.0.0.5"), ("made_up", "1")]),
+        (action.SERVICE_SCAN, [("target", "10.1.0.0/23")]), // 512 addresses
+        (action.SERVICE_SCAN, [("target", "10.1.0-1.*")]),
+        (action.SERVICE_SCAN, [("target", "2001:db8::/64")]),
+        (action.SERVICE_SCAN, [("target", "10.1.0.0/24"), ("ports", "65000")]), // too long
+        (action.SERVICE_SCAN, [("target", "012.0.0.5")]),
+        (action.FIND_HOSTS, [("target", "10.1.0.0/19")]),
+        (action.FULL_PORT_SCAN, [("target", "10.1.0.0/30")]),
+        (action.UDP_SCAN, [("target", "10.1.0.0/30")]),
+        (action.DNS_LOOKUP, [("name", "10.0.0.5")]),
+        (action.DNS_LOOKUP, [("name", "@8.8.8.8")]),
+        (action.DNS_LOOKUP, [("name", "app.acme.test"), ("type", "AXFR")]),
+        (action.PAGE_CHECK, [("url", "file:///etc/passwd")]),
+        (action.PAGE_CHECK, [("url", "http://a@10.0.0.5/")]),
+        (action.PAGE_CHECK, [("url", "http://10.0.0.[1-5]/")]),
+        (action.PAGE_CHECK, [("url", "http://nobody.test/")]), // no address known
+        (action.CONTENT_DISCOVERY, [("url", "http://10.0.0.5/?a=b")]),
+        (action.CONTENT_DISCOVERY, [("url", "http://10.0.0.5/FUZZ")]),
+        (action.CONTENT_DISCOVERY, [("url", "http://10.0.0.5/"), ("speed", "51")]),
+        (action.KNOWN_ISSUES, [("url", "http://10.0.0.5/"), ("severity", "extreme")]),
+        (action.COMMAND, [("target", "10.0.0.5")]),
+    ]
+    for (kind, fields) in bad {
+        let got = try action.build(kind, fields, s)
+        if got is .Ok(p) { let _ = dbg((kind.clone(), p.command())) }
+        assert got is .Err(_)
+    }
+}
+
+test "a name is pinned to the address that was checked" {
+    let s = setup()?
+    assert build(action.PAGE_CHECK, "https://app.acme.test/x", s)?.command().contains("--resolve app.acme.test:443:203.0.113.5")
+    let p = build(action.SERVICE_SCAN, "srv.acme.test", s)?
+    assert !p.command().contains("srv.acme.test")
+    assert p.argv.contains("203.0.113.7")
+    assert p.targets[0].host == "srv.acme.test"
+}
+
+test "excluded pages are left out" {
+    let s = setup_for(["10.0.0.0/8", "!http://10.0.0.5/admin"])?
+    let p = build(action.CONTENT_DISCOVERY, "http://10.0.0.5/", s)?
+    let got = std.text.split(words.lossy(p.files[0].content), "\n")
+    assert !got.any(|w| w == "admin" || w.starts_with("admin/"))
+    assert got.contains("login") && got.contains("administrator")
+    assert !p.notes.is_empty() // somebody is told that words were left out
+    for (kind, url, want) in [
+        (action.PAGE_CHECK, "http://10.0.0.5/", scope.Verdict.InScope), (action.PAGE_CHECK, "http://10.0.0.5/admin/x", .Refused),
+        (action.WEB_FINGERPRINT, "http://10.0.0.5/", .InScope), (action.KNOWN_ISSUES, "http://10.0.0.5/", .Refused),
+        (action.CONTENT_DISCOVERY, "http://10.0.0.5/admin/", .Refused)] {
+        assert s.scope.check(build(kind, url, s)?.targets[0]).verdict == want
+    }
+}
+
+test "an action that cannot run says why" {
+    let mac = action.Setup { os: "darwin" }
+    assert action.unavailable(action.UDP_SCAN, mac, .None).contains("Mac")
+    assert action.unavailable(action.KNOWN_ISSUES, mac, .None).contains("templates")
+    assert action.unavailable(action.SERVICE_SCAN, mac, .None) == ""
+    assert action.unavailable(action.WEB_FINGERPRINT, setup()?, .Some([])).contains("whatweb")
+    let p = build(action.SERVICE_SCAN, "10.0.0.5", action.Setup { os: "darwin", scope: setup()?.scope })?
+    assert p.argv.contains("--unprivileged") && !p.argv.contains("-sS")
+}
+
+test "longer scans take longer" {
+    let s = setup()?
+    let one = build(action.SERVICE_SCAN, "10.1.0.5", s)?
+    let many = build(action.SERVICE_SCAN, "10.1.0.0/24", s)?
+    assert one.estimate < many.estimate && one.estimate >= 1000
+    assert one.rate == 50 && many.rate == 300
+}
+
+// Typed by hand, templates could do anything, so -t is unclear. That must be the
+// only thing the scanner does not know about the built command.
+test "the scanner reads the rest of the known issues check" {
+    let s = setup()?
+    let p = build(action.KNOWN_ISSUES, "http://10.0.0.5/", s)?
+    let argv: Vec<str> = []
+    for i in 0..p.argv.len() { if p.argv[i] != "-t" && (i == 0 || p.argv[i - 1] != "-t") { argv.push(p.argv[i].clone()) } }
+    assert argv.len() == p.argv.len() - 2
+    assert scan(shell.join(argv), s).verdict == .InScope
+}
+
+// A scan of a range with an exclusion in it is refused. The operator may choose the
+// same scan with the excluded part left out, and the scanner must agree that it
+// stays away.
+test "a scan without the excluded part" {
+    let s = setup_for(["10.0.0.0/16", "!10.0.0.10", "!10.0.0.64/29", "!srv.acme.test", "2001:db8::/64"])?
+    s.scope.lookups.insert("srv.acme.test", scope.Lookup { addrs: [addr("10.0.0.99")] })
+    let all = s.scope.leave_out(.Range(scope.parse_cidr("10.0.0.0/24")?))
+    assert all == ["10.0.0.10", "10.0.0.64/29", "10.0.0.99"]
+    assert s.scope.leave_out(.Range(scope.parse_cidr("10.0.1.0/24")?)).is_empty()
+    for kind in [action.FIND_HOSTS, action.SERVICE_SCAN] {
+        for (without, want) in [("", scope.Verdict.Refused), ("nothing", .Refused), ("10.0.0.10,10.0.0.64/29,10.0.0.99", .InScope), ("10.0.0.10, 10.0.0.64/29 , 10.0.0.99", .InScope),
+            ("10.0.0.10,10.0.0.99", .Refused), ("10.0.0.10,10.0.0.64/30,10.0.0.99", .Refused), ("10.0.0.11", .Refused)] {
+            let p = action.build(kind, [("target", "10.0.0.0/24"), ("without", without.clone())], s)?
+            assert s.scope.check(p.targets[0]).verdict == want
+            assert scan(p.command(), s).verdict == want
+        }
+        // Only spellings that nmap reads the same way. It ignores the others.
+        for bad in ["10.10", "0x0a00000a", "::ffff:10.0.0.10", "fe80::1%eth0", "10.0.0.10,", ",", "-iR 5", "10.0.0.10 10.0.0.99", "srv.acme.test", "10.0.0.8-15", "10.0.0.65/29"] {
+            let got = try action.build(kind, [("target", "10.0.0.0/24"), ("without", bad.clone())], s)
+            if got is .Ok(p) { let _ = dbg(p.command()) }
+            assert got is .Err(_)
+        }
+    }
+}
+
+test "a length of time as Go writes it" {
+    for (ms, want) in [(0i64, "0s"), (5, "5ms"), (1500, "1.5s"), (60000, "1m0s"), (5400000, "1h30m0s"), (3600000, "1h0m0s"), (14400000, "4h0m0s")] { assert action.duration(ms) == want }
+}

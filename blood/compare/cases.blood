@@ -102,7 +102,7 @@ fn show_case(mut c: casefile.Case) needs { casefile.System, std.sys.Stdio } fail
     for l in c.evidence_list()? {
         let e = l.evidence
         p(["evidence", e.id(), e.kind.clone(), "${e.action}", e.file.clone(), e.sha256.clone(), "${e.size}", "${e.created_at}", "${e.deleted_at}", e.deleted_by.clone(), e.reason.clone(),
-            l.command.clone(), l.actor.clone(), list(l.findings.clone())])
+            l.command.clone(), l.actor.clone(), list(l.findings)])
     }
     for a in c.last_actions(1000)? {
         p(["action", "${a.id}", a.actor.clone(), a.kind.clone(), a.command.clone(), joined(a.fields), a.state.text(), a.reason.clone(), "${a.time_limit}", "${a.scope_revision}",
@@ -114,7 +114,7 @@ fn show_case(mut c: casefile.Case) needs { casefile.System, std.sys.Stdio } fail
         p(["port", s.host.clone(), "${s.port}", s.protocol.clone(), s.state.text(), s.product.clone(), s.version.clone(), "${s.seen_at}", s.evidence.clone(), "${x.first_seen}", x.first_evidence.clone()])
     }
     for s in c.scans()? { p(["scan", s.host.clone(), "${s.seen_at}", s.evidence.clone(), s.kind.clone(), "${s.seen.len()}"]) }
-    for x in c.pages()? { p(["page", x.seen.site.clone(), x.seen.url.clone(), "${x.seen.status}", "${x.seen.size}", x.seen.title.clone(), list(x.seen.technologies.clone()), x.evidence.clone()]) }
+    for x in c.pages()? { p(["page", x.seen.site.clone(), x.seen.url.clone(), "${x.seen.status}", "${x.seen.size}", x.seen.title.clone(), list(x.seen.technologies), x.evidence.clone()]) }
     for x in c.leads()? { p(["lead", x.seen.site.clone(), x.seen.title.clone(), x.seen.severity.clone(), x.evidence.clone()]) }
     for x in c.pending()? { p(["pending", "${x.id}", x.name.clone(), x.address.clone(), x.evidence.clone(), "${x.seen_at}"]) }
     for f in c.findings()? {

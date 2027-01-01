@@ -27,3 +27,10 @@ test "what it cannot read is an error and never a guess" {
         assert (try shell.read(c)) is .Err(_)
     }
 }
+
+test "a word is quoted as Go's library does it" {
+    for (word, want) in [("", "''"), ("a-b/c.d,e:1", "a-b/c.d,e:1"), ("a b", "'a b'"), ("it's", "\"it's\""), ("'$$x`\\\"", "\"'\\$$x\\`\\\\\\\"\""), ("if", "'if'"), ("a=b", "'a=b'"),
+        ("a\nb'", "$$'a\\nb\\''"), ("\u{1b}[31m", "$$'\\x1b[31m'"), ("\u{202e}x", "$$'\\u202ex'"), ("é", "é"), ("é é", "'é é'")] {
+        assert shell.quote(word) == want
+    }
+}

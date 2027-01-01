@@ -1,0 +1,243 @@
+namespace action
+
+// Who wants something done, as the database writes it.
+pub const OPERATOR: str = "operator"
+pub const AGENT: str = "agent"
+
+// How much the agent may do. Plan and Auto keep the values they had under their
+// older names, because saved goals and the log hold them, and neither is ever
+// rewritten.
+pub const LEARN: str = "learn"
+pub const PLAN: str = "assist"
+pub const AUTO: str = "autonomous"
+/// For what the operator starts outside Learn. It gives an agent nothing.
+pub const BY_HAND: str = ""
+
+// What an action does to a target, as the database writes it.
+/// It sends nothing to a target.
+pub const PASSIVE: str = "passive"
+pub const ACTIVE: str = "active"
+/// It guesses passwords, attacks or changes data.
+pub const INTRUSIVE: str = "intrusive"
+
+/// What happens to a request.
+@derive(Copy, Eq, Show)
+pub enum Answer {
+    Run
+    Ask
+    /// The operator types the host name to approve it once.
+    TypeHost
+    /// Show the step, and leave it to the person.
+    Suggest
+    /// Wait until something is working again.
+    Hold
+    Refuse
+}
+
+/// What the operator says yes to before a command that may try many passwords, or
+/// one login on many machines. The owner chose this wording.
+pub const LOCK_WARNING: str = "This may lock accounts. Does the client allow it?"
+
+/// Why a second action in one step of Plan is refused. The operator said yes to
+/// what they were shown, and to nothing after it.
+pub const ONE_PER_STEP: str = "a step has one action that reaches a target: plan it as the next step"
+
+/// Everything the decision depends on.
+pub struct Request {
+    pub actor: str = ""
+    pub mode: str = ""
+    pub kind: str = ""
+    /// For a command: the programs it starts.
+    pub programs: Vec<str> = []
+    /// For a command or a call: all of it.
+    pub text: str = ""
+    /// For a built-in action.
+    pub fields: Vec<(str, str)> = []
+    /// For a call: what its tool counts as.
+    pub label: str = ""
+    /// For a call: it is a web request.
+    pub web: bool = false
+    pub targets: Vec<scope.Target> = []
+    pub effects: cmdscan.Effects = cmdscan.Effects {}
+    /// The addresses of each name in `targets`.
+    pub resolved: std.BTreeMap<str, Vec<scope.Addr>> = std.BTreeMap.new()
+
+    pub verdict: scope.Verdict = .InScope
+    /// The reason for the verdict.
+    pub why: str = ""
+    /// Why nothing may be sent now, or "": see `scope.Terms`.
+    pub not_now: str = ""
+
+    /// The scope belongs to a client engagement.
+    pub for_client: bool = false
+    /// Those still valid for this workspace and scope revision.
+    pub grants: Vec<Grant> = []
+    pub declined: Vec<Decline> = []
+    /// The operator declined this very command before, and has not run it
+    /// themselves since.
+    pub said_no: bool = false
+    /// This step of the agent's plan already had its action.
+    pub step_used: bool = false
+    /// The same thing was cut off before, for example by a crash. It may have done
+    /// half its work, so a person decides.
+    pub interrupted: bool = false
+}
+
+/// The level, worked out from what the action does. Only a kind that never reaches
+/// a target can be passive.
+pub fn Request.risk(r: Request) -> str {
+    if r.effects.guesses_passwords || r.effects.exploits || r.kind == CALL && r.label == INTRUSIVE { return INTRUSIVE }
+    let only_reads = r.kind == READ_CASE || r.kind == CALL && r.label == PASSIVE
+    if only_reads && r.targets.is_empty() { PASSIVE } else { ACTIVE }
+}
+
+/// An answer and the reason for it.
+pub struct Decision {
+    pub answer: Answer = .Refuse
+    pub reason: str = ""
+    /// A question that needs its own yes, besides anything else the answer asks for.
+    pub confirm: str = ""
+}
+
+fn say(answer: Answer, reason: str) -> Decision { Decision { answer, reason: reason.clone() } }
+
+/// Applies the rules in docs/02-safety.md. The order matters: what stops everyone
+/// comes first, and permission to run comes last.
+pub fn decide(r: Request) -> Decision {
+    if r.actor != OPERATOR && r.actor != AGENT { return say(.Refuse, "Rogue does not know who is asking") }
+    let agent = r.actor == AGENT
+    if agent && r.mode != LEARN && r.mode != PLAN && r.mode != AUTO { return say(.Refuse, "Rogue does not know the mode ${words.quote(r.mode)}") }
+    if r.risk() == PASSIVE { return say(.Run, "") }
+    if r.verdict == .Refused { return say(.Refuse, r.because("this is excluded from the scope")) }
+    if !r.not_now.is_empty() { return say(.Refuse, r.not_now) }
+    if !agent { return r.by_operator() }
+
+    if r.verdict == .NotApproved { return say(.Refuse, r.because("this is not in the scope")) }
+    if r.said_no { return say(.Refuse, "the operator said no to this command") }
+    let before = r.declined_before()
+    if !before.is_empty() { return say(.Refuse, "the operator declined this kind of action on ${before[0].target}") }
+    // Nothing keeps tools inside the scope here, so nobody may look away. There is
+    // no brief, no setting and no grant that changes this.
+    if r.mode == AUTO { return say(.Hold, "Auto works only while the network gateway is on, and this app has none") }
+    if r.mode == LEARN {
+        if r.for_client { return say(.Refuse, "Learn mode only explains on client work. Practise on your own lab or a training platform") }
+        return say(.Suggest, "in this mode the person starts each step")
+    }
+    if r.step_used { return say(.Refuse, ONE_PER_STEP) }
+    if r.grantable() && !r.interrupted && r.grants.any(|g| r.granted(g)) { return say(.Run, "") }
+    let d = say(.Ask, if r.interrupted { "the same step was cut off before, and it may have done part of its work" } else { r.because("the operator approves each step that reaches a target") })
+    if r.effects.many_passwords { d.confirm = LOCK_WARNING }
+    d
+}
+
+fn Request.because(r: Request, fallback: str) -> str { if r.why.is_empty() { fallback.clone() } else { r.why.clone() } }
+
+fn Request.by_operator(r: Request) -> Decision {
+    let d = match r.verdict {
+        .InScope => say(.Run, ""),
+        .Unclear => say(.Ask, r.because("Rogue cannot tell what this would reach")),
+        // A beginner never leaves the scope, not even once.
+        _ => say(if r.mode == LEARN { .Refuse } else { .TypeHost }, r.because("this is not in the scope")),
+    }
+    if r.effects.many_passwords {
+        d.confirm = LOCK_WARNING
+        if d.answer == .Run {
+            d.answer = .Ask
+            d.reason = "it may lock accounts"
+        }
+    }
+    d
+}
+
+/// One "always allow": one built-in action, on one target, within set limits.
+/// Whoever loads them leaves out those that have ended or belong to another scope
+/// revision.
+pub struct Grant {
+    pub kind: str = ""
+    pub target: str = ""
+    pub fields: Vec<(str, str)> = []
+    /// The most a number field may be.
+    pub limits: Vec<(str, i64)> = []
+}
+
+/// Whether "always allow" can cover a request at all.
+fn Request.grantable(r: Request) -> bool {
+    r.actor == AGENT && r.mode == PLAN && is_built_in(r.kind) && r.risk() == ACTIVE && r.verdict == .InScope && r.targets.len() == 1
+}
+
+/// The "always allow" for a request, with the number fields up to what they are
+/// now. There is none for a command, or for anything intrusive or outside the scope.
+pub fn Request.allowance(r: Request, limits: [(str, i64)]) -> Option<Grant> {
+    if !r.grantable() { return .None }
+    .Some(Grant { kind: r.kind.clone(), target: r.targets[0].text(), fields: r.fields.clone(), limits: limits.to_vec() })
+}
+
+fn Request.granted(r: Request, g: Grant) -> bool {
+    if r.kind != g.kind || !is_built_in(r.kind) || r.targets.len() != 1 || r.targets[0].text() != g.target || r.fields.len() != g.fields.len() { return false }
+    for (name, value) in r.fields {
+        let known = false
+        let allowed = ""
+        for (n, v) in g.fields { if n == name { known = true; allowed = v.clone() } }
+        if !known { return false }
+        let most: Option<i64> = .None
+        for (n, v) in g.limits { if n == name { most = .Some(v) } }
+        if most is .Some(m) {
+            let n = std.num.parse_i64(value) ?? -1
+            if n < 0 || n > m { return false }
+        } else if value != allowed { return false }
+    }
+    true
+}
+
+/// A kind of action the operator said no to, on one target.
+@derive(Eq, Show)
+pub struct Decline {
+    pub kind: str
+    pub target: str
+    /// Set when `target` is an address of a declined name. It then stops the same
+    /// work aimed at the address, but not at other names that share it.
+    pub via: str = ""
+}
+
+/// What to remember when the operator declines a request. A command in which Rogue
+/// found no target leaves nothing to remember.
+pub fn declines_from(r: Request) -> Vec<Decline> {
+    let out: Vec<Decline> = []
+    let all: Vec<Decline> = []
+    for kind in r.kinds() {
+        for t in r.targets {
+            if !t.host.is_empty() {
+                all.push(Decline { kind: kind.clone(), target: t.host.clone() })
+                for a in r.addresses_of(t.host) { all.push(Decline { kind: kind.clone(), target: a.text(), via: t.host.clone() }) }
+            }
+            if !t.addrs.is_none() { all.push(Decline { kind: kind.clone(), target: t.addrs.text() }) }
+        }
+    }
+    for d in all { if !out.contains(d) { out.push(d.clone()) } }
+    out
+}
+
+fn Request.addresses_of(r: Request, host: str) -> Vec<scope.Addr> {
+    if r.resolved.get_view(host) is .Some(list) { return list.to_owned() }
+    []
+}
+
+/// The declines that cover this request.
+pub fn Request.declined_before(r: Request) -> Vec<Decline> {
+    let out: Vec<Decline> = []
+    for d in r.declined {
+        if !r.kinds().any(|k| same_kind(k, d.kind)) { continue }
+        // Rogue cannot say what an unclear command or call reaches, such as a script
+        // inside it. Then naming the target is enough.
+        let hinted = (r.kind == COMMAND || r.kind == CALL) && r.verdict == .Unclear && scope.mentions(r.text, d.target)
+        if hinted || r.targets.any(|t| d.covers(t, r.addresses_of(t.host))) { out.push(d.clone()) }
+    }
+    out
+}
+
+/// Whether `t` reaches any part of what was declined.
+fn Decline.covers(d: Decline, t: scope.Target, resolved: [scope.Addr]) -> bool {
+    if !t.host.is_empty() && t.host == d.target { return true }
+    let .Some(r) = scope.bounds(d.target) else { return false }
+    t.addrs.overlaps(r) || d.via.is_empty() && resolved.any(|a| r.contains(a))
+}
