@@ -21,6 +21,7 @@ fn commands() -> Vec<Command> {
         Command { name: "graph", use: "graph <workspace>", help: "Print how things are connected, and the evidence for it", least: 1, most: 1 },
         Command { name: "import", use: "import <workspace> <file>", help: "Add the results of a scan made elsewhere", least: 2, most: 2 },
         Command { name: "inventory", use: "inventory", help: "List the tools on this computer", least: 0, most: 0 },
+        Command { name: "mcp", use: "mcp [list]", help: "The MCP servers you added, such as Burp Suite", least: 0, most: 1, long: about_mcp() },
         Command {
             name: "new", use: "new [name]", help: "Make a workspace", least: 0, most: 1,
             long: "Make a workspace. Rogue asks one question at a time.\n\nWith --permission it asks nothing and takes every answer from the flags.",
@@ -38,6 +39,7 @@ fn commands() -> Vec<Command> {
         Command { name: "open", use: "open <workspace>", help: "Open a workspace, or print what it holds if there is no terminal", least: 1, most: 1 },
         Command { name: "run", use: "run <workspace> <action> <target>", help: "Run one action", least: 3, most: 3, long: about_actions(), flags: [Flag { name: "set", help: "Set a field of a built-in action" }] },
         Command { name: "version", use: "version", help: "Show the version", least: 0, most: 0 },
+        Command { name: "vpn", use: "vpn", help: "Not available in this version", least: 0, most: 9, long: NO_VPN },
     ]
 }
 
@@ -190,6 +192,8 @@ fn act(args: [str], own: [scope.Addr]) needs { World } fails { words.Problem } {
         "graph" => graph(l)?,
         "changes" => changes(l)?,
         "inventory" => inventory(l.json)?,
+        "mcp" => mcp(l)?,
+        "vpn" => fail words.problem(NO_VPN),
         "version" => version(l.json),
         _ => if l.words.is_empty() { put(help_text()) } else { show(l.words[0], l.json)? },
     }

@@ -1,0 +1,44 @@
+namespace byhand
+
+/// What "rogue mcp list --json" writes about each server.
+@derive(std.Json)
+struct McpServer {
+    name: str
+    kind: str
+    place: str
+    /// Always no: that needs the network gateway.
+    through_firewall: bool = false
+    on_in_workspaces: i64
+    still_uses_traffic_proxy: bool
+    tools: Vec<McpTool>
+}
+
+/// One of its tools, with Rogue's own label.
+@derive(std.Json)
+struct McpTool { name: str, label: str, allowed: bool }
+
+fn about_mcp() -> str { "The MCP servers you added, such as Burp Suite.\n\nAdd them, and choose what each tool may do, in the screens: Settings, MCP servers.\n\n  rogue mcp list    List them. This contacts none of them" }
+
+fn mcp(l: Line) needs { World } fails { words.Problem } {
+    if l.words.is_empty() { put(if command_called("mcp") is .Some(c) { help_of(c) } else { "" }); return }
+    if l.words[0] != "list" { fail misuse("unknown command ${words.quote(l.words[0])} for \"rogue mcp\"") }
+    let users = app.server_users("", [])?
+    let out: Vec<McpServer> = []
+    for s in app.server_list()? {
+        // The agent never gets those that change settings.
+        out.push(McpServer { name: s.name.clone(), kind: s.preset.clone(), place: s.place(), on_in_workspaces: users.get_cloned(s.id) ?? 0, still_uses_traffic_proxy: app.has_old_settings(s)?,
+            tools: [McpTool { name: t.name.clone(), label: t.risk(), allowed: t.is_on() } for t in s.tools if !s.known(t.name).never] })
+    }
+    if l.json { put_json(out); return }
+    if out.is_empty() { put_line("No servers yet. Add one in the screens: Settings, MCP servers."); return }
+    for x in out {
+        put_line(app.escape(x.name))
+        put_line("  Address  ${app.escape(x.place)}")
+        put_line("  Traffic  ${if x.kind == servers.BURP { "none, because Burp can only be read without the network gateway" } else { "outside Rogue's firewall" }}")
+        put_line("  Tools    ${[t.name.clone() for t in x.tools if t.allowed].len()} of ${x.tools.len()} allowed")
+        put_line("  On in    ${x.on_in_workspaces} of your workspaces")
+        if x.still_uses_traffic_proxy { put_line("  May still point at the firewall of Rogue's Go version. Open that one to give it its old settings back.") }
+    }
+}
+
+const NO_VPN: str = "this version of Rogue has no VPN, because that needs its network gateway. The Go version has both"

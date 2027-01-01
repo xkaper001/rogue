@@ -30,17 +30,13 @@ fn change_server(id: str, change: (mut servers.Server) -> Result<(), words.Probl
 /// Forgets a server. Nothing changes on the server.
 pub fn remove_server(id: str) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
     let list = server_list()?
-    for s in list { if s.id == id { no_old_settings(s)? } }
+    for s in list { if s.id == id && has_old_settings(s)? { fail words.problem("this server may still point at the traffic proxy of Rogue's Go version. Open that version first, and let it give the old settings back") } }
     servers.save(servers_file()?, [s.clone() for s in list if s.id != id])?
 }
 
-/// The Go app keeps the settings a Burp had before it used its traffic proxy. They are
-/// lost to the operator if the server is forgotten here.
-fn no_old_settings(s: servers.Server) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
-    if s.preset != servers.BURP { return }
-    let port = words.after(s.place(), ":")
-    if files.exists("${home()?}/burp-$port.json") { fail words.problem("this server may still point at the traffic proxy of Rogue's Go version. Open that version first, and let it give the old settings back") }
-}
+/// Whether the Go app keeps the settings that a Burp had before it used the traffic proxy.
+/// The operator would lose them if the server was forgotten here.
+pub fn has_old_settings(s: servers.Server) -> bool needs { std.sys.Env, std.sys.Fs } fails { words.Problem } { s.preset == servers.BURP && files.exists("${home()?}/burp-${words.after(s.place(), ":")}.json") }
 
 /// Switches a tool of a server on or off, in every workspace that uses the server.
 pub fn allow_tool(id: str, tool: str, on: bool) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } { change_server(id, |mut s| try { s.allow(tool, on)? })? }

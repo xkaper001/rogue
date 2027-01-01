@@ -60,3 +60,21 @@ test "the commands graph and changes" {
         assert has(rogue(["changes", "acme"]).out, ["80/tcp Apa"]) // reading the scan took the rest out
     }
 }
+
+test "listing servers" {
+    provide { Shell } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        begin(t.path())
+        assert rogue(["mcp", "list"]).out.contains("No servers yet") && words.trim(rogue(["mcp", "list", "--json"]).out) == "[]"
+        files.make_dirs("${t.path()}/home")?
+        files.replace("${t.path()}/home/servers.json", words.to_bytes("[{\"id\":\"a\",\"name\":\"Burp Suite\",\"preset\":\"burp\",\"address\":\"http://127.0.0.1:9876/mcp\",\"token_id\":\"where-the-token-is\",\"tools\":[{\"name\":\"get_proxy_http_history\",\"label\":\"passive\",\"allowed\":true},{\"name\":\"send_to_intruder\",\"label\":\"intrusive\"},{\"name\":\"set_user_options\"}]},{\"id\":\"b\",\"name\":\"Helper\",\"preset\":\"other\",\"command\":[\"helper\",\"--now\"],\"tools\":[{\"name\":\"re\\u001b[2Jad\"}]}]"))?
+        let (text, json) = (rogue(["mcp", "list"]), rogue(["mcp", "list", "--json"]))
+        assert text.ok && has(text.out, ["Burp Suite", "127.0.0.1:9876", "can only be read", "1 of 2 allowed", "On in    0", "helper --now", "outside Rogue's firewall"])
+        assert json.ok && has(json.out, ["\"name\": \"get_proxy_http_history\"", "\"label\": \"intrusive\"", "\"through_firewall\": false", "\"kind\": \"burp\""]) && !json.out.contains("set_user_options")
+        for x in [text, json] { assert !x.out.contains("where-the-token-is") && !x.out.contains("\u{1b}") }
+        assert rogue(["mcp"]).ok && !rogue(["mcp", "add"]).ok // only in the screens
+        let none = rogue(["vpn", "add", "acme"])
+        assert !none.ok && none.errs.contains("no VPN")
+    }
+}
