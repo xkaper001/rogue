@@ -8,7 +8,7 @@ The gateway is in `internal/runner/gateway`, SSH in `internal/hosts` and the rea
 
 The agent is in `internal/agent`, and only `model.go` there may use Fantasy. Its tests use a made-up model, never a real service. `attack_test.go` holds the ones where the model or a target tries to break the rules: add to it whenever the agent gets a new tool.
 
-The modes are Plan, Learn and Auto. Cases store Plan as `assist` and Auto as `autonomous`, because saved history is never rewritten. `internal/app/agent.go` reads the older names. In Plan the agent plans one step at a time, and `internal/engine` refuses a second action that reaches a target in the same step. What ends a plan that could grow forever is in `internal/agent/progress.go`.
+The modes are Plan, Learn and Auto. Cases store Plan as `assist` and Auto as `autonomous`, because saved history is never rewritten. `internal/app/agent.go` reads the older names, and a test fails if a text names an old mode. In Plan the agent plans one step at a time, and `internal/engine` refuses a second action that reaches a target in the same step. What ends a plan that could grow forever is in `internal/agent/progress.go`.
 
 Auto is in `internal/agent/alone.go`, `internal/engine/unattended.go` and `internal/casefile/brief.go`. The engine reads the brief from the case for every step, never from the agent.
 
