@@ -1,0 +1,861 @@
+/// Reads a bash command, as far as Rogue needs it: which programs start with
+/// which words. It reads more than it can judge, so that a name or an address
+/// inside a loop is still seen. What it cannot read for certain is a Problem,
+/// never a guess.
+namespace shell
+
+/// One word of a command.
+pub struct Word {
+    pub text: str = ""
+    /// Why the shell will not pass exactly this text, or "".
+    pub why: str = ""
+    /// The shell may replace the text with file names.
+    pub glob: bool = false
+    /// Written without quotes or anything else, so it can be a keyword.
+    plain: bool = false
+}
+
+pub fn Word.known(w: Word) -> bool { w.why.is_empty() }
+
+pub enum Op { Out, Append, Clobber, AllOut, AllAppend, DupOut, In, InOut, DupIn, Here, HereTabs, HereWord }
+
+pub struct Redirect {
+    /// The number or name in front.
+    pub from: str
+    pub op: Op
+    pub word: Word
+}
+
+/// One program and its words.
+pub struct Call {
+    pub words: Vec<Word> = []
+    /// It sets variables first.
+    pub assigns: bool = false
+    /// It is inside a loop or a function, so it can run many times.
+    pub looped: bool = false
+}
+
+pub enum Cmd {
+    None
+    /// A place in `Script.calls`.
+    Call(u64)
+    /// Commands joined with `|`, `&&` or `||`. The second list says which of
+    /// them read from the one before.
+    Chain(Vec<Statement>, Vec<bool>)
+    /// `{ }` or `( )`.
+    Group(Vec<Statement>)
+    /// A loop, a condition or a function, with the calls inside it.
+    Other(u64, u64)
+}
+
+pub struct Statement { pub cmd: Cmd = .None, pub redirects: Vec<Redirect> = [] }
+
+/// Plain text at a place in the command, and what quotes are around it.
+pub enum Quotes { None, Single, Double }
+pub struct Piece { pub from: u64, pub to: u64, pub quotes: Quotes }
+
+pub struct Script {
+    pub statements: Vec<Statement> = []
+    pub calls: Vec<Call> = []
+    /// Every word of which the text is known, also deep inside.
+    pub words: Vec<str> = []
+    /// Where the plain text stands, for `redact.fill`.
+    pub pieces: Vec<Piece> = []
+}
+
+const DEEPEST: u64 = 200
+const LONGEST_CHAIN: u64 = 9000
+
+pub const USES_OUTPUT: str = "the command uses a variable or the output of another command"
+
+/// Where a word ends.
+@derive(Copy, Eq)
+enum Until {
+    Space
+    /// Inside "...".
+    Quote
+    /// Inside ${...}.
+    Brace
+    /// Inside $((...)) or ((...)).
+    Parens
+    /// Inside $[...] or a[...].
+    Bracket
+    /// The text of a here-document.
+    End
+}
+
+struct Here { tabs: bool, quoted: bool, stop: str }
+
+struct Reader {
+    b: Vec<u8>
+    i: u64 = 0
+    end: u64
+    out: Script = Script {}
+    here: Vec<Here> = []
+    depth: u64 = 0
+    loops: u64 = 0
+    /// The text was taken from the command and changed, so places in it mean
+    /// nothing.
+    moved: bool = false
+}
+
+pub fn read(command: str) -> Script fails { words.Problem } {
+    let r = Reader { b: words.to_bytes(command), end: command.len() }
+    let list = r.list([])?
+    if r.i < r.end { fail r.bad("there is a ) too many") }
+    r.out.statements = list
+    r.out
+}
+
+fn Reader.bad(r: Reader, why: str) -> words.Problem { words.problem("$why, at place ${r.i + 1}") }
+
+/// The sign `n` places on, or 0 at the end.
+fn Reader.at(r: Reader, n: u64) -> u8 { if r.i + n < r.end { r.b[r.i + n] } else { 0 } }
+
+/// Skips a line that goes on with a backslash.
+fn Reader.join_lines(mut r: Reader) { while r.at(0) == '\\' && r.at(1) == '\n' { r.i += 2 } }
+
+fn Reader.deeper(mut r: Reader) fails { words.Problem } {
+    r.depth += 1
+    if r.depth > DEEPEST { fail r.bad("the command is nested too deeply") }
+}
+
+fn name_start(c: u8) -> bool { std.text.is_ascii_alpha(c) || c == '_' }
+fn name_sign(c: u8) -> bool { std.text.is_ascii_alnum(c) || c == '_' }
+
+fn valid_name(s: str) -> bool {
+    let b: [u8] = s
+    if b.is_empty() || !name_start(b[0]) { return false }
+    for c in b { if !name_sign(c) { return false } }
+    true
+}
+
+fn blank(c: u8) -> bool { c == ' ' || c == '\t' || c == '\r' }
+
+fn Reader.blanks(mut r: Reader) {
+    while r.i < r.end {
+        r.join_lines()
+        if !blank(r.at(0)) { break }
+        r.i += 1
+    }
+    if r.at(0) == '#' { while r.i < r.end && r.at(0) != '\n' { r.i += 1 } }
+}
+
+/// Goes past white space, comments and the ends of lines.
+fn Reader.lines(mut r: Reader) fails { words.Problem } {
+    loop {
+        r.blanks()
+        if r.at(0) != '\n' { return }
+        r.i += 1
+        r.here_documents()?
+    }
+}
+
+// ---- Words
+
+struct Building {
+    text: str = ""
+    why: str = ""
+    glob: bool = false
+    parts: u64 = 0
+    bare: bool = true
+    /// A { } that makes several words, unless it belongs to a credential.
+    braces: bool = false
+    braces_first: bool = false
+    open: bool = false
+    list: bool = false
+    odd_braces: bool = false
+}
+
+fn Building.unknown(mut w: Building, why: str) { if w.why.is_empty() { w.why = why.clone() } }
+
+/// Takes plain text that stands without quotes.
+fn Building.plain(mut w: Building, raw: str) {
+    if w.parts == 0 && raw.starts_with("~") { w.unknown("~ depends on the user running the command") }
+    w.parts += 1
+    let at: u64 = 0
+    for p in credentials(raw) { if words.has_any(raw[at..p.from], "{}") { w.odd_braces = true }; at = p.to }
+    if words.has_any(raw[at..raw.len()], "{}") { w.odd_braces = true }
+    let b: [u8] = raw
+    let out: Vec<u8> = []
+    let j: u64 = 0
+    while j < b.len() {
+        let c = b[j]
+        if c == '\\' {
+            j += 1
+            if j < b.len() && b[j] != '\n' { out.push(b[j]) }
+            j += 1
+            continue
+        }
+        if c == '*' || c == '?' || c == '[' { w.glob = true }
+        else if c == '{' { w.open = true }
+        else if w.open && (c == ',' || words.starts_at(b, "..", j)) { w.list = true }
+        else if c == '}' && w.list && !w.braces { w.braces = true; w.braces_first = w.why.is_empty() }
+        out.push(c)
+        j += 1
+    }
+    w.text.push(words.lossy(out))
+}
+
+/// The same spelling as in `redact`, which also uses this file.
+fn credentials(s: str) -> Vec<scope.Span> {
+    let b: [u8] = s
+    let out: Vec<scope.Span> = []
+    let i: u64 = 0
+    while words.index(b, "{{cred:", i) is .Some(from) {
+        let to = from + 7
+        while to < b.len() && (std.text.is_ascii_lower(b[to]) || std.text.is_ascii_digit(b[to]) || to > from + 7 && (b[to] == '_' || b[to] == '-')) { to += 1 }
+        i = from + 1
+        if to > from + 7 && words.starts_at(b, "}}", to) { out.push(scope.Span { from, to: to + 2 }); i = to + 2 }
+    }
+    out
+}
+
+/// Inside "..." a backslash only counts before a few signs.
+fn in_quotes(raw: str) -> str {
+    let b: [u8] = raw
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < b.len() {
+        if b[i] == '\\' && i + 1 < b.len() && words.has("$$`\"\\\n", b[i + 1]) {
+            i += 1
+            if b[i] != '\n' { out.push(b[i]) }
+        } else { out.push(b[i]) }
+        i += 1
+    }
+    words.lossy(out)
+}
+
+/// Text from the command, without the breaks of lines that go on.
+fn Reader.raw(r: Reader, from: u64, to: u64) -> str {
+    let s = words.lossy(r.b[from..to])
+    if !s.contains("\\\n") { return s }
+    let b: [u8] = s
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < b.len() {
+        if b[i] == '\\' && i + 1 < b.len() {
+            if b[i + 1] != '\n' { out.push(b[i]); out.push(b[i + 1]) }
+            i += 2
+            continue
+        }
+        out.push(b[i])
+        i += 1
+    }
+    words.lossy(out)
+}
+
+fn Reader.piece(mut r: Reader, from: u64, to: u64, move quotes: Quotes) { if !r.moved && to > from { r.out.pieces.push(Piece { from, to, quotes }) } }
+
+/// Reads one word, and notes its text.
+fn Reader.word(mut r: Reader, until: Until) -> Word fails { words.Problem } {
+    r.deeper()?
+    let w = Building {}
+    let from = r.i
+    let parens: u64 = 0
+    let quoted = until is .Quote || until is .End
+    while r.i < r.end {
+        let c = r.at(0)
+        let next = r.at(1)
+        // Where the word ends.
+        match until {
+            .Space => if blank(c) || c == '\n' || c == ';' || c == '&' || c == '|' || c == '(' || c == ')' || (c == '<' || c == '>') && next != '(' { break },
+            .Quote => if c == '"' { break },
+            .Brace => if c == '}' { break },
+            .Parens => if c == '(' { parens += 1 } else if c == ')' { if parens == 0 { break }; parens -= 1 },
+            .Bracket => if c == ']' { break },
+            .End => {}
+        }
+        let special = c == '$' && dollar(next, quoted) || c == '`' || !quoted && (c == '\'' || c == '"') ||
+            until is .Space && ((c == '<' || c == '>') && next == '(' || extended(c) && next == '(' && r.at(2) != ')')
+        if !special {
+            // A lone $ or a sign of plain text.
+            r.i += if c == '\\' && r.i + 1 < r.end { 2 } else { 1 }
+            continue
+        }
+        if r.i > from { r.take(mut w, from, until) }
+        r.special(mut w, until)?
+        from = r.i
+    }
+    if r.i > from { r.take(mut w, from, until) }
+    r.depth -= 1
+    if w.braces && w.odd_braces && (w.why.is_empty() || w.braces_first) { w.why = "the shell expands { } into several words" }
+    if w.why.is_empty() && !(until is .Quote) { r.out.words.push(w.text.clone()) }
+    Word { text: w.text, why: w.why, glob: w.glob, plain: w.bare && w.parts == 1 }
+}
+
+fn extended(c: u8) -> bool { c == '?' || c == '*' || c == '+' || c == '@' || c == '!' }
+
+/// Whether a $ before this sign means more than a $.
+fn dollar(c: u8, quoted: bool) -> bool {
+    name_sign(c) || words.has("{([@*#$$?!-", c) || !quoted && (c == '\'' || c == '"')
+}
+
+fn Reader.take(mut r: Reader, mut w: Building, from: u64, until: Until) {
+    let raw = r.raw(from, r.i)
+    if until is .Quote || until is .End {
+        w.parts += 1
+        w.text.push(in_quotes(raw))
+        r.piece(from, r.i, .Double)
+    } else {
+        w.plain(raw)
+        r.piece(from, r.i, .None)
+    }
+}
+
+/// Reads a part of a word that is not plain text.
+fn Reader.special(mut r: Reader, mut w: Building, until: Until) fails { words.Problem } {
+    w.bare = false
+    let c = r.at(0)
+    let next = r.at(1)
+    if c == '\'' { r.i += 1; r.single(mut w, false)?; return }
+    if c == '"' { r.i += 1; r.double(mut w)?; return }
+    if c == '$' && next == '\'' { w.unknown("$$'...' can hide characters"); r.i += 2; r.single(mut w, true)?; return }
+    if c == '$' && next == '"' { w.unknown("$$\"...\" can be translated into other text"); r.i += 2; r.double(mut w)?; return }
+    w.parts += 1
+    if c == '<' || c == '>' {
+        w.unknown("the command uses the output of another command")
+        r.i += 2
+        r.inside()?
+        return
+    }
+    if extended(c) {
+        w.unknown("the shell may replace a pattern with file names")
+        r.i += 2
+        let open: u64 = 1
+        while open > 0 {
+            if r.i >= r.end { fail r.bad("a pattern does not end") }
+            if r.at(0) == '(' { open += 1 } else if r.at(0) == ')' { open -= 1 }
+            r.i += 1
+        }
+        return
+    }
+    w.unknown(USES_OUTPUT)
+    if c == '`' { r.i += 1; r.backquotes(until)?; return }
+    if next == '(' && r.at(2) == '(' {
+        r.i += 3
+        r.sum()?
+    } else if next == '(' {
+        r.i += 2
+        r.inside()?
+    } else if next == '[' {
+        r.i += 2
+        let _ = r.word(.Bracket)?
+        if r.at(0) != ']' { fail r.bad("a ] is missing") }
+        r.i += 1
+    } else if next == '{' {
+        r.i += 2
+        r.variable(until)?
+    } else if name_start(next) {
+        r.i += 1
+        while name_sign(r.at(0)) { r.i += 1 }
+    } else { r.i += 2 }
+}
+
+fn Reader.single(mut r: Reader, mut w: Building, escapes: bool) fails { words.Problem } {
+    w.parts += 1
+    let from = r.i
+    while r.i < r.end && r.at(0) != '\'' { r.i += if escapes && r.at(0) == '\\' { 2 } else { 1 } }
+    if r.i >= r.end { fail r.bad("a ' is missing") }
+    w.text.push(words.lossy(r.b[from..r.i]))
+    r.piece(from, r.i, .Single)
+    r.i += 1
+}
+
+fn Reader.double(mut r: Reader, mut w: Building) fails { words.Problem } {
+    w.parts += 1
+    let inner = r.word(.Quote)?
+    if r.at(0) != '"' { fail r.bad("a \" is missing") }
+    r.i += 1
+    if inner.known() { w.text.push(inner.text) } else { w.unknown(inner.why) }
+}
+
+/// Reads sums up to their two brackets.
+fn Reader.sum(mut r: Reader) fails { words.Problem } {
+    let _ = r.word(.Parens)?
+    if r.at(0) != ')' || r.at(1) != ')' { fail r.bad("a )) is missing") }
+    r.i += 2
+}
+
+/// Reads what follows `${`.
+fn Reader.variable(mut r: Reader, until: Until) fails { words.Problem } {
+    if blank(r.at(0)) || r.at(0) == '\n' || r.at(0) == '|' || r.at(0) == '}' || r.at(0) == '\\' { fail r.bad("this kind of variable is not understood") }
+    let from = r.i
+    while words.has("!#", r.at(0)) { r.i += 1 }
+    if name_sign(r.at(0)) { while name_sign(r.at(0)) { r.i += 1 } } else if words.has("@*?$$-", r.at(0)) { r.i += 1 }
+    if r.i == from { fail r.bad("this kind of variable is not understood") }
+    // A ' has another meaning inside "...", and it is not worth telling apart.
+    let start = r.i
+    while words.has(":+-=?%#^,/@", r.at(0)) { r.i += 1 }
+    while r.i < r.end && r.at(0) != '}' {
+        let _ = r.word(.Brace)?
+    }
+    if r.at(0) != '}' { fail r.bad("a } is missing") }
+    if !(until is .Space) && words.has(r.b[start..r.i], '\'') { fail r.bad("quotes inside this variable are not understood") }
+    r.i += 1
+}
+
+/// Reads commands up to a closing bracket.
+fn Reader.inside(mut r: Reader) fails { words.Problem } {
+    r.deeper()?
+    let waiting = std.mem.take(mut r.here)
+    let _ = r.list([])?
+    if r.at(0) != ')' || r.i >= r.end { fail r.bad("a ) is missing") }
+    if !r.here.is_empty() { fail r.bad("the text for << is missing") }
+    r.here = waiting
+    r.i += 1
+    r.depth -= 1
+}
+
+/// Reads commands between backquotes. They have backslashes of their own, which
+/// go first.
+fn Reader.backquotes(mut r: Reader, until: Until) fails { words.Problem } {
+    let text: Vec<u8> = []
+    while r.i < r.end && r.at(0) != '`' {
+        if r.at(0) == '\\' && r.i + 1 < r.end {
+            if words.has("$$`\\", r.at(1)) || until is .Quote && r.at(1) == '"' { text.push(r.at(1)) } else { text.push('\\'); text.push(r.at(1)) }
+            r.i += 2
+            continue
+        }
+        text.push(r.at(0))
+        r.i += 1
+    }
+    if r.i >= r.end { fail r.bad("a ` is missing") }
+    r.i += 1
+    r.part(move text, .Commands)?
+}
+
+enum Holds { Commands, Text }
+
+/// Reads a text of its own, and keeps what was found in it.
+fn Reader.part(mut r: Reader, move text: Vec<u8>, holds: Holds) fails { words.Problem } {
+    r.deeper()?
+    let end = text.len()
+    let p = Reader { b: text, end, out: r.out, depth: r.depth, loops: r.loops, moved: true }
+    r.out = Script {}
+    match holds {
+        .Commands => { let _ = p.list([])?; if p.i < p.end { fail p.bad("there is a ) too many") } }
+        .Text => { let _ = p.word(.End)? }
+    }
+    r.out = p.out
+    r.depth -= 1
+}
+
+// ---- Here-documents
+
+/// Reads the texts that were announced with << on the line before.
+fn Reader.here_documents(mut r: Reader) fails { words.Problem } {
+    let waiting = std.mem.take(mut r.here)
+    for h in waiting {
+        let text: Vec<u8> = []
+        let goes_on = false
+        while r.i < r.end {
+            if h.tabs { while r.at(0) == '\t' { r.i += 1 } }
+            let from = r.i
+            while r.i < r.end && r.at(0) != '\n' { r.i += 1 }
+            let line = r.b[from..r.i].to_vec()
+            if r.i < r.end { r.i += 1 }
+            if words.lossy(line) == h.stop {
+                if goes_on { fail r.bad("it is not clear where the text for << ends") }
+                break
+            }
+            let slashes: u64 = 0
+            while slashes < line.len() && line[line.len() - 1 - slashes] == '\\' { slashes += 1 }
+            goes_on = !h.quoted && slashes % 2 == 1
+            text.append_move(move line)
+            text.push('\n')
+        }
+        if h.quoted { r.out.words.push(words.lossy(text)); continue }
+        // Whoever reads this text may drop a \ that bash keeps.
+        if text.contains('\\') { r.out.words.push(words.lossy(text).replace("\\", "")) }
+        r.part(move text, .Text)?
+    }
+}
+
+// ---- Commands
+
+/// Whether this word comes next, by itself.
+fn Reader.peek(r: Reader, name: str) -> bool {
+    if r.i + name.len() > r.end || !words.starts_at(r.b, name, r.i) { return false }
+    let c = r.at(name.len())
+    r.i + name.len() == r.end || blank(c) || words.has("\n;&|()<>", c) || c == '\\' && r.at(name.len() + 1) == '\n'
+}
+
+fn Reader.peek_any(r: Reader, names: [str]) -> bool {
+    for n in names { if r.peek(n) { return true } }
+    false
+}
+
+fn Reader.got(mut r: Reader, name: str) -> bool {
+    r.blanks()
+    if !r.peek(name) { return false }
+    r.i += name.len()
+    true
+}
+
+fn Reader.need(mut r: Reader, name: str) fails { words.Problem } { if !r.got(name) { fail r.bad("$name is missing") } }
+
+fn Reader.case_end(r: Reader) -> bool { r.at(0) == ';' && (r.at(1) == ';' || r.at(1) == '&') }
+
+/// Reads statements up to a closing bracket, the end, or one of these words.
+fn Reader.list(mut r: Reader, stops: [str]) -> Vec<Statement> fails { words.Problem } {
+    let out: Vec<Statement> = []
+    let apart = true
+    loop {
+        r.blanks()
+        if r.at(0) == '\n' { r.lines()?; apart = true }
+        if r.i >= r.end || r.at(0) == ')' || r.case_end() || r.peek_any(stops) { return out }
+        if !apart { fail r.bad("two commands are not apart") }
+        out.push(r.statement()?)
+        r.blanks()
+        apart = false
+        if r.at(0) == ';' && !r.case_end() || r.at(0) == '&' && r.at(1) != '&' && r.at(1) != '>' { r.i += 1; r.after_sign()?; apart = true }
+    }
+}
+
+/// After a sign such as & a line may not go on with a part of the same sign,
+/// since bash reads the two as one.
+fn Reader.after_sign(mut r: Reader) fails { words.Problem } {
+    if r.at(0) == '\\' && r.at(1) == '\n' {
+        r.join_lines()
+        if words.has("&|;<>-(", r.at(0)) { fail r.bad("a sign goes on in the next line") }
+    }
+}
+
+fn Reader.some(mut r: Reader, stops: [str]) -> Vec<Statement> fails { words.Problem } {
+    let out = r.list(stops)?
+    if out.is_empty() { fail r.bad("a command is missing") }
+    out
+}
+
+/// Commands joined with && and ||.
+fn Reader.statement(mut r: Reader) -> Statement fails { words.Problem } {
+    r.deeper()?
+    if r.got("!") { r.blanks(); if r.peek("!") { fail r.bad("there is a ! too many") } }
+    let items: Vec<Statement> = [r.pipeline()?]
+    let piped: Vec<bool> = [false]
+    loop {
+        r.blanks()
+        if !(r.at(0) == '&' && r.at(1) == '&' || r.at(0) == '|' && r.at(1) == '|') { break }
+        r.i += 2
+        r.after_sign()?
+        r.lines()?
+        if r.got("!") { r.blanks(); if r.peek("!") { fail r.bad("there is a ! too many") } }
+        items.push(r.pipeline()?)
+        piped.push(false)
+        if items.len() > LONGEST_CHAIN { fail r.bad("too many commands are joined") }
+    }
+    r.depth -= 1
+    if items.len() == 1 { return items[0].clone() }
+    Statement { cmd: .Chain(items, piped) }
+}
+
+fn Reader.pipeline(mut r: Reader) -> Statement fails { words.Problem } {
+    let items: Vec<Statement> = [r.command()?]
+    let piped: Vec<bool> = [false]
+    loop {
+        r.blanks()
+        if r.at(0) != '|' || r.at(1) == '|' { break }
+        r.i += if r.at(1) == '&' { 2 } else { 1 }
+        r.after_sign()?
+        r.lines()?
+        items.push(r.command()?)
+        piped.push(true)
+        if items.len() > LONGEST_CHAIN { fail r.bad("too many commands are joined") }
+    }
+    if items.len() == 1 { return items[0].clone() }
+    Statement { cmd: .Chain(items, piped) }
+}
+
+const KEYWORDS: str = " if while until for case function select time coproc let declare local export readonly typeset nameref [[ "
+const MISPLACED: str = " } then elif else fi do done esac ! ]] in "
+
+/// One command with its redirections.
+fn Reader.command(mut r: Reader) -> Statement fails { words.Problem } {
+    let s = Statement {}
+    while r.redirect()? is .Some(x) { s.redirects.push(x) }
+    let first = s.redirects.is_empty()
+    r.blanks()
+    let from = r.out.calls.len()
+    if r.at(0) == '(' {
+        if !first { fail r.bad("a redirection stands in the wrong place") }
+        if r.at(1) == '(' {
+            r.i += 2
+            r.sum()?
+            s.cmd = .Other(from, from)
+        } else {
+            r.i += 1
+            let list = r.some([])?
+            if r.at(0) != ')' { fail r.bad("a ) is missing") }
+            r.i += 1
+            s.cmd = .Group(list)
+        }
+    } else if r.got("{") {
+        if !first { fail r.bad("a redirection stands in the wrong place") }
+        let list = r.some(["}"])?
+        r.need("}")?
+        s.cmd = .Group(list)
+    } else {
+        let word = ""
+        for k in words.fields(KEYWORDS) { if r.peek(k) { word = k.clone() } }
+        if !word.is_empty() {
+            if !first { fail r.bad("a redirection stands in the wrong place") }
+            r.i += word.len()
+            r.keyword(word)?
+            s.cmd = .Other(from, r.out.calls.len())
+        } else {
+            for k in words.fields(MISPLACED) { if k != "in" && r.peek(k) { fail r.bad("$k stands in the wrong place") } }
+            s.cmd = r.call(mut s)?
+        }
+    }
+    if s.cmd is .None && s.redirects.is_empty() { fail r.bad("a command is missing") }
+    while r.redirect()? is .Some(x) { s.redirects.push(x) }
+    s
+}
+
+fn Reader.keyword(mut r: Reader, word: str) fails { words.Problem } {
+    if word == "if" {
+        let _ = r.some(["then"])?
+        r.need("then")?
+        let _ = r.some(["elif", "else", "fi"])?
+        while r.got("elif") {
+            let _ = r.some(["then"])?
+            r.need("then")?
+            let _ = r.some(["elif", "else", "fi"])?
+        }
+        if r.got("else") { let _ = r.some(["fi"])? }
+        r.need("fi")?
+    } else if word == "while" || word == "until" {
+        r.loops += 1
+        let _ = r.some(["do"])?
+        r.body()?
+        r.loops -= 1
+    } else if word == "for" || word == "select" {
+        r.loops += 1
+        r.for_loop(word == "for")?
+        r.body()?
+        r.loops -= 1
+    } else if word == "case" { r.case()? }
+    else if word == "function" {
+        r.blanks()
+        let name = r.word(.Space)?
+        if !name.plain { fail r.bad("the name of a function is missing") }
+        r.blanks()
+        if r.at(0) == '(' { r.i += 1; r.need(")")? }
+        r.function()?
+    } else if word == "time" {
+        let _ = r.got("-p")
+        r.blanks()
+        if r.i < r.end && !words.has("\n;&|)", r.at(0)) { let _ = r.pipeline()? }
+    } else if word == "coproc" {
+        // The first word can be a name, which only makes it look like a program.
+        let _ = r.pipeline()?
+    } else if word == "[[" { r.test()? }
+    else {
+        // These set variables.
+        loop {
+            r.blanks()
+            if r.i >= r.end || words.has("\n;&|)<>", r.at(0)) { break }
+            if r.assignment()? { continue }
+            if r.at(0) == '(' { fail r.bad("a ( stands in the wrong place") }
+            let _ = r.word(.Space)?
+        }
+    }
+}
+
+fn Reader.body(mut r: Reader) fails { words.Problem } {
+    let end = if r.got("{") { "}" } else { r.need("do")?; "done" }
+    let _ = r.some([end.clone()])?
+    r.need(end)?
+}
+
+fn Reader.for_loop(mut r: Reader, sums: bool) fails { words.Problem } {
+    r.blanks()
+    if sums && r.at(0) == '(' && r.at(1) == '(' {
+        r.i += 2
+        r.sum()?
+        r.blanks()
+        if r.at(0) == ';' { r.i += 1 }
+        return r.lines()?
+    }
+    let name = r.word(.Space)?
+    if !name.plain { fail r.bad("the name of a variable is missing") }
+    r.blanks()
+    if r.at(0) == ';' { r.i += 1; return r.lines()? }
+    r.lines()?
+    if r.got("in") {
+        loop {
+            r.blanks()
+            if r.i >= r.end || words.has("\n;", r.at(0)) { break }
+            if words.has("&|()", r.at(0)) { fail r.bad("a list of words is not clear") }
+            if r.redirects_next() { fail r.bad("a list of words is not clear") }
+            let _ = r.word(.Space)?
+        }
+        if r.at(0) == ';' { r.i += 1 }
+        r.lines()?
+    } else if !r.peek("do") { fail r.bad("do is missing") }
+}
+
+fn Reader.case(mut r: Reader) fails { words.Problem } {
+    r.blanks()
+    let _ = r.needed_word()?
+    r.lines()?
+    r.need("in")?
+    r.lines()?
+    while !r.peek("esac") {
+        if r.i >= r.end { fail r.bad("esac is missing") }
+        if r.at(0) == '(' { r.i += 1 }
+        loop {
+            r.blanks()
+            let _ = r.needed_word()?
+            r.blanks()
+            if r.at(0) == ')' { break }
+            if r.at(0) != '|' { fail r.bad("a ) is missing") }
+            r.i += 1
+        }
+        r.i += 1
+        let _ = r.list(["esac"])?
+        r.lines()?
+        if !r.case_end() { break }
+        r.i += if r.at(1) == ';' && r.at(2) == '&' { 3 } else { 2 }
+        r.lines()?
+    }
+    r.need("esac")?
+}
+
+fn Reader.needed_word(mut r: Reader) -> Word fails { words.Problem } {
+    let from = r.i
+    let w = r.word(.Space)?
+    if r.i == from { fail r.bad("a word is missing") }
+    w
+}
+
+fn Reader.function(mut r: Reader) fails { words.Problem } {
+    r.loops += 1
+    r.lines()?
+    let _ = r.command()?
+    r.loops -= 1
+}
+
+/// Reads [[ ... ]]. What it asks does not matter, only the words in it.
+fn Reader.test(mut r: Reader) fails { words.Problem } {
+    let some = false
+    loop {
+        r.lines()?
+        if r.i >= r.end { fail r.bad("]] is missing") }
+        if r.got("]]") { break }
+        some = true
+        if words.has("()&|<>", r.at(0)) && r.at(1) != '(' || r.at(0) == '(' { r.i += 1; continue }
+        if words.has(";", r.at(0)) { fail r.bad("a test is not clear") }
+        let from = r.i
+        let _ = r.needed_word()?
+        if words.lossy(r.b[from..r.i]) != "=~" { continue }
+        // In a pattern brackets are plain text.
+        r.blanks()
+        let open: u64 = 0
+        while r.i < r.end {
+            let c = r.at(0)
+            if blank(c) && open == 0 || c == '\n' { break }
+            if words.has("'\"$$`\\", c) { fail r.bad("a pattern is not clear") }
+            if c == '(' { open += 1 } else if c == ')' { if open == 0 { break }; open -= 1 }
+            r.i += 1
+        }
+    }
+    if !some { fail r.bad("a test is empty") }
+}
+
+/// Reads `name=value`, `name+=value`, `name[...]=value` or `name=(...)`.
+fn Reader.assignment(mut r: Reader) -> bool fails { words.Problem } {
+    let n: u64 = 0
+    if !name_start(r.at(0)) { return false }
+    while name_sign(r.at(n)) { n += 1 }
+    if r.at(n) == '[' {
+        let start = r.i
+        r.i += n + 1
+        let _ = r.word(.Bracket)?
+        if r.at(0) != ']' { fail r.bad("a ] is missing") }
+        n = r.i + 1 - start
+        r.i = start
+        if r.at(n) != '=' && !(r.at(n) == '+' && r.at(n + 1) == '=') { fail r.bad("a = is missing") }
+    }
+    if r.at(n) == '+' && r.at(n + 1) == '=' { n += 1 }
+    if r.at(n) != '=' { return false }
+    r.i += n + 1
+    if r.at(0) != '(' { let _ = r.word(.Space)?; return true }
+    r.i += 1
+    loop {
+        r.lines()?
+        if r.i >= r.end { fail r.bad("a ) is missing") }
+        if r.at(0) == ')' { r.i += 1; return true }
+        if words.has(";&|(<>", r.at(0)) && r.at(1) != '(' { fail r.bad("a list of values is not clear") }
+        let _ = r.needed_word()?
+    }
+}
+
+/// A program and its words, or a function with a name.
+fn Reader.call(mut r: Reader, mut s: Statement) -> Cmd fails { words.Problem } {
+    let c = Call { looped: r.loops > 0 }
+    loop {
+        r.blanks()
+        if r.i >= r.end || words.has("\n;&|)", r.at(0)) && !(r.at(0) == '&' && r.at(1) == '>') { break }
+        if r.redirect()? is .Some(x) { s.redirects.push(x); continue }
+        if r.at(0) == '(' {
+            if c.words.len() != 1 || !c.words[0].plain || c.assigns || !s.redirects.is_empty() { fail r.bad("a ( stands in the wrong place") }
+            r.i += 1
+            r.need(")")?
+            let from = r.out.calls.len()
+            r.function()?
+            return .Other(from, r.out.calls.len())
+        }
+        if c.words.is_empty() && r.assignment()? { c.assigns = true; continue }
+        let start = r.i
+        let w = r.needed_word()?
+        if words.lossy(r.b[start..r.i]).contains("\\\n") {
+            // Bash joins the lines first, and then sees a word or a number of its own.
+            let own = c.words.is_empty() && (words.has_word(KEYWORDS, w.text) || words.has_word(MISPLACED, w.text))
+            if own || (r.at(0) == '<' || r.at(0) == '>') && words.only(w.text, "0123456789") { fail r.bad("a line ends inside a word of the shell") }
+        }
+        c.words.push(w)
+    }
+    if c.words.is_empty() && !c.assigns { return .None }
+    r.out.calls.push(c)
+    .Call(r.out.calls.len() - 1)
+}
+
+/// Whether a redirection comes next, and how long the number in front of it is.
+fn Reader.redirects_next(r: Reader) -> bool { r.in_front() is .Some(_) }
+
+fn Reader.in_front(r: Reader) -> Option<u64> {
+    let n: u64 = 0
+    if r.at(0) == '{' {
+        n = 1
+        while name_sign(r.at(n)) { n += 1 }
+        if n == 1 || r.at(n) != '}' { return .None }
+        n += 1
+    } else { while std.text.is_ascii_digit(r.at(n)) { n += 1 } }
+    if r.at(n) == '&' && r.at(n + 1) == '>' && n == 0 { return .Some(0) }
+    if (r.at(n) == '<' || r.at(n) == '>') && r.at(n + 1) != '(' { return .Some(n) }
+    .None
+}
+
+fn Reader.redirect(mut r: Reader) -> Option<Redirect> fails { words.Problem } {
+    r.blanks()
+    let .Some(n) = r.in_front() else { return .None }
+    let from = words.lossy(r.b[r.i..r.i + n])
+    r.i += n
+    let signs: [(str, Op)] = [("<<<", .HereWord), ("<<-", .HereTabs), ("<<", .Here), ("<>", .InOut), ("<&", .DupIn), ("<", .In),
+        ("&>>", .AllAppend), ("&>", .AllOut), (">>", .Append), (">|", .Clobber), (">&", .DupOut), (">", .Out)]
+    let op: Op = .Out
+    for s in signs { if words.starts_at(r.b, s.0, r.i) { op = s.1; r.i += s.0.len(); break } }
+    r.after_sign()?
+    r.blanks()
+    if r.i >= r.end || words.has("\n;&|()", r.at(0)) || (r.at(0) == '<' || r.at(0) == '>') && r.at(1) != '(' { fail r.bad("a redirection goes nowhere") }
+    let start = r.i
+    let w = r.needed_word()?
+    if op is .Here || op is .HereTabs {
+        if !w.known() { fail r.bad("the word after << is not clear") }
+        let quoted = words.has_any(words.lossy(r.b[start..r.i]), "'\"\\")
+        r.here.push(Here { tabs: op is .HereTabs, quoted, stop: w.text.clone() })
+    }
+    .Some(Redirect { from, op, word: w })
+}

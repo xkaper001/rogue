@@ -1,0 +1,29 @@
+namespace shell_tests
+
+fn words_of(command: str) -> Vec<str> fails { words.Problem } {
+    let out: Vec<str> = []
+    for c in shell.read(command)?.calls {
+        out.push(std.text.join([if w.known() { w.text.clone() } else { "?" } for w in c.words], ","))
+    }
+    out
+}
+
+test "words as bash sees them" {
+    for (command, want) in [("nmap  -p 80 10.0.0.5", "nmap,-p,80,10.0.0.5"), ("a 'b c' \"d e\" f\\ g", "a,b c,d e,f g"), ("a b\\\nc", "a,bc"), ("a $$'x\\ty'", "a,?"),
+        ("a $$x \"$$(b c)\" d", "b,c; a,?,?,d"), ("a # b", "a"), ("a b#c", "a,b#c"), ("x=1 a", "a"), ("if a; then b; else c; fi", "a; b; c"), ("a <<E\nb $$(c)\nE\nd", "a; c; d")] {
+        let got = words_of(command)?
+        let sorted = got.clone()
+        sorted.sort()
+        let right = std.text.split(want, "; ")
+        right.sort()
+        if sorted != right { dbg((command.clone(), got)) }
+        assert sorted == right
+    }
+}
+
+test "what it cannot read is an error and never a guess" {
+    for c in ["a 'b", "a \"b", "a $$(b", "a `b", "a $${x", "(a", "a)", "if a; then b", "for x in a; do b", "case x in a) b", "a |", "a &&", "a >", "{ a", "a; ; b", "fi", "don\\\ne", "a 1\\\n>x"] {
+        if (try shell.read(c)) is .Ok(_) { dbg(c.clone()) }
+        assert (try shell.read(c)) is .Err(_)
+    }
+}

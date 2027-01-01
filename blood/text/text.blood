@@ -177,16 +177,20 @@ pub fn rune_len(b: [u8], i: u64) -> u64 {
     n
 }
 
-/// The text in quotes with everything unusual written out, as Go's `%q` does for
-/// plain text. Characters beyond ASCII are written out too.
-pub fn quote(s: str) -> str {
+/// The text in quotes with everything unusual written out, as Go's `%q` does.
+pub fn quote(s: str) -> str { quoted(s, false) }
+
+/// The same, with every letter outside ASCII written out too.
+pub fn quote_ascii(s: str) -> str { quoted(s, true) }
+
+fn quoted(s: str, only_ascii: bool) -> str {
     let out = "\""
     for c in s.chars() {
         let n: u32 = c
         let short = "abtnvfr"
         if n == '"' || n == '\\' { out.push("\\"); out.push_char(c) }
         else if n >= 7 && n <= 13 { out.push("\\"); add_byte(mut out, short.byte((n - 7).to_u64())) }
-        else if n >= 32 && n < 127 || n > 160 && !invisible(n) { out.push_char(c) }
+        else if n >= 32 && n < 127 || n > 160 && !only_ascii && !invisible(n) { out.push_char(c) }
         else if n < 128 { out.push("\\x"); add_hex(mut out, n.to_u8(), HEX) }
         else {
             out.push(if n < 0x10000 { "\\u" } else { "\\U00" })
@@ -237,4 +241,22 @@ pub fn json_text(s: str) -> str {
         else { out.push_char(c) }
     }
     out
+}
+
+/// Whether a word is in a list that is written with spaces.
+pub fn has_word(list: str, word: str) -> bool {
+    if word.is_empty() || has_any(word, " \t\n") { return false }
+    let b: [u8] = list
+    let i: u64 = 0
+    while index(b, word, i) is .Some(at) {
+        let end = at + word.len()
+        if (at == 0 || b[at - 1] == ' ' || b[at - 1] == '\n') && (end == b.len() || b[end] == ' ' || b[end] == '\n') { return true }
+        i = at + 1
+    }
+    false
+}
+
+pub fn to_bytes(s: str) -> Vec<u8> {
+    let b: [u8] = s
+    b.to_vec()
 }
