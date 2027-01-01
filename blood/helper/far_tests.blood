@@ -44,6 +44,8 @@ pub shareable service Far {
     fn set_station(s: Station)
     /// Ends whatever goes on, as if the connection broke.
     fn hang_up(why: str)
+    /// Somebody touched the security key.
+    fn touch()
 }
 
 /// Changes the made-up host.
@@ -52,6 +54,9 @@ pub fn arrange(change: fn(mut Station) -> ()) needs { Far } {
     change(mut s)
     Far.set_station(s)
 }
+
+/// The security key was touched, so the login goes on to its question.
+pub fn touched() needs { Far } { Far.touch() }
 
 /// One piece of work for the helper that runs ssh and sudo.
 struct Play { id: i64, order: hosts.Order, terminal: bool = false, tries: u64 = 0, says: Vec<helper.Piece> = [], answer: Option<hosts.Answer> = .None }
@@ -126,4 +131,16 @@ fn Play.over(mut p: Play, a: hosts.Answer) -> str {
 fn take_effect(what: str) needs { Control } {
     if what == "here" { Control.greet() }
     if what == "start" { let c = Control.cloud(); c.up = true; Control.set_cloud(c) }
+}
+
+fn Play.touched(mut p: Play, mut s: Station) {
+    let l = p.login(s)
+    let was = l.notice.clone()
+    l.notice = ""
+    p.set_login(mut s, l)
+    p.says.push(.Gone)
+    p.question(mut s)
+    l = p.login(s)
+    l.notice = was
+    p.set_login(mut s, l)
 }

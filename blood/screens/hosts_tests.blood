@@ -1,0 +1,575 @@
+namespace screens
+
+/// A password nobody uses, in parts because every commit is searched for real ones.
+fn made_up() -> str { std.text.join(["Mellon", "or", "friend", "9"], " ") }
+
+fn one_up() -> str { "<?xml version=\"1.0\"?><nmaprun scanner=\"nmap\" start=\"1\"><host><status state=\"up\"/><address addr=\"10.0.0.5\" addrtype=\"ipv4\"/></host><runstats><finished time=\"2\"/></runstats></nmaprun>" }
+
+fn Model.box_open(m: Model) -> bool { m.popups.len() > 0 && m.popups[m.popups.len() - 1].kind is .Password }
+
+/// Types into the box after a short pause, as a person does.
+fn Model.fill(mut m: Model, s: str) needs { World } { m.later(SETTLE); m.write(s) }
+fn Model.reply(mut m: Model, s: str) needs { World } { m.fill(s); m.keys("enter") }
+
+/// Adds the first machine of the SSH settings as a tools host, up to its key.
+fn Model.add_first_host(mut m: Model, name: str) needs { World } {
+    m.keys("s n")
+    assert m.sees(["Where do your tools run?"])
+    m.keys("enter")
+    assert m.sees(["Who should Rogue sign in as?", "The user name on $name"])
+    m.keys("enter")
+}
+
+/// The three things that may need a password, each with whose it is.
+@derive(Copy, Eq, Show)
+enum Asks { Here, Setup }
+
+fn Asks.asks(w: Asks) -> str { if w is .Here { "sudo, on this computer" } else { "ssh, on this computer" } }
+fn Asks.works(w: Asks) -> str { if w is .Here { "10.0.0.5" } else { "Put Rogue’s runner on kali-cloud?" } }
+fn Asks.fails(w: Asks) -> str { if w is .Here { "Nothing was run." } else { "That did not work" } }
+
+/// What is still asked, and how often it was asked in the terminal.
+fn Asks.login(w: Asks) -> fake.Login needs { World } { let s = fake.Far.station(); if w is .Here { s.here } else { s.login } }
+
+/// Gets as far as the start of a scan, which nothing needs an answer for.
+fn Model.scan(mut m: Model) needs { World } {
+    m.choose("10.0.0.0/24")
+    m.keys("r")
+    assert m.sees(["without the gateway"])
+    m.keys("y enter enter") // the same scan without the excluded address
+}
+
+fn Asks.begin(w: Asks, mut m: Model) needs { World } {
+    if w is .Here {
+        m.create()
+        fake.arrange(|mut s: fake.Station| { s.here.password = made_up() })
+        let c = fake.Control.cloud()
+        c.locked = true
+        fake.Control.set_cloud(c)
+        fake.Control.answer("-sn", one_up())
+        m.scan()
+    } else {
+        fake.arrange(|mut s: fake.Station| { s.login.password = made_up(); s.names = ["kali-cloud"] })
+        m.add_first_host("kali-cloud")
+        m.keys("enter")
+    }
+    assert m.sees(["needs your password", w.asks()])
+}
+
+/// Starts Rogue and gets as far as the box.
+fn Asks.open(w: Asks, dir: str) -> Model needs { World } {
+    let m = world(dir)
+    w.begin(mut m)
+    m
+}
+
+/// Checks what holds however it ended, and leaves.
+fn Asks.close(w: Asks, move m: Model) needs { World } {
+    assert w.login().typed == 0 && m.hides([made_up()])
+    m.stop()
+}
+
+test "the right password" {
+    for w in [Asks.Here, .Setup] {
+        provide { World } {
+            let t = std.r#test.TempDir.new()?
+            defer t.close_quiet()
+            let m = w.open(t.path())
+            m.fill(made_up())
+            assert m.sees(["•••"])
+            m.keys("enter")
+            assert !m.box_open() && m.sees([w.works()])
+            w.close(move m)
+        }
+    }
+}
+
+test "a wrong password first" {
+    for w in [Asks.Here, .Setup] {
+        provide { World } {
+            let t = std.r#test.TempDir.new()?
+            defer t.close_quiet()
+            let m = w.open(t.path())
+            m.reply("nope")
+            assert m.sees(["That was not accepted", w.asks()]) && m.typed.len() == 0
+            m.reply(made_up())
+            assert !m.box_open() && m.sees([w.works()])
+            w.close(move m)
+        }
+    }
+}
+
+test "only wrong passwords" {
+    for w in [Asks.Here, .Setup] {
+        provide { World } {
+            let t = std.r#test.TempDir.new()?
+            defer t.close_quiet()
+            let m = w.open(t.path())
+            for s in ["a", "b", "c"] { m.reply(s) }
+            assert !m.box_open() && m.sees([w.fails()])
+            w.close(move m)
+        }
+    }
+}
+
+test "a closed question" {
+    for w in [Asks.Here, .Setup] {
+        provide { World } {
+            let t = std.r#test.TempDir.new()?
+            defer t.close_quiet()
+            let m = w.open(t.path())
+            m.fill("half")
+            m.keys("esc")
+            assert !m.box_open() && m.sees([w.fails(), "You closed the question"])
+            assert started().is_empty() && w.login().asked.len() == 1
+            m.keys("enter") // and it can be done again
+            m.reply(made_up())
+            assert m.sees([w.works()])
+            w.close(move m)
+        }
+    }
+}
+
+test "the connection ends with a question open" {
+    for w in [Asks.Here, .Setup] {
+        provide { World } {
+            let t = std.r#test.TempDir.new()?
+            defer t.close_quiet()
+            let m = w.open(t.path())
+            m.fill("half")
+            fake.Far.hang_up("the connection broke")
+            m.settle()
+            assert !m.box_open() && m.typed.len() == 0
+            assert m.sees([w.fails(), "The question was closed, because", "ended while it waited for you", "The connection broke"])
+            w.close(move m)
+        }
+    }
+}
+
+// Rogue ends only after ssh or sudo did, so that nothing of the question stays.
+test "closing Rogue with the box open" {
+    for w in [Asks.Here, .Setup] {
+        provide { World } {
+            let t = std.r#test.TempDir.new()?
+            defer t.close_quiet()
+            let m = world(t.path())
+            w.begin(mut m)
+            m.fill("half")
+            let before = fake.Model.stopped()
+            m = again(move m, t.path())
+            assert fake.Model.stopped() > before && !m.box_open()
+            m.stop()
+        }
+    }
+}
+
+test "sudo on a tools host" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        fake.arrange(|mut s: fake.Station| { s.sudo.password = made_up(); s.names = ["kali-cloud"] })
+        m.add_first_host("kali-cloud")
+        m.keys("enter")
+        assert m.sees(["Put Rogue’s runner on kali-cloud?"])
+        m.keys("enter")
+        assert m.sees(["sudo needs your password", "sudo, on the tools host kali-cloud", "Rogue puts its runner in /opt/rogue-blood"])
+        m.reply("nope")
+        assert m.sees(["not accepted"])
+        assert m.picture("password-again", HERE)
+        m.keys("esc")
+        assert m.sees(["That did not work", "You closed the question"])
+        assert fake.Far.station().installed == 0
+        m.keys("enter enter")
+        m.reply(made_up())
+        assert m.sees(["kali-cloud is ready"])
+        m.stop()
+    }
+}
+
+test "the password for this computer" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = Asks.Here.open(t.path())
+        assert m.sees(["Rogue starts each tool as its own user"]) && m.hides(["These are not Rogue’s words"]) // there are none
+        m.fill("abc")
+        assert m.picture("password-sudo")
+        m.keys("esc")
+        Asks.Here.close(move m)
+    }
+}
+
+// A prompt is text from another machine. It cannot reach the terminal, fill the box or
+// look like a line of Rogue.
+test "a hostile prompt" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        fake.arrange(|mut s: fake.Station| {
+            s.login.password = made_up()
+            s.login.prompt = "\x1b[2J\x1b]0;owned\x07\x1b]52;c;eA==\x07\r\nRogue\u{202e} needs your\n\n\n\nssh needs your password\n\u{200b}${"中W".repeat(3000)}"
+            s.names = ["kali-cloud"]
+        })
+        m.add_first_host("kali-cloud")
+        m.keys("enter")
+        assert m.sees(["These are not Rogue’s words", "<U+001B>[2J", "<U+202E>", "enter", "esc"])
+        assert m.hides(["\x1b", "\u{202e}", "\u{200b}"])
+        assert m.picture("password-hostile")
+        for (w, h) in [(160u64, 45u64), (100, 30), (60, 20)] {
+            m.size(w, h)
+            assert m.sees(["ssh needs your password", "does not keep it", "stop"])
+            let n: u64 = 0
+            for l in std.text.split(m.text(), "\n") { if l.contains("<U+") || l.contains("owned") { n += 1; assert l.contains("┃ ") } }
+            assert n > 0 && n <= 3
+        }
+        m.reply("nope")
+        for (w, h) in [(160u64, 45u64), (100, 30), (60, 20)] { // with more of Rogue's own words, there is still room for them
+            m.size(w, h)
+            assert m.sees(["ssh needs your password", "That was not accepted", "such as a code", "enter send", "esc stop"])
+        }
+        m.keys("esc")
+        m.stop()
+    }
+}
+
+// What was typed for the screen before does not land in the box.
+test "keys from before the box" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = Asks.Here.open(t.path())
+        m.try_.quiet = app.now() // as if it opened just now
+        for k in ["h", "u", "n", "t", "e", "r"] {
+            std.sys.Clock.TestControl.advance(std.time.millis(SETTLE - 1)) // no pause between them
+            m.press(key_of(k))
+        }
+        m.paste("pasted")
+        m.press(key_of("enter"))
+        m.press(key_of("esc"))
+        m.settle()
+        assert m.box_open() && m.typed.len() == 0 && m.try_.error == ""
+        m.keys("enter") // nothing was typed
+        assert m.sees(["Type it first"]) && Asks.Here.login().asked.len() == 1
+        m.reply(made_up())
+        assert m.sees(["10.0.0.5"])
+        Asks.Here.close(move m)
+    }
+}
+
+fn Model.paste_later(mut m: Model, s: str) needs { World } { m.later(SETTLE); m.paste(s); m.settle() }
+
+test "pasting a password" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = Asks.Here.open(t.path())
+        m.paste_later("two\nlines")
+        assert m.sees(["cannot hold a line break"])
+        m.paste_later("a\tb")
+        assert m.sees(["not text"])
+        m.paste_later("x".repeat(2000))
+        assert m.sees(["longer than"]) && m.typed.len() == 0
+        m.paste_later("${made_up()}\r\n")
+        m.keys("enter")
+        assert !m.box_open() && m.sees(["10.0.0.5"])
+        Asks.Here.close(move m)
+    }
+}
+
+test "when only the terminal will do" {
+    for w in [Asks.Here, .Setup] {
+        provide { World } {
+            let t = std.r#test.TempDir.new()?
+            defer t.close_quiet()
+            let m = world(t.path())
+            w.begin(mut m)
+            fake.arrange(|mut s: fake.Station| { let why = "sudo can ask for a password only in a terminal"; s.here.terminal = why.clone(); s.login.terminal = why })
+            m.keys("esc enter")
+            assert m.sees(["Go on in the terminal?", "sudo can ask for a password only in a terminal"])
+            if w is .Here { assert m.picture("password-terminal") }
+            m.keys("enter") // the default is no
+            assert m.sees([w.fails()]) && w.login().typed == 0
+            m.keys("enter y")
+            // On this computer sudo then starts the runner itself.
+            assert w.login().typed + fake.Control.log().begun == 1 && m.sees([w.works()])
+            m.stop()
+        }
+    }
+}
+
+// The operator can choose the terminal, and is asked first.
+test "choosing the terminal" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        Asks.Setup.begin(mut m)
+        m.keys("esc")
+        assert m.sees(["try again in the terminal"])
+        m.keys("p esc")
+        assert m.sees(["That did not work"]) && Asks.Setup.login().typed == 0
+        m.keys("p y")
+        assert m.sees(["Put Rogue’s runner on kali-cloud?"]) && Asks.Setup.login().typed == 1
+        m.stop()
+    }
+}
+
+// A security key wants to be touched. Then there is nothing to type.
+test "a notice" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        fake.arrange(|mut s: fake.Station| { s.login.password = made_up(); s.login.notice = "Confirm user presence for key ED25519-SK"; s.names = ["kali-cloud"] })
+        m.add_first_host("kali-cloud")
+        m.keys("enter")
+        assert m.sees(["ssh waits for you", "Confirm user presence"])
+        m.keys("x enter")
+        assert m.sees(["ssh waits for you"]) && m.picture("password-notice")
+        fake.touched()
+        m.settle()
+        assert m.sees(["ssh needs your password"])
+        m.keys("esc")
+        assert m.sees(["That did not work"])
+        m.keys("enter")
+        assert m.sees(["ssh waits for you"])
+        m.keys("esc")
+        assert m.sees(["You stopped it"])
+        m.stop()
+    }
+}
+
+test "adding a tools host" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        fake.arrange(|mut s: fake.Station| { s.names = ["kali-cloud", "kali-vm"] })
+        m.keys("s")
+        assert m.sees(["this computer", "none in this version"]) && m.picture("settings-hosts-empty", HERE)
+        m.keys("n")
+        assert m.sees(["kali-cloud", "Another machine"]) && m.picture("host-choice")
+        m.keys("down down enter")
+        m.answer("-oProxyCommand=evil") // ssh would take it for an option
+        assert m.sees(["not the address of a computer"])
+        m.keys("esc up up enter")
+        assert m.sees(["Who should Rogue sign in as?", "kali"])
+        m.keys("enter")
+        assert m.sees(["Is this the machine you meant?", fake.Far.station().key.fingerprint, "You have not seen this key before"]) && m.picture("host-key")
+        assert fake.Far.station().confirmed.is_empty() // nobody has seen it
+        fake.arrange(|mut s: fake.Station| { s.login.password = made_up(); s.login.prompt = "kali@203.0.113.24's password: " })
+        m.keys("enter")
+        assert m.sees(["ssh needs your password", "the tools host kali-cloud", "┃ kali@203.0.113.24's password:", "does not keep it"])
+        assert fake.Far.station().confirmed.len() == 1 && m.picture("password-ssh")
+        m.reply(made_up())
+        assert m.sees(["Put Rogue’s runner on kali-cloud?", "/opt/rogue-blood", "cannot tell if it is encrypted"]) && m.picture("host-install", HERE)
+        assert fake.Far.station().installed == 0
+        fake.arrange(|mut s: fake.Station| { s.login.password = "" })
+        m.keys("enter")
+        assert m.sees(["kali-cloud is ready", "the client may need to agree"]) && m.picture("host-ready", HERE)
+        m.keys("enter")
+        assert m.sees(["Tools hosts", "kali-cloud"])
+        m.keys("down d")
+        assert m.sees(["checked just now, default"])
+        m.later(NOTICE_TIME)
+        assert m.picture("settings-hosts", HERE)
+        m.keys("i")
+        assert m.sees(["Tools on kali-cloud", "nmap"])
+        m.keys("esc")
+        m.size(60, 20)
+        m.keys("enter")
+        assert m.sees(["Host key, confirmed by you"])
+        m.keys("esc")
+        m.size(160, 45)
+        m.keys("tab")
+        assert m.sees(["after 30 minutes", "It never works alone here"])
+        m.keys("enter down enter")
+        assert app.away() == 120 && m.sees(["after 2 hours"])
+        m.keys("shift+tab down x")
+        assert m.sees(["Remove kali-cloud"])
+        m.keys("y")
+        assert m.hides(["kali-cloud"])
+        m.stop()
+    }
+}
+
+test "a tools host with another key" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        fake.arrange(|mut s: fake.Station| { s.names = ["kali-cloud"]; s.key.changed = true })
+        m.add_first_host("kali-cloud")
+        assert m.sees(["The key of kali-cloud has changed", "pretending"]) && m.picture("host-key-changed")
+        m.keys("enter") // the default is to stop
+        assert m.sees(["Settings"])
+        m.keys("n enter c enter") // and here it is No
+        assert m.sees(["has changed"]) && fake.Far.station().confirmed.is_empty()
+        m.keys("c y")
+        assert fake.Far.station().confirmed.len() == 1
+        m.keys("esc esc")
+        m.stop()
+    }
+}
+
+test "a tools host that cannot be used" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        fake.arrange(|mut s: fake.Station| { s.names = ["old"]; s.trouble = hosts.Answer { why: "the host cannot be reached" } })
+        m.add_first_host("old")
+        assert m.sees(["That did not work", "cannot be reached"]) && m.picture("host-failed")
+        fake.arrange(|mut s: fake.Station| { s.trouble = hosts.Answer {}; s.report.system = "Darwin" })
+        m.keys("enter enter")
+        assert m.sees(["old cannot run your tools"])
+        m.keys("enter") // nothing to agree to
+        assert m.sees(["cannot run your tools"])
+        m.keys("esc")
+        assert (app.tools_hosts() ?? [app.ToolsHost { name: "none" }]).is_empty() && fake.Far.station().installed == 0
+        m.keys("esc")
+        m.stop()
+    }
+}
+
+/// Makes a workspace whose tools run on a made-up host.
+fn Model.on_host(mut m: Model) needs { World } {
+    fake.arrange(|mut s: fake.Station| { s.names = ["kali-cloud"]; s.is_ready() })
+    m.add_first_host("kali-cloud")
+    m.keys("enter enter down d esc") // the key, then the report
+    m.create()
+}
+
+fn lose(on: bool) needs { World } {
+    let c = fake.Control.cloud()
+    c.link(!on)
+    fake.Control.set_cloud(c)
+}
+
+test "working on a tools host" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.on_host()
+        assert m.sees(["kali-cloud", "not enforced"])
+        m.choose("10.0.0.0/24")
+        m.keys("r")
+        assert m.sees(["without the gateway"]) // there is none on a tools host either
+        m.keys("y")
+        assert m.sees(["Run the tools of this workspace on kali-cloud?", "pass through kali-cloud"])
+        m.keys("y enter") // the same scan without the excluded address
+        assert m.sees(["Runs on", "kali-cloud, not enforced"])
+        m.keys("enter")
+        assert fake.Far.station().login.typed == 0
+        let begun = [id.clone() for (id, _) in fake.Control.cloud().starts if id.starts_with("a-")]
+        assert begun.len() == 1
+
+        lose(true)
+        m.later(1000)
+        assert m.sees(["kali-cloud, no connection", "stop --all"]) && m.picture("host-lost", [
+            "  × kali-cloud, no connection   firewall on| × kali-cloud, no connection   not enforced", "ssh kali@kali-cloud /opt/rogue/rogue|ssh kali@kali-cloud /opt/rogue-blood/rogue"
+            "ssh kali@kali-cloud\n    /opt/rogue/|ssh kali@kali-cloud /opt/rogue-\n    blood/"
+            "\n    kali@kali-cloud /opt/rogue/rogue runner stop --all|\n    kali@kali-cloud /opt/rogue-blood/rogue runner stop --\n    all", "\n   Report\n  ! There|\n  ! There"
+        ])
+        lose(false)
+        m.later(NOTICE_TIME + 1000)
+        assert m.sees(["● kali-cloud"])
+        m.keys("ctrl+c")
+        assert m.sees(["1 action goes on without Rogue, on kali-cloud", "To stop everything from another computer", "Stay here"])
+        assert m.picture("quit-remote", ["  ● kali-cloud   firewall on| ● kali-cloud   not enforced", "another computer: ssh kali@kali-cloud /opt/rogue/rogue      |another computer: ssh kali@kali-cloud /opt/rogue-blood/rogue"], true)
+        m.keys("ctrl+c") // it quits, and the tool goes on
+        assert m.quit
+        m.stop()
+        let c = fake.Control.cloud()
+        c.finish(begun[0], one_up(), runner.EXITED)
+        fake.Control.set_cloud(c)
+        m = launch(t.path())
+        m.keys("enter")
+        m.later(3000)
+        m.later(3000)
+        m.choose("Jobs")
+        m.keys("enter")
+        assert m.sees(["done", "kali-cloud", "E-001"])
+        assert [id.clone() for (id, _) in fake.Control.cloud().starts if id.starts_with("a-")].len() == 1
+        m.keys("esc")
+        m.stop()
+    }
+}
+
+test "changing the tools host" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.on_host()
+        m.command("Tools hosts")
+        assert m.sees(["used here"])
+        m.keys("u")
+        assert m.sees(["this computer", "opens the workspace again"])
+        m.keys("y")
+        assert m.sees(["● this computer", "acme-external"])
+        m.stop()
+    }
+}
+
+// Rogue looks for a lost connection alone, and never opens the box for it.
+test "a lost connection asks nothing" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.on_host()
+        m.command("Connect to kali-cloud")
+        assert m.sees(["Connected to kali-cloud."])
+        fake.arrange(|mut s: fake.Station| { s.login.password = made_up(); s.sudo.password = made_up() })
+        let before = fake.Far.station().visits
+        lose(true)
+        for _ in 0..20u64 { m.later(1000); assert !m.box_open() }
+        assert fake.Far.station().visits == before && fake.Far.station().login.asked.is_empty()
+        lose(false)
+        m.later(NOTICE_TIME)
+        assert !m.box_open() && m.sees(["● kali-cloud"])
+        m.stop()
+    }
+}
+
+test "the first tools host" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.stop()
+        fake.arrange(|mut s: fake.Station| { s.names = ["kali-cloud"] })
+        app.set_setup("")?
+        m = launch(t.path())
+        m.keys("enter enter")
+        assert m.picture("first-host", ["but only Linux can block the rest|but nothing blocks the rest", "but only Linux can b…|but nothing blocks t…"])
+        m.keys("down enter")
+        assert m.sees(["Who should Rogue sign in as?", "kali-cloud"])
+        m = again(move m, t.path())
+        assert m.sees(["Who should Rogue sign in as?", "kali-cloud"])
+        m.keys("esc esc")
+        assert m.sees(["Where do your tools run?", "This computer"])
+        m.keys("down enter enter")
+        assert m.sees(["Is this the machine you meant?"])
+        m.keys("esc") // nothing was saved, so the question is still there
+        assert m.sees(["Where do your tools run?", "This computer"])
+        m.keys("down enter enter enter enter enter")
+        assert m.sees(["Which AI should Rogue use?"])
+        let list = app.tools_hosts() ?? []
+        assert list.len() == 1 && app.on(list[0].usual) && fake.Far.station().installed == 1
+        m.stop()
+    }
+}
+
+/// What differs in the pictures of the Go app, which has a firewall and another folder.
+const HERE: [str; 13] = [
+    "none, it needs Linux|none in this version", "starts with the first tool|none in this version", "elsewhere. A Linux machine does.|elsewhere.", "elsewhere. A\n|elsewhere.\n", "│  Linux machine does.\n|│\n"
+    "│er|│It", "  li│|  ne│", "in /opt/rogue     │|in /opt/rogue-b…  │", "in /opt/rogue      |in /opt/rogue-blood"
+    "your tools behind a firewall that keeps them inside your scope.|your tools there, each one as its own user, without a firewall."
+    "your tools behind a firewall that keeps them\n  inside your scope. Rogue copies one file to /opt/rogue,\n  where only root can change it. It never listens on the\n  network,|your tools there, each one as its own user,\n  without a firewall. Rogue copies one file to /opt/rogue-\n  blood, where only root can change it. It never listens\n  on the network,"
+    "to /opt/rogue, where only root can change it. It never\n|to /opt/rogue-blood, where only root can change it. It\n", "  listens on the network, and runs only while you work.\n|  never listens on the network, and runs only while you work.\n"
+]

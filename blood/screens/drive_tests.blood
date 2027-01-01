@@ -26,8 +26,15 @@ fn world(dir: str) -> Model needs { World } {
 /// Lets everything happen that does not wait for the clock.
 fn Model.settle(mut m: Model) needs { World } {
     fake.sail()
-    while m.go_on() || m.listen(0) { let _ = m.draw(); fake.sail() }
+    // A start may wait for an answer for a few turns.
+    let idle: u64 = 0
+    while idle < 10 {
+        idle = if m.go_on() || m.listen(0) { 0 } else if m.trying() { idle + 1 } else { 10 }
+        let _ = m.draw()
+        fake.sail()
+    }
     if m.outside is .Edit { m.edit_now() }
+    if m.outside is .Prepare { m.in_terminal(); m.settle(); return }
     let _ = m.draw()
 }
 
@@ -96,14 +103,17 @@ fn Model.hides(mut m: Model, words_: [str]) -> bool needs { World } {
 
 /// Compares the screen with the pictures of the Go app, at every size. `but` replaces
 /// what is meant to differ, as "theirs|ours".
-fn Model.picture(mut m: Model, name: str, but: [str] = []) -> bool needs { World } {
+fn Model.picture(mut m: Model, name: str, but: [str] = [], not_small: bool = false) -> bool needs { World } {
     let same = true
     for (size, w, h) in [("wide", 160u64, 45u64), ("medium", 100, 30), ("small", 60, 20)] {
+        // There, a longer text makes the whole box higher.
+        if not_small && h == 20 { continue }
         m.size(w, h)
         let rows = m.draw()
         if rows.len() != h || !rows.all(|r| r.width() == w) { let _ = dbg("$name $size has the wrong size"); same = false }
         let want = picture_of("$name-$size")
         for b in but { if words.cut(b, "|") is .Some((a, c)) { want = want.replace(a, c) } }
+        want = std.text.join([x.trim_end().clone() for x in std.text.split(want, "\n")], "\n")
         let got = m.text()
         if got == want { continue }
         same = false

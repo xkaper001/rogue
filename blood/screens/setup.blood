@@ -51,10 +51,10 @@ fn Model.draw_splash(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.Worl
 /// Asks the questions of the first launch, starting at a step.
 fn Model.show_setup(mut m: Model, at: str) needs { app.World } {
     let step_ = if at == "new host" { "host" } else if at == "new ai" { "ai" } else { at.clone() }
-    m.form = Form { kind: .Setup, saved: step_ != "mode", setup: Setup { mode: if step_ == "mode" { app.PLAN } else { app.start_mode() } } }
+    m.form = Form { kind: .Setup, saved: step_ != "mode", names: app.new_hosts(), setup: Setup { mode: if step_ == "mode" { app.PLAN } else { app.start_mode() } } }
     m.place = .Form
     m.show_page(step_)
-    if at == "new ai" { m.add_ai(true) }
+    if at == "new ai" { m.add_ai(true) } else if at == "new host" { m.add_host(true) }
 }
 
 /// Shows a step of the first launch again, once a part that was opened from it is done.
@@ -88,10 +88,7 @@ fn Model.setup_pages(m: Model) -> Vec<Page> {
         Page {
             id: "host", step: "Tools host", kind: .Choices, title: "Where do your tools run?", help: "Any Linux machine you can reach over SSH, or this computer."
             value: "here"
-            options: [
-                Item { value: "here", label: "This computer", help: "Rogue checks each command here, but only Linux can block the rest" },
-                Item { value: "ssh ", label: "Another machine", help: "Type its address" },
-            ]
+            options: with_this(m.form.names)
         },
         Page {
             id: "ai", step: "AI", kind: .Choices, title: "Which AI should Rogue use?", help: "It answers questions, coaches and plans. You can change it at any time."
@@ -114,6 +111,24 @@ fn Model.setup_pages(m: Model) -> Vec<Page> {
     ]
 }
 
+/// Comes before the name of a machine.
+const SSH: str = "ssh "
+
+fn with_this(names: [str]) -> Vec<Item> {
+    let out: Vec<Item> = [Item { value: "here", label: "This computer", help: "Rogue checks each command here, but nothing blocks the rest" }]
+    out.append_move(host_items(names, SSH))
+    out
+}
+
+/// Adds a tools host, then comes back.
+fn Model.setup_host(mut m: Model, name: str) needs { app.World } {
+    let done = try {
+        app.save_host_draft(if name.is_empty() { app.HostDraft { step: "address" } } else { app.HostDraft { name: name.clone(), user: app.host_user(name), step: "user" } })?
+        app.set_setup("new host")?
+    }
+    if done is .Err(x) { m.problem(x) } else { m.add_host(true) }
+}
+
 fn Model.pick_setup(mut m: Model, id: str, value: str) -> str fails { words.Problem } {
     if id == "mode" {
         if value == app.AUTO { fail words.problem(NOT_ALONE) }
@@ -121,13 +136,12 @@ fn Model.pick_setup(mut m: Model, id: str, value: str) -> str fails { words.Prob
         return ""
     }
     if value == "here" || value == "skip" { return "" }
-    if id == "host" { fail words.problem("this version cannot use another machine yet") }
-    if id == "ai" { m.form.setup.picked = value.clone(); return "done" }
     m.form.setup.picked = value.clone()
     "done"
 }
 
 fn Model.setup_done(mut m: Model) needs { app.World } {
+    if m.form.at == "host" { m.setup_host(words.without_start(m.form.setup.picked, SSH)); return }
     if m.form.at == "ai" { m.setup_ai(m.form.setup.picked == "local"); return }
     if m.form.setup.picked == "lab" { m.open_lab(); return }
     m.end_setup()

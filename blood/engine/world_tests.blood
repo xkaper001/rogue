@@ -118,7 +118,7 @@ fn let_go(mut s: State) needs { digest.Sys } {
 
 pub layer Runner(): engine.Tools, Control needs { digest.Sys } {
     let st: std.sync.Shared<std.sync.Mutex<State>> = new_state()
-    fn free() -> bool { true }
+    fn free() -> bool { std.sync.Shared.with_mutex<State, bool>(st, |mut s: State| !s.cloud.locked) }
     fn begin() fails { words.Problem } {
         let why = std.sync.Shared.with_mutex<State, str>(st, |mut s: State| { s.log.begun += 1; s.gone = false; s.failing.clone() })
         if !why.is_empty() { fail words.problem(why) }

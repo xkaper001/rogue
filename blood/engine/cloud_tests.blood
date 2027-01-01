@@ -18,6 +18,8 @@ pub struct Cloud {
     pub cancelled: Vec<str> = []
     pub joins: u64 = 0
     pub hurried: u64 = 0
+    /// sudo on this computer wants a password.
+    pub locked: bool = false
     says: Vec<runner.Message> = []
 }
 

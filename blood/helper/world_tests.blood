@@ -103,6 +103,7 @@ pub layer Ai(): helper.Helpers, Model, hosts.Ssh, Far needs { Control } {
     fn station() -> Station { std.sync.Shared.with_mutex<Room, Station>(st, |mut r: Room| r.far.clone()) }
     fn set_station(s: Station) { std.sync.Shared.with_mutex<Room, ()>(st, |mut r: Room| { r.far = s.clone() }) }
     fn hang_up(why: str) { std.sync.Shared.with_mutex<Room, ()>(st, |mut r: Room| { for i in 0..r.plays.len() { if r.plays[i].answer is .None { let _ = r.plays[i].over(hosts.Answer { why: why.clone() }) } } }) }
+    fn touch() { std.sync.Shared.with_mutex<Room, ()>(st, |mut r: Room| { for i in 0..r.plays.len() { if r.plays[i].answer is .None { r.plays[i].touched(mut r.far) } } }) }
     fn next(id: i64, wait: i32) -> Vec<helper.Piece> {
         std.sync.Shared.with_mutex<Room, Vec<helper.Piece>>(st, |mut r: Room| {
             for i in 0..r.plays.len() { if r.plays[i].id == id { return std.mem.replace(mut r.plays[i].says, []) } }

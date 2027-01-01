@@ -54,7 +54,7 @@ const BEGINS: str = "begin"
 
 /// What a form is about.
 @derive(Copy, Eq)
-enum FormKind { Setup, Workspace, Finding, Ai, Lab }
+enum FormKind { Setup, Workspace, Finding, Ai, Lab, Host }
 
 /// It asks one question at a time. Every answer is saved, so closing loses nothing.
 struct Form {
@@ -84,6 +84,9 @@ struct Form {
     finding: app.FindingDraft = app.FindingDraft {}
     ai: app.AiDraft = no_ai_draft()
     models: Vec<providers.Model> = []
+    host: app.HostDraft = app.HostDraft {}
+    /// The machines that the SSH settings name.
+    names: Vec<str> = []
     is_new: bool = false
     /// Keys can be kept in a keychain.
     keychain: bool = false
@@ -104,6 +107,7 @@ fn Model.pages(m: Model) -> Vec<Page> needs { app.World } {
         .Finding => m.finding_pages(),
         .Ai => m.ai_pages(),
         .Lab => lab_pages(m.lab_),
+        .Host => host_pages(m.form.names, m.form.host),
     }
 }
 
@@ -114,6 +118,7 @@ fn Form.steps(f: Form) -> Vec<str> {
         .Finding => ["Title", "What you saw", "Severity", "Evidence", "Review"],
         .Ai => ["Service", "Key", "Model", "Check"],
         .Lab => ["Where", "Practice lab"],
+        .Host => HOST_STEPS.to_vec(),
     }
 }
 
@@ -125,6 +130,7 @@ fn Model.form_save(mut m: Model, step_: str) needs { app.World } fails { words.P
         .Finding => { let d = m.form.finding.clone(); d.step = step_.clone(); m.ws[0].keep_finding_draft(d)? },
         // A change is saved at the end, once it was tested.
         .Ai => if m.form.is_new { let d = m.form.ai.clone(); d.step = step_.clone(); app.save_ai_draft(d)? },
+        .Host => { m.form.host.step = step_.clone(); app.save_host_draft(m.form.host)? },
         .Lab => (), // two short answers, which nobody misses
     }
 }
@@ -136,6 +142,7 @@ fn Model.form_set(mut m: Model, id: str, text: str) needs { app.World } fails { 
         .Workspace => set_workspace(mut m.form.draft, id, text)?,
         .Finding => set_finding(mut m.form.finding, id, text)?,
         .Ai => set_ai(mut m.form, id, text)?,
+        .Host => set_host(mut m.form.host, id, text)?,
         .Lab => { m.lab_.address = text.clone(); app.check_practice(text)? },
     }
 }
@@ -147,6 +154,7 @@ fn Model.form_pick(mut m: Model, id: str, value: str) -> str needs { app.World }
         .Workspace => pick_workspace(mut m.form.draft, id, value)?,
         .Finding => { m.form.finding.severity = value.clone(); "" },
         .Ai => pick_ai(mut m.form, id, value),
+        .Host => pick_host(mut m.form.host, value),
         .Lab => { m.lab_.at = value.clone(); if value == LAB_OWN { "address" } else { "done" } },
     }
 }
@@ -154,14 +162,14 @@ fn Model.form_pick(mut m: Model, id: str, value: str) -> str needs { app.World }
 /// Adds an item to a list. It may name the page to go to.
 fn Model.form_add(mut m: Model, id: str, text: str) -> str needs { app.World } fails { words.Problem } {
     match m.form.kind {
-        .Setup | .Finding | .Ai | .Lab => "",
+        .Setup | .Finding | .Ai | .Lab | .Host => "",
         .Workspace => add_workspace(mut m.form.draft, id, text)?,
     }
 }
 
 fn Model.form_remove(mut m: Model, id: str, i: u64) {
     match m.form.kind {
-        .Setup | .Finding | .Ai | .Lab => (),
+        .Setup | .Finding | .Ai | .Lab | .Host => (),
         .Workspace => if id == "targets" { m.form.draft.targets = without(m.form.draft.targets, i) } else { m.form.draft.excludes = without(m.form.draft.excludes, i) },
     }
 }
@@ -170,7 +178,7 @@ fn without(rules: [app.Rule], i: u64) -> Vec<app.Rule> { [rules[j].clone() for j
 
 fn Model.form_finish(mut m: Model) needs { app.World } {
     match m.form.kind {
-        .Setup | .Lab => (),
+        .Setup | .Lab | .Host => (),
         .Workspace => m.create_workspace(),
         .Finding => m.save_finding(),
         .Ai => m.check_ai(),
@@ -183,6 +191,7 @@ fn Model.form_done(mut m: Model) needs { app.World } {
         .Setup => m.setup_done(),
         .Ai => m.ai_done(),
         .Lab => m.lab_answered(),
+        .Host => m.check_host(m.form.host.name.clone(), m.form.host.user.clone(), m.form.first),
         .Workspace | .Finding => (),
     }
 }
@@ -194,6 +203,7 @@ fn Model.form_leave(mut m: Model) needs { app.World } {
         .Finding => m.place = m.form.from,
         .Ai => m.leave_ai(),
         .Lab => m.lab_back(),
+        .Host => m.leave_host_form(),
     }
 }
 
@@ -487,9 +497,14 @@ fn asked(l: Look, p: Page, w: u64) -> Vec<Line> {
 }
 
 fn Model.step_line(m: Model, p: Page, w: u64) -> Vec<Span> {
-    let (l, steps, now) = (m.look, m.form.steps(), 0u64)
+    let (steps, now) = (m.form.steps(), 0u64)
     for i in 0..steps.len() { if steps[i] == p.step { now = i } }
-    if w < 100 { return [span("${now + 1} of ${steps.len()} ", l.dim), span(p.step, l.active)] }
+    m.steps_line(steps, now, w)
+}
+
+fn Model.steps_line(m: Model, steps: [str], now: u64, w: u64) -> Vec<Span> {
+    let l = m.look
+    if w < 100 { return [span("${now + 1} of ${steps.len()} ", l.dim), span(steps[now], l.active)] }
     let out: Vec<Span> = []
     for i in 0..steps.len() {
         if i == now { out.push(span(" ${i + 1} ${steps[i]} ", l.active)) } else if i < now || m.form.editing {

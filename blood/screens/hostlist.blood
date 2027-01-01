@@ -1,0 +1,144 @@
+namespace screens
+
+// The pages of the settings about where tools run, and how long they go on alone.
+
+fn Model.chosen_host(m: Model) -> Option<app.ToolsHost> { if m.set.at == 0 || m.set.at > m.set.hosts.len() { .None } else { .Some(m.set.hosts[m.set.at - 1].clone()) } }
+
+/// Where the tools of the open workspace run.
+fn Model.host_now(m: Model) -> app.HostState { if m.ws.is_empty() { app.HostState { name: host_name("") } } else { m.ws[0].host() } }
+
+fn host_name(name: str) -> str { if name.is_empty() { "this computer" } else { app.escape(name) } }
+
+fn Model.hosts_key(mut m: Model, k: Key) needs { app.World } {
+    if step(k, m.set.at, m.set.hosts.len() + 1) is .Some(at) { m.set.at = at; return }
+    let h = m.chosen_host()
+    let name = if h is .Some(x) { x.name.clone() } else { "" }
+    match k.name {
+        "n" => m.add_host(false),
+        "t" => if h is .Some(x) { m.check_host(x.name, x.user, false) },
+        "d" => {
+            let r = try app.set_usual_host(name)
+            m.load_settings()
+            if r is .Err(x) { m.problem(x) } else { m.say("New workspaces run their tools on ${host_name(name)}.") }
+        },
+        "enter" => m.set.open = m.w < TWO_PANES && !m.set.open,
+        "i" => if h is .Some(x) {
+            if x.tools.is_empty() { return }
+            let names = x.tools.clone()
+            names.sort()
+            m.read(Reader { title: "Tools on ${host_name(x.name)}", help: "What Rogue found when it last looked. Press t to look again.", text: app.escape(std.text.join(names, "\n")) })
+        },
+        "u" => m.ask_use_host(name),
+        "x" => if h is .Some(x) { m.ask(question("Remove ${host_name(x.name)} from your tools hosts?", "Rogue forgets it and its key. Nothing changes on the machine itself. A workspace that uses it asks you to choose another one.", "Remove", "Keep", .RemoveHost { name })) },
+        _ => (),
+    }
+}
+
+fn Model.remove_host(mut m: Model, name: str) needs { app.World } {
+    let r = try app.remove_host(name)
+    m.load_settings()
+    if r is .Err(x) { m.problem(x) }
+}
+
+/// Changes where the tools of the open workspace run.
+fn Model.ask_use_host(mut m: Model, name: str) needs { std.sys.Clock } {
+    if m.ws.is_empty() { m.say("Press d to use it for new workspaces, or open a workspace first."); return }
+    if m.host_now().name == (if name.is_empty() { "this computer" } else { name }) { m.say("${m.snap.name} runs its tools there already."); return }
+    m.ask(question("Run the tools of ${m.snap.name} on ${host_name(name)}?", "Rogue opens the workspace again for that. Your scope and results stay as they are.", "Yes", "No", .UseHost { name: name.clone() }))
+}
+
+fn Model.use_host(mut m: Model, name: str) needs { app.World } {
+    if (try m.ws[0].use_host(name)) is .Err(x) { m.problem(x); return }
+    m.open(m.ws[0].folder.clone())
+}
+
+fn Model.hosts_keys(m: Model) -> Vec<Hint> {
+    let out: Vec<Hint> = []
+    if m.ws.len() > 0 { out.push(hint("u", "use here")) }
+    if m.w < TWO_PANES && !m.set.open { out.push(hint("enter", "details")) }
+    out.append_move([hint("n", "add host"), hint("d", "make default")])
+    if m.chosen_host() is .Some(x) {
+        out.append_move([hint("t", "test"), hint("x", "remove")])
+        if !x.tools.is_empty() { out.push(hint("i", "see tools")) }
+    }
+    out
+}
+
+fn Model.draw_hosts(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { std.sys.Clock } {
+    let (l, list) = (m.look, m.set.hosts.clone())
+    let out: Vec<Line> = [blank()]
+    out.append_move(wrap("Where your tools run. Any Linux machine you can reach over SSH.", w, l.dim))
+    out.push(blank())
+    let used = if m.ws.is_empty() { "" } else { m.host_now().name }
+    let room = std.num.max(1, less(h, out.len() + 1) / 2)
+    m.set.top = window(m.set.top, m.set.at, list.len() + 1, room)
+    for i in m.set.top..std.num.min(list.len() + 1, m.set.top + room) {
+        let (name, help, usual) = ("this computer", "no SSH needed", !list.any(|x| app.on(x.usual)))
+        if i > 0 {
+            let x = list[i - 1].clone()
+            name = x.name.clone()
+            help = "checked ${ago(app.read_time(x.checked), app.now())}"
+            usual = app.on(x.usual)
+        }
+        if usual { help.push(", default") }
+        out.push(l.row(w, i == m.set.at, [span(app.escape(name), l.plain)], [span(if used == name { "used here" } else { "" }, l.good)]))
+        out.push(l.under(w, i == m.set.at, help))
+    }
+    out
+}
+
+fn Model.draw_one_host(m: Model, w: u64) -> Vec<Line> {
+    let l = m.look
+    let out: Vec<Line> = [blank()]
+    let .Some(x) = m.chosen_host() else {
+        out.push(line("this computer", l.bold))
+        out.push(l.fact(w, "Firewall", [l.no_firewall()]))
+        out.append_move(wrap("Rogue checks each command, but nothing on the network stops a tool that goes elsewhere.", w, l.dim))
+        return out
+    }
+    out.push(line(app.escape(x.name), l.bold))
+    for (name, value) in [("Signs in", if x.user.is_empty() { "as your SSH settings say" } else { app.escape(x.user) })] { out.push(l.fact(w, name, [span(value, l.plain)])) }
+    out.push(l.fact(w, "Firewall", [l.no_firewall()]))
+    out.push(l.fact(w, "Tools", [span("${x.tools.len()} found", l.plain)]))
+    if !x.address.is_empty() { out.push(l.fact(w, "Its address", [span(app.escape(x.address), l.plain)])) }
+    out.append_move(l.disk(w, x.encrypted))
+    out.push(blank())
+    out.push(line("Host key, confirmed by you", l.dim))
+    out.append_move(wrap_command(x.fingerprint, w, l.plain))
+    out.push(blank())
+    out.append_move(wrap("Your case and your AI key are never sent there. Results are removed from it once they are copied here.", w, l.dim))
+    out
+}
+
+/// How long tools on another computer go on without Rogue, in minutes.
+fn away_choices() -> Vec<(i64, str)> { [(5, "after 5 minutes"), (0, "after 30 minutes"), (120, "after 2 hours"), (480, "after 8 hours"), (-1, "never, always let them finish")] }
+
+fn away_at() -> u64 needs { std.sys.Env, std.sys.Fs } {
+    let (now, all) = (app.away(), away_choices())
+    for i in 0..all.len() { if all[i].0 == now { return i } }
+    1
+}
+
+fn Model.ask_away(mut m: Model) needs { app.World } {
+    let items = [MenuItem { label: label.clone(), then: .StopAfter { minutes } } for (minutes, label) in away_choices()]
+    let p = menu("Stop scans when disconnected", "For tools on another machine, when Rogue closes or the connection drops.", items)
+    p.at = away_at()
+    m.ask(p)
+}
+
+fn Model.stop_after(mut m: Model, minutes: i64) needs { app.World } {
+    let r = try app.set_away(minutes)
+    m.load_settings()
+    if r is .Err(x) { m.problem(x) } else { m.say("Saved. It counts for tools that start from now on.") }
+}
+
+fn Model.draw_away(m: Model, w: u64, room: u64) -> Vec<Line> needs { std.sys.Env, std.sys.Fs } {
+    let l = m.look
+    let rest: Vec<Line> = [blank(), line("The agent on its own", l.bold)]
+    rest.append_move(wrap("It never works alone here, because this version of Rogue has no firewall. So there are no limits to fill in for that.", w, l.dim))
+    rest.append_move([blank(), line("Always", l.bold)])
+    for (name, value) in [("The agent", "stops when Rogue closes, and waits for you to go on"), ("New scans", "none start until Rogue is connected"), ("Scans", "each one’s own time limit and your agreed hours still hold"), ("AI key, case", "never sent to the tools host"), ("Results", "removed there once they are copied here")] { rest.push(l.fact(w, name, [span(value, l.plain)])) }
+    let out = l.draw_settings(m.setting_lines(), m.set.at, w, std.num.max(4, less(room, rest.len())))
+    out.append_move(rest)
+    out
+}

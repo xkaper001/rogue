@@ -151,6 +151,9 @@ pub fn HostSetup.save(s: HostSetup) needs { World } fails { words.Problem } {
     write_file(HOSTS, list)?
 }
 
+/// Stops the step that goes on.
+pub fn HostSetup.give_up(mut s: HostSetup) needs { World } { s.work.stop(); s.work = hosts.finished(hosts.Answer {}) }
+
 /// Ends the connection, and whatever still runs for it.
 pub fn HostSetup.close(mut s: HostSetup) needs { World } { s.work.stop(); hosts.Ssh.close(s.conn) }
 

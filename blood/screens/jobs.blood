@@ -116,7 +116,7 @@ fn Model.draw_job_list(mut m: Model, list: [app.Job], w: u64, h: u64) -> Vec<Lin
         out.push(l.row(w, i == at, [m.job_mark(x), span(job_name(x), l.plain)], [span(right, l.dim)]))
     }
     let all = block(out, w, h - 1)
-    all.push(line(" 3 can run at once on this computer", l.dim))
+    all.push(line(" 3 can run at once on ${app.escape(m.host_now().name)}", l.dim))
     all
 }
 
@@ -147,7 +147,7 @@ fn Model.draw_job(m: Model, x: app.Job, w: u64, h: u64) -> Vec<Line> needs { std
     }
     if x.running {
         out = block(out, w, h - 1)
-        out.push(paint(w, NONE, [span("Closing Rogue stops it. What it found is kept.", l.dim)]))
+        out.push(paint(w, NONE, [span(if m.host_now().remote && !x.call { "It goes on for a while if you close Rogue." } else { "Closing Rogue stops it. What it found is kept." }, l.dim)]))
     }
     out
 }

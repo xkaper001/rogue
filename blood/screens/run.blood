@@ -42,19 +42,28 @@ struct Run {
 
 const OWN_COMMAND: str = "nmap -sV 10.0.0.5"
 
-fn Model.run_menu(mut m: Model) needs { std.sys.Clock } {
+fn Model.run_menu(mut m: Model) needs { app.World } {
     let .Some(t) = m.about().target else { m.say("Choose a target first."); return }
     if t.state == app.EXCLUDED { m.tell("${t.name} is excluded, so nothing may touch it. Exclusions apply to you as well.", true); return }
     m.before_run(.Selection)
 }
 
 /// Asks, once for each workspace, whether tools may run without the gateway.
-fn Model.before_run(mut m: Model, what: What) needs { std.sys.Clock } {
-    if m.snap.no_gateway { m.soon(.Follow { what: what.clone() }); return }
+fn Model.before_run(mut m: Model, what: What) needs { app.World } {
+    if m.snap.no_gateway { m.ask_host(what); return }
     let q = question("Run tools in this workspace without the gateway?",
         "The gateway that blocks everything outside your scope is not running: this version has none. Without it Rogue only checks commands before they run, and it can misread one.",
         "Yes, run them", "No", .Allow { what: what.clone() })
     // An agent that only reads can still answer.
+    if what is .Order { o } && o is .Say { .. } { q.or_ = .Follow { what: what.clone() } }
+    m.ask(q)
+}
+
+/// Asks, once for each workspace, whether its tools may run on another computer.
+fn Model.ask_host(mut m: Model, what: What) needs { app.World } {
+    let text = m.ws[0].host_question() catch { x => { m.problem(x); return } }
+    if text.is_empty() { m.soon(.Follow { what: what.clone() }); return }
+    let q = question("Run the tools of this workspace on ${app.escape(m.host_now().name)}?", text, "Yes, run them there", "No", .AgreeHost { what: what.clone() })
     if what is .Order { o } && o is .Say { .. } { q.or_ = .Follow { what: what.clone() } }
     m.ask(q)
 }
@@ -225,7 +234,7 @@ fn Model.run_it(mut m: Model) needs { app.World } {
 }
 
 /// Asks what belongs to this command.
-fn Model.ask_run(mut m: Model) needs { std.sys.Clock } {
+fn Model.ask_run(mut m: Model) needs { app.World } {
     let .Some(c) = m.run.check else { return }
     if c.passwords > 0 {
         m.ask(prompt("This command has a password in it. Name it to keep it in your keychain.", "Or leave this empty to run it as it is. Every saved copy then says [hidden].", "go on", field("", "web-admin"), .KeepPassword))
@@ -253,7 +262,7 @@ fn questions(c: app.Check, unsure: bool) -> Vec<Popup> {
 }
 
 /// Asks the next question, or starts it.
-fn Model.run_step(mut m: Model, i: u64) needs { std.sys.Clock } {
+fn Model.run_step(mut m: Model, i: u64) needs { app.World } {
     let .Some(c) = m.run.check else { return }
     let all = questions(c, true)
     if i < all.len() {
@@ -265,7 +274,7 @@ fn Model.run_step(mut m: Model, i: u64) needs { std.sys.Clock } {
     } else { m.get_ready(.Begin { typed: "" }, NOTHING_RUN) }
 }
 
-fn Model.run_typed(mut m: Model) {
+fn Model.run_typed(mut m: Model) needs { app.World } {
     let .Some(c) = m.run.check else { return }
     let typed = m.typed_text()
     if typed != std.text.join(c.names, " ") { m.wrong(words.problem("That is not the same. Nothing was run.")); return }
@@ -273,26 +282,21 @@ fn Model.run_typed(mut m: Model) {
     m.get_ready(.Begin { typed }, NOTHING_RUN)
 }
 
-/// Starts the part that runs tools if nothing did that before.
-fn Model.get_ready(mut m: Model, then: Do, sorry: str) {
+/// Starts the part that runs tools if nothing did that before. ssh or sudo may need a
+/// password for that.
+fn Model.get_ready(mut m: Model, then: Do, sorry: str) needs { app.World } {
     if m.ws[0].ready() { m.soon(then); return }
     m.pending = then.clone()
     m.sorry = sorry.clone()
-    m.wait("Starting the part that runs tools…", .Prepare)
+    let host = m.host_now()
+    let doing = if host.remote { "Connecting to ${app.escape(host.name)}…" } else { "Starting the part that runs tools…" }
+    if !host.remote && !app.asks_password() { m.try_ = Attempt { next: .Tools }; m.wait(doing, .Prepare); return }
+    m.await(.Tools, doing)
+    if (try m.ws[0].begin_start(app.IN_BOX)) is .Err(x) { m.tried_it(.Some(x)) }
 }
 
-/// sudo may ask for a password, which only the terminal itself can take. The loop
-/// around the screens then leaves them for a moment.
-fn Model.prepare(mut m: Model) needs { app.World } {
-    if app.asks_password() { m.outside = .Prepare } else { m.prepared() }
-}
-
-/// Starts it, while the terminal is free if it has to be.
-pub fn Model.prepared(mut m: Model) needs { app.World } {
-    m.outside = .Nothing
-    let done = try m.ws[0].prepare()
-    if done is .Err(x) { m.tell("${m.sorry} ${app.sentence(x.why)}", true) } else { m.soon(m.pending.clone()) }
-}
+/// Signs in to the tools host, and starts nothing there.
+fn Model.connect(mut m: Model) needs { app.World } { m.get_ready(.Tell { text: "Connected to ${app.escape(m.host_now().name)}." }, "") }
 
 fn Model.begin_run(mut m: Model, typed: str) needs { app.World } {
     let .Some(c) = m.run.check else { return }
@@ -312,7 +316,7 @@ fn Model.begin_run(mut m: Model, typed: str) needs { app.World } {
 
 // Drawing.
 
-fn Model.draw_run(mut m: Model, w: u64) -> Vec<Line> {
+fn Model.draw_run(mut m: Model, w: u64) -> Vec<Line> needs { app.World } {
     let (l, n) = (m.look, m.run.actions.len())
     let out: Vec<Line> = [ends(w, NONE, [span(m.run.title, l.bold)], [span(m.run.about, l.dim)]), blank()]
     if m.run.own { out.append_move(m.run.field.boxed(l, w, true)) } else {
@@ -351,8 +355,8 @@ fn Model.draw_run(mut m: Model, w: u64) -> Vec<Line> {
 
 /// The command and everything Rogue knows about it. If it does not fit, it scrolls,
 /// and enter shows the rest before it runs anything.
-fn Model.draw_check(mut m: Model, c: app.Check, w: u64, room: u64) -> Vec<Line> {
-    let out = check_rows(m.look, c, m.snap.mode == app.LEARN, w)
+fn Model.draw_check(mut m: Model, c: app.Check, w: u64, room: u64) -> Vec<Line> needs { app.World } {
+    let out = check_rows(m.look, c, m.host_now(), m.ws[0].leaving().1 * MINUTE, m.snap.mode == app.LEARN, w)
     m.run.more = false
     if out.len() <= room { m.run.scroll = 0; m.run.page = room; return out }
     m.run.page = std.num.max(1, less(room, 1))
@@ -364,7 +368,7 @@ fn Model.draw_check(mut m: Model, c: app.Check, w: u64, room: u64) -> Vec<Line> 
     part
 }
 
-fn check_rows(l: Look, c: app.Check, learns: bool, w: u64) -> Vec<Line> {
+fn check_rows(l: Look, c: app.Check, host: app.HostState, most: i64, learns: bool, w: u64) -> Vec<Line> {
     let out = wrap_command(c.command, w, l.bold)
     out.push(blank())
     if c.answer is .Refuse {
@@ -385,9 +389,13 @@ fn check_rows(l: Look, c: app.Check, learns: bool, w: u64) -> Vec<Line> {
         out.push(l.fact(w, if i == 0 { "Reaches" } else { "" }, [span("${x.name} ", l.plain), span(x.verdict, if x.in_scope { l.good } else { l.attention })]))
     }
     if c.reaches.is_empty() { out.push(l.fact(w, "Reaches", [span("nothing that Rogue can see", l.attention)])) }
-    out.push(l.fact(w, "Runs on", [span("this computer, ", l.plain), l.firewall()]))
+    out.push(l.fact(w, "Runs on", [span("${app.escape(host.name)}, ", l.plain), l.firewall()]))
     let limit = "stopped after ${clock(c.limit)}"
     out.push(l.fact(w, "Time", [span(if c.estimate > 0 { "about ${clock(c.estimate)}, $limit" } else { limit }, l.plain)]))
+    if host.remote && most >= 0 && c.limit > most {
+        out.append_move(wrap("Without Rogue it goes on for at most ${long(most)}. To stop it from another computer:", w, l.dim))
+        out.append_move(wrap_command(host.stop, w, l.dim))
+    }
     if !c.not_tested.is_empty() { out.push(l.fact(w, "Not tested", [span(few(c.not_tested), l.plain)])) }
     for s in c.warnings { out.append_move(wrap(app.sentence(s), w, l.dim)) }
     out

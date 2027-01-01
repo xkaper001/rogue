@@ -154,7 +154,7 @@ fn Model.remove_lab(mut m: Model) needs { app.World } {
 fn Model.practise(mut m: Model, folder: str) needs { app.World } {
     if m.ws.len() > 0 && m.ws[0].folder == folder { m.lab_close(); m.place = .Work; return }
     let running = if m.ws.len() > 0 { m.ws[0].busy() } else { 0 }
-    if running > 0 || m.work.agent.busy { m.ask(leaving(running, m.work.agent.busy, "close", .Practise { folder: folder.clone() })) } else { m.practise_now(folder) }
+    if running > 0 || m.work.agent.busy { m.ask(m.leaving("close", .Practise { folder: folder.clone() })) } else { m.practise_now(folder) }
 }
 
 fn Model.practise_now(mut m: Model, folder: str) needs { app.World } {

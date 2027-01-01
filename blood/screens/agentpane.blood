@@ -91,7 +91,7 @@ fn Model.draw_right(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { std.sys.C
         card.push(l.hints(n, [hint("enter", "see the exact text")], []))
     } else if m.work.step_waits() && m.work.agent.step is .Some(s) {
         card.push(l.rule(n))
-        card.append_move(m.work.card.draw(l, s, n, less(room, 1)))
+        card.append_move(m.work.card.draw(l, app.escape(m.host_now().name), s, n, less(room, 1)))
     }
     if !card.is_empty() {
         let note = wrap("You can keep working. The agent waits here until you answer.", n, l.dim)

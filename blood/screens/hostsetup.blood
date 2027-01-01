@@ -1,0 +1,285 @@
+namespace screens
+
+/// How far the check of a tools host is.
+@derive(Copy, Eq)
+enum HostStage { ReadingKey, AskKey, SigningIn, Report, Failed }
+
+/// Checks a machine and gets it ready. It changes nothing there without a yes.
+struct HostScreen {
+    name: str = ""
+    user: str = ""
+    /// What goes on with it: none or one.
+    set: Vec<app.HostSetup> = []
+    stage: HostStage = .ReadingKey
+    /// What to try again.
+    failed: HostStage = .ReadingKey
+    error: str = ""
+    installs: bool = false
+    /// The first launch opened it.
+    first: bool = false
+}
+
+/// Asks for a machine and a user. It contacts nobody.
+fn Model.add_host(mut m: Model, first: bool) needs { app.World } {
+    let d = app.host_draft() catch { x => { m.problem(x); return } }
+    let names = app.new_hosts()
+    let from = if m.place is .Form || m.place is .HostCheck { m.form.from } else { m.place }
+    let at = if !d.step.is_empty() { d.step.clone() } else if names.is_empty() { "address" } else { "host" }
+    m.form = Form { kind: .Host, host: d.clone(), names, from, first, saved: !d.step.is_empty() }
+    m.place = .Form
+    m.show_page(at)
+}
+
+const HOST_STEPS: [str; 3] = ["Tools host", "User", "Check"]
+
+fn host_items(names: [str], start: str) -> Vec<Item> {
+    let out: Vec<Item> = [Item { value: "$start$n", label: n.clone(), help: "From your SSH settings" } for n in names]
+    out.push(Item { value: start.clone(), label: "Another machine", help: "Type its address" })
+    out
+}
+
+fn host_pages(names: [str], d: app.HostDraft) -> Vec<Page> {
+    let out: Vec<Page> = []
+    if !names.is_empty() {
+        out.push(Page { id: "host", step: "Tools host", kind: .Choices, title: "Where do your tools run?", help: "Any Linux machine you can reach over SSH.", value: if d.name.is_empty() { names[0].clone() } else { d.name }, options: host_items(names, "") })
+    }
+    out.append_move([
+        Page {
+            id: "address", step: "Tools host", hidden: !names.is_empty(), next: "user", title: "What is its address?", help: "An address or a name that ssh understands. Only this computer uses it."
+            placeholder: "203.0.113.24", value: d.name.clone()
+        },
+        Page {
+            id: "user", step: "User", next: "done", title: "Who should Rogue sign in as?", help: "The user name on ${app.escape(d.name)}.", placeholder: "kali"
+            tip: "If it needs a password, Rogue asks you for it and passes it to SSH. It is not kept.", value: d.user.clone()
+        },
+    ])
+    out
+}
+
+fn named(mut d: app.HostDraft, name: str) needs { app.World } {
+    if name == d.name { return }
+    d.name = name.clone()
+    d.user = app.host_user(name)
+}
+
+fn set_host(mut d: app.HostDraft, id: str, text: str) needs { app.World } fails { words.Problem } {
+    if id == "user" { app.check_host(d.name, text)?; d.user = text.clone() } else { app.check_host(text, "")?; named(mut d, text) }
+}
+
+fn pick_host(mut d: app.HostDraft, name: str) -> str needs { app.World } {
+    if name.is_empty() { return "address" }
+    named(mut d, name)
+    "user"
+}
+
+fn Model.leave_host_form(mut m: Model) needs { app.World } { if m.form.first { m.back_to_setup("host") } else { m.place = m.form.from } }
+
+fn Model.check_host(mut m: Model, name: str, user: str, first: bool) needs { app.World } {
+    let set = app.set_up_host(name, user) catch { x => { m.problem(x); return } }
+    m.host = HostScreen { name: name.clone(), user: user.clone(), set: [set], first }
+    m.place = .HostCheck
+    m.host_step(.ReadingKey, false)
+}
+
+/// Runs a part of the setup, for which ssh or sudo may need a password. With `terminal`
+/// set they ask there, after a yes.
+fn Model.host_step(mut m: Model, stage: HostStage, terminal: bool) needs { app.World } {
+    if m.host.set.is_empty() { return }
+    m.host.failed = stage
+    if terminal {
+        m.try_ = Attempt { next: .Host }
+        m.offer_terminal("SSH and sudo can also ask you there themselves")
+        return
+    }
+    m.host.stage = stage
+    m.await(.Host, "Asking ${app.escape(m.host.name)}…")
+    if (try m.host_begin(false)) is .Err(x) { m.tried_it(.Some(x)) }
+}
+
+fn Model.host_begin(mut m: Model, terminal: bool) needs { app.World } fails { words.Problem } {
+    for i in 0..m.host.set.len() {
+        match m.host.failed {
+            .ReadingKey => m.host.set[i].read_key(terminal)?,
+            .Report => m.host.set[i].install(terminal)?,
+            _ => m.host.set[i].sign_in(terminal)?,
+        }
+    }
+}
+
+fn Model.host_in_terminal(mut m: Model) -> Result<(), words.Problem> needs { app.World } {
+    try {
+        m.host_begin(true)?
+        for i in 0..m.host.set.len() { let _ = m.host.set[i].turn(0)? }
+    }
+}
+
+fn Model.host_step_done(mut m: Model) {
+    match m.host.failed {
+        .ReadingKey => m.host.stage = .AskKey,
+        .Report => { m.host.stage = .Report; m.soon(.Tell { text: "The runner is in place." }) },
+        _ => m.host.stage = .Report,
+    }
+}
+
+fn Model.host_step_failed(mut m: Model, why: str) { m.host.stage = .Failed; m.host.error = app.sentence(why) }
+
+fn Model.host_key(mut m: Model, k: Key) needs { app.World } {
+    if k.name == "esc" { m.leave_host(false); return }
+    if m.host.set.is_empty() { return }
+    match m.host.stage {
+        .AskKey => {
+            let changed = m.host.set[0].key.changed
+            if k.name == "enter" { if changed { m.leave_host(false) } else { m.trust_host() } } else if changed && k.name == "c" {
+                // Cancel is the default.
+                m.ask(question("Trust the new key of ${app.escape(m.host.name)}?", "Only if you know why it changed, for example because the machine was set up again. Otherwise somebody may be pretending to be it.", "Trust it", "Cancel", .TrustHost))
+            }
+        },
+        .Failed => {
+            // If the install failed, it looks at what is there now.
+            let again: HostStage = if m.host.failed is .ReadingKey { .ReadingKey } else { .SigningIn }
+            if k.name == "enter" || k.name == "t" { m.host_step(again, false) } else if k.name == "p" { m.host_step(again, true) }
+        },
+        .Report => {
+            let now = m.host.set[0].now.clone()
+            if k.name == "t" { m.host_step(.SigningIn, false); return }
+            if !now.problem.is_empty() { return }
+            if k.name == "enter" && (now.install || now.must) || k.name == "u" && now.update { m.host_step(.Report, false) } else if k.name == "enter" { m.keep_host() }
+        },
+        _ => (),
+    }
+}
+
+fn Model.trust_host(mut m: Model) needs { app.World } {
+    for i in 0..m.host.set.len() { if (try m.host.set[i].confirm()) is .Err(x) { m.problem(x); return } }
+    m.host_step(.SigningIn, false)
+}
+
+fn Model.keep_host(mut m: Model) needs { app.World } {
+    let done = try {
+        for i in 0..m.host.set.len() { m.host.set[i].save()? }
+        app.save_host_draft(app.HostDraft {})?
+        if m.host.first { app.set_usual_host(m.host.name)? }
+    }
+    if done is .Err(x) { m.problem(x); return }
+    let text = "${app.escape(m.host.name)} is ready."
+    m.leave_host(true)
+    m.say(text)
+}
+
+/// Ends the connection that the setup made.
+fn Model.close_host(mut m: Model) needs { app.World } {
+    if m.try_.who is .Host { m.abandon() }
+    for i in 0..m.host.set.len() { m.host.set[i].close() }
+    m.host.set = []
+}
+
+/// Goes back to the list, or on with the first launch.
+fn Model.leave_host(mut m: Model, saved: bool) needs { app.World } {
+    let first = m.host.first
+    m.close_host()
+    if first { m.back_to_setup(if saved { "ai" } else { "host" }); return }
+    m.place = .Settings
+    m.set.page = HOSTS
+    m.set.at = 0
+    m.set.open = false
+    m.load_settings()
+}
+
+fn Model.draw_host(m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World } {
+    let (l, bw) = (m.look, std.num.min(76, w - 4))
+    let name = app.escape(m.host.name)
+    let rows = m.head(w, [], m.steps_line(HOST_STEPS, 2, w))
+    let (body, left) = (Vec.new<Line>(), Vec.new<Hint>())
+    if m.host.set.is_empty() { return rows }
+    let (k, stage) = (m.host.set[0].key.clone(), m.host.stage)
+    if stage is .AskKey {
+        if k.changed {
+            body.append_move(wrap("The key of $name has changed", bw, l.danger))
+            body.append_move(wrap("Somebody may be pretending to be this machine, or it was set up again. Nothing was sent.", bw, l.plain))
+            left = [hint("enter", "cancel"), hint("c", "I know why it changed")]
+        } else {
+            body.append_move(wrap("Is this the machine you meant?", bw, l.bold))
+            body.append_move(wrap("Every machine has its own key. Rogue never signs in where it is another one.", bw, l.dim))
+            left = [hint("enter", "yes, this is it")]
+        }
+        body.push(blank())
+        body.push(l.fact(bw, "Machine", [span(name, l.plain)]))
+        body.push(l.fact(bw, "Key", [span(app.escape(k.kind), l.plain)]))
+        body.append_move(wrap_command(k.fingerprint, bw, l.bold))
+        body.push(blank())
+        if k.changed {} else if k.known { body.push(Line { spans: [span("✓ ", l.good), span("You have confirmed this key before.", l.dim)] }) } else {
+            body.append_move(wrap("You have not seen this key before. Compare it with what your cloud provider shows, or on the machine itself with:", bw, l.dim))
+            body.append_move(wrap_command("ssh-keygen -lf /etc/ssh/ssh_host_${std.text.lower(k.kind)}_key.pub", bw, l.plain))
+        }
+    } else if stage is .Failed {
+        body.append_move(wrap("That did not work", bw, l.bold))
+        body.append_move(wrap(app.escape(m.host.error), bw, l.danger))
+        left = [hint("enter", "try again"), hint("p", "try again in the terminal")]
+    } else if stage is .Report {
+        let (rows_, keys) = l.host_report(name, m.host.set[0].now, bw)
+        body = rows_
+        left = keys
+    } else {
+        body.append_move(wrap("Looking at $name", bw, l.bold))
+        body.append_move(wrap("This changes nothing there.", bw, l.dim))
+    }
+    let at = middle(w, h - 4, bw, body.len())
+    rows.append_move(blank_lines(at.y))
+    rows.append_move(inset(body, at.x))
+    rows = block(rows, w, h - 2)
+    rows.append_move(l.footer(w, left, [hint("?", "explain"), hint("esc", "back")]))
+    rows
+}
+
+/// This version has no gateway on any computer.
+fn Look.no_firewall(l: Look) -> Span { span("none in this version", l.attention) }
+
+fn Look.host_report(l: Look, name: str, now: hosts.Answer, w: u64) -> (Vec<Line>, Vec<Hint>) {
+    let (out, left, r) = (Vec.new<Line>(), Vec.new<Hint>(), now.report.clone())
+    let fine = now.problem.is_empty()
+    if !fine {
+        out.append_move(wrap("$name cannot run your tools", w, l.bold))
+        out.append_move(wrap(app.escape(app.sentence(now.problem)), w, l.danger))
+    } else if now.install {
+        out.append_move(wrap("Put Rogue’s runner on $name?", w, l.bold))
+        out.append_move(wrap("It starts your tools there, each one as its own user, without a firewall. Rogue copies one file to ${hosts.RUNNER_DIR}, where only root can change it. It never listens on the network, and runs only while you work.", w, l.dim))
+        left.push(hint("enter", "yes, install it"))
+    } else if now.must {
+        out.append_move(wrap("Update Rogue’s runner on $name?", w, l.bold))
+        out.append_move(wrap("The one that is there belongs to another version of Rogue, and does not understand this one.", w, l.dim))
+        left.push(hint("enter", "yes, update it"))
+    } else {
+        out.append_move(wrap("$name is ready", w, l.bold))
+        if now.update { out.append_move(wrap("Its runner works, but it is not the one that came with this Rogue.", w, l.dim)) }
+        left.push(hint("enter", "yes, use it"))
+    }
+    left.push(hint("t", "test again"))
+    if fine && now.update && !now.must { left.push(hint("u", "update the runner")) }
+    out.push(blank())
+    out.push(l.fact(w, "Signed in as", [span(app.escape(r.user), l.plain)]))
+    out.push(l.fact(w, "System", [span(app.escape(words.trim("${r.system} ${r.kernel}")), l.plain)]))
+    out.push(l.fact(w, "Tools found", [span(if r.tools.is_empty() { "none that Rogue knows" } else { app.escape(few(r.tools)) }, l.plain)]))
+    if fine { out.push(l.fact(w, "Firewall", [l.no_firewall()])) }
+    if !r.address.is_empty() { out.push(l.fact(w, "Its address", [span(app.escape(r.address), l.plain)])) }
+    out.append_move(l.disk(w, r.encrypted))
+    if r.no_pass { out.append_move(wrap("sudo needs no password there, so any program that user starts can take over that machine.", w, l.attention)) }
+    if fine {
+        out.push(blank())
+        out.append_move(wrap("Your commands and what they print pass through this machine. Check that its provider allows scanning. On client work, the client may need to agree.", w, l.dim))
+    }
+    (out, left)
+}
+
+/// Warns when the disk of a host may not be encrypted.
+fn Look.disk(l: Look, w: u64, encrypted: str) -> Vec<Line> {
+    if encrypted == "yes" { return [l.fact(w, "Disk", [span("encrypted", l.good)])] }
+    [l.fact(w, "Disk", [span(if encrypted == "no" { "not encrypted" } else { "cannot tell if it is encrypted" }, l.attention)]), l.fact(w, "", [span("it holds results for a moment", l.dim)])]
+}
+
+fn Model.explain_host(m: Model) -> Explanation {
+    if m.host.stage is .AskKey {
+        return explanation("Host key", "question", "The first time you connect to a machine, its key proves who it is. Later, Rogue refuses any machine that shows another one.",
+            "Somebody between you and the machine could otherwise read your commands and results", "Compare the whole line with the one you got from the machine or its provider.")
+    }
+    explanation("Tools host", "question", "Rogue signs in with your own SSH settings and keys. It never passes on your SSH agent. If SSH or sudo needs a password, Rogue asks you, passes it on, and does not keep it.", "", "Nothing is installed until you say yes.")
+}

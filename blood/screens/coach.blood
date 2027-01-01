@@ -122,7 +122,7 @@ fn Model.answer_read(mut m: Model, problem: str) needs { app.World } {
 }
 
 /// Opens the menu at the action of the step. The learner starts it there.
-fn Model.run_offer(mut m: Model, x: app.LessonNow) needs { std.sys.Clock } {
+fn Model.run_offer(mut m: Model, x: app.LessonNow) needs { app.World } {
     let (kind, fields) = x.offer()
     if m.snap.targets.any(|t| t.name == x.target) { m.before_run(.Offer { target: x.target.clone(), kind, fields }) } else { m.tell("The target of this lesson is not in the list any more.", true) }
 }

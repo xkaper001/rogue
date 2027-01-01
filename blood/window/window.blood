@@ -61,8 +61,8 @@ fn visit(mut m: screens.Model) -> bool needs { World } {
     }
     let _ = h.close()
     if m.outside is .Prepare {
-        std.os.write_raw_all(1, words.to_bytes("${app.why_sudo(false)}\n")) catch { _ => () }
-        m.prepared()
+        std.os.write_raw_all(1, words.to_bytes("${m.terminal_says()}\n")) catch { _ => () }
+        m.in_terminal()
     } else if m.outside is .Edit { m.edit_now() }
     gone
 }

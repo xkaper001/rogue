@@ -37,7 +37,7 @@ fn Model.waiting_step(m: Model, id: i64) -> Option<app.AgentStep> {
 }
 
 /// Asks what is left to ask about a step, then lets it run.
-fn Model.card_step(mut m: Model, id: i64, at: u64) needs { std.sys.Clock } {
+fn Model.card_step(mut m: Model, id: i64, at: u64) needs { app.World } {
     let .Some(s) = m.waiting_step(id) else { return }
     let (c, all) = (s.check.clone(), questions(s.check, false))
     if at < all.len() {
@@ -49,7 +49,7 @@ fn Model.card_step(mut m: Model, id: i64, at: u64) needs { std.sys.Clock } {
     } else { m.before_run(.Step { id, typed: "", agreed: !all.is_empty() }) }
 }
 
-fn Model.card_typed(mut m: Model, id: i64) needs { std.sys.Clock } {
+fn Model.card_typed(mut m: Model, id: i64) needs { app.World } {
     let .Some(s) = m.waiting_step(id) else { m.pop(); return }
     let typed = m.typed_text()
     if typed != std.text.join(s.check.names, " ") { m.wrong(words.problem("That is not the same. Nothing was run.")); return }
@@ -64,7 +64,7 @@ fn Card.keys(c: Card, s: app.AgentStep) -> Vec<Hint> {
 }
 
 /// Draws the card on at most `room` lines, the keys included.
-fn Card.draw(mut c: Card, l: Look, s: app.AgentStep, w: u64, room: u64) -> Vec<Line> {
+fn Card.draw(mut c: Card, l: Look, host: str, s: app.AgentStep, w: u64, room: u64) -> Vec<Line> {
     let k = s.check.clone()
     let out = wrap_command(k.command, w, l.bold)
     if k.answer is .TypeHost { out.append_move(wrap("! ${app.sentence(k.reason)}", w, l.attention)) }
@@ -74,7 +74,7 @@ fn Card.draw(mut c: Card, l: Look, s: app.AgentStep, w: u64, room: u64) -> Vec<L
         out.append_move(l.fact_wrap(w, if i == 0 { "Reaches" } else { "" }, "${x.name} ${x.verdict}", if x.in_scope { l.good } else { l.attention }))
     }
     if k.reaches.is_empty() { out.append_move(l.fact_wrap(w, "Reaches", "nothing that Rogue can see", l.attention)) }
-    out.push(paint(w, NONE, [span("Runs on     ", l.dim), span("this computer, ", l.plain), l.firewall()]))
+    out.push(paint(w, NONE, [span("Runs on     ", l.dim), span("$host, ", l.plain), l.firewall()]))
     let limit = "at most ${clock(k.limit)}"
     out.append_move(l.fact_wrap(w, "Time", if k.estimate > 0 { "about ${clock(k.estimate)}, $limit" } else { limit }, l.plain))
     for x in k.warnings { out.append_move(wrap(app.sentence(x), w, l.dim)) }
@@ -131,7 +131,7 @@ fn Model.step_box_key(mut m: Model, k: Key) needs { app.World } {
 
 fn Model.draw_step_box(mut m: Model, w: u64) -> Vec<Line> {
     let (l, out) = (m.look, Vec.new<Line>())
-    if m.waiting_step(m.step_.id) is .Some(s) { out = m.step_.draw(l, s, w, less(m.h, 6)) } else {
+    if m.waiting_step(m.step_.id) is .Some(s) { out = m.step_.draw(l, app.escape(m.host_now().name), s, w, less(m.h, 6)) } else {
         out = wrap("The agent no longer waits for this.", w, l.bold)
         out.push(blank())
     }

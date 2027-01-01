@@ -1,0 +1,241 @@
+namespace screens
+
+/// Who may need a password for ssh or sudo just now. Only something the operator just
+/// did begins one of these, so nothing in the background and nothing the agent does can
+/// open the box for it.
+@derive(Copy, Eq)
+enum Who { Nobody, Tools, Host }
+
+struct Attempt {
+    who: Who = .Nobody
+    /// For the last line.
+    doing: str = ""
+    /// The question whose box is open.
+    asked: Option<askpass.Question> = .None
+    /// Since when the box has been there without a key.
+    quiet: i64 = 0
+    error: str = ""
+    /// The program that ended while its question was open.
+    lost: str = ""
+    /// The operator stopped it.
+    ended: bool = false
+    /// Who goes on in the terminal, after a yes.
+    next: Who = .Nobody
+}
+
+fn Model.trying(m: Model) -> bool { !(m.try_.who is .Nobody) }
+
+/// Begins to wait for something that may ask. It tries without a password first.
+fn Model.await(mut m: Model, who: Who, doing: str) {
+    m.try_ = Attempt { who, doing: doing.clone() }
+    m.busy = doing.clone()
+}
+
+/// Lets it go on, and shows what it asks. It says whether anything changed.
+fn Model.try_on(mut m: Model, u: app.Update) -> bool needs { app.World } {
+    match m.try_.who {
+        .Nobody => false,
+        .Tools => {
+            if u.started { m.tried_it(u.refused); return true }
+            m.see(if m.ws.is_empty() { .None } else { m.ws[0].question() })
+        },
+        .Host => {
+            if m.host.set.is_empty() { return false }
+            match try m.host.set[0].turn(0) {
+                .Ok(true) => { m.tried_it(.None); true },
+                .Ok(_) => m.see(m.host.set[0].question()),
+                .Err(x) => { m.tried_it(.Some(x.clone())); true },
+            }
+        },
+    }
+}
+
+/// Opens the box for a question, or closes it if nobody waits for the answer any more.
+fn Model.see(mut m: Model, q: Option<askpass.Question>) -> bool needs { std.sys.Clock } {
+    if q == m.try_.asked { return false }
+    m.lose_box()
+    let .Some(new) = q else { return true }
+    m.try_.asked = .Some(new.clone())
+    m.try_.error = ""
+    m.try_.quiet = app.now()
+    m.busy = ""
+    m.ask(Popup { kind: .Password, size: 72 })
+    true
+}
+
+/// Takes the box off the screen and lets go of what was typed.
+fn Model.shut_box(mut m: Model) {
+    m.typed.clear()
+    m.try_.asked = .None
+    for i in 0..m.popups.len() { if m.popups[i].kind is .Password { let _ = m.popups.remove(i) ?? Popup { kind: .Password }; break } }
+    m.busy = m.try_.doing.clone()
+}
+
+/// The same before anybody answered.
+fn Model.lose_box(mut m: Model) {
+    let .Some(q) = m.try_.asked.clone() else { return }
+    if !q.notice { m.try_.lost = q.program.clone() }
+    m.shut_box()
+}
+
+/// Goes on with what became of it. If only the terminal will do, it offers that.
+fn Model.tried_it(mut m: Model, r: Option<words.Problem>) needs { app.World } {
+    m.lose_box()
+    let t = m.try_.clone()
+    m.try_ = Attempt { next: t.who }
+    m.busy = ""
+    let .Some(x) = r else { m.went_well(t.who); return }
+    m.went_wrong(t.who, t.because(x))
+    if x.code == askpass.TERMINAL && !t.ended { m.offer_terminal(x.why) }
+}
+
+/// The reason in the words of what the operator saw.
+fn Attempt.because(t: Attempt, x: words.Problem) -> str {
+    if t.ended { return "you stopped it" }
+    if x.code == askpass.CANCELLED { return "you closed the question" }
+    if !t.lost.is_empty() && x.code != askpass.TERMINAL { return "the question was closed, because ${t.lost} ended while it waited for you. ${app.sentence(x.why)}" }
+    x.why.clone()
+}
+
+fn Model.went_well(mut m: Model, who: Who) { if who is .Host { m.host_step_done() } else { m.soon(m.pending.clone()) } }
+
+fn Model.went_wrong(mut m: Model, who: Who, why: str) needs { std.sys.Clock } {
+    if who is .Host { m.host_step_failed(why) } else { m.tell(words.trim("${m.sorry} ${app.sentence(why)}"), true) }
+}
+
+/// Ends it, because the operator wants that.
+fn Model.stop_try(mut m: Model) needs { app.World } {
+    if !m.trying() { return }
+    if m.try_.who is .Host { for i in 0..m.host.set.len() { m.host.set[i].give_up() } } else { for i in 0..m.ws.len() { m.ws[i].stop_start() } }
+    m.try_.ended = true
+    m.tried_it(.Some(words.problem("")))
+}
+
+/// Ends it before the screen that it belongs to goes away. Nobody hears how it ended.
+fn Model.abandon(mut m: Model) needs { app.World } {
+    if m.try_.who is .Tools { for i in 0..m.ws.len() { m.ws[i].stop_start() } }
+    m.shut_box()
+    m.try_ = Attempt {}
+    m.busy = ""
+}
+
+/// Asks before Rogue leaves the screens.
+fn Model.offer_terminal(mut m: Model, why: str) needs { std.sys.Clock } {
+    m.ask(question("Go on in the terminal?", "${app.sentence(why)}. Rogue can leave its screens and let it ask there, and comes back when that is done.", "Yes, in the terminal", "No", .Terminal))
+}
+
+/// What the terminal shows before ssh or sudo asks there.
+pub fn Model.terminal_says(m: Model) -> str needs { app.World } {
+    if m.try_.next is .Host { return "Connecting to ${app.escape(m.host.name)}. If SSH or sudo needs a password, it asks you here, in the terminal." }
+    if m.ws.is_empty() { "" } else { m.ws[0].why_password() }
+}
+
+/// Does it while the terminal is free for ssh and sudo.
+pub fn Model.in_terminal(mut m: Model) needs { app.World } {
+    m.outside = .Nothing
+    let who = m.try_.next
+    let done: Result<(), words.Problem> = if who is .Host { m.host_in_terminal() } else if m.ws.is_empty() { .Ok(()) } else { try m.ws[0].prepare() }
+    if done is .Err(x) { m.went_wrong(who, x.why) } else { m.went_well(who) }
+}
+
+// The box itself. What is typed stays in memory: it goes to the program that asked, and
+// is not kept, saved or logged.
+
+/// Whether a key was meant for what was there before the box. Each one starts the pause
+/// again, so that no half of a word lands here.
+fn Model.box_early(mut m: Model) -> bool needs { std.sys.Clock } {
+    if !m.too_early(m.try_.quiet) { return false }
+    m.try_.quiet = app.now()
+    true
+}
+
+fn Model.password_key(mut m: Model, k: Key) needs { app.World } {
+    let .Some(q) = m.try_.asked.clone() else { return }
+    if m.box_early() { return }
+    if k.name == "esc" {
+        if q.notice { m.stop_try(); return }
+        if m.try_.who is .Host { for i in 0..m.host.set.len() { m.host.set[i].cancel() } } else { for i in 0..m.ws.len() { m.ws[i].cancel_question() } }
+        m.shut_box()
+        m.busy = "Stopping…"
+        return
+    }
+    if q.notice { return }
+    if k.name == "enter" { m.send_password(); return }
+    m.try_.error = ""
+    match k.name {
+        "backspace" | "shift+backspace" | "ctrl+h" => m.typed.back(),
+        // Where the words are would say something about a password.
+        "ctrl+u" | "ctrl+w" | "alt+backspace" | "ctrl+backspace" => m.typed.clear(),
+        _ => if !k.text.is_empty() { m.typed.add(words.to_bytes(k.text)) },
+    }
+}
+
+fn Model.password_paste(mut m: Model, text: str) needs { std.sys.Clock } {
+    let .Some(q) = m.try_.asked.clone() else { return }
+    if m.box_early() || q.notice { return }
+    let s = words.without_end(words.without_end(text, "\n"), "\r") // copied with its line
+    if (try askpass.check(words.to_bytes(s))) is .Err(x) { m.try_.error = "${app.sentence(x.why)}. Nothing was pasted."; return }
+    for c in s.chars() { if c < 32 || c == 127 { m.try_.error = "That holds a character that is not text. Nothing was pasted."; return } }
+    m.try_.error = ""
+    m.typed.add(words.to_bytes(s))
+}
+
+/// Passes on what was typed. An empty answer is held back, because it would count as a
+/// wrong password.
+fn Model.send_password(mut m: Model) needs { app.World } {
+    if m.typed.len() == 0 { m.try_.error = "Type it first, or press esc to stop."; return }
+    if (try askpass.check(m.typed.view())) is .Err(x) { m.try_.error = "${app.sentence(x.why)}."; return }
+    if m.try_.who is .Host { for i in 0..m.host.set.len() { m.host.set[i].reply(m.typed.view()) } } else { for i in 0..m.ws.len() { m.ws[i].reply(m.typed.view()) } }
+    m.shut_box()
+}
+
+/// The most that a program or another machine may put in the box, in letters and lines.
+const MOST_SAID: u64 = 200
+const SAID_LINES: u64 = 3
+
+/// Shows fewer of the program's words where the window is low, so that the field and the
+/// keys always fit.
+fn Model.draw_password(m: Model, w: u64) -> Vec<Line> {
+    let n = SAID_LINES
+    while n > 1 && m.password_rows(w, n).len() > m.h - 4 { n -= 1 }
+    m.password_rows(w, n)
+}
+
+fn Model.password_rows(m: Model, w: u64, lines: u64) -> Vec<Line> {
+    let .Some(q) = m.try_.asked.clone() else { return [] }
+    let l = m.look
+    let title = if q.notice { "${q.program} waits for you" } else if q.program == "ssh" { "ssh needs your password or passphrase" } else { "${q.program} needs your password" }
+    let far = !q.host.is_empty()
+    let out = wrap(title, w, l.bold)
+    out.push(l.fact(w, "Asked by", [span("${q.program}, ${if far && q.program == "sudo" { "on the tools host ${q.host}" } else { "on this computer" }}", l.plain)]))
+    if far && q.program != "sudo" { out.push(l.fact(w, "For", [span("the tools host ${q.host}", l.plain)])) }
+    out.push(l.fact(w, "Why", [span(q.why, l.plain)]))
+    if !q.said.is_empty() {
+        out.append_move(wrap("What it said. These are not Rogue’s words:", w, l.dim))
+        out.append_move(said(l, q.said, w, lines))
+    }
+    let right = [hint("esc", "stop")]
+    if !q.notice {
+        // Only how many letters there are is drawn.
+        let dots = Field { letters: ["•" for _ in 0..m.typed.letters()] }
+        dots.pos = dots.letters.len()
+        out.append_move(dots.boxed(l, w, true))
+        out.append_move(if !m.try_.error.is_empty() { wrap(m.try_.error, w, l.danger) } else if q.again { wrap("That was not accepted, or it wants one more thing, such as a code.", w, l.attention) } else { wrap("Rogue passes it to ${q.program} and does not keep it.", w, l.dim) })
+    }
+    out.push(blank())
+    out.push(l.hints(w, [hint(k, "send") for k in ["enter"] if !q.notice], right))
+    out
+}
+
+/// Text of a program or of another machine, each line with a bar in front, so that it
+/// cannot pass for Rogue's own.
+fn said(l: Look, text: str, w: u64, lines: u64) -> Vec<Line> {
+    let rows = wrap(cut(codes(words.trim(text)), MOST_SAID), w - 2, l.plain)
+    let out: Vec<Line> = []
+    for i in 0..std.num.min(rows.len(), lines) {
+        let row = Line { spans: [span("┃ ", l.attention)] }
+        if i + 1 == lines && rows.len() > lines { row.spans.push(span(starts(rows[i].text(), w - 3), l.plain)); row.spans.push(span("…", l.dim)) } else { row.spans.append_cloned(rows[i].spans) }
+        out.push(row)
+    }
+    out
+}

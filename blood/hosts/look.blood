@@ -3,7 +3,7 @@ namespace hosts
 // Where the runner lives on a tools host. Only root can change what is there, and it is
 // always started by its full path. The Go app keeps its runner in /opt/rogue. That one
 // has the gateway, so it must never be replaced by this one, which has none.
-const RUNNER_DIR: str = "/opt/rogue-blood"
+pub const RUNNER_DIR: str = "/opt/rogue-blood"
 pub const RUNNER_PATH: str = "/opt/rogue-blood/rogue"
 
 /// What Rogue finds out about a host before it is used. Looking changes nothing there.

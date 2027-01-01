@@ -12,13 +12,13 @@ pub struct Options {
 
 /// Which screen fills the window.
 @derive(Copy, Eq, Show)
-enum Place { Home, Splash, Form, Work, Scope, Jobs, Evidence, Findings, Settings, AiCheck, Chat, Lessons, Lab, Timeline, Checklist, Graph, Report }
+enum Place { Home, Splash, Form, Work, Scope, Jobs, Evidence, Findings, Settings, AiCheck, Chat, Lessons, Lab, Timeline, Checklist, Graph, Report, HostCheck }
 
 /// What the loop around the screens has to do, because it needs the terminal.
 @derive(Eq, Show)
 pub enum Outside {
     Nothing
-    /// sudo may ask for a password.
+    /// ssh or sudo may ask for a password there. Call `in_terminal`.
     Prepare
     /// Put this on the clipboard.
     Copy { text: str }
@@ -130,6 +130,15 @@ enum Do {
     ReportFor
     TakeOutPath { at: u64 }
     UseVersion { number: i64 }
+    // Where the tools run.
+    AgreeHost { what: What }
+    TrustHost
+    RemoveHost { name: str }
+    UseHost { name: str }
+    StopAfter { minutes: i64 }
+    Connect
+    /// Leaves the screens, so that ssh or sudo can ask.
+    Terminal
     SaveAndExport
     Export
     ExportNow
@@ -170,6 +179,11 @@ pub linear struct Model {
     priv search: Search = Search {}
     priv explained: Explanation = Explanation {}
     priv reader: Reader = Reader {}
+    /// A tools host that is being set up.
+    priv host: HostScreen = HostScreen {}
+    /// What may need a password just now, and what was typed for it.
+    priv try_: Attempt = Attempt {}
+    priv typed: askpass.Secret
     /// The step of the agent that a box shows.
     priv step_: Card = Card {}
 
@@ -203,7 +217,7 @@ const NOTICE_TIME: i64 = 6000
 const SETTLE: i64 = 300
 
 pub fn start(move o: Options) -> Model needs { app.World } {
-    let m = Model { o: move o, ws: Vec.new_linear<app.Workspace>(), look: look("Rose"), touched: app.now() }
+    let m = Model { o: move o, ws: Vec.new_linear<app.Workspace>(), typed: askpass.empty(), look: look("Rose"), touched: app.now() }
     m.load_prefs()
     if !m.o.open.is_empty() { m.open(m.o.open.clone()) } else { m.begin() }
     m
@@ -214,9 +228,11 @@ pub fn Model.end(move m: Model) -> str needs { app.World } {
     for i in 0..m.asking.len() { m.asking[i].stop() }
     for i in 0..m.fresh.len() { m.fresh[i].stop() }
     m.lab_close()
+    m.close_host()
     m.close_workspace()
     let why = m.trouble.clone()
-    let Model { ws, .. } = move m
+    let Model { ws, typed, .. } = move m
+    typed.wipe()
     ws.drain_with({ move w => w.close() catch { _ => () } })
     why
 }
@@ -253,7 +269,7 @@ fn Model.soon(mut m: Model, then: Do) { m.later.push(then.clone()) }
 pub fn Model.go_on(mut m: Model) -> bool needs { app.World } {
     if m.later.is_empty() { return false }
     let all = std.mem.replace(mut m.later, [])
-    if m.asking.is_empty() { m.busy = "" }
+    if m.asking.is_empty() && !m.trying() { m.busy = "" }
     for then in all { m.act(then) }
     true
 }
@@ -269,7 +285,14 @@ fn Model.act(mut m: Model, then: Do) needs { app.World } {
         .Close => m.close_case(),
         .Stop { id } => { let r = try m.ws[0].stop(id); let _ = m.changed(r) },
         .Mode { mode } => m.set_mode(mode),
-        .Allow { what } => { let r = try m.ws[0].allow_without_gateway(); if m.changed(r) { m.follow(what) } },
+        .Allow { what } => { let r = try m.ws[0].allow_without_gateway(); if m.changed(r) { m.ask_host(what) } },
+        .AgreeHost { what } => { let r = try m.ws[0].agree_host(); if m.changed(r) { m.follow(what) } },
+        .TrustHost => m.trust_host(),
+        .RemoveHost { name } => m.remove_host(name),
+        .UseHost { name } => m.use_host(name),
+        .StopAfter { minutes } => m.stop_after(minutes),
+        .Connect => m.connect(),
+        .Terminal => m.outside = .Prepare,
         .Follow { what } => m.follow(what),
         .Look => m.look_now(),
         .TakeOption { at } => m.take_option(at),
@@ -277,7 +300,7 @@ fn Model.act(mut m: Model, then: Do) needs { app.World } {
         .KeepPassword => m.keep_password(),
         .RunStep { at } => m.run_step(at),
         .RunTyped => m.run_typed(),
-        .Prepare => m.prepare(),
+        .Prepare => m.in_terminal(),
         .Begin { typed } => m.begin_run(typed),
         .RemoveEntry { id } => m.remove_entry(id),
         .Settle { id, allow } => m.settled(id, allow),
@@ -404,7 +427,7 @@ pub fn Model.press(mut m: Model, k: Key) needs { app.World } {
 
 fn Model.key(mut m: Model, k: Key) needs { app.World } {
     if k.name == "ctrl+c" { m.ask_quit(); return }
-    if !m.busy.is_empty() { return }
+    if !m.busy.is_empty() { if k.name == "esc" { m.stop_try() }; return }
     if m.popups.len() > 0 { m.popup_key(k); return }
     if k.name == "ctrl+k" { m.open_search(); return }
     if k.name == "?" && !m.typing() { m.explain(); return }
@@ -426,6 +449,7 @@ fn Model.key(mut m: Model, k: Key) needs { app.World } {
         .Checklist => m.checklist_key(k),
         .Graph => m.graph_key(k),
         .Report => m.report_key(k),
+        .HostCheck => m.host_key(k),
     }
 }
 
@@ -448,24 +472,38 @@ fn Model.ask_quit(mut m: Model) needs { app.World } {
     if m.popups.len() > 0 && m.popups[m.popups.len() - 1].quit { m.leave(); return }
     let running = if m.ws.len() > 0 { m.ws[0].busy() } else { 0 }
     if running == 0 && !m.work.agent.busy { m.leave(); return }
-    let p = leaving(running, m.work.agent.busy, "quit", .Quit)
+    let p = m.leaving("quit", .Quit)
     p.quit = true
     m.ask(p)
 }
 
-/// Asks before work is left behind.
-fn leaving(running: i64, agent_: bool, does: str, then: Do) -> Popup {
+/// Asks before work is left behind, and says what becomes of it.
+fn Model.leaving(mut m: Model, does: str, then: Do) -> Popup needs { app.World } {
+    let (running, agent_, does_) = (m.ws[0].busy(), m.work.agent.busy, app.sentence(does))
     let (title, help) = ("${app.count(running, "action is", "actions are")} still working. Stop and $does?", "What arrived so far is kept and marked incomplete.")
     if agent_ { help = "$help The agent stops too, and its goal waits for you." }
-    if agent_ && running == 0 { title = "The agent is still working. Stop and $does?"; help = "Its goal waits, and you can go on later." }
-    question(title, help, "Stop and $does", "Keep working", then)
+    if agent_ && running == 0 { return question("The agent is still working. Stop and $does?", "Its goal waits, and you can go on later.", "Stop and $does", "Keep working", then) }
+    let host = m.host_now()
+    if !host.remote { return question(title, help, "Stop and $does", "Keep working", then) }
+    let (left, minutes) = m.ws[0].leaving()
+    if left == 0 { return question("${app.count(running, "action has", "actions have")} not started. $does_ now?", "They do not start by themselves later.", does_, "Stay here", then) }
+    title = "${plural(left, "action goes", "actions go")} on without Rogue, on ${app.escape(host.name)}. $does_ now?"
+    help = "Rogue collects the results the next time you open this workspace."
+    if minutes >= 0 {
+        let most = minutes * MINUTE
+        help = "After ${long(most)} without Rogue, what still runs is stopped. Open this workspace again before that to keep it going, or later to collect what was found."
+        if m.snap.jobs.any(|j| j.running && j.limit - (app.now() - j.started) > most) { help = "This may need longer than the ${long(most)} it goes on without Rogue, and would then be cut off. Open this workspace again before that to keep it going." }
+    }
+    if running > left.to_i64() { help.push(" What has not started yet does not run.") }
+    help.push(" To stop everything from another computer: ${app.escape(host.stop)}")
+    question(title, help, does_, "Stay here", then)
 }
 
 /// Closes the workspace and goes Home, after asking if something runs.
 fn Model.close_case(mut m: Model) needs { app.World } {
     let running = if m.ws.len() > 0 && m.popups.is_empty() { m.ws[0].busy() } else { 0 }
     let agent_ = m.ws.len() > 0 && m.popups.is_empty() && m.work.agent.busy
-    if running > 0 || agent_ { m.ask(leaving(running, agent_, "close", .ToHome)) } else { m.go_home() }
+    if running > 0 || agent_ { m.ask(m.leaving("close", .ToHome)) } else { m.go_home() }
 }
 
 /// How the terminal should be while the screens are there.
@@ -491,6 +529,7 @@ fn Model.leave(mut m: Model) needs { app.World } {
 
 /// Closes the workspace, which stops everything that runs.
 fn Model.close_workspace(mut m: Model) needs { app.World } {
+    if m.try_.who is .Tools { m.abandon() }
     m.popups = []
     m.work = Work {}
     m.keep_report()
@@ -531,7 +570,7 @@ pub fn Model.tick(mut m: Model) -> bool needs { std.sys.Clock } {
 }
 
 /// Whether something turns or arrives by itself.
-pub fn Model.working(m: Model) -> bool { !m.busy.is_empty() || !m.fresh.is_empty() || m.work.agent.busy || m.judging() || m.lab_busy() || m.ws.len() > 0 && m.ws[0].busy() > 0 }
+pub fn Model.working(m: Model) -> bool { !m.busy.is_empty() || m.trying() || !m.fresh.is_empty() || m.work.agent.busy || m.judging() || m.lab_busy() || m.ws.len() > 0 && m.ws[0].busy() > 0 }
 
 const SPINNER: [str; 4] = ["◐", "◓", "◑", "◒"]
 /// For terminals that cannot draw the other one.
@@ -550,10 +589,10 @@ pub fn Model.draw(mut m: Model) -> Vec<Line> needs { app.World } {
     let out = m.fit()
     let last = if app.on(m.prefs.less_spacing) || app.on(m.prefs.no_key_hints) { m.h - 1 } else { m.h - 2 }
     if !m.busy.is_empty() {
-        out[last] = paint(m.w, NONE, [span("  ${m.spinner()} ", m.look.info), span(m.busy, m.look.bold)])
+        out[last] = paint(m.w, NONE, [span("  ${m.spinner()} ", m.look.info), span(m.busy, m.look.bold), span(if m.trying() && m.try_.asked is .None && m.busy == m.try_.doing { "  esc stops it" } else { "" }, m.look.dim)])
     } else if !m.notice.is_empty() {
         let lines = wrap(m.notice, m.w - 6, m.look.plain)
-        if lines.len() > 4 { lines = [lines[0].clone(), lines[1].clone(), lines[2].clone(), line("…", m.look.dim)] }
+        if lines.len() > 5 { lines = lines[0..4].to_vec(); lines.push(line("…", m.look.dim)) }
         for i in 0..lines.len() {
             let mark = if i > 0 { span("    ", m.look.plain) } else if m.notice_bad { span("  ! ", m.look.attention) } else { span("  ✓ ", m.look.good) }
             let row = Line { spans: [move mark] }
@@ -589,6 +628,7 @@ fn Model.draw_place(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World
         .Checklist => m.draw_checklist(w, h),
         .Graph => m.draw_graph(w, h),
         .Report => m.draw_report(w, h),
+        .HostCheck => m.draw_host(w, h),
     }
 }
 

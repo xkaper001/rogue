@@ -4,6 +4,8 @@ const SETTING_PAGES: [str; 9] = ["General", "Appearance", "AI providers", "Tools
 const GENERAL: u64 = 0
 const APPEARANCE: u64 = 1
 const AIS: u64 = 2
+const HOSTS: u64 = 3
+const AWAY: u64 = 4
 const PRIVACY: u64 = 5
 const SKILLS: u64 = 6
 const LEARNING: u64 = 8
@@ -12,6 +14,8 @@ const LEARNING: u64 = 8
 struct Settings_ {
     page: u64 = 0
     at: u64 = 0
+    top: u64 = 0
+    hosts: Vec<app.ToolsHost> = []
     /// The screen to go back to.
     from: Place = .Home
     mode: str = ""
@@ -42,6 +46,8 @@ fn Model.load_settings(mut m: Model) needs { app.World } {
     let (folder, fixed) = app.workspaces_folder() catch { x => { m.problem(x); return } }
     m.set.folder = folder
     m.set.fixed = fixed
+    m.set.hosts = app.tools_hosts() catch { x => { m.problem(x); [] } }
+    if m.set.page == HOSTS { m.set.at = std.num.min(m.set.at, m.set.hosts.len()) }
     m.load_ais()
     m.load_skills()
     m.load_learning()
@@ -50,7 +56,7 @@ fn Model.load_settings(mut m: Model) needs { app.World } {
 
 fn on_off(on: bool) -> str { if on { "on" } else { "off" } }
 
-fn Model.setting_lines(m: Model) -> Vec<Setting> {
+fn Model.setting_lines(m: Model) -> Vec<Setting> needs { std.sys.Env, std.sys.Fs } {
     let p = m.prefs.clone()
     let all = if m.set.page == GENERAL { [
         ("Starting up", "Open to", if app.on(p.open_last) { "your last workspace" } else { "Home" }, "Home lists your workspaces. Or go straight to the last one"),
@@ -63,7 +69,7 @@ fn Model.setting_lines(m: Model) -> Vec<Setting> {
         ("Comfort", "Movement", on_off(!m.still()), if m.o.no_movement { "ROGUE_NO_ANIM switches it off for this start" } else { "The mark that turns while something works" }),
         ("", "Skull and other symbols", on_off(!m.bare()), if m.o.no_emoji { "ROGUE_NO_EMOJI switches it off for this start" } else { "Turn off if they look broken in your terminal" }),
         ("", "Spacing", if app.on(p.less_spacing) { "compact" } else { "comfortable" }, "Compact leaves out lines, so that more fits"),
-    ][..].to_vec() } else { [] }
+    ][..].to_vec() } else if m.set.page == AWAY { [("If Rogue closes or this computer disconnects", "Stop scans", away_choices()[away_at()].1.clone(), "On another machine. Tools on this computer always stop with Rogue")][..].to_vec() } else { [] }
     [Setting { part: part.clone(), label: label.clone(), value: value.clone(), help: help.clone() } for (part, label, value, help) in all]
 }
 
@@ -72,6 +78,7 @@ fn Model.settings_key(mut m: Model, k: Key) needs { app.World } {
     if !leaves && m.set.page == AIS { m.ais_key(k); return }
     if !leaves && m.set.page == SKILLS { m.skills_key(k); return }
     if !leaves && m.set.page == LEARNING { m.learning_key(k); return }
+    if !leaves && m.set.page == HOSTS { m.hosts_key(k); return }
     let n = if m.set.page == PRIVACY { 2 } else { m.setting_lines().len() }
     if step(k, m.set.at, n) is .Some(at) { m.set.at = at; return }
     let count = SETTING_PAGES.len()
@@ -98,6 +105,7 @@ fn flip(x: Option<bool>) -> Option<bool> { app.flag(!app.on(x)) }
 fn Model.change_setting(mut m: Model) needs { app.World } {
     let at = m.set.at
     if m.set.page == PRIVACY { m.privacy_key(); return }
+    if m.set.page == AWAY { m.ask_away(); return }
     if m.set.page == APPEARANCE {
         if at == 0 { m.prefer(|mut p| { p.no_movement = flip(p.no_movement) }) } else if at == 1 { m.prefer(|mut p| { p.no_symbols = flip(p.no_symbols) }) } else { m.prefer(|mut p| { p.less_spacing = flip(p.less_spacing) }) }
         return
@@ -165,7 +173,12 @@ fn Model.draw_settings(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.Wo
         let left = if s.left > 0 { m.draw_ais(s.left, body) } else { [] }
         rows.append_move(l.join(body, s, left, if s.right > 0 { m.draw_ai(s.right) } else { [] }))
         keys = m.ais_keys()
-    } else if page == PRIVACY {
+    } else if page == HOSTS {
+        let s = split(w, w / 2, m.set.open)
+        let left = if s.left > 0 { m.draw_hosts(s.left, body) } else { [] }
+        rows.append_move(l.join(body, s, left, if s.right > 0 { m.draw_one_host(s.right) } else { [] }))
+        keys = m.hosts_keys()
+    } else if page == AWAY { rows.append_move(inset(block(m.draw_away(std.num.min(80, w - 4), body), w - 4, body), 2)) } else if page == PRIVACY {
         let s = split(w, w / 2, false)
         rows.append_move(l.join(body, s, m.draw_privacy(s.left), if s.right > 0 { m.draw_example(s.right) } else { [] }))
     } else if page == SKILLS {
@@ -222,6 +235,8 @@ fn explain_settings(page: u64) -> Explanation {
     if page == PRIVACY { return explanation("Privacy", "settings", "What leaves this computer when you use an AI. Passwords, keys, pictures and excluded systems never go, whatever you choose here.", "Client data that goes to a service leaves your hands", "Open a chat and press ^P to read exactly what would be sent.") }
     if page == SKILLS { return explanation("Skills", "settings", "A skill is a short guide that the agent reads when a task needs it. Rogue checks its signature first.", "", "Press enter to read one yourself.") }
     if page == LEARNING { return explanation("Learning", "settings", "How much help the coach gives, and what you have practised so far.", "", "Press l in a workspace to choose a lesson.") }
+    if page == AWAY { return explanation(SETTING_PAGES[page], "settings", "The agent works only while Rogue is open and this computer is awake. Tools on another machine can go on for a while without you. After that they are stopped, and what they found is kept there until Rogue collects it.", "", "Choose a line, then press enter to change it.") }
+    if page == HOSTS { return explanation(SETTING_PAGES[page], "settings", "A tools host is the machine your tools run on. Rogue starts each tool there as its own user.", "This version of Rogue has no firewall on any machine, so only the check of each command keeps tools inside your scope", "Press n to add a Linux machine that you can reach over SSH.") }
     let (text, next) = if page == GENERAL { ("How Rogue starts and how you get around in it.", "Choose a line, then press enter to change it.") }
         else if page == APPEARANCE { ("How much moves, which symbols are drawn and how close the lines are. A change shows at once.", "Choose a line, then press enter to change it.") }
         else { ("This page is not in this version of Rogue yet.", "Use the other Rogue for it.") }

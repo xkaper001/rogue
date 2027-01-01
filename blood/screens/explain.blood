@@ -31,6 +31,7 @@ fn Model.explain(mut m: Model) needs { app.World } {
         .Report => explain_nav(NAV_REPORT),
         .Lessons => explain_lessons(),
         .Lab => explain_lab(),
+        .HostCheck => m.explain_host(),
         .Settings => explain_settings(m.set.page),
         .AiCheck => explanation("AI service", "question", "The test shows that the address, the key and the model fit together, and that the model can use Rogue’s tools.", "Whatever the agent reads goes to this service. Rogue takes out passwords and excluded systems first, but it can miss unusual ones", "Check whether the service keeps what you send, and whether your client allows it."),
     }

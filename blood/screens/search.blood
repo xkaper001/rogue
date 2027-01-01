@@ -100,6 +100,8 @@ fn Model.commands(m: Model) -> Vec<Hit> {
         add(mut out, "Import a scan", "action", .ImportScan)
         add(mut out, TARGETS, "screen", .Nav { to: TARGETS })
         for n in navigation() { add(mut out, n, "screen", .Nav { to: n.clone() }) }
+        let host = m.host_now()
+        if host.remote && !m.ws[0].ready() { add(mut out, "Connect to ${app.escape(host.name)}", "tools host", .Connect) }
         add(mut out, "Close this workspace", "home", .Close)
     } else if m.place is .Home {
         add(mut out, "New workspace", "action", .NewWorkspace)
@@ -108,7 +110,7 @@ fn Model.commands(m: Model) -> Vec<Hit> {
     for t in THEMES { add(mut out, "Theme ${t.name}", "appearance", .Theme { name: t.name.clone() }) }
     if !(m.place is .Lab) && !(m.place is .Form && (m.form.kind is .Setup || m.lab_.first)) { add(mut out, "Practice lab", "learn", .Lab) }
     for i in 0..SETTING_PAGES.len() { if i < 2 { add(mut out, SETTING_PAGES[i], "settings", .Setting { page: i, at: 0 }) } }
-    for (page, at, label) in [(0u64, 0u64, "Open to"), (0, 1, "New workspaces start in"), (0, 2, "Workspaces folder"), (0, 3, "Mouse"), (0, 4, "Key hints"), (0, 5, "Editor for long text"), (1, 0, "Movement"), (1, 1, "Skull and other symbols"), (1, 2, "Spacing")] { add(mut out, label, "setting", .Setting { page, at }) }
+    for (page, at, label) in [(0u64, 0u64, "Open to"), (0, 1, "New workspaces start in"), (0, 2, "Workspaces folder"), (0, 3, "Mouse"), (0, 4, "Key hints"), (0, 5, "Editor for long text"), (1, 0, "Movement"), (1, 1, "Skull and other symbols"), (1, 2, "Spacing"), (4, 0, "Stop scans when disconnected")] { add(mut out, label, "setting", .Setting { page, at }) }
     for i in 2..SETTING_PAGES.len() { add(mut out, SETTING_PAGES[i], "settings", .Setting { page: i, at: 0 }) }
     add(mut out, "Quit", "rogue", .AskQuit)
     out

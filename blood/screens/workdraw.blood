@@ -10,8 +10,12 @@ const OFF_LIMITS: str = "Rogue refuses any command it sees would touch this."
 fn Model.work_header(m: Model, w: u64) -> Vec<Line> {
     let l = m.look
     let mode = if m.learns() { "${m.snap.mode} · ${app.level_name(m.snap.level)}" } else { m.snap.mode.clone() }
+    let host = m.host_now()
+    let (name, gone) = (app.escape(host.name), !host.problem.is_empty())
     let right: Vec<Span> = [l.firewall(), span("   ", l.dim), span(mode, l.mark)]
-    if w >= TWO_PANES { right = [span("● ", l.good), span("this computer", l.dim), span("   ", l.dim), l.firewall(), span("   ", l.dim), span(mode, l.mark)] }
+    let place = if gone { [span("× ", l.attention), span("$name, no connection", l.attention)] } else { [span("● ", l.good), span(name, l.dim)] }
+    // In a small window a problem comes first.
+    if w < TWO_PANES && gone { right = place.to_vec() } else if w >= TWO_PANES { right = [place[0].clone(), place[1].clone(), span("   ", l.dim), l.firewall(), span("   ", l.dim), span(mode, l.mark)] }
     let left: Vec<Span> = [span(m.snap.name, l.bold)]
     if m.work.needs_you() {
         let badge = span("? waits for you", l.attention)
