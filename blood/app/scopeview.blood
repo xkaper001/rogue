@@ -1,0 +1,191 @@
+namespace app
+
+/// The scope as the editor shows it.
+pub struct Scope {
+    pub version: i64 = 0
+    pub permission: str = ""
+    pub reference: str = ""
+    pub when: str = ""
+    pub entries: Vec<ScopeEntry> = []
+    pub pending: Vec<Pending> = []
+    /// Newest first.
+    pub history: Vec<ScopeVersion> = []
+}
+
+/// One line of the scope.
+pub struct ScopeEntry {
+    pub value: str
+    pub covers: str = ""
+    pub excluded: bool = false
+    /// It is a name, and the whole server may be tested.
+    pub name: bool = false
+    pub whole: bool = false
+    pub confirmed: Vec<str> = []
+    pub added: i64 = 0
+}
+
+/// An address that a name led to.
+pub struct Pending {
+    pub id: i64
+    pub address: str
+    pub name: str
+    pub evidence: str
+    pub seen_at: i64
+    /// Allowing it allows the whole machine.
+    pub machine: bool = false
+}
+
+/// One saved version and what it changed.
+pub struct ScopeVersion { pub number: i64, pub at: i64, pub by: str, pub changes: Vec<str> }
+
+pub fn who(actor: str) -> str { if actor == action.OPERATOR { "you" } else if actor == action.AGENT { "the agent" } else { "Rogue" } }
+
+fn same_entry(a: scope.Entry, b: scope.Entry) -> bool { a.value == b.value && (a.rule is .Exclude) == (b.rule is .Exclude) }
+
+fn Workspace.scope_view(mut w: Workspace) -> Scope needs { engine.World } fails { words.Problem } {
+    let all = w.e.c.scopes()?
+    if all.is_empty() { return Scope {} }
+    let last = all[0].clone()
+    let out = Scope { version: last.number, reference: last.reference.clone(), when: when_text(last.terms) }
+    for p in permissions() { if p.value == last.terms.permission.text() { out.permission = p.label.clone() } }
+    for e in last.entries {
+        let v = ScopeEntry { value: e.value.clone(), covers: covers(e), excluded: e.rule is .Exclude, name: !e.name().is_empty(), whole: e.covers is .Server, confirmed: [a.text() for a in e.confirmed] }
+        for r in all { // newest first, back to where it is missing
+            if !r.entries.any(|o| same_entry(o, e)) { break }
+            v.added = r.created_at
+        }
+        out.entries.push(v)
+    }
+    let sc = scope.Context { entries: last.entries.clone() }
+    for p in w.e.c.pending()? {
+        // The scope may already answer this.
+        if sc.mentions(p.address) is .Some(_) || state_of(sc, p.address) == IN_SCOPE { continue }
+        let v = Pending { id: p.id, address: p.address.clone(), name: p.name.clone(), evidence: p.evidence.clone(), seen_at: p.seen_at }
+        let addr = scope.parse_addr(p.address) ?? scope.Addr {}
+        if addr.is_valid() { if (try allow_address(last.entries, p.name, addr)) is .Ok((_, m)) { v.machine = m } }
+        out.pending.push(v)
+    }
+    for i in 0..all.len() {
+        let before = if i + 1 < all.len() { all[i + 1].clone() } else { casefile.Revision {} }
+        out.history.push(ScopeVersion { number: all[i].number, at: all[i].created_at, by: who(all[i].created_by), changes: scope_changes(before, all[i]) })
+    }
+    out
+}
+
+fn entry_line(e: scope.Entry) -> str { if e.rule is .Exclude { "${e.value} (never touch)" } else { e.value.clone() } }
+
+fn scope_changes(before: casefile.Revision, after: casefile.Revision) -> Vec<str> needs { std.sys.Clock } {
+    let out: Vec<str> = []
+    for e in after.entries {
+        let old = [o.clone() for o in before.entries if same_entry(o, e)]
+        if old.is_empty() { out.push("added ${entry_line(e)}") }
+        else if covers(old[0]) != covers(e) { out.push("${entry_line(e)}: now ${covers(e)}") }
+        else if old[0].confirmed != e.confirmed { out.push("${entry_line(e)}: addresses confirmed") }
+    }
+    for e in before.entries { if !after.entries.any(|o| same_entry(o, e)) { out.push("removed ${entry_line(e)}") } }
+    if before.number != 0 && when_text(before.terms) != when_text(after.terms) { out.push("testing times: ${when_text(after.terms)}") }
+    if before.number != 0 && before.terms.permission.text() != after.terms.permission.text() { out.push("permission changed") }
+    if out.is_empty() { out.push("no change") }
+    out
+}
+
+/// Saves a new version, and says how many actions that stopped.
+fn Workspace.keep_scope(mut w: Workspace, r: casefile.Revision) -> i64 needs { engine.World } fails { words.Problem } { w.e.save_scope(r)?.len().to_i64() }
+
+/// Adds an entry. Text that starts with ! is excluded. Returns it, and how many
+/// actions that stopped.
+pub fn Workspace.add_to_scope(mut w: Workspace, text: str) -> (str, i64) needs { engine.World } fails { words.Problem } {
+    let t = words.trim(text)
+    let e = parse_rule(words.without_start(t, "!"), t.starts_with("!"))?
+    let r = w.e.c.current_scope()?
+    if r.entries.any(|o| same_entry(o, e)) { fail words.problem("${e.value} is already there") }
+    r.entries.push(e.clone())
+    (e.value, w.keep_scope(r)?)
+}
+
+fn place_of(r: casefile.Revision, value: str, excluded: bool) -> u64 fails { words.Problem } {
+    for i in 0..r.entries.len() { if r.entries[i].value == value && (r.entries[i].rule is .Exclude) == excluded { return i } }
+    fail words.problem("this is no longer in the scope")
+}
+
+pub fn Workspace.remove_from_scope(mut w: Workspace, e: ScopeEntry) -> i64 needs { engine.World } fails { words.Problem } {
+    let r = w.e.c.current_scope()?
+    let at = place_of(r, e.value, e.excluded)?
+    r.entries = [r.entries[i].clone() for i in 0..r.entries.len() if i != at]
+    w.keep_scope(r)?
+}
+
+/// Says whether a name stands for its website or the whole server.
+pub fn Workspace.set_covers(mut w: Workspace, value: str, whole: bool) -> i64 needs { engine.World } fails { words.Problem } {
+    let r = w.e.c.current_scope()?
+    let i = place_of(r, value, false)?
+    if whole && !(r.entries[i].kind is .Domain) { fail words.problem("add the single name first, because this covers only websites") }
+    r.entries[i].covers = if whole { .Server } else { .Website }
+    w.keep_scope(r)?
+}
+
+/// Finds the addresses of a name, for the operator to confirm. This asks a name
+/// server and never contacts the target.
+pub fn look_up(name: str) -> scope.Lookup needs { dns.Names } fails { words.Problem } {
+    let found = dns.Names.lookup([name.clone()])
+    if found.len() == 1 && found[0] is .Some(l) { return l.clone() }
+    fail words.problem("$name could not be looked up")
+}
+
+/// Saves which addresses a name may lead to.
+pub fn Workspace.confirm_addresses(mut w: Workspace, name: str, addresses: [str]) -> i64 needs { engine.World } fails { words.Problem } {
+    let list: Vec<scope.Addr> = []
+    for a in addresses { list.push(scope.parse_addr(a) catch { e => fail words.problem(e.why()) }) }
+    let r = w.e.c.current_scope()?
+    let i = place_of(r, name, false)?
+    r.entries[i].confirmed = list
+    w.keep_scope(r)?
+}
+
+/// Whether the website of a name may be tested at an address.
+fn web_allowed(entries: [scope.Entry], name: str, addr: scope.Addr) -> bool {
+    let sc = scope.Context { entries: [e.clone() for e in entries] }
+    sc.lookups.insert(name.clone(), scope.Lookup { addrs: [addr] })
+    for e in entries {
+        if e.rule is .Include && !e.host.is_empty() && e.matches(name) {
+            return sc.check(scope.Target { host: name.clone(), web: true, ports: [e.web_ports()[0]], path: "/", avoids_pages: true }).verdict is .InScope
+        }
+    }
+    false
+}
+
+/// Adds an address that a name led to. It covers no more than the name does, if that
+/// is enough. A private address never is, so then the address itself is added, which
+/// allows the whole machine, and the answer says so.
+fn allow_address(entries: [scope.Entry], name: str, addr: scope.Addr) -> (Vec<scope.Entry>, bool) fails { words.Problem } {
+    let out = [e.clone() for e in entries]
+    let covered = false
+    let single: Option<u64> = .None
+    for i in 0..out.len() {
+        let e = out[i].clone()
+        if !(e.rule is .Include) || e.host.is_empty() || !e.matches(name) { continue }
+        covered = true
+        if single is .None && !(e.kind is .Wildcard) { single = .Some(i) }
+    }
+    if single is .None && covered { // only a wildcard, so the name gets its own line
+        single = .Some(out.len())
+        out.push(parse_rule(name, false)?)
+    }
+    if single is .Some(i) {
+        if !out[i].confirmed.contains(addr) { out[i].confirmed.push(addr) }
+        if web_allowed(out, name, addr) { return (out, false) }
+    }
+    let list = [e.clone() for e in entries]
+    list.push(parse_rule(addr.text(), false)?)
+    (list, true)
+}
+
+/// Decides about an address that a name led to.
+pub fn Workspace.settle(mut w: Workspace, p: Pending, allow: bool) -> i64 needs { engine.World } fails { words.Problem } {
+    let addr = scope.parse_addr(p.address) catch { e => fail words.problem(e.why()) }
+    let r = w.e.c.current_scope()?
+    if allow { let (list, _) = allow_address(r.entries, p.name, addr)?; r.entries = list } else { r.entries.push(parse_rule(p.address, true)?) }
+    let stopped = w.keep_scope(r)?
+    w.e.c.settle_address(action.OPERATOR, p.id, allow)?
+    stopped
+}

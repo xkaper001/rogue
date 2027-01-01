@@ -1,0 +1,184 @@
+namespace app
+
+/// What Rogue keeps outside the workspaces, in its own folder.
+pub fn home() -> str needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    if std.sys.Env.var_non_empty("ROGUE_HOME") is .Some(dir) { return absolute(dir)? }
+    "${user_home()?}/.rogue"
+}
+
+pub fn user_home() -> str needs { std.sys.Env } fails { words.Problem } {
+    let .Some(dir) = std.sys.Env.var_non_empty("HOME") else { fail words.problem("the variable HOME is not set") }
+    dir
+}
+
+/// Takes `.`, `..` and double slashes out of a path.
+pub fn tidy(path: str) -> str {
+    let out: Vec<str> = []
+    for part in std.text.split(path, "/") {
+        if part.is_empty() || part == "." { continue }
+        if part == ".." { if !out.is_empty() { out = out[..out.len() - 1].to_vec() }; continue }
+        out.push(part.clone())
+    }
+    "/${std.text.join(out, "/")}"
+}
+
+pub fn absolute(path: str) -> str needs { std.sys.Fs } fails { words.Problem } {
+    if path.starts_with("/") { return tidy(path) }
+    let here = std.sys.Fs.resolve(".") catch { e => fail files.fault(e) }
+    tidy("$here/$path")
+}
+
+pub fn base(path: str) -> str { if words.last(path, "/") is .Some(i) { path[i + 1..].clone() } else { path.clone() } }
+
+fn parent(path: str) -> str {
+    let .Some(i) = words.last(path, "/") else { return "." }
+    if i == 0 { "/" } else { path[..i].clone() }
+}
+
+fn good_name(name: str) -> bool {
+    let b: [u8] = name
+    if b.len() == 0 || b.len() > 64 { return false }
+    for i in 0..b.len() {
+        let c = b[i]
+        let plain = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+        if !plain && (i == 0 || c != '.' && c != '_' && c != '-') { return false }
+    }
+    true
+}
+
+/// Finds a workspace by its name, or by a path with a slash in it.
+pub fn folder(name: str) -> str needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    if name.contains("/") {
+        if name.starts_with("~/") { return tidy("${user_home()?}/${name[2..]}") }
+        return absolute(name)?
+    }
+    if !good_name(name) { fail words.problem("a workspace name has only letters, digits, dots, - and _") }
+    folder_of(name)?
+}
+
+/// Reads a path as someone types it, or as a terminal pastes it when a file is
+/// dropped on it.
+pub fn typed_path(s: str) -> str needs { std.sys.Env } fails { words.Problem } {
+    let t = words.trim(s)
+    let b: [u8] = t
+    let out = if b.len() > 1 && (b[0] == '\'' || b[0] == '"') && b[b.len() - 1] == b[0] { t[1..t.len() - 1].clone() } else { t.replace("\\ ", " ") }
+    if out.is_empty() { fail words.problem("type the name of a file") }
+    if out.starts_with("~/") { return "${user_home()?}/${out[2..]}" }
+    out
+}
+
+/// The same for a folder. A name without a slash is a workspace.
+pub fn folder_path(s: str) -> str needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    let p = typed_path(s) catch { _ => fail words.problem("type the path of a folder") }
+    folder(p)?
+}
+
+/// The same JSON without what is null. Go writes that for an empty list.
+fn no_nulls(v: std.json.Value) -> str {
+    match v {
+        .Object { keys, values } => "{${std.text.join(["${std.json.encode(keys[i])}:${no_nulls(values[i])}" for i in 0..keys.len() if !(values[i] is .Null)], ",")}}",
+        .List { items } => "[${std.text.join([no_nulls(items[i]) for i in 0..items.len()], ",")}]",
+        _ => std.json.encode(v),
+    }
+}
+
+/// Reads JSON that Rogue or the Go app wrote.
+pub fn from_json<T: std.Json>(b: [u8]) -> T fails { words.Problem } {
+    try { std.json.decode<T>(no_nulls(std.json.decode_value_bytes(b, 64)?))? } catch { e => fail words.problem("it holds something Rogue does not understand: ${e.format()}") }
+}
+
+/// Reads a JSON file from Rogue's folder. None if there is none.
+pub fn read_file<T: std.Json>(name: str) -> Option<T> needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    let path = "${home()?}/$name"
+    if !files.exists(path) { return .None }
+    let b = files.read(path)?
+    .Some(from_json<T>(b) catch { e => fail words.problem("$path: ${e.why}") })
+}
+
+/// Replaces a JSON file in Rogue's folder in one step, so a crash never leaves half
+/// of it.
+pub fn write_file<T: std.Json>(name: str, v: T) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    let path = "${home()?}/$name"
+    files.make_dirs(parent(path))?
+    let text = std.json.encode_pretty(v)
+    text.push("\n")
+    files.replace(path, words.to_bytes(text))?
+}
+
+const RECENT: str = "recent.json"
+const SETTINGS: str = "settings.json"
+
+/// What Home knows about a workspace without opening it.
+@derive(std.Json)
+struct Recent {
+    folder: str = ""
+    used: str = ""
+    @std.Json(omit_empty) to_review: Option<i64> = .None
+    @std.Json(omit_empty) archived: Option<bool> = .None
+    /// Which VPN profile it uses. Only the Go app has a VPN, so this is only kept.
+    @std.Json(omit_empty) vpn: str = ""
+    /// The MCP servers that are on.
+    @std.Json(omit_empty) servers: Vec<str> = []
+}
+
+/// The year 1 is how Go writes that there is no time.
+fn read_time(s: str) -> i64 {
+    if s.is_empty() || s.starts_with("0001-") { return 0 }
+    let t = try std.time.parse_rfc3339(s)
+    if t is .Ok(x) { x.ns / 1_000_000 } else { 0 }
+}
+
+pub fn write_time(ms: i64) -> str { std.time.format_rfc3339(std.time.Timestamp { ns: ms * 1_000_000 }) }
+
+/// A line on Home: a workspace, or one that is not finished yet.
+pub struct Listed {
+    pub name: str
+    pub folder: str = ""
+    /// Milliseconds since 1970.
+    pub used: i64 = 0
+    pub review: i64 = 0
+    /// Its ID, if it is a draft.
+    pub draft: str = ""
+    pub archived: bool = false
+}
+
+fn known() -> Vec<Recent> needs { std.sys.Env, std.sys.Fs } fails { words.Problem } { read_file<Vec<Recent>>(RECENT)? ?? [] }
+
+/// The drafts and workspaces, newest first.
+pub fn list() -> Vec<Listed> needs { engine.World } fails { words.Problem } {
+    let all = known()?
+    for dir in folders()? {
+        if !files.exists(dir) { continue }
+        for f in std.sys.Fs.list(dir) catch { e => fail files.fault(e) } { all.push(Recent { folder: "$dir/${f.name}" }) }
+    }
+    let out: Vec<Listed> = []
+    for r in all {
+        let case_ = "${r.folder}/.rogue/workspace.json"
+        if !files.exists(case_) || out.any(|l| l.folder == r.folder) { continue }
+        let used = read_time(r.used)
+        if used == 0 { used = try { std.sys.Fs.stat(case_)?.modified.ns / 1_000_000 } catch { _ => 0 } }
+        out.push(Listed { name: base(r.folder), folder: r.folder.clone(), used, review: r.to_review ?? 0, archived: r.archived ?? false })
+    }
+    for d in drafts()? { out.push(Listed { name: if d.name.is_empty() { "New workspace" } else { d.name.clone() }, used: read_time(d.saved), draft: d.id.clone() }) }
+    out.sort_by(|a, b| b.used.cmp(a.used))
+    out
+}
+
+/// Changes what Home knows about a workspace.
+fn remember(folder_: str, change: (mut Recent) -> ()) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    let all = known()?
+    let at = all.len()
+    for i in 0..all.len() { if all[i].folder == folder_ { at = i } }
+    if at == all.len() { all.push(Recent { folder: folder_.clone(), used: "0001-01-01T00:00:00Z" }) }
+    change(mut all[at])
+    write_file(RECENT, all)?
+}
+
+/// Hides a workspace on Home, or shows it again. It moves and deletes nothing.
+pub fn archive(folder_: str, hide: bool) needs { engine.World } fails { words.Problem } {
+    let at = write_time(now())
+    remember(folder_, |mut r| {
+        r.archived = if hide { .Some(true) } else { .None }
+        if read_time(r.used) == 0 { r.used = at.clone() }
+    })?
+}

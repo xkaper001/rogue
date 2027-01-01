@@ -1,0 +1,239 @@
+namespace app
+
+// What the scope says about a target.
+pub const IN_SCOPE: str = "in scope"
+pub const NEEDS_REVIEW: str = "needs review"
+pub const EXCLUDED: str = "excluded"
+
+// The kinds of target.
+pub const HOST: str = "host"
+pub const RANGE: str = "range"
+pub const NAME: str = "name"
+
+/// The whole case at one moment, ready to draw.
+pub struct Snapshot {
+    pub mode: str = PLAN
+    pub name: str = ""
+    pub goal: str = ""
+    pub targets: Vec<Target> = []
+    pub ports: Vec<Port> = []
+    pub pages: Vec<Page> = []
+    pub leads: Vec<Lead> = []
+    pub findings: Vec<Finding> = []
+    pub evidence: Vec<Evidence> = []
+    pub jobs: Vec<Job> = []
+    pub scope: Scope = Scope {}
+    /// Every host and name that was seen.
+    pub known: Vec<str> = []
+    /// Nobody needs to be asked about running without the gateway.
+    pub no_gateway: bool = false
+}
+
+/// Something in the list on the left.
+pub struct Target {
+    pub name: str
+    pub kind: str
+    pub state: str
+    /// For a target that is one website.
+    pub url: str = ""
+    /// For a name: the whole server may be tested.
+    pub whole: bool = false
+    /// Open ports.
+    pub open: i64 = 0
+    pub last_scan: i64 = 0
+}
+
+/// A web page that was seen.
+pub struct Page { pub site: str, pub url: str, pub title: str, pub evidence: str, pub status: i64 }
+
+/// Something a tool thinks may be wrong. It is not a finding.
+pub struct Lead { pub site: str, pub title: str, pub severity: str, pub evidence: str }
+
+/// One line of the evidence list.
+pub struct Evidence {
+    pub number: i64
+    pub id: str
+    pub title: str
+    pub about: str = ""
+    pub command: str = ""
+    pub by: str = ""
+    pub kind: str = ""
+    /// Where the tool ran.
+    pub host: str = ""
+    pub at: i64 = 0
+    pub findings: Vec<str> = []
+    pub incomplete: bool = false
+    pub deleted: bool = false
+    pub deleted_by: str = ""
+    pub deleted_on: str = ""
+}
+
+/// One action.
+pub struct Job {
+    pub id: i64
+    /// That it was for, or 0.
+    pub goal: i64 = 0
+    pub title: str = ""
+    pub about: str = ""
+    pub command: str = ""
+    pub by: str = ""
+    /// It used a server, not a command.
+    pub call: bool = false
+    pub host: str = ""
+    pub state: str = ""
+    pub reason: str = ""
+    pub running: bool = false
+    pub waiting: bool = false
+    pub started: i64 = 0
+    pub ended: i64 = 0
+    /// In milliseconds.
+    pub limit: i64 = 0
+    pub evidence: Vec<str> = []
+    pub reaches: Vec<str> = []
+    /// What the gateway of the Go app stopped it from reaching.
+    pub blocked: Vec<str> = []
+}
+
+/// Reads the case.
+pub fn Workspace.load(mut w: Workspace) -> Snapshot needs { engine.World } fails { words.Problem } {
+    let s = Snapshot { name: w.e.c.name(), mode: w.mode.clone(), goal: w.e.c.setting(GOAL_SETTING)?, no_gateway: w.e.unprotected()? }
+    let sc = w.scope_now()?
+    let assets = w.e.c.assets()?
+    s.known = [a.value.clone() for a in assets]
+    s.ports = port_views(w.e.c.ports()?)
+    s.targets = target_views(sc, s.ports, assets)
+    s.pages = [Page { site: p.seen.site.clone(), url: p.seen.url.clone(), title: p.seen.title.clone(), evidence: p.evidence.clone(), status: p.seen.status } for p in w.e.c.pages()?]
+    s.leads = [Lead { site: l.seen.site.clone(), title: l.seen.title.clone(), severity: l.seen.severity.clone(), evidence: l.evidence.clone() } for l in w.e.c.leads()?]
+    let evidence = w.e.c.evidence_list()?
+    let blocked = w.e.c.blocked_by()?
+    let about: std.BTreeMap<i64, str> = std.BTreeMap.new()
+    for a in w.e.c.last_actions(200)? {
+        let j = job_view(a)
+        about.insert(a.id, j.about.clone())
+        for e in evidence { if e.evidence.action == a.id { j.evidence.push(e.evidence.id()) } }
+        j.evidence.sort()
+        if blocked.get_cloned(a.id) is .Some(list) { j.blocked = [b.text() for b in list] }
+        s.jobs.push(j)
+    }
+    s.evidence = [evidence_view(e, about.get_cloned(e.evidence.action) ?? "") for e in evidence]
+    s.findings = w.findings()?
+    s.scope = w.scope_view()?
+    s
+}
+
+fn Workspace.scope_now(mut w: Workspace) -> scope.Context needs { engine.World } fails { words.Problem } {
+    let rev = w.e.c.scope_if_any()? ?? casefile.Revision {}
+    scope.Context { entries: rev.entries, lookups: w.e.c.last_lookups()? }
+}
+
+/// What the scope thinks of a host. It is only for the list: every action is checked
+/// again, with fresh addresses, before it runs.
+fn state_of(sc: scope.Context, host: str) -> str {
+    if sc.mentions(host) is .Some(_) { return EXCLUDED.clone() }
+    let addr = scope.parse_addr(host) ?? scope.Addr {}
+    if addr.is_valid() { return if sc.check(scope.Target { addrs: .Range(scope.single(addr)) }).verdict is .InScope { IN_SCOPE.clone() } else { NEEDS_REVIEW.clone() } }
+    if sc.entries.any(|e| e.rule is .Include && e.matches(host)) { IN_SCOPE.clone() } else { NEEDS_REVIEW.clone() }
+}
+
+fn port_state(s: casefile.PortState) -> str { if s is .NotTested { "not tested" } else { s.text().replace("_", " or ") } }
+
+fn port_views(all: [casefile.Port]) -> Vec<Port> {
+    let out: Vec<Port> = []
+    for p in all {
+        let newest: i64 = 0
+        let oldest = p.first_seen
+        for o in all {
+            if o.last.host != p.last.host { continue }
+            newest = std.num.max(newest, o.last.seen_at)
+            oldest = std.num.min(oldest, o.first_seen)
+        }
+        let state = port_state(p.last.state)
+        if p.last.state is .Open {
+            if p.last.seen_at < newest { state = "last seen open" }
+            else if p.first_seen == newest && oldest < newest { state = "newly open" }
+        }
+        out.push(Port {
+            host: p.last.host.clone(), number: p.last.port, protocol: p.last.protocol.clone(), product: words.trim("${p.last.product} ${p.last.version}"), state,
+            seen_at: p.last.seen_at, first_seen: p.first_seen, evidence: p.last.evidence.clone(), first_in: p.first_evidence.clone(),
+        })
+    }
+    out
+}
+
+fn target_of(sc: scope.Context, e: scope.Entry) -> Target {
+    let t = Target { name: e.value.clone(), kind: NAME, state: if e.rule is .Exclude { EXCLUDED.clone() } else { IN_SCOPE.clone() }, whole: e.covers is .Server }
+    match e.kind {
+        .Ip => { t.kind = HOST; if t.state == IN_SCOPE { t.state = state_of(sc, t.name) } },
+        .Cidr => { t.kind = RANGE },
+        .App => if e.value.contains("://") { t.url = e.value.clone() },
+        _ => {},
+    }
+    t
+}
+
+fn rank(state: str) -> i64 { if state == IN_SCOPE { 0 } else if state == NEEDS_REVIEW { 1 } else { 2 } }
+
+fn target_views(sc: scope.Context, ports: [Port], assets: [casefile.Asset]) -> Vec<Target> {
+    let all = [target_of(sc, e) for e in sc.entries]
+    for a in assets {
+        if a.kind is .Host { all.push(Target { name: a.value.clone(), kind: HOST, state: state_of(sc, a.value) }) }
+        if a.kind is .Domain { all.push(Target { name: a.value.clone(), kind: NAME, state: state_of(sc, a.value) }) }
+    }
+    let out: Vec<Target> = []
+    for t in all {
+        if out.any(|o| o.name == t.name) { continue }
+        let t = t.clone()
+        for p in ports {
+            if p.host != t.name { continue }
+            if p.is_open() { t.open += 1 }
+            t.last_scan = std.num.max(t.last_scan, p.seen_at)
+        }
+        out.push(t)
+    }
+    out.sort_by(|a, b| if rank(a.state) != rank(b.state) { rank(a.state).cmp(rank(b.state)) } else { compare_hosts(a.name, b.name) })
+    out
+}
+
+/// Sorts addresses by number and names by letter.
+fn compare_hosts(a: str, b: str) -> std.Ordering {
+    let x = scope.parse_addr(a) ?? scope.Addr {}
+    let y = scope.parse_addr(b) ?? scope.Addr {}
+    if x.is_valid() && y.is_valid() { return x.cmp(y) }
+    if x.is_valid() { return .Less }
+    if y.is_valid() { return .Greater }
+    a.cmp(b)
+}
+
+fn job_view(a: casefile.Action) -> Job {
+    let title = if a.kind == action.COMMAND || action.title(a.kind).is_empty() { "Command" } else { action.title(a.kind) }
+    Job {
+        id: a.id, goal: a.job, title: if a.kind == action.CALL { call_name(a.command) } else { title }, command: a.command.clone(), call: a.kind == action.CALL, by: who(a.actor),
+        state: a.state.text().replace("_", " "), reason: a.reason.clone(), started: a.started_at, ended: a.ended_at, limit: a.time_limit, host: a.tools_host.clone(),
+        running: a.state is .Running, waiting: a.state is .Queued || a.state is .Waiting || a.state is .Held,
+        reaches: ["${short(t.target)} ${t.verdict}" for t in a.targets], about: if a.targets.is_empty() { "" } else { short(a.targets[0].target) },
+    }
+}
+
+/// What a call to a server is called: the server and the tool, without its arguments.
+fn call_name(command: str) -> str { words.before(command, " {") }
+
+fn evidence_view(x: casefile.EvidenceLine, about: str) -> Evidence needs { std.sys.Clock } {
+    let e = x.evidence
+    let out = Evidence {
+        number: e.number, id: e.id(), title: "Note", about: about.clone(), command: x.command.clone(), host: x.host.clone(), at: e.created_at, findings: x.findings.clone(), incomplete: e.incomplete,
+        kind: e.kind.clone(), by: who(x.actor), deleted: e.deleted_at != 0,
+    }
+    if e.kind == "import" { out.title = "Imported scan"; out.about = "from a file"; out.by = "you" }
+    else if x.action_kind == action.COMMAND { out.title = "Command" }
+    else if x.action_kind == action.CALL { out.title = call_name(x.command) }
+    else if !x.action_kind.is_empty() { out.title = action.title(x.action_kind) }
+    if out.deleted { out.deleted_by = who(e.deleted_by); out.deleted_on = day_text(wall(e.deleted_at)) }
+    out
+}
+
+/// Evidence that holds these words, by its ID. The best match comes first.
+pub fn Workspace.search(mut w: Workspace, text: str) -> Vec<str> needs { engine.World } fails { words.Problem } {
+    let out: Vec<str> = []
+    for h in w.e.c.search(text)? { if h.kind == "evidence" && !out.contains(h.record) { out.push(h.record.clone()) } }
+    out
+}

@@ -1,0 +1,145 @@
+namespace app
+
+/// The usual service of a port, with what to say about it. Rogue shows these
+/// without asking any model.
+const WELL_KNOWN: [(i64, str, str, str); 29] = [
+    (21, "ftp", "File transfer. An old way to copy files, without encryption", "Passwords cross the network in the clear, and some servers let anyone in"),
+    (22, "ssh", "Remote login. People use it to control a computer from a distance", "Whoever signs in here controls the machine, so old versions and weak logins matter"),
+    (23, "telnet", "Remote login from before encryption", "Everything typed can be read on the way, including passwords"),
+    (25, "smtp", "Mail delivery between servers", "A badly set up server may send mail for anyone"),
+    (53, "dns", "Name lookup. It turns names into addresses", "It can give away a list of a company's machines"),
+    (80, "http", "A website without encryption", "Pages, forms and hidden folders are worth a look"),
+    (110, "pop3", "Fetches mail", "The older kind sends passwords in the clear"),
+    (111, "rpcbind", "Tells others which services run here", "It can give away file shares"),
+    (135, "msrpc", "How Windows programs talk to each other", "It says a lot about a Windows machine"),
+    (139, "netbios", "Old Windows file sharing", "It may list shares and users"),
+    (143, "imap", "Reads mail on a server", "Mailboxes hold secrets"),
+    (389, "ldap", "A company's directory of people and machines", "It may answer without a login"),
+    (443, "https", "A website with encryption", "Pages, forms and hidden folders are worth a look"),
+    (445, "smb", "Windows file sharing", "Open shares and old versions have caused large break-ins"),
+    (1433, "mssql", "A Microsoft database", "Databases should rarely be reachable from outside"),
+    (1521, "oracle", "An Oracle database", "Databases should rarely be reachable from outside"),
+    (2049, "nfs", "Unix file sharing", "Shares may be open to anyone"),
+    (3306, "mysql", "A MySQL or MariaDB database", "Databases should rarely be reachable from outside"),
+    (3389, "rdp", "Remote desktop for Windows", "Whoever signs in here controls the machine"),
+    (5432, "postgresql", "A PostgreSQL database", "Databases should rarely be reachable from outside"),
+    (5900, "vnc", "Remote desktop", "Some servers have no password"),
+    (5985, "winrm", "Remote control for Windows", "Whoever signs in here can run commands"),
+    (6379, "redis", "A fast store for small pieces of data", "By default it asks for no password"),
+    (8000, "http", "Often a web app or a test site", "Test sites are easy to forget"),
+    (8080, "http", "Often a web app, a test site or an admin page", "Admin pages sometimes sit here by mistake"),
+    (8443, "https", "Often a web app or an admin page", "Admin pages sometimes sit here by mistake"),
+    (8888, "http", "Often a web app or a notebook", "Test sites are easy to forget"),
+    (9200, "elasticsearch", "A search database", "Older ones answer anyone"),
+    (27017, "mongodb", "A MongoDB database", "Older ones ask for no password"),
+]
+
+/// A port and what was seen on it.
+pub struct Port {
+    pub host: str = ""
+    pub number: i64 = 0
+    pub protocol: str = ""
+    pub product: str = ""
+    /// In words.
+    pub state: str = ""
+    pub seen_at: i64 = 0
+    pub first_seen: i64 = 0
+    pub evidence: str = ""
+    /// The evidence it was first seen in.
+    pub first_in: str = ""
+}
+
+/// How the port is written, such as 80/tcp.
+pub fn Port.name(p: Port) -> str { "${p.number}/${p.protocol}" }
+
+/// Whether something answered the last time anyone looked.
+pub fn Port.is_open(p: Port) -> bool { p.state.ends_with("open") }
+
+/// The usual name of what runs on this port, or "".
+pub fn Port.service(p: Port) -> str {
+    if p.protocol != "tcp" && p.number != 53 { return "" }
+    for k in WELL_KNOWN { if k.0 == p.number { return k.1.clone() } }
+    ""
+}
+
+/// What usually runs on this port and why that matters. Both can be empty.
+pub fn Port.meaning(p: Port) -> (str, str) {
+    if p.service().is_empty() { return ("", "") }
+    for k in WELL_KNOWN { if k.0 == p.number { return (k.2.clone(), k.3.clone()) } }
+    ("", "")
+}
+
+/// "http" or "https" if a website probably answers here, or "".
+pub fn Port.web(p: Port) -> str {
+    let name = p.service()
+    let product = std.text.ascii_lower_str(p.product)
+    if !p.protocol.is_empty() && p.protocol != "tcp" { return "" }
+    if name == "https" || product.contains("https") { return "https" }
+    if name == "http" { return "http" }
+    for word in ["http", "nginx", "apache", "tomcat", "iis", "jetty", "caddy", "lighttpd", "werkzeug", "express", "node.js"] {
+        if product.contains(word) { return "http" }
+    }
+    ""
+}
+
+fn in_brackets(host: str) -> str { if host.contains(":") { "[$host]" } else { host.clone() } }
+
+/// A port with its host, such as 10.0.0.5:80.
+pub fn where_(host: str, port: i64, protocol: str) -> str {
+    if port == 0 { return host.clone() }
+    let s = "${in_brackets(host)}:$port"
+    if protocol != "tcp" { s.push("/$protocol") }
+    s
+}
+
+pub fn Port.place(p: Port) -> str { where_(p.host, p.number, p.protocol) }
+
+/// The web address of a port.
+fn address(host: str, p: Port) -> str {
+    let scheme = p.web()
+    let usual = p.number == 0 || scheme == "http" && p.number == 80 || scheme == "https" && p.number == 443
+    let at = if usual { in_brackets(host) } else { "${in_brackets(host)}:${p.number}" }
+    "${if scheme.is_empty() { "http" } else { scheme }}://$at/"
+}
+
+/// Writes a range such as 10.0.0.0-10.0.0.255 as 10.0.0.0/24, the way the operator
+/// typed it. Anything else stays as it is.
+pub fn short(text: str) -> str {
+    let (a, b) = words.cut(text, "-") ?? ("", "")
+    let first = scope.parse_plain(a) ?? scope.Addr {}
+    let last = scope.parse_plain(b) ?? scope.Addr {}
+    if !first.is_valid() || !last.is_valid() || first.kind != last.kind { return text.clone() }
+    let most: u64 = if first.is4() { 32 } else { 128 }
+    for bits in 0..most + 1 {
+        let p = "${first.text()}/$bits"
+        let r = scope.parse_cidr(p) ?? scope.Range {}
+        if r.first == first && r.last == last { return p }
+    }
+    text.clone()
+}
+
+/// Whether an address is in a range.
+pub fn within(host: str, network: str) -> bool {
+    let a = scope.parse_addr(host) ?? scope.Addr {}
+    let r = scope.parse_cidr(network) ?? scope.Range {}
+    a.is_valid() && r.is_valid() && r.contains(a)
+}
+
+fn site_name(url: str) -> str { if (try weburl.parse(url)) is .Ok(u) { u.name() } else { "" } }
+
+/// Whether a website belongs to a target that is a name.
+pub fn same_site(site: str, t: Target) -> bool {
+    let name = site_name(site)
+    if name.is_empty() { return false }
+    let want = if t.url.is_empty() { t.name.clone() } else { site_name(t.url) }
+    if want.starts_with("*") { name.ends_with(want[1..]) } else { name == want }
+}
+
+/// Whether a website answers on this port.
+pub fn on_port(site: str, p: Port) -> bool {
+    let .Ok(u) = try weburl.parse(site) else { return false }
+    if p.protocol != "tcp" || u.name() != p.host { return false }
+    let port = u.port()
+    if port.is_empty() { port = if u.scheme == "https" { "443" } else if u.scheme == "http" { "80" } else { "" } }
+    port == "${p.number}"
+}

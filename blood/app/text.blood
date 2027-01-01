@@ -1,0 +1,137 @@
+/// Links the screens and the command line to the engine.
+namespace app
+
+/// Characters that nobody sees, but that change what is shown: control characters,
+/// and those that turn the direction of the text around.
+pub fn hidden(c: u32) -> bool { c < 32 || c >= 127 && c < 160 || c == 0x2028 || c == 0x2029 || words.invisible(c) }
+
+fn push_code(mut out: str, c: u32) {
+    out.push("\\u")
+    let digits: u32 = if c > 0xFFFF { 5 } else { 4 }
+    for i in 0..digits { out.push_byte("0123456789abcdef".byte(((c >> (4 * (digits - 1 - i))) & 15).to_u64())) }
+}
+
+/// Makes hidden characters visible, for text on one line.
+pub fn escape(s: str) -> str {
+    let out = ""
+    for c in s.chars() {
+        if c == '\n' { out.push("\\n") } else if hidden(c) { push_code(mut out, c) } else { out.push_char(c) }
+    }
+    out
+}
+
+/// Takes control characters out of the output of a tool, so that a target cannot
+/// take over the terminal.
+pub struct Cleaner {
+    /// A character that has not fully arrived.
+    rest: Vec<u8> = []
+}
+
+/// The next piece of output that may be shown.
+pub fn Cleaner.add(mut s: Cleaner, text: str) -> str {
+    let b = std.mem.replace(mut s.rest, [])
+    b.append_copy(words.to_bytes(text))
+    let end = b.len()
+    // Only the last 3 bytes can begin something that goes on later.
+    for back in 1..4u64 {
+        if back > b.len() { break }
+        let c = b[b.len() - back]
+        if c < 0x80 { break }
+        if c >= 0xC0 {
+            let want: u64 = if c >= 0xF0 { 4 } else if c >= 0xE0 { 3 } else { 2 }
+            if want > back { end = b.len() - back }
+            break
+        }
+    }
+    for i in end..b.len() { s.rest.push(b[i]) }
+    let out = ""
+    for c in words.lossy(b[0..end]).chars() {
+        if c == '\n' || c == '\t' || !hidden(c) { out.push_char(c) }
+    }
+    out
+}
+
+/// Takes the colours out of what a tool printed.
+pub fn no_colours(s: str) -> str {
+    let b: [u8] = s
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < b.len() {
+        if b[i] == 27 && i + 1 < b.len() && b[i + 1] == '[' {
+            let to = i + 2
+            while to < b.len() && (b[to] >= '0' && b[to] <= '9' || b[to] == ';' || b[to] == ':') { to += 1 }
+            if to < b.len() && (b[to] == 'm' || b[to] == 'K') { i = to + 1; continue }
+        }
+        out.push_byte(b[i])
+        i += 1
+    }
+    words.lossy(out.view_of())
+}
+
+/// Takes out the colours of pasted output, and every hidden character except line
+/// ends and tabs. What is left of a colour could split a password in two, and then
+/// an export would not recognise it. Also says whether anything was taken out.
+pub fn plain_text(s: str) -> (str, bool) {
+    let given = words.without_start(s.replace("\r\n", "\n"), "\u{FEFF}")
+    let out = ""
+    for c in no_colours(given).chars() {
+        if c == '\n' || c == '\t' || !hidden(c) { out.push_char(c) }
+    }
+    let changed = out != given
+    (out, changed)
+}
+
+/// Makes what is hidden in JSON visible, for a terminal.
+pub fn visible_json(s: str) -> str {
+    let out = ""
+    for c in s.chars() {
+        if c != '\n' && hidden(c) { push_code(mut out, c) } else { out.push_char(c) }
+    }
+    out
+}
+
+pub fn count(n: i64, one: str, many: str) -> str { if n == 1 { "1 $one" } else { "$n $many" } }
+
+/// Starts a message with a capital letter, but not the name of a program.
+pub fn sentence(s: str) -> str {
+    let first = words.without_end(words.before(s, " "), ":")
+    if s.is_empty() || first == "nmap" || first == "ssh" || first == "sudo" { return s.clone() }
+    let n = if s.byte(0) < 128 { 1 } else { 0 }
+    let big = std.text.ascii_upper_str(s[..n].clone())
+    "$big${s[n..]}"
+}
+
+const MONTHS: [str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+/// A number in two digits.
+pub fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// A moment by the clock on the wall here.
+pub struct Wall { pub year: i64, pub month: i64, pub day: i64, pub hour: i64, pub minute: i64, pub second: i64, pub days: i64 }
+
+fn number(s: str) -> i64 { std.num.parse_i64(s) ?? 0 }
+
+fn civil(seconds: i64) -> Wall {
+    let days = std.i64.div_floor(seconds, 86400)
+    let rest = seconds - days * 86400
+    let text = std.time.format_date(std.time.civil_from_days(days))
+    let part = std.text.split(text, "-")
+    Wall { year: number(part[0]), month: number(part[1]), day: number(part[2]), hour: rest / 3600, minute: rest / 60 % 60, second: rest % 60, days }
+}
+
+/// Seconds to add to the time in Greenwich.
+fn offset(seconds: i64) -> i64 needs { std.sys.Clock } { try { std.sys.Clock.zone_offset(std.time.Timestamp { ns: seconds * 1_000_000_000 })? } catch { _ => 0 } }
+
+pub fn wall(ms: i64) -> Wall needs { std.sys.Clock } {
+    let s = std.i64.div_floor(ms, 1000)
+    civil(s + offset(s))
+}
+
+/// Such as 2 Jan 2006.
+pub fn day_text(w: Wall) -> str { "${w.day} ${MONTHS[(w.month - 1).to_u64()]} ${w.year}" }
+
+/// Milliseconds since 1970.
+pub fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }
+
+/// An hour and a minute, from seconds since midnight.
+fn clock_text(seconds: i64) -> str { "${two(seconds / 3600)}:${two(seconds / 60 % 60)}" }

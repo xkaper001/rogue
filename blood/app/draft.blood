@@ -1,0 +1,218 @@
+namespace app
+
+/// Where a workspace keeps what the operator wants to find out.
+pub const GOAL_SETTING: str = "goal"
+pub const MODE_SETTING: str = "mode"
+
+/// One answer to a question with fixed answers.
+pub struct Choice { pub value: str, pub label: str, pub help: str = "" }
+
+/// The answers to "Who said you can test this?".
+pub fn permissions() -> Vec<Choice> {
+    [
+        Choice { value: "own_lab", label: "It's my own lab" },
+        Choice { value: "training", label: "It's a training platform", help: "They say what you may test" },
+        Choice { value: "client", label: "A client asked me to", help: "You'll add their reference next" },
+        Choice { value: "none", label: "I don't have permission yet", help: "You can prepare, but nothing will run" },
+    ]
+}
+
+/// The answers for a new workspace. Saving them starts nothing and contacts nobody.
+/// There is no place for a password.
+@derive(std.Json, Eq, Show)
+pub struct Draft {
+    pub id: str = ""
+    pub saved: str = ""
+    /// The question to come back to.
+    pub step: str = ""
+    pub name: str = ""
+    pub goal: str = ""
+    pub permission: str = ""
+    pub reference: str = ""
+    pub last_day: str = ""
+    pub hours: str = ""
+    pub targets: Vec<Rule> = []
+    pub excludes: Vec<Rule> = []
+}
+
+/// One line of a draft's scope.
+@derive(std.Json, Eq, Show)
+pub struct Rule {
+    pub value: str = ""
+    @std.Json(omit_empty) pub whole_server: Option<bool> = .None
+    @std.Json(omit_empty) pub confirmed: Vec<str> = []
+}
+
+pub fn new_draft() -> Draft needs { std.sys.Random } fails { words.Problem } { Draft { id: casefile.random_name()? } }
+
+fn draft_file(id: str) -> str fails { words.Problem } {
+    let b: [u8] = id
+    if b.len() != 26 || !b.all(|c| c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') { fail words.problem("this is not a draft") }
+    "drafts/$id.json"
+}
+
+/// Keeps the answers so far.
+pub fn save_draft(d: Draft) needs { std.sys.Env, std.sys.Fs, std.sys.Clock } fails { words.Problem } {
+    let kept = d.clone()
+    kept.saved = write_time(now())
+    write_file(draft_file(d.id)?, kept)?
+}
+
+pub fn load_draft(id: str) -> Draft needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    let d = read_file<Draft>(draft_file(id)?)? ?? Draft {}
+    if d.id != id { fail words.problem("this draft is no longer there") }
+    d
+}
+
+pub fn drop_draft(id: str) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    let path = "${home()?}/${draft_file(id)?}"
+    if files.exists(path) { files.remove(path)? }
+}
+
+fn drafts() -> Vec<Draft> needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    let dir = "${home()?}/drafts"
+    let out: Vec<Draft> = []
+    if !files.exists(dir) { return out }
+    for f in std.sys.Fs.list(dir) catch { e => fail files.fault(e) } {
+        // One broken draft must not hide the others.
+        let d = try load_draft(words.without_end(f.name, ".json"))
+        if d is .Ok(x) && f.name == "${x.id}.json" { out.push(x.clone()) }
+    }
+    out
+}
+
+/// Says why a workspace cannot have this name.
+pub fn check_name(name: str) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    if files.exists("${folder(name)?}/.rogue") { fail words.problem("there is already a workspace with this name") }
+}
+
+/// The first moment after this day, here. None for no day.
+pub fn last_day(s: str) -> Option<i64> needs { std.sys.Clock } fails { words.Problem } {
+    if s.is_empty() { return .None }
+    let day = try std.time.parse_date(s)
+    let .Ok(d) = day else { fail words.problem("write the last day like 2027-01-15") }
+    if s.len() != 10 { fail words.problem("write the last day like 2027-01-15") }
+    let midnight = (std.time.days_from_civil(d) + 1) * 86400
+    .Some(midnight - offset(midnight - offset(midnight)))
+}
+
+/// Seconds since midnight.
+fn time_of_day(s: str) -> Option<i64> {
+    let .Some((h, m)) = words.cut(s, ":") else { return .None }
+    if h.is_empty() || h.len() > 2 || m.len() != 2 || !words.only(h, "0123456789") || !words.only(m, "0123456789") { return .None }
+    let (x, y) = (std.num.parse_i64(h) ?? 99, std.num.parse_i64(m) ?? 99)
+    if x > 23 || y > 59 { .None } else { .Some(x * 3600 + y * 60) }
+}
+
+pub fn read_hours(s: str) -> Option<scope.Hours> needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    if s.is_empty() { return .None }
+    let (from, to) = words.cut(s.replace(" ", ""), "-") ?? ("", "")
+    let .Some(start) = time_of_day(from) else { fail words.problem("write the hours like 22:00-06:00") }
+    let .Some(end) = time_of_day(to) else { fail words.problem("write the hours like 22:00-06:00") }
+    let name = zone_name()
+    let h = scope.Hours { days: 127, start, end, zone: .Some(scope.load_zone(name)?), zone_name: name }
+    h.check()?
+    .Some(h)
+}
+
+/// This computer's time zone, so that the agreed hours do not move when the computer
+/// travels.
+pub fn zone_name() -> str needs { std.sys.Env, std.sys.Fs } {
+    let name = std.sys.Env.var_non_empty("TZ") ?? ""
+    if name.is_empty() {
+        let link = try { std.sys.Fs.read_link("/etc/localtime")? } catch { _ => "" }
+        name = if words.cut(link, "zoneinfo/") is .Some((_, n)) { n.clone() } else { "" }
+    }
+    if name.is_empty() || (try scope.load_zone(name)) is .Err(_) { "UTC" } else { name }
+}
+
+/// Reads something that may be tested, or must never be touched.
+pub fn parse_rule(text: str, exclude: bool) -> scope.Entry fails { words.Problem } {
+    let t = words.trim(text)
+    if t.starts_with("!") { fail words.problem("leave out the !, and say what must never be touched separately") }
+    let e = scope.parse_entry(t)?
+    e.rule = if exclude { .Exclude } else { .Include }
+    e
+}
+
+/// Turns the answers into a scope.
+pub fn Draft.revision(d: Draft) -> casefile.Revision needs { engine.World } fails { words.Problem } {
+    if !permissions().any(|c| c.value == d.permission) { fail words.problem("the permission must be own_lab, training, client or none") }
+    let r = casefile.Revision {}
+    r.terms.permission = scope.read_permission(d.permission)
+    if r.terms.permission is .Client { r.reference = d.reference.clone() }
+    r.terms.expires = last_day(d.last_day)?
+    r.terms.hours = read_hours(d.hours)?
+    for i in 0..d.targets.len() + d.excludes.len() {
+        let exclude = i >= d.targets.len()
+        let rule = if exclude { d.excludes[i - d.targets.len()].clone() } else { d.targets[i].clone() }
+        let e = parse_rule(rule.value, exclude) catch { p => fail words.problem("${rule.value}: ${p.why}") }
+        if on(rule.whole_server) && !exclude && e.kind is .Domain { e.covers = .Server }
+        for s in rule.confirmed { e.confirmed.push(scope.parse_addr(s) catch { p => fail words.problem("${rule.value}: ${p.why()}") }) }
+        r.entries.push(e)
+    }
+    r
+}
+
+/// Makes the workspace and returns its folder. The draft goes only once everything
+/// is saved.
+pub fn create(d: Draft) -> str needs { engine.World } fails { words.Problem } {
+    let mode = start_mode()
+    // Nothing works alone here.
+    create_in(d, if mode == AUTO { PLAN.clone() } else { mode })?
+}
+
+pub fn create_in(d: Draft, mode: str) -> str needs { engine.World } fails { words.Problem } {
+    let rev = d.revision()?
+    let dir = folder(d.name)?
+    if files.exists("$dir/.rogue") { fail words.problem("there is already a workspace at $dir") }
+    let c = casefile.create(dir, base(dir))?
+    let done = try {
+        let _ = c.save_scope(action.OPERATOR, rev)?
+        if !d.goal.is_empty() { c.set_setting(action.OPERATOR, GOAL_SETTING, d.goal)? }
+        if mode != PLAN { c.set_setting(action.OPERATOR, MODE_SETTING, mode)? }
+    }
+    let closed = try c.close()
+    for x in [done, closed] { if x is .Err(e) { fail words.problem("the workspace at $dir is not complete: ${e.why}") } }
+    if !d.id.is_empty() { drop_draft(d.id)? }
+    let at = write_time(now())
+    remember(dir, |mut r| { r.used = at.clone() })?
+    dir
+}
+
+/// Describes the agreed testing times.
+pub fn when_text(t: scope.Terms) -> str needs { std.sys.Clock } {
+    let when = "any time"
+    if t.hours is .Some(h) {
+        when = "${clock_text(h.start)} to ${clock_text(h.end)}, ${h.zone_name}"
+        if h.days != 127 { when.push(", on some days only") }
+    }
+    if t.expires is .Some(at) { when = "until ${day_text(wall((at - 1) * 1000))}, $when" }
+    when
+}
+
+/// How much an entry of the scope takes in.
+pub fn covers(e: scope.Entry) -> str {
+    if e.rule is .Exclude { return "always wins" }
+    if e.addrs.is_valid() && e.host.is_empty() {
+        let n = scope.size(.Range(e.addrs))
+        return if n == 1 { "1 address" } else { "${commas(n)} addresses" }
+    }
+    if e.covers is .Server { "whole server" } else { "website only" }
+}
+
+pub fn commas(n: u64) -> str {
+    let s = "$n"
+    let out = ""
+    for i in 0..s.len() {
+        if i > 0 && (s.len() - i) % 3 == 0 { out.push(",") }
+        out.push(s[i..i + 1])
+    }
+    out
+}
+
+/// What to say before sudo asks for a password.
+pub fn why_sudo(without_password: bool) -> str {
+    if without_password { "Note: sudo needs no password here, so any program you start can take over this computer." }
+    else { "Each tool runs as its own user, so that it cannot read your files. Starting it that way needs sudo." }
+}

@@ -1,0 +1,120 @@
+namespace app
+
+const TAIL_LINES: u64 = 400 // output lines kept for a running action
+const TAIL_BYTES: u64 = 2000 // of one line
+
+/// An open workspace.
+pub linear struct Workspace {
+    priv e: engine.Engine
+    pub folder: str
+    pub mode: str
+    priv tails: Vec<Tail> = []
+    priv news: Update = Update {}
+}
+
+/// The last lines of an output, with nothing in them that could control the terminal.
+struct Tail {
+    action: i64
+    lines: Vec<str> = []
+    out: Cleaner = Cleaner {}
+    err: Cleaner = Cleaner {}
+    changed: bool = false
+}
+
+fn Tail.write(mut t: Tail, text: str) {
+    t.changed = true
+    let parts = std.text.split(text, "\n")
+    for i in 0..parts.len() {
+        if i > 0 || t.lines.is_empty() { t.lines.push("") }
+        let last = t.lines.len() - 1
+        let room = TAIL_BYTES - std.num.min(TAIL_BYTES, t.lines[last].len())
+        if room > 0 { t.lines[last].push(if parts[i].len() > room { words.lossy(std.bytes.of_str(parts[i])[0..room]).replace("\u{FFFD}", "") } else { parts[i].clone() }) }
+    }
+    if t.lines.len() > TAIL_LINES { t.lines = [t.lines[i].clone() for i in t.lines.len() - TAIL_LINES..t.lines.len()] }
+}
+
+/// Something the operator should know about an action.
+pub struct Note { pub action: i64, pub text: str }
+
+/// An action that is over.
+pub struct Ended { pub action: i64, pub state: str, pub reason: str }
+
+/// What changed since the last one.
+pub struct Update {
+    /// The saved case changed.
+    pub reload: bool = false
+    /// The newest output of each running action.
+    pub tails: Vec<(i64, Vec<str>)> = []
+    pub notes: Vec<Note> = []
+    pub ended: Vec<Ended> = []
+}
+
+pub fn Update.is_empty(u: Update) -> bool { !u.reload && u.tails.is_empty() && u.notes.is_empty() && u.ended.is_empty() }
+
+/// Opens a workspace by name or path. `own` are the addresses of this computer.
+pub fn open(name: str, own: [scope.Addr]) -> Workspace needs { engine.World } fails { words.Problem } {
+    let dir = folder(name)?
+    let e = engine.open(dir, engine.Options { addresses: [a for a in own], only_prepared: true }) catch { x => fail if x.code == casefile.NOT_WORKSPACE { words.problem("there is no workspace at $dir") } else { x } }
+    let w = Workspace { e: move e, folder: dir.clone(), mode: PLAN }
+    let done = try {
+        sweep("$dir/.rogue")?
+        w.mode = read_mode(w.e.c.setting(MODE_SETTING)?)
+        let at = write_time(now())
+        remember(dir, |mut r| { r.used = at.clone(); r.archived = .None })?
+    }
+    if done is .Err(x) {
+        w.close() catch { _ => () }
+        fail x.clone()
+    }
+    w
+}
+
+fn Workspace.take(mut w: Workspace, ev: engine.Event) {
+    if ev.text.is_empty() { w.news.reload = true } else {
+        let at = w.tails.len()
+        for i in 0..w.tails.len() { if w.tails[i].action == ev.action { at = i } }
+        if at == w.tails.len() { w.tails.push(Tail { action: ev.action }) }
+        let clean = if ev.stream == runner.STDERR { w.tails[at].err.add(ev.text) } else { w.tails[at].out.add(ev.text) }
+        w.tails[at].write(clean)
+    }
+    if !ev.note.is_empty() { w.news.notes.push(Note { action: ev.action, text: ev.note.clone() }) }
+    if ev.state is .Some(s) {
+        if s is .Done || s is .Failed || s is .Refused || s is .Interrupted || s is .Cancelled { w.news.ended.push(Ended { action: ev.action, state: s.text(), reason: ev.reason.clone() }) }
+    }
+}
+
+/// Lets the tools go on, after waiting up to this many milliseconds for them, and
+/// says what changed.
+pub fn Workspace.next(mut w: Workspace, wait: i32) -> Update needs { engine.World } {
+    w.e.pump(wait)
+    for ev in w.e.take() { w.take(ev) }
+    let u = std.mem.replace(mut w.news, Update {})
+    for i in 0..w.tails.len() {
+        if w.tails[i].changed { u.tails.push((w.tails[i].action, w.tails[i].lines.clone())); w.tails[i].changed = false }
+    }
+    w.tails = [t.clone() for t in w.tails if !u.ended.any(|e| e.action == t.action)]
+    u
+}
+
+/// Stops everything that runs, and closes the workspace.
+pub fn Workspace.close(move w: Workspace) needs { engine.World } fails { words.Problem } {
+    let review = w.to_review() catch { _ => 0 }
+    let at = write_time(now())
+    let kept = try remember(w.folder, |mut r| { r.used = at.clone(); r.to_review = if review > 0 { .Some(review) } else { .None } })
+    let Workspace { e, .. } = move w
+    e.close()?
+    if kept is .Err(x) { fail x.clone() }
+}
+
+fn Workspace.to_review(mut w: Workspace) -> i64 needs { engine.World } fails { words.Problem } {
+    [f.number for f in w.e.c.findings()? if f.state is .NeedsReview && !f.discarded].len().to_i64()
+}
+
+/// The actions that run or wait.
+pub fn Workspace.busy(w: Workspace) -> i64 { w.e.working().len().to_i64() }
+
+/// Ends an action, and returns once it has ended.
+pub fn Workspace.stop(mut w: Workspace, id: i64) needs { engine.World } fails { words.Problem } {
+    // It may have ended in the meantime.
+    w.e.cancel(id) catch { x => if x.code != casefile.WRONG_STATE { fail x } }
+}

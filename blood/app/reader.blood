@@ -1,0 +1,63 @@
+namespace app
+
+/// Keeps one huge file from filling the memory of the screens.
+const MOST_LINES: u64 = 50_000
+
+/// Evidence as text, in two views.
+pub struct Document {
+    pub number: i64
+    pub reader: Vec<str> = []
+    pub original: Vec<str> = []
+    /// A known credential was replaced by a placeholder.
+    pub hidden: bool = false
+    /// There is more in the saved file.
+    pub cut: bool = false
+}
+
+/// Opens a piece of evidence, after checking that nobody changed it.
+pub fn Workspace.read(mut w: Workspace, number: i64) -> Document needs { engine.World } fails { words.Problem } {
+    let c = w.e.content(number)?
+    let d = Document { number, hidden: c.hidden, cut: c.cut }
+    let clean = Cleaner {}
+    let text = clean.add(c.text)
+    while text.ends_with("\n") { text = text[..text.len() - 1].clone() }
+    for l in std.text.split(text, "\n") {
+        if d.original.len() == MOST_LINES { d.cut = true; break }
+        d.original.push(l.replace("\t", "    "))
+    }
+    d.reader = if c.facts is .Some(f) { readable(f) } else { d.original.clone() }
+    d
+}
+
+fn pad(s: str, n: u64) -> str {
+    let have = std.text.char_count(s)
+    if have >= n { s.clone() } else { "$s${" ".repeat(n - have)}" }
+}
+
+/// What Rogue understood, as plain lines.
+fn readable(f: casefile.Facts) -> Vec<str> {
+    let out: Vec<str> = []
+    let host = ""
+    for s in f.services {
+        if s.host != host {
+            if !host.is_empty() { out.push("") }
+            host = s.host.clone()
+            out.push(host.clone())
+            out.push("${pad("Port", 10)} ${pad("State", 15)} What runs there")
+        }
+        out.push(words.trim("${pad("${s.port}/${s.protocol}", 10)} ${pad(port_state(s.state), 15)} ${s.product} ${s.version}"))
+    }
+    for p in f.pages {
+        out.push("${p.status}  ${p.url}${if p.title.is_empty() { "" } else { "  ${p.title}" }}")
+        if !p.redirect.is_empty() { out.push("     leads to ${p.redirect}") }
+        if !p.technologies.is_empty() { out.push("     built with ${std.text.join(p.technologies, ", ")}") }
+    }
+    for l in f.leads {
+        out.push("${pad(l.severity, 7)} ${l.title}  ${l.site}")
+        out.push("        not confirmed")
+    }
+    for a in f.addresses { out.push("${a.name} is at ${a.address}") }
+    if f.services.is_empty() && f.pages.is_empty() { for a in f.assets { if a.kind is .Host { out.push("${a.value} answered") } } }
+    if out.is_empty() { out.push("Nothing was found.") }
+    [escape(l) for l in out]
+}

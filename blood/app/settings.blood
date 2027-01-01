@@ -1,0 +1,184 @@
+namespace app
+
+/// What the operator chose about the program itself. The names are those of the Go
+/// app, which reads the same file. A missing one means that nobody chose anything.
+@derive(std.Json)
+pub struct Settings {
+    @std.Json(omit_empty) pub theme: str = ""
+    /// How long tools may go on without Rogue. Only the Go app has that.
+    @std.Json(omit_empty) pub away_minutes: Option<i64> = .None
+    /// How the agent answers.
+    @std.Json(omit_empty) pub answers: str = ""
+    @std.Json(omit_empty) pub aliases: Option<bool> = .None
+    @std.Json(omit_empty) pub share_without_asking: Option<bool> = .None
+    /// That new workspaces open in.
+    @std.Json(omit_empty) pub mode: str = ""
+    /// How far the first launch is.
+    @std.Json(omit_empty) pub setup: str = ""
+    @std.Json(omit_empty) pub open_last: Option<bool> = .None
+    /// For new workspaces.
+    @std.Json(omit_empty) pub workspaces: str = ""
+    @std.Json(omit_empty) pub no_mouse: Option<bool> = .None
+    @std.Json(omit_empty) pub no_key_hints: Option<bool> = .None
+    @std.Json(omit_empty) pub editor: str = ""
+    @std.Json(omit_empty) pub no_movement: Option<bool> = .None
+    @std.Json(omit_empty) pub no_symbols: Option<bool> = .None
+    @std.Json(omit_empty) pub less_spacing: Option<bool> = .None
+    /// Both fill in the brief of a case that works alone, which only the Go app starts.
+    @std.Json(omit_empty) pub brief_minutes: Option<i64> = .None
+    @std.Json(omit_empty) pub brief_ai_cents: Option<i64> = .None
+}
+
+/// Why this was chosen or not, as a plain yes or no.
+pub fn on(x: Option<bool>) -> bool { x ?? false }
+
+/// How the file keeps a yes or no.
+pub fn flag(yes: bool) -> Option<bool> { if yes { .Some(true) } else { .None } }
+
+pub fn settings() -> Settings needs { std.sys.Env, std.sys.Fs } fails { words.Problem } { read_file<Settings>(SETTINGS)? ?? Settings {} }
+
+pub fn change_settings(change: (mut Settings) -> ()) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    let s = settings()?
+    change(mut s)
+    write_file(SETTINGS, s)?
+}
+
+// The modes, as people see them and as the settings name them.
+pub const PLAN: str = "Plan"
+pub const LEARN: str = "Learn"
+pub const AUTO: str = "Auto"
+pub const MODES: [str; 3] = [PLAN, LEARN, AUTO]
+
+/// The mode for a saved name. Nothing unknown ever works alone.
+pub fn read_mode(saved: str) -> str {
+    match saved {
+        "Learn" => "Learn",
+        "Auto" | "Autonomous" => "Auto",
+        _ => "Plan",
+    }
+}
+
+/// How the log and the actions name a mode.
+pub fn mode_value(mode: str) -> str { if mode == LEARN { action.LEARN } else if mode == AUTO { action.AUTO } else { action.PLAN } }
+
+/// The mode that new workspaces open in.
+pub fn start_mode() -> str needs { std.sys.Env, std.sys.Fs } {
+    let s = try settings()
+    if s is .Ok(x) { read_mode(x.mode) } else { PLAN.clone() }
+}
+
+pub fn set_start_mode(mode: str) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    if !MODES.any(|m| m == mode) { fail words.problem("there is no mode $mode") }
+    if mode == AUTO { fail words.problem(casefile.no_auto().why) }
+    change_settings(|mut s| { s.mode = mode.clone() })?
+}
+
+/// The program for long text, and what said so. Both are empty if nothing did.
+pub fn editor_command() -> (str, str) needs { std.sys.Env, std.sys.Fs } {
+    let s = try settings()
+    if s is .Ok(x) && !x.editor.is_empty() { return (x.editor.clone(), "settings") }
+    for name in ["VISUAL", "EDITOR"] {
+        let c = std.text.join(words.fields(std.sys.Env.var(name) ?? ""), " ")
+        if !c.is_empty() { return (c, name.clone()) }
+    }
+    ("", "")
+}
+
+fn can_run(p: str) -> bool needs { std.sys.Fs } {
+    let s = try std.sys.Fs.stat(p)
+    if s is .Ok(x) { x.kind is .File && x.mode & 0o111 != 0 } else { false }
+}
+
+/// Where a program is, or None.
+pub fn find_program(name: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    if name.contains("/") { return if can_run(name) { .Some(name.clone()) } else { .None } }
+    for dir in std.text.split(std.sys.Env.var("PATH") ?? "", ":") { if !dir.is_empty() && can_run("$dir/$name") { return .Some("$dir/$name") } }
+    .None
+}
+
+/// Sets the program for long text. With an empty one, VISUAL and EDITOR count again.
+pub fn set_editor(command: str) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    let f = words.fields(command)
+    if f.len() > 0 && find_program(f[0]) is .None { fail words.problem("there is no program ${words.quote(f[0])} on this computer") }
+    let text = std.text.join(f, " ")
+    change_settings(|mut s| { s.editor = text.clone() })?
+}
+
+const FOLDERS: str = "ROGUE_WORKSPACES"
+
+fn usual_folder() -> str needs { std.sys.Env } fails { words.Problem } { "${user_home()?}/Rogue/Workspaces" }
+
+/// Where new workspaces go.
+fn workspaces() -> str needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    if std.sys.Env.var_non_empty(FOLDERS) is .Some(dir) { return absolute(dir)? }
+    let s = settings()?
+    if s.workspaces.is_empty() { usual_folder()? } else { s.workspaces }
+}
+
+/// Where new workspaces go. The second is true if the environment says so, and then
+/// the setting does nothing.
+pub fn workspaces_folder() -> (str, bool) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } { (workspaces()?, std.sys.Env.var_non_empty(FOLDERS) is .Some(_)) }
+
+/// Changes where new workspaces go, and makes the folder. Nothing moves. An empty
+/// text is the usual folder.
+pub fn set_workspaces_folder(text: str) needs { engine.World } fails { words.Problem } {
+    let t = words.trim(text)
+    if t.is_empty() { change_settings(|mut s| { s.workspaces = "" })?; return }
+    let dir = if t == "~" { user_home()? } else if t.starts_with("~/") { "${user_home()?}/${t[2..]}" } else { t.clone() }
+    if !dir.starts_with("/") { fail words.problem("give the whole path, such as ~/Work or /data/work") }
+    dir = tidy(dir)
+    let at = dir.clone()
+    loop {
+        if has_case(at) { fail words.problem("$at is a workspace, and one cannot be inside another") }
+        if at == "/" { break }
+        at = parent(at)
+    }
+    files.make_dirs(dir)?
+    let try_ = "$dir/.rogue-try-${casefile.random_name()?}"
+    files.replace(try_, []) catch { e => fail words.problem("nothing can be saved in that folder: ${e.why}") }
+    files.remove(try_)?
+    change_settings(|mut s| { s.workspaces = dir.clone() })?
+}
+
+/// The home folder has a .rogue of its own, so that alone is not enough.
+fn has_case(dir: str) -> bool needs { std.sys.Fs } { files.exists("$dir/.rogue/workspace.json") }
+
+/// Finds a workspace by its name. One from before the folder was changed is still
+/// found. A new one goes to the folder of now.
+fn folder_of(name: str) -> str needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    let here = "${workspaces()?}/$name"
+    if std.sys.Env.var_non_empty(FOLDERS) is .Some(_) || has_case(here) { return here }
+    let all = [r.folder.clone() for r in known()?]
+    all.push("${usual_folder()?}/$name")
+    for f in all { if base(f) == name && has_case(f) { return f.clone() } }
+    here
+}
+
+/// Everywhere that `list` looks.
+fn folders() -> Vec<str> needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    let dir = workspaces()?
+    if std.sys.Env.var_non_empty(FOLDERS) is .Some(_) { return [dir] }
+    let usual = usual_folder()?
+    if usual == dir { [dir] } else { [dir, usual] }
+}
+
+/// The folder of the workspace that was used last, or "".
+pub fn last_workspace() -> str needs { engine.World } fails { words.Problem } {
+    for l in list()? { if l.draft.is_empty() && !l.archived { return l.folder.clone() } }
+    ""
+}
+
+/// Steps of the first launch that are not a question.
+pub const SETUP_NEW: str = "new"
+pub const SETUP_DONE: str = "done"
+
+pub fn set_setup(step: str) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } { change_settings(|mut s| { s.setup = step.clone() })? }
+
+/// The step of the first launch to go on with, or "" if there is nothing to set up.
+/// Somebody who used Rogue before never sees it.
+pub fn setup() -> str needs { engine.World } fails { words.Problem } {
+    let s = settings()?
+    if s.setup == SETUP_DONE { return "" }
+    if !s.setup.is_empty() { return s.setup }
+    if list()?.is_empty() { SETUP_NEW.clone() } else { "" }
+}

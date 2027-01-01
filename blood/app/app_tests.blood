@@ -1,0 +1,375 @@
+namespace app
+
+fn rules(values: [str]) -> Vec<Rule> { [Rule { value: v.clone() } for v in values] }
+
+fn fresh(dir: str) needs { std.sys.Env.TestControl, fake.Control } {
+    std.sys.Env.TestControl.set("ROGUE_HOME", "$dir/home")
+    std.sys.Env.TestControl.set("ROGUE_WORKSPACES", "$dir/work")
+    std.sys.Env.TestControl.set("TZ", "UTC")
+    fake.Control.answer("nothing at all", "")
+}
+
+fn made(d: Draft) -> Workspace needs { engine.World } fails { words.Problem } {
+    let full = d.clone()
+    if full.id.is_empty() { full.id = new_draft()?.id }
+    if full.permission.is_empty() { full.permission = "own_lab" }
+    let w = open(create(full)?, [])?
+    w.allow_without_gateway() catch { _ => () }
+    w
+}
+
+/// The workspace of most tests, ready to run tools.
+fn lab(dir: str) -> Workspace needs { engine.World, std.sys.Env.TestControl, fake.Control } fails { words.Problem } {
+    fresh(dir)
+    let w = made(Draft { name: "acme", targets: rules(["10.0.0.0/24", "app.acme.test"]), excludes: rules(["10.0.0.10"]) })?
+    let done = try w.prepare()
+    if done is .Err(x) { w.close() catch { _ => () }; fail x.clone() }
+    w
+}
+
+fn Workspace.idle(mut w: Workspace) -> Vec<Ended> needs { engine.World } {
+    let out: Vec<Ended> = []
+    for _ in 0..5000 {
+        for e in w.next(1).ended { out.push(e.clone()) }
+        if w.busy() == 0 { break }
+    }
+    for e in w.next(0).ended { out.push(e.clone()) }
+    out
+}
+
+fn Workspace.begin(mut w: Workspace, kind: str, field: str, value: str) needs { engine.World } fails { words.Problem } {
+    let c = w.check(kind, [(field.clone(), value.clone())], value)?
+    w.start(c, "", true)?
+    let _ = w.idle()
+}
+
+fn targets_of(s: Snapshot) -> Vec<str> { ["${t.name} ${t.state}" for t in s.targets] }
+
+fn put(file: str, text: str) needs { std.sys.Fs } fails { words.Problem } { std.sys.Fs.write(file, words.to_bytes(text)) catch { e => fail files.fault(e) } }
+
+fn failed<T>(r: Result<T, words.Problem>) -> bool { r is .Err(_) }
+
+test "drafts are kept and contact nobody" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let dir = t.path().clone()
+        fresh(dir)
+        let d = new_draft()?
+        d.step = "targets"; d.name = "acme"; d.permission = "client"; d.reference = "ACME-1"
+        d.targets = [Rule { value: "app.acme.test", whole_server: .Some(true) }]
+        save_draft(d)?
+        let all = list()?
+        assert all.len() == 1 && all[0].draft == d.id && all[0].name == "acme"
+        let got = load_draft(d.id)?
+        got.saved = d.saved.clone()
+        assert got == d
+        assert files.mode("$dir/home/drafts") & 0o077 == 0
+        assert files.mode("$dir/home/drafts/${d.id}.json") & 0o077 == 0
+        for bad in ["", "../x", "a".repeat(26)] { assert failed(try load_draft(bad)) }
+        let folder = create(d)?
+        let after = list()?
+        assert after.len() == 1 && after[0].draft == "" && after[0].folder == folder
+        assert fake.NamesControl.asked().is_empty()
+        archive(folder, true)?
+        let last = list()?
+        assert last.len() == 1 && last[0].archived && files.exists("$folder/.rogue")
+    }
+}
+
+test "the whole case at one moment" {
+    provide { fake.StillWorld } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = lab(t.path())?
+        try {
+            let names = targets_of(w.load()?)
+            assert names.len() == 3 && names.contains("10.0.0.0/24 in scope") && names[2] == "10.0.0.10 excluded"
+            fake.Control.answer("nmap", fake.nmap_xml("10.0.0.5", ["22 ssh OpenSSH", "3306 mysql MySQL"]))
+            w.begin("service_scan", "target", "10.0.0.5")?
+            std.sys.Clock.TestControl.advance(std.time.millis(3))
+            fake.Control.answer("nmap", fake.nmap_xml("10.0.0.5", ["22 ssh OpenSSH", "8080 http Tomcat"]))
+            w.begin("service_scan", "target", "10.0.0.5")?
+            fake.Control.answer("dig", "app.acme.test. 60 IN A 10.0.4.23\n")
+            fake.NamesControl.set("app.acme.test", ["10.0.4.23"], "")
+            w.begin("dns_lookup", "name", "app.acme.test")?
+
+            let s = w.load()?
+            let states = ["${p.name()} ${p.state}" for p in s.ports]
+            states.sort()
+            assert states == ["22/tcp open", "3306/tcp last seen open", "8080/tcp newly open"]
+            assert targets_of(s).contains("10.0.0.5 in scope") && targets_of(s).contains("10.0.4.23 needs review")
+            assert s.jobs.len() == 3 && s.evidence.len() == 3 && s.jobs[0].evidence[0] == "E-003" && s.evidence[2].about == "10.0.0.5"
+            assert s.scope.pending.len() == 1 && s.scope.pending[0].address == "10.0.4.23"
+
+            let doc = w.read(2)?
+            assert doc.reader.contains("8080/tcp   open            Tomcat") && doc.original[0].contains("<nmaprun")
+
+            // A private address needs its own line in the scope.
+            assert s.scope.pending[0].machine
+            fake.Control.answer("dig", "app.acme.test. 60 IN A 203.0.113.9\n")
+            fake.NamesControl.set("app.acme.test", ["203.0.113.9"], "")
+            w.begin("dns_lookup", "name", "app.acme.test")?
+            let more = w.load()?
+            assert more.scope.pending.len() == 2 && !more.scope.pending[1].machine
+
+            // Allowing a public address covers the website, not the machine.
+            w.settle(more.scope.pending[1], true)?
+            let wider = w.load()?
+            assert wider.scope.pending.len() == 1 && wider.scope.version == 2 && wider.scope.entries.len() == 3
+            assert targets_of(wider).contains("203.0.113.9 needs review")
+            assert !(w.check("service_scan", [("target", "203.0.113.9")], "")?.answer is .Run)
+            assert w.check("page_check", [("url", "http://app.acme.test/")], "")?.answer is .Run
+            w.settle(wider.scope.pending[0], false)?
+            let end = w.load()?
+            assert end.scope.pending.is_empty() && targets_of(end).contains("10.0.4.23 excluded")
+        }
+        w.close()?
+    }
+}
+
+test "start runs only what was shown" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = lab(t.path())?
+        try {
+            assert failed(try w.start(w.check("command", [], "nmap 10.0.0.10")?, "10.0.0.10", true))
+            let outside = w.check("command", [], "nmap 10.9.9.9")?
+            assert outside.answer is .TypeHost && !outside.reaches[0].in_scope
+            assert failed(try w.start(outside, "10.9.9.8", true))
+            let unclear = w.check("command", [], "H=10.0.0; nmap $$H.5")?
+            assert unclear.answer is .Ask && !unclear.reasons.is_empty()
+            assert failed(try w.start(unclear, "", false))
+            let many = w.check("command", [], "hydra -L users.txt -P words.txt ssh://10.0.0.5")?
+            assert !many.confirm.is_empty()
+            assert failed(try w.start(many, "", false))
+
+            let fine = w.check("command", [], "nmap 10.0.0.5")?
+            w.add_to_scope("!10.0.0.5")?
+            let got = try w.start(fine, "", true)
+            assert got is .Err(_)
+            if got is .Err(x) { assert x.code == engine.CHANGED }
+            assert w.check("command", [], "nmap 10.0.0.5")?.answer is .Refuse
+            assert fake.Control.log().commands.is_empty()
+            w.start(outside, "10.9.9.9", true)?
+            w.idle()
+            assert fake.Control.log().commands.len() == 1
+        }
+        w.close()?
+    }
+}
+
+test "the screens hear what a tool says and how it ends" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = lab(t.path())?
+        try {
+            fake.Control.answer("nmap", "line one\nbad \u{1b}[2Jline\nthree")
+            fake.Control.hold(true)
+            w.start(w.check("command", [], "nmap 10.0.0.5")?, "", true)?
+            let lines: Vec<str> = []
+            for _ in 0..1000 {
+                for (id, l) in w.next(1).tails { if id == 1 { lines = l.clone() } }
+                if lines.len() >= 3 { break }
+            }
+            assert lines.len() == 3 && lines[0] == "line one" && !std.text.join(lines, "").contains("\u{1b}")
+            assert w.busy() == 1
+            // A smaller scope stops it.
+            assert w.add_to_scope("!10.0.0.5")?.1 == 1
+            let ended = w.idle()
+            assert ended.len() == 1 && ended[0].state == "cancelled" && ended[0].reason.contains("scope")
+            let j = w.load()?.jobs[0].clone()
+            assert !j.running && j.state == "cancelled"
+        }
+        w.close()?
+    }
+}
+
+test "tools start only while the terminal is free" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        fresh(t.path())
+        let w = made(Draft { name: "acme", targets: rules(["10.0.0.5"]) })?
+        try {
+            w.begin("service_scan", "target", "10.0.0.5")?
+            assert w.load()?.jobs[0].state == "failed" && fake.Control.log().commands.is_empty()
+        }
+        w.close()?
+    }
+}
+
+test "the scope editor" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = lab(t.path())?
+        try {
+            assert failed(try w.add_to_scope("10.0.0.0/24"))
+            assert failed(try w.add_to_scope("not a target!"))
+            fake.NamesControl.set("app.acme.test", ["203.0.113.5"], "")
+            let found = look_up("app.acme.test")?
+            assert found.addrs.len() == 1
+            w.confirm_addresses("app.acme.test", [a.text() for a in found.addrs])?
+            w.set_covers("app.acme.test", true)?
+            w.remove_from_scope(ScopeEntry { value: "10.0.0.10", excluded: true })?
+            let s = w.load()?.scope
+            assert s.version == 4 && s.entries.len() == 2 && s.history.len() == 4
+            let want = ["removed 10.0.0.10 (never touch)", "app.acme.test: now whole server", "app.acme.test: addresses confirmed", "added 10.0.0.0/24"]
+            for i in 0..4 { assert s.history[i].changes.contains(want[i]) }
+        }
+        w.close()?
+    }
+}
+
+test "looking at a file and importing it" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let dir = t.path().clone()
+        let w = lab(dir)?
+        try {
+            let file = "$dir/my scan.xml"
+            put(file, fake.nmap_xml("10.7.7.7", ["80 http nginx"]))?
+            let got = w.look_at("${file.replace(" ", "\\ ")} ")?
+            assert got.hosts == 1 && got.new_ == 1 && got.review == ["10.7.7.7"] && got.evidence == ""
+            assert w.import_file("'$file'")?.evidence == "E-001"
+        }
+        w.close()?
+    }
+}
+
+test "an unfinished finding is kept" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = lab(t.path())?
+        try {
+            fake.Control.answer("nmap", fake.nmap_xml("10.0.0.5", ["8080 http Tomcat"]))
+            w.begin("service_scan", "target", "10.0.0.5")?
+            let d = FindingDraft { step: "severity", title: "Admin page", severity: "medium", host: "10.0.0.5", port: 8080, protocol: "tcp", evidence: [1] }
+            w.keep_finding_draft(d)?
+            assert w.unfinished_finding()? == .Some(d.clone()) && d.place() == "10.0.0.5:8080"
+            assert w.save_finding(d)? == "F-001"
+            assert w.unfinished_finding()? is .None
+            w.move_finding(1, 1, 0)?
+            let f = w.load()?.findings[0].clone()
+            assert f.state == 1 && f.by == "you" && f.id == "F-001"
+        }
+        w.close()?
+    }
+}
+
+test "Auto cannot be chosen, and a saved Auto case opens but starts nothing" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let dir = t.path().clone()
+        fresh(dir)
+        assert failed(try set_start_mode(AUTO))
+        // Settings from the Go app may say Auto. A new case here starts in Plan.
+        change_settings(|mut s| { s.mode = AUTO.clone() })?
+        let w = made(Draft { name: "old", targets: rules(["10.0.0.5"]) })?
+        assert w.mode == PLAN
+        let folder = w.folder.clone()
+        try { w.e.c.set_setting(action.OPERATOR, MODE_SETTING, "Autonomous")? }
+        w.close()?
+        let again = open(folder, [])?
+        { assert again.mode == AUTO && again.busy() == 0 && again.next(1).tails.is_empty() && fake.Control.log().commands.is_empty() }
+        again.close()?
+    }
+}
+
+fn draft(name: str) -> Draft needs { std.sys.Random } fails { words.Problem } {
+    Draft { id: new_draft()?.id, name: name.clone(), permission: "own_lab", targets: rules(["10.0.0.5"]) }
+}
+
+test "the folder for workspaces" {
+    provide { fake.StillWorld } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        std.sys.Clock.TestControl.advance(std.time.seconds(946_684_800)) // the year 2000
+        let home = std.sys.Fs.resolve(t.path())?
+        fresh(home)
+        std.sys.Env.TestControl.set("HOME", home)
+        std.sys.Env.TestControl.set("ROGUE_WORKSPACES", "")
+        let d = draft("old")?
+        let old = create(d)?
+        assert old == "$home/Rogue/Workspaces/old"
+        for bad in ["work", "./work", "$old/more", old.clone()] { assert failed(try set_workspaces_folder(bad)) }
+        set_workspaces_folder("~/Work")?
+        let d2 = draft("new")?
+        std.sys.Clock.TestControl.advance(std.time.millis(3))
+        let newer = create(d2)?
+        assert newer == "$home/Work/new" && files.exists(old)
+        assert folder("old")? == old && folder("new")? == newer
+        let d3 = draft("old")?
+        assert failed(try create(d3))
+        assert list()?.len() == 2
+        assert last_workspace()? == newer
+        archive(newer, true)?
+        assert last_workspace()? == old
+        for e in std.sys.Fs.list("$home/Work")? { assert !e.name.starts_with(".") }
+        assert workspaces_folder()? == ("$home/Work", false)
+        std.sys.Env.TestControl.set("ROGUE_WORKSPACES", "$home/Other")
+        assert workspaces_folder()? == ("$home/Other", true)
+    }
+}
+
+test "the editor from the settings comes first" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        fresh(t.path())
+        std.sys.Env.TestControl.set("PATH", "/usr/bin:/bin")
+        std.sys.Env.TestControl.set("VISUAL", "")
+        std.sys.Env.TestControl.set("EDITOR", "sh -c")
+        assert editor_command() == ("sh -c", "EDITOR")
+        let bad = try set_editor("no-such-editor-here --wait")
+        assert bad is .Err(_)
+        if bad is .Err(x) { assert x.why.contains("no program") }
+        set_editor(" ls   -l ")?
+        std.sys.Env.TestControl.set("VISUAL", "cat")
+        assert editor_command() == ("ls -l", "settings")
+        set_editor("")?
+        assert editor_command() == ("cat", "VISUAL")
+    }
+}
+
+test "editing some text leaves nothing behind" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let dir = t.path().clone()
+        let w = lab(dir)?
+        try {
+            std.sys.Env.TestControl.set("PATH", "/usr/bin:/bin")
+            put("$dir/ed.sh", "printf 'more\\033[2J\\n\\n' >> \"$$1\"\n")?
+            set_editor("sh $dir/ed.sh")?
+            let got = w.edit("first\n")?
+            assert got.cleaned && got.text == "first\nmore"
+            put("$dir/ed.sh", "exit 3\n")?
+            assert failed(try w.edit("first\n"))
+            put("$dir/ed.sh", "rm \"$$1\"; ln -s /etc/hostname \"$$1\"\n")?
+            assert failed(try w.edit("first\n"))
+            for e in std.sys.Fs.list("${w.folder}/.rogue") ?? [] { assert !e.name.starts_with(EDITING) }
+        }
+        w.close()?
+    }
+}
+
+test "no text can control the terminal" {
+    let nasty = ["a\u{1b}[2J\u{202e}\n", "\u{1b}]0;x\u{7}b", "\u{9b}31mred", "\r\u{8}x", "\u{200b}\u{feff}é漢", "\u{1b}", "\u{1b}[", "tab\there", "\u{fffd}\u{e0041}"]
+    for s in nasty {
+        for c in escape(s).chars() { assert !hidden(c) }
+        for at in 0..s.len() + 1 {
+            let b = words.to_bytes(s)
+            let c = Cleaner {}
+            // A piece may end in the middle of a character.
+            let out = "${c.add(words.lossy(b[0..at]))}${c.add(words.lossy(b[at..]))}"
+            for x in out.chars() { assert x == '\n' || x == '\t' || !hidden(x) }
+        }
+    }
+}

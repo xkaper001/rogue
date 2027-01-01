@@ -1,0 +1,241 @@
+namespace app
+
+/// Something that can be run on the selection.
+pub struct Action {
+    pub kind: str
+    pub title: str
+    pub help: str
+    pub risk: str = ""
+    /// Why it cannot run here.
+    pub unavailable: str = ""
+    pub fields: Vec<(str, str)> = []
+}
+
+fn action_help(kind: str) -> str {
+    match kind {
+        "find_hosts" => "Finds which addresses answer",
+        "dns_lookup" => "Finds the addresses behind a name",
+        "service_scan" => "Finds common open ports and what runs on them",
+        "full_port_scan" => "Checks all 65,535 TCP ports. This takes long",
+        "udp_scan" => "Checks the most common UDP ports",
+        "web_fingerprint" => "Finds what a website is built with",
+        "page_check" => "Fetches one page, without following redirects",
+        "content_discovery" => "Finds pages and folders that aren't linked",
+        "known_issues" => "Tests for known weaknesses",
+        _ => "",
+    }
+}
+
+const WEB: [str; 4] = [action.WEB_FINGERPRINT, action.PAGE_CHECK, action.CONTENT_DISCOVERY, action.KNOWN_ISSUES]
+
+/// What fits a target and, if its number is not 0, a port of it.
+pub fn Workspace.actions(mut w: Workspace, target: Target, port: Port) -> Vec<Action> needs { engine.World } fails { words.Problem } {
+    let missing = w.e.missing()?
+    if target.state == EXCLUDED { fail words.problem("this is excluded, so nothing may touch it") }
+    let kinds: Vec<str> = []
+    if port.number != 0 && port.protocol == "tcp" && !port.web().is_empty() {
+        kinds.push("web")
+        kinds.push(action.SERVICE_SCAN.clone())
+    } else if port.number != 0 { kinds.push(action.SERVICE_SCAN.clone()) }
+    else if target.kind == RANGE { kinds = [action.FIND_HOSTS, action.SERVICE_SCAN] }
+    else if target.kind == NAME && target.whole { kinds = [action.DNS_LOOKUP, action.SERVICE_SCAN, action.FULL_PORT_SCAN, "web"] }
+    else if target.kind == NAME { kinds = [action.DNS_LOOKUP, "web"] }
+    else { kinds = [action.SERVICE_SCAN, action.FULL_PORT_SCAN, action.UDP_SCAN, action.PAGE_CHECK] }
+    let all: Vec<str> = []
+    for k in kinds { if k == "web" { for x in WEB { all.push(x.clone()) } } else { all.push(k.clone()) } }
+    let out: Vec<Action> = []
+    for k in all {
+        let value = target.name.clone()
+        if WEB.any(|x| x == k) { value = if target.url.is_empty() || port.number != 0 { address(target.name, port) } else { target.url.clone() } }
+        out.push(Action { kind: k.clone(), title: action.title(k), help: action_help(k), risk: action.ACTIVE, unavailable: words.value_of(missing, k), fields: [(action.fields(k)[0].name.clone(), value)] })
+    }
+    out.push(Action { kind: action.COMMAND, title: "Write my own command", help: "Rogue checks what it reaches before it runs" })
+    out
+}
+
+/// Something an action would contact.
+@derive(Eq)
+pub struct Reach { pub name: str, pub verdict: str, pub reason: str, pub in_scope: bool }
+
+/// Everything the operator sees before an action runs.
+pub struct Check {
+    pub command: str = ""
+    pub answer: action.Answer = .Refuse
+    pub reason: str = ""
+    /// A question that needs its own yes.
+    pub confirm: str = ""
+    pub reasons: Vec<str> = []
+    pub warnings: Vec<str> = []
+    pub reaches: Vec<Reach> = []
+    /// In the range, but left out.
+    pub not_tested: Vec<str> = []
+    /// What to type for TypeHost.
+    pub names: Vec<str> = []
+    /// Both in milliseconds.
+    pub estimate: i64 = 0
+    pub limit: i64 = 0
+    /// Written out in the command.
+    pub passwords: i64 = 0
+    /// The same action without what is excluded, if this was refused, and its command.
+    pub instead: Vec<(str, str)> = []
+    pub safer: str = ""
+    priv ask: engine.Ask = engine.Ask {}
+    priv seen: str = ""
+    priv secrets: Vec<str> = []
+}
+
+pub fn without_repeats(list: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for s in list { if out.is_empty() || out[out.len() - 1] != s { out.push(s.clone()) } }
+    out
+}
+
+fn check_of(ask: engine.Ask, p: engine.Proposal) -> Check {
+    Check {
+        command: p.command.clone(), answer: p.answer, reason: p.reason.clone(), confirm: p.confirm.clone(), reasons: without_repeats(p.reasons), warnings: without_repeats(p.warnings),
+        reaches: [Reach { name: short(t.target.text()), verdict: t.decision.verdict.text(), reason: t.decision.reason.clone(), in_scope: t.decision.verdict is .InScope } for t in p.targets],
+        not_tested: [a.text() for a in p.not_tested], names: p.names.clone(), estimate: p.estimate, limit: p.time_limit, passwords: p.passwords.len().to_i64(),
+        ask: ask.clone(), seen: p.seen.clone(), secrets: p.passwords.clone(),
+    }
+}
+
+/// The word list of an action.
+const WORDS: str = "words"
+
+fn here() -> str needs { std.sys.Fs } fails { words.Problem } { std.sys.Fs.resolve(".") catch { e => fail files.fault(e) } }
+
+fn Workspace.ask_for(w: Workspace, kind: str, fields: [(str, str)], command: str) -> engine.Ask needs { engine.World } fails { words.Problem } {
+    let ask = engine.Ask { mode: if w.mode == LEARN { action.LEARN.clone() } else { action.BY_HAND.clone() }, kind: kind.clone() }
+    if kind == action.COMMAND {
+        if words.trim(command).is_empty() { fail words.problem("type a command first") }
+        ask.command = command.clone()
+        ask.folder = here()?
+        return ask
+    }
+    ask.fields = [(k.clone(), v.clone()) for (k, v) in fields]
+    let list = words.value_of(ask.fields, WORDS)
+    if !list.is_empty() && !action.fields(kind).any(|f| f.name == WORDS && f.default == list) {
+        let path = typed_path(list)?
+        ask.fields = [(k.clone(), if k == WORDS { path.clone() } else { v.clone() }) for (k, v) in fields]
+        ask.folder = here()?
+    }
+    ask
+}
+
+/// Says what an action would do. It starts nothing.
+pub fn Workspace.check(mut w: Workspace, kind: str, fields: [(str, str)], command: str) -> Check needs { engine.World } fails { words.Problem } {
+    let ask = w.ask_for(kind, fields, command)?
+    let p = w.e.preview(ask)?
+    let c = check_of(ask, p)
+    if p.instead is .Some(x) { c.safer = w.e.preview(x)?.command; c.instead = x.fields.clone() }
+    c
+}
+
+/// Runs what was shown. `typed` is the host name for TypeHost, and `agreed` says that
+/// every question was answered with yes. If something changed since it was shown,
+/// nothing starts and the problem has the code `engine.CHANGED`.
+pub fn Workspace.start(mut w: Workspace, shown: Check, typed: str, agreed: bool) -> i64 needs { engine.World } fails { words.Problem } {
+    let names = shown.answer is .TypeHost
+    if shown.answer is .Refuse { fail words.problem(shown.reason) }
+    if !(shown.answer is .Run) && (!names || !shown.confirm.is_empty()) && !agreed { fail words.problem("this needs a yes first") }
+    if names && shown.names != words.fields(typed) { fail casefile.coded(engine.WRONG_HOST, "that is not the name of the host") }
+    let ask = shown.ask.clone()
+    ask.agreed = .Some(shown.seen.clone())
+    let p = w.e.propose(ask)?
+    if !(p.answer is .Run) { w.e.approve(p.id, typed, agreed)? }
+    p.id
+}
+
+pub fn Workspace.allow_without_gateway(mut w: Workspace) needs { engine.World } fails { words.Problem } { w.e.allow_unprotected()? }
+
+/// Whether tools can start without asking for a password.
+pub fn Workspace.ready(w: Workspace) -> bool { w.e.ready() }
+
+/// Starts the part that runs tools. sudo may ask for a password.
+pub fn Workspace.prepare(mut w: Workspace) needs { engine.World } fails { words.Problem } { w.e.prepare()? }
+
+/// Keeps the first password in a command somewhere else, and returns the command with
+/// a placeholder in its place.
+pub fn Workspace.keep_password(mut w: Workspace, c: Check, name: str) -> str needs { engine.World } fails { words.Problem } {
+    for p in c.secrets {
+        if !c.command.contains(p) { continue }
+        w.e.add_keychain_credential(name, p)?
+        return c.command.replace(p, redact.placeholder(name))
+    }
+    c.command.clone()
+}
+
+/// What a file holds.
+pub struct Imported {
+    pub format: str = ""
+    /// Empty if it is not imported yet.
+    pub evidence: str = ""
+    /// The same file is already here.
+    pub before: bool = false
+    /// Seconds since 1970, or None.
+    pub scanned: Option<i64> = .None
+    pub hosts: i64 = 0
+    pub open: i64 = 0
+    /// Open ports that were not known.
+    pub new_: i64 = 0
+    /// Hosts outside the scope.
+    pub review: Vec<str> = []
+    /// Kept in the original only.
+    pub excluded: Vec<str> = []
+    pub pages: i64 = 0
+    pub leads: i64 = 0
+}
+
+pub fn format_name(f: Option<parse.Format>) -> str {
+    let .Some(x) = f else { return "" }
+    match x { .Nmap => "nmap", .Ffuf => "ffuf", .Nuclei => "nuclei", .Gobuster => "gobuster", .Whatweb => "whatweb", .Dig => "dig", .Page => "page" }
+}
+
+/// Reads a file without importing it.
+pub fn Workspace.look_at(mut w: Workspace, file: str) -> Imported needs { engine.World } fails { words.Problem } {
+    let path = typed_path(file)?
+    if !files.exists(path) { fail words.problem("there is no file there") }
+    let got = w.e.look_at(path)?
+    let out = Imported { format: format_name(got.format), evidence: got.evidence.clone(), before: got.before, scanned: got.facts.seen_at, excluded: got.excluded.clone(), pages: got.facts.pages.len().to_i64(), leads: got.facts.leads.len().to_i64() }
+    let open = ["${p.last.host} ${p.last.port}${p.last.protocol}" for p in w.e.c.ports()? if p.last.state is .Open]
+    let hosts = [a.value.clone() for a in got.facts.assets if a.kind is .Host]
+    for s in got.facts.services {
+        hosts.push(s.host.clone())
+        if !(s.state is .Open) { continue }
+        out.open += 1
+        if !open.contains("${s.host} ${s.port}${s.protocol}") { out.new_ += 1 }
+    }
+    hosts.sort()
+    let sc = w.scope_now()?
+    let last = ""
+    for h in hosts {
+        if h == last { continue }
+        last = h.clone()
+        out.hosts += 1
+        if state_of(sc, h) != IN_SCOPE { out.review.push(h.clone()) }
+    }
+    out
+}
+
+/// Adds a file to the case.
+pub fn Workspace.import_file(mut w: Workspace, file: str) -> Imported needs { engine.World } fails { words.Problem } {
+    let got = w.e.import_file(typed_path(file)?)?
+    Imported { format: format_name(got.format), evidence: got.evidence.clone(), before: got.before }
+}
+
+/// A field of an action that has a default.
+pub struct Option_ {
+    pub name: str
+    pub label: str
+    pub default: str = ""
+    pub most: i64 = 0
+    pub choices: Vec<str> = []
+    /// It takes a file on this computer.
+    pub file: bool = false
+}
+
+/// What can be changed about an action, besides its target.
+pub fn options(kind: str) -> Vec<Option_> {
+    let all = action.fields(kind)
+    [Option_ { name: all[i].name.clone(), label: all[i].label.clone(), default: all[i].default.clone(), most: all[i].most, choices: all[i].choices.clone(), file: all[i].name == WORDS } for i in 1..std.num.max(1, all.len())]
+}
