@@ -10,3 +10,5 @@
 *.db
 *.db-wal
 *.db-shm
+/blood/.blood/
+/blood/rogue
