@@ -1,0 +1,90 @@
+/// How the things in a case are connected. It is made from the case each time, so
+/// it can never disagree with it.
+namespace graph
+
+@derive(Copy, Eq, Ord, Show)
+pub enum Kind { Domain, Finding, Host, Service }
+
+pub fn Kind.text(k: Kind) -> str { match k { .Domain => "domain", .Finding => "finding", .Host => "host", .Service => "service" } }
+
+pub const OFFERS: str = "offers"
+pub const LEADS_TO: str = "leads to"
+pub const IS_ALIAS: str = "is another name for"
+pub const FOUND_ON: str = "was found on"
+
+/// One thing in the case.
+@derive(Eq, Ord, Show)
+pub struct Node { pub kind: Kind, pub label: str }
+
+/// A connection that some evidence shows.
+@derive(Eq, Show)
+pub struct Link { pub from: Node, pub to: Node, pub label: str, pub evidence: str = "" }
+
+pub fn Link.text(l: Link) -> str {
+    let s = "${l.from.label} ${l.label}: ${l.to.kind.text()} ${l.to.label}"
+    if l.evidence.is_empty() { s } else { "$s (${l.evidence})" }
+}
+
+/// The links of a case. A link can be followed both ways.
+pub struct Graph { links: Vec<Link> = [], at: std.BTreeMap<Node, Vec<u64>> = std.BTreeMap.new() }
+
+pub fn Graph.new(move links: Vec<Link>) -> Graph {
+    let g = Graph {}
+    for i in 0..links.len() {
+        for k in [links[i].from.clone(), links[i].to.clone()] {
+            let list = g.at.get_cloned(k) ?? []
+            list.push(i)
+            g.at.insert(k.clone(), list)
+        }
+    }
+    g.links = links
+    g
+}
+
+/// The nodes with this label, whatever their kind.
+pub fn Graph.find(g: Graph, label: str) -> Vec<Node> {
+    let out: Vec<Node> = []
+    for l in g.links {
+        for n in [l.from.clone(), l.to.clone()] {
+            if std.text.lower(n.label) == std.text.lower(label) && !out.contains(n) { out.push(n.clone()) }
+        }
+    }
+    out.sort()
+    out
+}
+
+/// How far a search goes.
+pub const MOST_HOPS: u64 = 8
+
+/// A way to a node.
+pub struct Path { pub at: Node, pub links: Vec<Link> = [] }
+
+/// Every node within so many links, nearest first, with the path of links that
+/// leads there. It visits each node once, so loops do no harm.
+pub fn Graph.reach(g: Graph, from: Node, hops: u64) -> Vec<Path> {
+    let seen: std.BTreeSet<Node> = std.BTreeSet.new()
+    seen.insert(from.clone())
+    let out: Vec<Path> = [Path { at: from.clone() }]
+    let start: u64 = 0
+    for _ in 0..std.num.min(hops, MOST_HOPS) {
+        let end = out.len()
+        for p in start..end {
+            for i in g.at.get_cloned(out[p].at) ?? [] {
+                let l = g.links[i]
+                let to = if l.to == out[p].at { l.from.clone() } else { l.to.clone() }
+                if !seen.insert(to.clone()) { continue }
+                let links = out[p].links.clone()
+                links.push(l.clone())
+                out.push(Path { at: to, links })
+            }
+        }
+        start = end
+    }
+    out[1..out.len()].to_vec()
+}
+
+/// The shortest path between two nodes.
+pub fn Graph.shortest(g: Graph, from: Node, to: Node) -> Option<Path> {
+    for p in g.reach(from, MOST_HOPS) { if p.at == to { return .Some(p.clone()) } }
+    .None
+}

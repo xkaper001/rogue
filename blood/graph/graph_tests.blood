@@ -1,0 +1,20 @@
+namespace graph_tests
+
+fn host(s: str) -> graph.Node { graph.Node { kind: .Host, label: s.clone() } }
+
+fn link(a: str, b: str) -> graph.Link { graph.Link { from: host(a), to: host(b), label: "leads to", evidence: "E-001" } }
+
+test "a graph is followed both ways" {
+    // A loop, a long way round and something apart.
+    let g = graph.Graph.new([link("a", "b"), link("b", "c"), link("c", "a"), link("c", "d"), link("x", "y"), link("a", "a")])
+    let .Some(p) = g.shortest(host("a"), host("d")) else { assert false; return }
+    assert p.links.len() == 2
+    assert g.shortest(host("a"), host("x")) is .None
+    assert g.reach(host("a"), 1).len() == 2
+    assert g.find("B") == [host("b")]
+    let chain: Vec<graph.Link> = []
+    let letters = "abcdefghijklmnopqrstu"
+    for i in 0..20u64 { chain.push(link(letters[i..i + 1].clone(), letters[i + 1..i + 2].clone())) }
+    assert graph.Graph.new(chain).reach(host("a"), 100).len() == graph.MOST_HOPS
+    assert link("a", "b").text() == "a leads to: host b (E-001)"
+}

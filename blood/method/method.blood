@@ -1,0 +1,160 @@
+/// What a careful tester checks on a target, as data, and which of it a case
+/// already proves. It never starts anything: a step that would reach a target
+/// only names what to do.
+namespace method
+
+/// One thing to check.
+pub struct Item {
+    /// Saved with what a person ticked, so it never changes.
+    pub id: str
+    pub title: str
+    /// Why it matters, and for a step what to do.
+    pub means: str
+    /// How Rogue ticks it, or "" if only a person can.
+    pub tick: str = ""
+    check: Check = .Hand
+}
+
+/// How the facts of a case prove an item.
+@derive(Copy, Eq)
+enum Check { Hand, Proved(Fact), Ports(Rule), Issues, Findings(Good) }
+
+/// A fact that one piece of evidence proves.
+@derive(Copy, Eq)
+enum Fact { Scan, AllPorts, Lookup, Page, Tech, Discovery, Report }
+
+/// What must hold for every port that counts.
+@derive(Copy, Eq)
+enum Rule { Versions, WebServers, Looked }
+
+@derive(Copy, Eq)
+enum Good { Settled, HasEvidence }
+
+/// Whether no saved fact can prove the item.
+pub fn Item.by_hand(i: Item) -> bool { i.check is .Hand }
+
+/// A stage of the work.
+pub struct Group { pub title: str, pub items: Vec<Item> }
+
+/// A checklist for one kind of target.
+pub struct List { pub name: str, pub groups: Vec<Group> }
+
+/// Whether an item is on a list.
+pub fn List.has(l: List, id: str) -> bool {
+    for g in l.groups { for i in g.items { if i.id == id { return true } } }
+    false
+}
+
+/// An open port of the target.
+pub struct Port {
+    /// Such as 8080/tcp.
+    pub name: str
+    /// What answers, or "" if nobody knows.
+    pub product: str = ""
+    /// It was seen in.
+    pub evidence: str = ""
+    pub web: bool = false
+    /// The evidence that says what a web server runs on.
+    pub print: str = ""
+    /// The evidence, or the finding, about this port alone.
+    pub looked: str = ""
+}
+
+/// A finding about the target.
+pub struct Finding {
+    pub id: str
+    /// A person confirmed it, or it is fixed.
+    pub settled: bool
+    /// It has some that is still there.
+    pub evidence: bool
+}
+
+/// What a case holds about one target. Each piece of evidence in it comes from
+/// work that finished and was not blocked, and is still there.
+pub struct Facts {
+    /// The first look at its ports.
+    pub scan: str = ""
+    pub all_ports: str = ""
+    pub lookup: str = ""
+    pub page: str = ""
+    pub tech: str = ""
+    pub discovery: str = ""
+    /// The last check for known issues.
+    pub issues: str = ""
+    /// What tools reported that nobody has looked at yet.
+    pub leads: u64 = 0
+    pub ports: Vec<Port> = []
+    pub findings: Vec<Finding> = []
+    /// The last saved version.
+    pub report: str = ""
+}
+
+/// What the facts say about an item.
+@derive(Eq, Show)
+pub struct Result {
+    pub done: bool = false
+    /// Evidence, a finding or a report version.
+    pub proof: str = ""
+    /// For one that is not done: how far it is.
+    pub now: str = ""
+    /// What is still to do.
+    pub left: Vec<str> = []
+}
+
+/// What the facts prove. An item for a person is never proved.
+pub fn Item.check(i: Item, f: Facts) -> Result {
+    match i.check {
+        .Hand => Result {},
+        .Proved(x) => proved(match x {
+            .Scan => f.scan.clone(), .AllPorts => f.all_ports.clone(), .Lookup => f.lookup.clone(), .Page => f.page.clone(),
+            .Tech => f.tech.clone(), .Discovery => f.discovery.clone(), .Report => f.report.clone(),
+        }),
+        .Ports(rule) => ports(f, rule),
+        .Issues => if f.leads > 0 {
+            Result { now: "${f.leads} waiting", left: ["Look at what the tools reported, and write a finding or say why not."] }
+        } else { proved(f.issues.clone()) },
+        .Findings(good) => findings(f, good),
+    }
+}
+
+fn proved(move by: str) -> Result {
+    if by.is_empty() { Result { now: "not yet" } } else { Result { done: true, proof: by } }
+}
+
+/// With no port that counts this proves nothing: nobody may have looked.
+fn ports(f: Facts, rule: Rule) -> Result {
+    let r = Result {}
+    let all: u64 = 0
+    for p in f.ports {
+        if rule is .WebServers && !p.web { continue }
+        all += 1
+        let by = match rule {
+            .Versions => if p.product.is_empty() { "" } else { p.evidence.clone() },
+            .WebServers => p.print.clone(),
+            .Looked => p.looked.clone(),
+        }
+        if by.is_empty() { r.left.push("${p.name} ${if p.product.is_empty() { "not identified" } else { p.product.clone() }}") } else { r.proof = by }
+    }
+    if all == 0 { return Result { now: if rule is .WebServers { "no web server yet" } else { "no open port yet" } } }
+    so_far(move r, all)
+}
+
+fn findings(f: Facts, good: Good) -> Result {
+    if f.findings.is_empty() { return Result { now: "none yet" } }
+    let r = Result {}
+    for x in f.findings {
+        if (if good is .Settled { x.settled } else { x.evidence }) { r.proof = x.id.clone() } else { r.left.push(x.id.clone()) }
+    }
+    so_far(move r, f.findings.len())
+}
+
+fn so_far(move r: Result, all: u64) -> Result {
+    if r.left.is_empty() { r.done = true } else { r.proof = ""; r.now = "${all - r.left.len()} of $all" }
+    r
+}
+
+/// The item with this ID.
+pub fn find(id: str) -> Option<Item> {
+    for l in lists() { for g in l.groups { for i in g.items { if i.id == id { return .Some(i.clone()) } } } }
+    .None
+}

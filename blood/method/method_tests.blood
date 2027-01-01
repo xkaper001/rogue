@@ -1,0 +1,55 @@
+namespace method_tests
+
+test "the lists are complete" {
+    for l in method.lists() {
+        let seen: Vec<str> = []
+        for g in l.groups {
+            for i in g.items {
+                assert !i.id.is_empty() && !i.title.is_empty() && !i.means.is_empty() && !seen.contains(i.id)
+                assert i.by_hand() == i.tick.is_empty()
+                assert l.has(i.id)
+                seen.push(i.id.clone())
+            }
+        }
+    }
+    let n: u64 = 0
+    for g in method.lists()[0].groups { n += g.items.len() }
+    assert n == 13
+}
+
+test "an empty case proves nothing at all" {
+    for l in method.lists() {
+        for g in l.groups { for i in g.items { let r = i.check(method.Facts {}); assert !r.done && r.proof.is_empty() } }
+    }
+}
+
+fn check(id: str, f: method.Facts) -> method.Result { if method.find(id) is .Some(i) { i.check(f) } else { method.Result { now: "no such item" } } }
+
+test "what the facts prove" {
+    let ports: Vec<method.Port> = [
+        method.Port { name: "22/tcp", product: "OpenSSH 9.6", evidence: "E-001" },
+        method.Port { name: "80/tcp", product: "nginx", evidence: "E-001", web: true, print: "E-002", looked: "E-002" },
+        method.Port { name: "8080/tcp", evidence: "E-001", web: true, looked: "F-001" },
+    ]
+    let good = method.Finding { id: "F-001", settled: true, evidence: true }
+    let f = method.Facts {
+        scan: "E-001", ports: ports.clone(), issues: "E-003", leads: 1,
+        findings: [good.clone(), method.Finding { id: "F-002", settled: false, evidence: false }],
+    }
+    assert check("scan", f) == method.Result { done: true, proof: "E-001" }
+    assert check("all_ports", f) == method.Result { now: "not yet" }
+    assert check("versions", f) == method.Result { now: "2 of 3", left: ["8080/tcp not identified"] }
+    assert check("web_servers", f) == method.Result { now: "1 of 2", left: ["8080/tcp not identified"] }
+    assert check("every_port", f) == method.Result { now: "2 of 3", left: ["22/tcp OpenSSH 9.6"] }
+    assert check("confirmed", f) == method.Result { now: "1 of 2", left: ["F-002"] }
+    assert check("evidence", f) == method.Result { now: "1 of 2", left: ["F-002"] }
+    assert check("passwords", f) == method.Result {}
+    assert check("known_issues", f).now == "1 waiting" && !check("known_issues", f).done
+    f.leads = 0
+    f.ports = [ports[1].clone()]
+    f.findings = [good.clone()]
+    for id in ["known_issues", "versions", "web_servers", "every_port", "confirmed", "evidence"] {
+        let r = check(id, f)
+        assert r.done && !r.proof.is_empty()
+    }
+}
