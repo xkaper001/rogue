@@ -118,3 +118,10 @@ pub fn Workspace.stop(mut w: Workspace, id: i64) needs { engine.World } fails { 
     // It may have ended in the meantime.
     w.e.cancel(id) catch { x => if x.code != casefile.WRONG_STATE { fail x } }
 }
+
+/// Keeps the mode. Nothing works alone without the gateway, so Auto cannot be chosen.
+pub fn Workspace.set_mode(mut w: Workspace, mode: str) needs { engine.World } fails { words.Problem } {
+    if mode == AUTO || !MODES.any(|m| m == mode) { fail words.problem("this version of Rogue cannot work in $mode mode") }
+    w.e.c.set_setting(action.OPERATOR, MODE_SETTING, mode)?
+    w.mode = mode.clone()
+}

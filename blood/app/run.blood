@@ -239,3 +239,12 @@ pub fn options(kind: str) -> Vec<Option_> {
     let all = action.fields(kind)
     [Option_ { name: all[i].name.clone(), label: all[i].label.clone(), default: all[i].default.clone(), most: all[i].most, choices: all[i].choices.clone(), file: all[i].name == WORDS } for i in 1..std.num.max(1, all.len())]
 }
+
+/// The kind of a command that the operator writes.
+pub const OWN_COMMAND: str = action.COMMAND
+
+/// The code of a problem with something that changed since it was shown.
+pub const CHANGED: str = engine.CHANGED
+
+/// Whether starting the tools needs a password in the terminal.
+pub fn asks_password() -> bool needs { engine.World } { !engine.Tools.free() }

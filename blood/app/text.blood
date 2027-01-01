@@ -135,3 +135,6 @@ pub fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_00
 
 /// An hour and a minute, from seconds since midnight.
 fn clock_text(seconds: i64) -> str { "${two(seconds / 3600)}:${two(seconds / 60 % 60)}" }
+
+/// The whole name of its month.
+pub fn month(w: Wall) -> str { ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][(w.month - 1).to_u64()].clone() }
