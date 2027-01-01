@@ -1,9 +1,6 @@
 
 
 
-
-
-
                                   ⢀⡠⠤⢾⡷⠤⢄⡀
                                 ⢀⡔⠉ ⣠⣤⣤⣄ ⠉⢢⡀
                                 ⡎ ⢀⣾⠿⢿⡿⠿⣷⡀ ⢱
@@ -12,19 +9,22 @@
                                 ⠈⠣⣀ ⠈⠒⠒⠁ ⣀⠜⠁
                                   ⠈⠑⠒⢾⡷⠒⠊⠁
 
+                           a workspace for  AUTHORISED  security testing.
 
-        Workspaces
+                       you  PLAN  it,  LEARN  from it, or leave it on  AUTO .
+                    every command is checked against your scope before it runs.
+
+
+          RECENT
+          ━━━━━━
 
         › acme-external                                                         1 minute ago
 
+          no target is contacted until you say so. ▸ press n for a new workspace.
 
 
 
 
 
 
-
-
-
-────────────────────────────────────────────────────────────────────────────────────────────────────
   enter open   n new workspace   o open folder   a archive   s settings        ^K search   ^C quit

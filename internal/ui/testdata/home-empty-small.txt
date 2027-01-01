@@ -1,20 +1,20 @@
-
-
-
-
                     █▀█ █▀█ █▀▀ █ █ █▀▀
                     █▀▄ █▄█ █▄█ █▄█ ██▄
 
+       a workspace for  AUTHORISED  security testing.
 
-   Workspaces
-
-   No workspaces yet
-   Create one, open a folder, or start the practice lab.
-
+   you  PLAN  it,  LEARN  from it, or leave it on  AUTO .
+     every command is checked against your scope first.
 
 
+     RECENT
+     ━━━━━━
+
+     No workspaces yet
+     Create one, open a folder, or start the practice lab.
+
+     no target is contacted until you say so. ▸ press n
+     for a new workspace.
 
 
-
-────────────────────────────────────────────────────────────
   n new workspace   o open folder      ^K search   ^C quit

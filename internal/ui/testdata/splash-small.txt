@@ -4,7 +4,7 @@
                     █▀▄ █▄█ █▄█ █▄█ ██▄
 
 
-        A workspace for authorised security testing.
+       a workspace for  AUTHORISED  security testing.
 
     Learn by doing, work by hand, or hand the job to an
    agent. Your scope, evidence and findings stay together
@@ -12,7 +12,7 @@
 
                 Setup takes about a minute.
 
-                     Enter  Begin setup
+                ▸ press enter to begin setup
 
 
 

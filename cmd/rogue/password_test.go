@@ -35,7 +35,7 @@ func TestPasswordBoxInATerminal(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	s := openTerminal(t, bin, "practice")
-	s.sees("Targets")
+	s.sees("TARGETS")
 	s.press("\x0b") // Ctrl+K
 	s.sees("Search or run a command")
 	s.press("own com")

@@ -20,7 +20,7 @@ func TestFirstLaunch(t *testing.T) {
 	drive(t, func(t *testing.T, d *driver) {
 		d.world.SSH = []string{"kali-cloud"}
 		d.fresh()
-		d.sees("A workspace for authorised security testing.", "Begin setup")
+		d.sees("a workspace for AUTHORISED security testing.", "press enter to begin setup")
 		d.picture("splash")
 		d.press("enter")
 		d.sees("How do you want to start?", "Only test systems you own or have written permission to test.")
@@ -52,10 +52,11 @@ func TestFirstLaunch(t *testing.T) {
 		d.press("enter", "enter", "enter")
 		d.answer("10.0.0.5")
 		d.press("enter", "enter", "enter", "ctrl+s") // nothing more, nothing off limits, no VPN
-		d.sees("Plan", "It waits for you.")
+		d.mode("PLAN")
+		d.sees("It waits for you.")
 		d.exit()
 		d.launch("")
-		d.sees("Workspaces", "home-lab")
+		d.sees("RECENT", "home-lab")
 	})
 }
 
