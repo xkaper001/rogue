@@ -1,0 +1,582 @@
+namespace casefile
+
+fn hash() -> str { "a".repeat(64) }
+
+fn scoped(mut c: Case, entries: [str]) -> i64 needs { System } fails { words.Problem } {
+    let r = Revision { terms: scope.Terms { permission: .OwnLab } }
+    for s in entries { r.entries.push(scope.parse_entry(s)?) }
+    c.save_scope("operator", r)?
+}
+
+fn an_action(mut c: Case, state: State) -> i64 needs { System } fails { words.Problem } {
+    c.add_action(Action {
+        actor: "operator", kind: "command", command: "nmap 10.0.0.5", tools_host: THIS_COMPUTER, risk: "active", state, reason: "because",
+        targets: [ActionTarget { target: "10.0.0.5", verdict: "in scope" }], time_limit: 60_000,
+    })?
+}
+
+fn saved(mut c: Case, file: str) -> i64 needs { System } fails { words.Problem } {
+    c.add_evidence("rogue", Evidence { kind: "output", file: file.clone(), sha256: hash(), size: 1 })?.number
+}
+
+/// Whether an answer is a problem with this code.
+fn code(r: Result<(), words.Problem>) -> str { match r { .Ok(_) => "", .Err(e) => if e.code.is_empty() { e.why.clone() } else { e.code.clone() } } }
+
+fn tcp(port: u16, state: PortState, product: str = "", version: str = "") -> ServiceSeen {
+    ServiceSeen { host: "10.0.0.5", port, protocol: "tcp", state, product: product.clone(), version: version.clone() }
+}
+
+test "action lifecycle" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        let rev = scoped(mut c, ["10.0.0.0/24"])?
+        let id = an_action(mut c, .Queued)?
+        let a = c.action(id)?
+        assert a.command == "nmap 10.0.0.5"
+        assert a.state == .Queued
+        assert a.scope_revision == rev
+        assert a.targets.len() == 1
+        assert a.time_limit == 60_000
+        c.move_action("operator", id, .Running)?
+        assert (try c.move_action("operator", id, .Failed)) is .Err(_) // without a reason
+        c.move_action("operator", id, .Done)?
+        let done = c.action(id)?
+        assert done.started_at > 0 && done.ended_at > 0
+        for s in [State.Running, .Queued, .Done] { assert code(try c.move_action("operator", id, s, "x")) == WRONG_STATE }
+        let no = an_action(mut c, .Refused)?
+        assert code(try c.move_action("operator", no, .Running)) == WRONG_STATE
+        assert count(mut c, "SELECT count(*) FROM log WHERE event LIKE 'action%'")? == 4
+        let _ = c.verify_log()?
+        // Nothing is saved as if it had run already.
+        assert (try an_action(mut c, .Running)) is .Err(_)
+        assert (try an_action(mut c, .Done)) is .Err(_)
+    }
+}
+
+test "a crash marks actions interrupted" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        let want: Vec<(i64, State)> = []
+        for (from, to) in [(State.Queued, State.Interrupted), (.Held, .Interrupted), (.Waiting, .Interrupted), (.Proposed, .Proposed), (.Refused, .Refused)] {
+            want.push((an_action(mut c, from)?, to))
+        }
+        let running = an_action(mut c, .Queued)?
+        c.move_action("operator", running, .Running)?
+        want.push((running, .Interrupted))
+        // On a remote host it may still run.
+        let remote = c.add_action(Action { actor: "operator", kind: "service_scan", command: "nmap 10.0.0.5", tools_host: "cloud-1", risk: "active", state: .Queued, fields: [("target", "10.0.0.5")] })?
+        c.move_action("rogue", remote, .Running)?
+        want.push((remote, .Running))
+        let dir = c.dir()
+        c.shut()?
+        let again = open(dir)?
+        defer again.close_quiet()
+        let still = again.running()?
+        assert still.len() == 1
+        assert still[0].id == remote
+        assert words.value_of(still[0].fields, "target") == "10.0.0.5"
+        for (id, state) in want { assert again.action(id)?.state == state }
+    }
+}
+
+test "what the operator answers" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        let _ = scoped(mut c, ["10.0.0.0/24"])?
+        let id = an_action(mut c, .Waiting)?
+        assert code(try c.answer("agent", id, true)) == PERSON_ONLY
+        assert code(try c.answer("", id, true)) == PERSON_ONLY
+        assert c.action(id)?.state == .Waiting
+        c.answer("operator", id, false, [Decline { kind: "udp_scan", target: "10.0.0.5" }])?
+        assert c.action(id)?.state == .Declined
+        assert code(try c.answer("operator", id, true)) == WRONG_STATE
+        let d = c.declines()?
+        assert d.len() == 1
+        assert d[0].kind == "udp_scan"
+        assert code(try c.clear_decline("agent", d[0])) == PERSON_ONLY
+        c.clear_decline("operator", d[0])?
+        assert c.declines()?.is_empty()
+        let yes = an_action(mut c, .Waiting)?
+        c.answer("operator", yes, true)?
+        assert c.action(yes)?.state == .Queued
+        assert count(mut c, "SELECT count(*) FROM approvals WHERE command = 'nmap 10.0.0.5'")? == 2
+    }
+}
+
+test "always allow ends" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        let g = Allowance { kind: "service_scan", target: "10.0.0.5", fields: [("ports", "1000")], limits: [("ports", 1000)] }
+        assert (try c.always_allow("operator", g)) is .Err(_) // without a scope
+        let _ = scoped(mut c, ["10.0.0.0/24"])?
+        assert code(try c.always_allow("agent", g)) == PERSON_ONLY
+        c.always_allow("operator", g)?
+        let now = std.sys.Clock.wall().ns / 1_000_000
+        let got = c.allowances(now)?
+        assert got.len() == 1
+        assert got[0].limits[0].1 == 1000
+        assert c.allowances(now + 86_401_000)?.is_empty()
+        let _ = scoped(mut c, ["10.0.0.0/24", "10.0.1.0/24"])?
+        assert c.allowances(now)?.is_empty()
+    }
+}
+
+test "deleting evidence reaches the rest of the case" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        let one = saved(mut c, "one")? // rows 1 and 2
+        let two = saved(mut c, "two")?
+        for q in [
+            "INSERT INTO assets (id, kind, value, first_seen, last_seen) VALUES (1, 'host', '10.0.0.5', 1, 1), (2, 'domain', 'a.test', 1, 1), (3, 'host', '10.0.0.6', 1, 1)",
+            "INSERT INTO services (id, asset, port, protocol) VALUES (1, 1, 80, 'tcp'), (2, 1, 443, 'tcp')",
+            "INSERT INTO service_observations (service, state, seen_at, evidence, basis) VALUES (1, 'open', 1, 1, 'observed'), (2, 'open', 1, 1, 'observed'), (2, 'open', 2, 2, 'observed')",
+            "INSERT INTO associations (domain, address, evidence, state) VALUES (2, 1, 1, 'pending'), (2, 3, 1, 'allowed')",
+            "INSERT INTO web_pages (asset, url, evidence) VALUES (1, 'http://10.0.0.5/', 1)",
+            "INSERT INTO leads (evidence, title, severity) VALUES (1, 'x', 'low'), (2, 'y', 'low')",
+            "INSERT INTO findings (id, number, written_by, title, severity, state) VALUES (1, 1, 'agent', 'uses one', 'low', 'confirmed'), (2, 2, 'agent', 'uses two', 'low', 'confirmed')",
+            "INSERT INTO finding_evidence (finding, evidence) VALUES (1, 1), (2, 2)",
+            "INSERT INTO chats (id) VALUES (1)",
+            "INSERT INTO chat_turns (id, chat, role, text, at) VALUES (1, 1, 'agent', 'hi', 1)",
+            "INSERT INTO tool_calls (id, turn, tool, input, result) VALUES (1, 1, 'get_evidence', 'E-001', 'secret'), (2, 1, 'get_evidence', 'E-002', 'fine')",
+            "INSERT INTO tool_call_evidence VALUES (1, 1), (2, 2)",
+            "INSERT INTO graph_nodes (id, type, label, record) VALUES (1, 'host', 'a', 'a'), (2, 'service', 'b', 'b')",
+            "INSERT INTO graph_links (from_node, to_node, label, confidence, evidence) VALUES (1, 2, 'runs', 1, 1)",
+        ] { let _ = c.run(q)? }
+        assert code(try c.delete_evidence(one, "agent", "x")) == PERSON_ONLY
+        assert (try c.delete_evidence(one, "operator", "  ")) is .Err(_)
+        c.delete_evidence(one, "operator", "the client asked")?
+        for (q, want) in [
+            ("SELECT count(*) FROM service_observations", 1i64),
+            ("SELECT count(*) FROM services", 1), // port 443 was also seen in E-002
+            ("SELECT count(*) FROM associations", 1), // a person's decision stays
+            ("SELECT count(*) FROM web_pages", 0),
+            ("SELECT count(*) FROM leads", 1),
+            ("SELECT count(*) FROM graph_links", 0),
+            ("SELECT count(*) FROM findings WHERE id = 1 AND state = 'needs_review'", 1),
+            ("SELECT count(*) FROM findings WHERE id = 2 AND state = 'confirmed'", 1),
+            ("SELECT count(*) FROM finding_revisions WHERE finding = 1", 1),
+            ("SELECT count(*) FROM tool_calls WHERE result LIKE '%secret%'", 0),
+            ("SELECT count(*) FROM tool_calls WHERE result = 'fine'", 1),
+            ("SELECT count(*) FROM evidence", 2),
+            ("SELECT count(*) FROM log WHERE event = 'evidence_deleted' AND actor = 'operator'", 1),
+        ] { assert count(mut c, q)? == want }
+        assert c.evidence(two)?.deleted_at == 0
+        assert c.evidence(one)?.reason == "the client asked"
+        assert code(try c.delete_evidence(one, "operator", "again")) == DELETED
+        assert refused(mut c, "DELETE FROM evidence")
+        assert refused(mut c, "UPDATE evidence SET sha256 = '${"b".repeat(64)}'")
+        assert (try c.evidence(99)) is .Err(_)
+    }
+}
+
+test "search takes any text" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        let _ = c.add_evidence("operator", Evidence { kind: "note", file: "f", sha256: hash(), size: 1 }, "Apache Tomcat/9.0.30 on 8080")?
+        for (find, want) in [("tomc", 1u64), ("tomcat 8080", 1), ("9.0.30", 1), ("nginx", 0), ("\"", 0), ("AND OR NOT", 0), ("*", 0), ("a:b (", 0), ("", 0), ("text:tomcat", 0)] {
+            assert c.search(find)?.len() == want
+        }
+    }
+}
+
+test "the newer observation wins" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        let now = std.sys.Clock.wall().ns / 1_000_000_000
+        let closed: i64 = 0
+        let steps: [(PortState, Option<i64>, PortState); 5] = [
+            (.Open, .Some(now - 3600), .Open),
+            (.Closed, .Some(now), .Closed),
+            (.Open, .Some(now - 1800), .Closed), // an older scan, imported late
+            (.Filtered, .Some(now + 3_600_000), .Filtered), // a file that claims to be from the future
+            (.Open, .None, .Open),
+        ]
+        for i in 0..5 {
+            let (state, at, want) = (steps[i].0, steps[i].1, steps[i].2)
+            let n = saved(mut c, "f$i")?
+            if state is .Closed { closed = n }
+            c.record(n, Facts { seen_at: at, services: [tcp(80, state, "Apache")] })?
+            let s = c.services()?
+            assert s.len() == 1
+            assert s[0].state == want
+        }
+        assert count(mut c, "SELECT count(*) FROM service_observations")? == 5
+        c.delete_evidence(closed, "operator", "x")?
+        assert count(mut c, "SELECT count(*) FROM service_observations")? == 4
+    }
+}
+
+test "facts are kept together or not at all" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        let n = saved(mut c, "one")?
+        let good = Facts {
+            pages: [PageSeen { site: "http://a.test", url: "http://a.test/x", status: 200, title: "Zebracorn", technologies: ["nginx 1.18"] }],
+            leads: [LeadSeen { site: "http://a.test", title: "old", severity: "high" }],
+            addresses: [AddressSeen { name: "a.test", address: "203.0.113.5" }],
+        }
+        let bad = good.clone()
+        bad.services = [ServiceSeen { host: "10.0.0.5", port: 80, protocol: "weird", state: .Open }] // the database refuses it
+        assert (try c.record(n, bad)) is .Err(_)
+        assert count(mut c, "SELECT count(*) FROM assets")? == 0
+        for _ in 0..2 { c.record(n, good)? } // the second time adds no second association
+        assert count(mut c, "SELECT count(*) FROM associations WHERE state = 'pending'")? == 1
+        assert !c.search("zebra")?.is_empty()
+        c.delete_evidence(n, "operator", "x")?
+        assert c.search("zebra")?.is_empty()
+        assert (try c.record(n, good)) is .Err(_)
+    }
+}
+
+test "not tested hides nothing" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        let now = std.sys.Clock.wall().ns / 1_000_000_000
+        for (at, state) in [(now - 600, PortState.Open), (now - 540, .NotTested)] {
+            let n = saved(mut c, "f$at")?
+            c.record(n, Facts { seen_at: .Some(at), services: [tcp(80, state)] })?
+        }
+        let p = c.ports()?
+        assert p.len() == 1
+        assert p[0].last.state == .Open
+    }
+}
+
+test "history leaves out the steps in between" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        let id = an_action(mut c, .Queued)?
+        c.move_action("rogue", id, .Running)?
+        c.move_action("rogue", id, .Done)?
+        let list = c.history(100)?
+        assert list[0].event == "action_done"
+        assert list[0].number("action") == id
+        assert list[0].actor == "rogue"
+        for e in list { assert !BETWEEN.any(|s| s == e.event) }
+    }
+}
+
+test "the words of a note go with their evidence" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        let e = c.add_evidence("operator", Evidence { kind: "note", file: "f", sha256: hash(), size: 1 }, "ask about the admin page")?
+        let got = c.note_texts()?
+        assert got.entries_cloned() == [(e.id(), "ask about the admin page")]
+        assert count(mut c, "SELECT count(*) FROM log WHERE details LIKE '%admin page%'")? == 0
+        c.delete_evidence(e.number, "operator", "private")?
+        assert c.note_texts()?.is_empty()
+    }
+}
+
+test "comparing never says closed" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        let at = std.sys.Clock.wall().ns / 1_000_000_000 - 36_000
+        let scans: Vec<(i64, Vec<ServiceSeen>)> = [
+            (3, [tcp(22, .Open, "x", "1"), tcp(80, .Closed, "x"), tcp(443, .NotTested, "x"), tcp(8080, .Open, "x", "2"), tcp(9000, .Open, "x", "1")]),
+            (1, [tcp(22, .Open, "x", "1"), tcp(80, .Open, "x"), tcp(443, .Open, "x", "1"), tcp(3306, .Open, "x"), tcp(8080, .Open, "x", "1"), tcp(5000, .Closed, "x"), tcp(9000, .NotTested, "x")]),
+            (2, [ServiceSeen { host: "10.0.0.5", port: 53, protocol: "udp", state: .Open }]),
+        ]
+        for (hours, seen) in scans {
+            let n = saved(mut c, "f$hours")?
+            c.record(n, Facts { seen_at: .Some(at + hours * 3600), services: seen.clone() })?
+        }
+        let all = c.scans()?
+        assert all.len() == 3
+        // By when it was seen, not when it was saved.
+        assert [s.evidence.clone() for s in all] == ["E-002", "E-003", "E-001"]
+        let before = earlier(all, all[2])
+        assert before.len() == 1 // the UDP scan says nothing about TCP
+        assert before[0].evidence == "E-002"
+        let got = [(p.port().port, p.what) for p in compare(before[0], all[2])]
+        got.sort_by(|a, b| std.Ord.cmp(a.0, b.0))
+        let want: Vec<(i64, Change)> = [(22, .Same), (80, .Different), (443, .NotTested), (3306, .Missing), (8080, .Different), (9000, .New)]
+        assert got == want
+    }
+}
+
+test "a scan that saw nothing" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        for (state, cut, open) in [(State.Done, false, true), (.Failed, false, false), (.Done, true, false), (.Done, false, false)] {
+            let id = c.add_action(Action { actor: "operator", kind: "service_scan", command: "nmap 10.0.0.5", tools_host: THIS_COMPUTER, risk: "active", state: .Queued, fields: [("target", "10.0.0.5")] })?
+            c.move_action("rogue", id, .Running)?
+            let e = c.add_evidence("rogue", Evidence { kind: "output", file: "f$id", sha256: hash(), size: 1, action: id, incomplete: cut })?
+            let f = Facts { assets: [Seen { kind: .Host, value: "10.0.0.5" }] }
+            if open { f.services = [tcp(22, .Open)] }
+            c.record(e.number, f)?
+            c.move_action("rogue", id, state, "x")?
+        }
+        let all = c.scans()?
+        assert all.len() == 2
+        let got = compare(all[0], all[1])
+        assert got.len() == 1
+        assert got[0].what == .Missing
+        assert got[0].port().port == 22
+    }
+}
+
+fn finding_now(mut c: Case) -> Finding needs { System } fails { words.Problem } {
+    let all = c.findings()?
+    if all.len() != 1 { fail words.problem("${all.len()} findings") }
+    all[0].clone()
+}
+
+test "the life of a finding" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        let one = saved(mut c, "one")?
+        c.record(one, Facts { services: [tcp(8080, .Open, "Tomcat")] })?
+        let good = FindingText { title: "Admin page can be reached", summary: "It opens from outside.", severity: "medium", host: "10.0.0.5", port: 8080, protocol: "tcp", evidence: [one] }
+        let none: Vec<i64> = []
+        for bad in [
+            FindingText { title: " ", ..good.clone() }, FindingText { severity: "awful", ..good.clone() }, FindingText { evidence: none, ..good.clone() },
+            FindingText { evidence: [99], ..good.clone() }, FindingText { host: "10.9.9.9", ..good.clone() }, FindingText { port: 1, ..good.clone() },
+        ] { assert (try c.add_finding("operator", bad)) is .Err(_) }
+        let n = c.add_finding("agent", good)?
+        assert n == 1
+        let f = finding_now(mut c)?
+        assert f.id() == "F-001"
+        assert f.state == .NeedsReview
+        assert f.written_by == "agent"
+        assert f.text == good
+        assert f.changes.len() == 1
+        assert c.search("admin page")?.contains(Hit { kind: "finding", record: "F-001" })
+
+        assert code(try c.move_finding("agent", n, .Confirmed)) == PERSON_ONLY
+        assert (try c.move_finding("operator", n, .Fixed, one)) is .Err(_)
+        c.move_finding("operator", n, .Confirmed)?
+        assert finding_now(mut c)?.state == .Confirmed
+        // Fixed needs a new check.
+        assert (try c.move_finding("operator", n, .Fixed)) is .Err(_)
+        assert (try c.move_finding("operator", n, .Fixed, one)) is .Err(_)
+        // As if the finding was confirmed some time ago.
+        let _ = c.run("UPDATE finding_revisions SET at = at - 1000")?
+        let two = saved(mut c, "two")?
+        assert (try c.move_finding("agent", n, .Fixed, two)) is .Err(_)
+        c.move_finding("operator", n, .Fixed, two)?
+        let fixed = finding_now(mut c)?
+        assert fixed.state == .Fixed
+        assert fixed.text.evidence == [one, two]
+        assert (try c.move_finding("operator", n, .Confirmed)) is .Err(_)
+        c.move_finding("operator", n, .NeedsReview)?
+        c.move_finding("operator", n, .Confirmed)?
+
+        // New words keep the state. Other evidence does not.
+        let better = FindingText { title: "Better title", evidence: [two, one], ..good.clone() }
+        c.edit_finding("operator", n, better)?
+        assert finding_now(mut c)?.state == .Confirmed
+        better.evidence = [one]
+        c.edit_finding("operator", n, better)?
+        assert finding_now(mut c)?.state == .NeedsReview
+        assert c.search("admin")?.is_empty()
+
+        assert code(try c.discard_finding("agent", n, true)) == PERSON_ONLY
+        c.discard_finding("operator", n, true)?
+        assert finding_now(mut c)?.discarded
+        assert (try c.move_finding("operator", n, .Confirmed)) is .Err(_)
+        c.discard_finding("operator", n, false)?
+        assert !finding_now(mut c)?.discarded
+
+        // Deleted evidence proves nothing.
+        c.move_finding("operator", n, .Confirmed)?
+        c.delete_evidence(one, "operator", "the client asked")?
+        let last = finding_now(mut c)?
+        assert last.state == .NeedsReview
+        assert last.changes[last.changes.len() - 1].what.contains("E-001 was deleted")
+        assert (try c.move_finding("operator", n, .Confirmed)) is .Err(_)
+        let _ = c.verify_log()?
+        assert count(mut c, "SELECT count(*) FROM log WHERE details LIKE '%title%' OR details LIKE '%Admin%'")? == 0
+    }
+}
+
+test "the draft of a finding" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        for want in ["", "{\"title\":\"a\"}", "{\"title\":\"b\"}", ""] {
+            c.save_finding_draft(want)?
+            assert c.finding_draft()? == want
+        }
+        assert count(mut c, "SELECT count(*) FROM log WHERE details LIKE '%title%'")? == 0
+    }
+}
+
+test "views" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        let _ = scoped(mut c, ["10.0.0.0/24"])?
+        let _ = scoped(mut c, ["10.0.0.0/24", "app.acme.test"])?
+        let one = saved(mut c, "one")?
+        c.record(one, Facts {
+            seen_at: .Some(std.sys.Clock.wall().ns / 1_000_000_000 - 3600), services: [tcp(80, .Open)],
+            pages: [PageSeen { site: "http://10.0.0.5", url: "http://10.0.0.5/a", status: 200, technologies: ["nginx"] }],
+            leads: [LeadSeen { title: "Old nginx", severity: "low" }], addresses: [AddressSeen { name: "app.acme.test", address: "10.0.4.23" }],
+        })?
+        let two = saved(mut c, "two")?
+        c.record(two, Facts { services: [tcp(80, .Closed)] })?
+        let p = c.ports()?
+        assert p.len() == 1
+        assert p[0].last.state == .Closed
+        assert p[0].last.evidence == "E-002"
+        assert p[0].first_evidence == "E-001"
+        assert p[0].first_seen < p[0].last.seen_at
+        assert c.port_history("10.0.0.5", 80)?.len() == 2
+        let list = c.evidence_list()?
+        assert list.len() == 2
+        assert list[0].evidence.number == two
+        let pages = c.pages()?
+        assert pages.len() == 1
+        assert pages[0].seen.technologies[0] == "nginx"
+        assert pages[0].evidence == "E-001"
+        let leads = c.leads()?
+        assert leads.len() == 1
+        assert leads[0].seen.title == "Old nginx"
+        assert c.assets()?.len() == 4
+        let all = c.scopes()?
+        assert all.len() == 2
+        assert all[0].number == 2
+        assert (all[0].entries.len(), all[1].entries.len()) == (2, 1)
+        let waiting = c.pending()?
+        assert waiting.len() == 1
+        assert waiting[0].name == "app.acme.test"
+        assert waiting[0].address == "10.0.4.23"
+        assert code(try c.settle_address("agent", waiting[0].id, true)) == PERSON_ONLY
+        c.settle_address("operator", waiting[0].id, true)?
+        assert (try c.settle_address("operator", waiting[0].id, false)) is .Err(_)
+        assert c.pending()?.is_empty()
+        assert c.decided()?.len() == 1
+        assert c.led()?.len() == 1
+        c.set_pin(Pin { kind: "host", label: "a" }, true)?
+        assert c.pins()? == [Pin { kind: "host", label: "a" }]
+        c.set_pin(Pin { kind: "host", label: "a" }, false)?
+        assert c.pins()?.is_empty()
+    }
+}
+
+test "ticks are a person's own" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        let tick = Tick { target: "10.0.0.5", item: "passwords", skipped: true, reason: " not allowed " }
+        for who in ["agent", ""] {
+            assert code(try c.tick(who, tick)) == PERSON_ONLY
+            assert code(try c.untick(who, "10.0.0.5", "passwords")) == PERSON_ONLY
+        }
+        assert (try c.tick("operator", Tick { target: "10.0.0.5", item: "passwords", reason: "  " })) is .Err(_)
+        c.tick("operator", tick)?
+        let got = c.ticks("10.0.0.5")?
+        assert got.len() == 1
+        assert got[0].skipped && got[0].reason == "not allowed" && got[0].who == "operator"
+        c.tick("operator", Tick { target: "10.0.0.5", item: "passwords", reason: "tried by hand" })?
+        let now = c.ticks("10.0.0.5")?
+        assert now.len() == 1
+        assert !now[0].skipped
+        c.untick("operator", "10.0.0.5", "passwords")?
+        assert c.ticks("10.0.0.5")?.is_empty()
+        assert (try c.untick("operator", "10.0.0.5", "passwords")) is .Err(_)
+        assert count(mut c, "SELECT count(*) FROM log WHERE event LIKE 'checklist_%'")? == 3
+        assert count(mut c, "SELECT count(*) FROM assets")? == 0
+    }
+}
+
+test "report versions and the draft" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        let e = saved(mut c, "f")?
+        let confirmed = c.add_finding("operator", FindingText { title: "Confirmed", summary: "s", severity: "low", evidence: [e] })?
+        let _ = c.add_finding("operator", FindingText { title: "Open", summary: "s", severity: "low", evidence: [e] })?
+        c.move_finding("operator", confirmed, .Confirmed)?
+        assert (try c.save_report("operator", ReportText {})) is .Err(_)
+        let words_ = ReportText { title: "Test of Acme", summary: "All was well.", paths: [ReportPath { text: "a", steps: ["b"], findings: [1] }] }
+        c.save_report_draft(words_)?
+        let .Some(d) = c.report_draft()? else { assert false; return }
+        assert d.0 == words_
+        assert d.1 > 0
+        // The agent's version leaves the draft of a person alone.
+        assert c.save_report("agent", ReportText { summary: "Mine" })? == 1
+        assert c.report_draft()? is .Some(_)
+        assert c.save_report("operator", words_)? == 2
+        assert c.report_draft()? is .None
+        let all = c.reports()?
+        assert all.len() == 2
+        assert all[0].number == 2
+        assert all[0].who == "operator"
+        assert all[1].who == "agent"
+        assert all[1].text.summary == "Mine"
+        assert all[0].findings == [(confirmed, false)]
+        c.edit_finding("operator", confirmed, FindingText { title: "Changed", summary: "s", severity: "low", evidence: [e] })?
+        assert c.reports()?[0].findings == [(confirmed, true)]
+        assert count(mut c, "SELECT count(*) FROM log WHERE details LIKE '%was well%' OR details LIKE '%Acme%'")? == 0
+        assert (try c.save_report("somebody", words_)) is .Err(_)
+    }
+}
+
+test "the text of a report is plain" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        for bad in [
+            ReportText { summary: "a".repeat(MOST_REPORT + 1) }, ReportText { well: "a\x1b[31mb" }, ReportText { findings: "a\u{202E}b" },
+            ReportText { title: "a\nb" }, ReportText { for_: "a".repeat(300) }, ReportText { paths: [ReportPath { text: "a\x00" }] },
+        ] {
+            assert (try c.save_report_draft(bad)) is .Err(_)
+            assert (try c.save_report("operator", bad)) is .Err(_)
+        }
+        c.save_report_draft(ReportText { summary: "Überall ✓\n\n\t- a\n" })?
+    }
+}

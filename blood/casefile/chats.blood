@@ -1,0 +1,178 @@
+namespace casefile
+
+/// One conversation with the agent.
+@derive(Eq, Show)
+pub struct Chat {
+    pub id: i64
+    /// Empty for the whole engagement.
+    pub target: str
+    /// The service and model that read it last.
+    pub ai: str
+    /// The first turn that this AI may read.
+    pub from: i64
+}
+
+// Who wrote a turn.
+pub const BY_OPERATOR: str = "operator"
+pub const BY_AGENT: str = "agent"
+pub const A_SUMMARY: str = "summary"
+
+/// One message in a chat.
+pub struct Turn {
+    pub id: i64 = 0
+    pub role: str
+    pub text: str = ""
+    pub at: i64 = 0
+    /// 0 outside a job.
+    pub job: i64 = 0
+    /// For a summary: the last turn it stands for.
+    pub covers: i64 = 0
+    pub calls: Vec<ToolCall> = []
+}
+
+// States of a tool call. An open one was cut off if nothing runs any more.
+pub const CALL_OPEN: str = "open"
+pub const CALL_DONE: str = "done"
+pub const CALL_FAILED: str = "failed"
+
+/// Something the agent did.
+pub struct ToolCall {
+    pub id: i64 = 0
+    /// That the model gave it.
+    pub name: str = ""
+    pub tool: str = ""
+    pub input: str = ""
+    /// Exactly what the model was told.
+    pub result: str = ""
+    pub state: str = ""
+    /// 0 if it started none.
+    pub action: i64 = 0
+    /// Whose text is in `result`.
+    pub evidence: Vec<i64> = []
+}
+
+fn read_chat(r: Row) -> Chat { Chat { id: r.int(0), target: r.text(1), ai: r.text(2), from: r.int(3) } }
+
+/// The chat about a target. It is started if there is none.
+pub fn Case.open_chat(mut c: Case, target: str) -> Chat needs { System } fails { words.Problem } {
+    let about = words.trim(target).lower()
+    c.begin()?
+    errdefer c.undo()
+    let _ = c.run("INSERT INTO chats (target, asset) VALUES (?1, (SELECT min(id) FROM assets WHERE value = ?1)) ON CONFLICT (target) DO NOTHING", [text(about)])?
+    let .Some(r) = c.row("SELECT id, target, ai, shared_from FROM chats WHERE target = ?", [text(about)])? else { fail broken() }
+    c.commit()?
+    read_chat(r)
+}
+
+/// The chats in which something was said.
+pub fn Case.chats(mut c: Case) -> Vec<Chat> needs { System } fails { words.Problem } {
+    [read_chat(r) for r in c.rows("SELECT id, target, ai, shared_from FROM chats WHERE id IN (SELECT chat FROM chat_turns) ORDER BY target <> '', id")?]
+}
+
+/// Says which AI reads a chat, and from which turn on.
+pub fn Case.share_chat(mut c: Case, who: str, chat: i64, ai: str, from: i64) needs { System } fails { words.Problem } {
+    person(who)?
+    c.begin()?
+    errdefer c.undo()
+    let _ = c.run("UPDATE chats SET ai = ?, shared_from = ? WHERE id = ?", [text(ai), int(from), int(chat)])?
+    c.log(who, "chat_shared", [("chat", "$chat"), ("ai", said(ai)), ("from", "$from")])?
+    c.commit()?
+}
+
+/// Saves a message with its tool calls, before any of them runs. It fills in the
+/// IDs.
+pub fn Case.add_turn(mut c: Case, chat: i64, mut t: Turn) needs { System } fails { words.Problem } {
+    c.begin()?
+    errdefer c.undo()
+    t.at = c.now
+    t.id = c.insert("INSERT INTO chat_turns (chat, role, text, at, covers, job) VALUES (?, ?, ?, ?, ?, ?)", [int(chat), text(t.role), text(t.text), int(c.now), int(t.covers), some(t.job)])?
+    for i in 0..t.calls.len() {
+        t.calls[i].state = CALL_OPEN.clone()
+        t.calls[i].id = c.insert("INSERT INTO tool_calls (turn, name, tool, input) VALUES (?, ?, ?, ?)", [int(t.id), text(t.calls[i].name), text(t.calls[i].tool), text(t.calls[i].input)])?
+    }
+    c.commit()?
+}
+
+/// Saves what came of a tool call.
+pub fn Case.end_call(mut c: Case, x: ToolCall) needs { System } fails { words.Problem } {
+    c.begin()?
+    errdefer c.undo()
+    for n in x.evidence {
+        let _ = c.run("INSERT OR IGNORE INTO tool_call_evidence (tool_call, evidence) SELECT ?, id FROM evidence WHERE number = ?", [int(x.id), int(n)])?
+    }
+    // The evidence may have been deleted in the meantime.
+    let gone = c.row("SELECT 1 FROM tool_call_evidence t JOIN evidence e ON e.id = t.evidence WHERE t.tool_call = ? AND e.deleted_at IS NOT NULL LIMIT 1", [int(x.id)])? is .Some(_)
+    let _ = c.run("UPDATE tool_calls SET result = ?, state = ?, action = ? WHERE id = ?", [text(if gone { "[deleted]" } else { x.result }), text(x.state), some(x.action), int(x.id)])?
+    c.commit()?
+}
+
+/// The messages of a chat, oldest first.
+pub fn Case.turns(mut c: Case, chat: i64) -> Vec<Turn> needs { System } fails { words.Problem } {
+    let out = [Turn { id: r.int(0), role: r.text(1), text: r.text(2), at: r.int(3), covers: r.int(4), job: r.int(5) }
+        for r in c.rows("SELECT id, role, text, at, covers, job FROM chat_turns WHERE chat = ? ORDER BY id", [int(chat)])?]
+    let at: Map<i64, u64> = Map.new()
+    for i in 0..out.len() { let _ = at.insert(out[i].id, i) }
+    let used = c.grouped(r#"SELECT q.tool_call, e.number FROM tool_call_evidence q JOIN evidence e ON e.id = q.evidence
+        JOIN tool_calls x ON x.id = q.tool_call JOIN chat_turns t ON t.id = x.turn WHERE t.chat = ? ORDER BY e.number"#, [int(chat)])?
+    for r in c.rows("SELECT x.id, x.turn, x.name, x.tool, x.input, x.result, x.state, x.action FROM tool_calls x JOIN chat_turns t ON t.id = x.turn WHERE t.chat = ? ORDER BY x.id", [int(chat)])? {
+        let i: Option<u64> = try at.get(r.int(1))
+        if i is .Some(n) {
+            out[n].calls.push(ToolCall { id: r.int(0), name: r.text(2), tool: r.text(3), input: r.text(4), result: r.text(5), state: r.text(6), action: r.int(7), evidence: used.get(r.int(0)) ?? [] })
+        }
+    }
+    out
+}
+
+/// Removes everything that was said in a chat. What the agent ran and found stays in
+/// the case.
+pub fn Case.delete_chat(mut c: Case, who: str, chat: i64) needs { System } fails { words.Problem } {
+    person(who)?
+    c.begin()?
+    errdefer c.undo()
+    for q in [
+        "DELETE FROM tool_call_evidence WHERE tool_call IN (SELECT x.id FROM tool_calls x JOIN chat_turns t ON t.id = x.turn WHERE t.chat = ?)",
+        "DELETE FROM tool_calls WHERE turn IN (SELECT id FROM chat_turns WHERE chat = ?)",
+        "DELETE FROM chat_turns WHERE chat = ?",
+        "DELETE FROM chat_shared WHERE chat = ?",
+        "UPDATE chats SET ai = '', shared_from = 0 WHERE id = ?",
+    ] { let _ = c.run(q, [int(chat)])? }
+    c.log(who, "chat_deleted", [("chat", "$chat")])?
+    c.commit()?
+    c.clean()?
+}
+
+/// Whether the operator lets the agent read something in this chat without asking
+/// again.
+pub fn Case.shared(mut c: Case, chat: i64, what: str) -> bool needs { System } fails { words.Problem } {
+    c.row("SELECT 1 FROM chat_shared WHERE chat = ? AND what = ? LIMIT 1", [int(chat), text(what)])? is .Some(_)
+}
+
+/// Writes down whether the operator shared something. With `always`, the agent may
+/// read it in this chat from now on.
+pub fn Case.answer_share(mut c: Case, who: str, chat: i64, what: str, bytes: i64, share: bool, always: bool) needs { System } fails { words.Problem } {
+    person(who)?
+    c.begin()?
+    errdefer c.undo()
+    if share && always { let _ = c.run("INSERT OR IGNORE INTO chat_shared (chat, what) VALUES (?, ?)", [int(chat), text(what)])? }
+    c.log(who, "ai_sharing", [("chat", "$chat"), ("what", said(what)), ("bytes", "$bytes"), ("shared", "$share"), ("always", "$always")])?
+    c.commit()?
+}
+
+/// What the AI used.
+@derive(Copy, Eq, Show)
+pub struct Usage { pub dollars: f64, pub tokens: i64 }
+
+/// Counts one call to an AI service.
+pub fn Case.add_usage(mut c: Case, chat: i64, job: i64, service_: str, model: str, in_: i64, out: i64, dollars: f64) needs { System } fails { words.Problem } {
+    c.begin()?
+    errdefer c.undo()
+    let _ = c.run("INSERT INTO ai_usage (chat, job, provider, model, tokens_in, tokens_out, cost, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        [int(chat), some(job), text(service_), text(model), int(in_), int(out), .Real(dollars), int(c.now)])?
+    c.commit()?
+}
+
+/// What a chat used in all.
+pub fn Case.chat_usage(mut c: Case, chat: i64) -> Usage needs { System } fails { words.Problem } {
+    let .Some(r) = c.row("SELECT coalesce(sum(cost), 0.0), coalesce(sum(tokens_in + tokens_out), 0) FROM ai_usage WHERE chat = ?", [int(chat)])? else { fail broken() }
+    Usage { dollars: r.real(0), tokens: r.int(1) }
+}

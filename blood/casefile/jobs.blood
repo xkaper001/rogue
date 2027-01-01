@@ -1,0 +1,289 @@
+namespace casefile
+
+/// Where a goal has got to.
+@derive(Copy, Eq, Show)
+pub enum JobState {
+    /// The operator has not let it start.
+    Draft
+    Running
+    Paused
+    Done
+    Stopped
+    /// Rogue closed while it ran.
+    Interrupted
+}
+
+pub fn JobState.text(s: JobState) -> str {
+    match s { .Draft => "draft", .Running => "running", .Paused => "paused", .Done => "done", .Stopped => "stopped", .Interrupted => "interrupted" }
+}
+
+fn read_job_state(s: str) -> JobState {
+    match s { "draft" => .Draft, "running" => .Running, "paused" => .Paused, "done" => .Done, "stopped" => .Stopped, _ => .Interrupted }
+}
+
+/// Whether a job cannot go on.
+pub fn JobState.ended(s: JobState) -> bool { s is .Done || s is .Stopped }
+
+/// How much a job may use. Zero means no limit of that kind.
+@derive(Copy, Eq, Show)
+pub struct Limits {
+    pub dollars: f64 = 0.0
+    pub tokens: i64 = 0
+    /// Calls to the model.
+    pub steps: i64 = 0
+    /// In milliseconds, without the time it waited for the operator.
+    pub time: i64 = 0
+}
+
+/// The Go app counts time in nanoseconds here.
+fn Limits.json(l: Limits) -> str {
+    let out: Vec<str> = []
+    if l.dollars != 0.0 { out.push("\"dollars\":${words.json_float(l.dollars)}") }
+    if l.tokens != 0 { out.push("\"tokens\":${l.tokens}") }
+    if l.steps != 0 { out.push("\"steps\":${l.steps}") }
+    if l.time != 0 { out.push("\"time\":${l.time * 1_000_000}") }
+    "{${std.text.join(out, ",")}}"
+}
+
+fn read_limits(s: str) -> Limits fails { words.Problem } {
+    let doc = json.parse(s)?
+    let n = json.root(doc)?
+    let dollars = if json.field(n, "dollars") is .Some(f) { f.as_f64() ?? 0.0 } else { 0.0 }
+    Limits { dollars, tokens: json.number(n, "tokens")?, steps: json.number(n, "steps")?, time: json.number(n, "time")? / 1_000_000 }
+}
+
+/// The mode of a job that works alone. It is saved under the name this mode had when
+/// the first cases were written.
+pub const AUTO: str = "autonomous"
+
+/// Why such a job cannot be made, started or changed in this app.
+pub const AUTO_OFF: str = "auto_off"
+pub fn no_auto() -> words.Problem {
+    coded(AUTO_OFF, "Auto is not available in this app, because it has no firewall that keeps tools inside the scope while nobody watches")
+}
+
+/// What the operator of the Go app allowed a job to do while nobody watches. It is
+/// only shown here. Nothing may start because of it.
+@derive(Eq, Show)
+pub struct Brief {
+    /// Of the scope it was approved for.
+    pub revision: i64 = 0
+    pub excluded: Vec<str> = []
+    /// Packets a second to each target.
+    pub rate: i64 = 0
+    pub kinds: Vec<str> = []
+    pub commands: bool = false
+    pub passwords: bool = false
+    pub may_lock: bool = false
+    pub exploits: bool = false
+    pub evidence: bool = false
+    pub approved_by: str = ""
+    pub approved_at: str = ""
+}
+
+fn read_brief(s: str) -> Brief fails { words.Problem } {
+    let doc = json.parse(s)?
+    let n = json.root(doc)?
+    Brief {
+        revision: json.number(n, "revision")?, rate: json.number(n, "rate")?,
+        excluded: [x.as_str() ?? "" for x in json.items(n, "excluded")?], kinds: [x.as_str() ?? "" for x in json.items(n, "kinds")?],
+        commands: json.flag(n, "commands")?, passwords: json.flag(n, "passwords")?, may_lock: json.flag(n, "may_lock")?,
+        exploits: json.flag(n, "exploits")?, evidence: json.flag(n, "evidence")?, approved_by: json.text(n, "approved_by")?, approved_at: json.text(n, "approved_at")?,
+    }
+}
+
+/// A goal the agent works on.
+pub struct GoalJob {
+    pub id: i64 = 0
+    pub chat: i64 = 0
+    pub goal: str = ""
+    pub mode: str = ""
+    pub state: JobState = .Draft
+    /// Why it stands still, or how it ended.
+    pub reason: str = ""
+    pub limits: Limits = Limits {}
+    pub used: Limits = Limits {}
+    /// Who let it start.
+    pub approved_by: str = ""
+    pub approved_at: i64 = 0
+    pub plan: Vec<Step> = []
+    /// Of a job that works alone.
+    pub brief: Option<Brief> = .None
+}
+
+/// Where a step of a plan has got to.
+@derive(Copy, Eq, Show)
+pub enum StepState { Waiting, Running, NeedsYou, Done, Skipped, Failed, Interrupted }
+
+pub fn StepState.text(s: StepState) -> str {
+    match s {
+        .Waiting => "waiting", .Running => "running", .NeedsYou => "needs_you", .Done => "done", .Skipped => "skipped", .Failed => "failed", .Interrupted => "interrupted",
+    }
+}
+
+fn read_step_state(s: str) -> StepState {
+    match s { "waiting" => .Waiting, "running" => .Running, "needs_you" => .NeedsYou, "done" => .Done, "skipped" => .Skipped, "failed" => .Failed, _ => .Interrupted }
+}
+
+/// Whether a step is over.
+pub fn StepState.ended(s: StepState) -> bool { s is .Done || s is .Skipped || s is .Failed }
+
+/// One step of a plan.
+pub struct Step {
+    pub id: i64
+    pub what: str
+    pub why: str
+    pub state: StepState
+    pub result: str = ""
+    /// Why it was skipped or failed.
+    pub reason: str = ""
+    /// That its actions made.
+    pub evidence: Vec<i64> = []
+}
+
+/// Saves a goal. It starts with move_job, and its plan grows from then on.
+pub fn Case.add_job(mut c: Case, who: str, j: GoalJob) -> i64 needs { System } fails { words.Problem } {
+    person(who)?
+    if words.trim(j.goal).is_empty() { fail words.problem("a goal needs some words") }
+    if j.mode == AUTO { fail no_auto() }
+    c.begin()?
+    errdefer c.undo()
+    let id = c.insert(r#"INSERT INTO jobs (chat, goal, mode, limits, brief, state, scope_revision)
+        VALUES (?, ?, ?, ?, '{}', 'draft', (SELECT id FROM scope_revisions ORDER BY number DESC LIMIT 1))"#, [int(j.chat), text(j.goal), text(j.mode), text(j.limits.json())])?
+    c.log(who, "goal_added", [("job", "$id"), ("goal", said(j.goal)), ("limits", j.limits.json()), ("brief", "{}")])?
+    c.commit()?
+    id
+}
+
+/// The goals, newest first, without their plans.
+pub fn Case.jobs(mut c: Case) -> Vec<GoalJob> needs { System } fails { words.Problem } {
+    let out: Vec<GoalJob> = []
+    for r in c.rows("SELECT id, chat, goal, mode, state, reason, limits, used, plan_approved_by, plan_approved_at, brief FROM jobs ORDER BY id DESC")? {
+        out.push(GoalJob {
+            id: r.int(0), chat: r.int(1), goal: r.text(2), mode: r.text(3), state: read_job_state(r.text(4)), reason: r.text(5),
+            limits: read_limits(r.text(6))?, used: read_limits(r.text(7))?, approved_by: r.text(8), approved_at: r.int(9),
+            brief: if r.text(3) == AUTO { .Some(read_brief(r.text(10))?) } else { .None },
+        })
+    }
+    out
+}
+
+/// One goal with its plan.
+pub fn Case.job(mut c: Case, id: i64) -> GoalJob needs { System } fails { words.Problem } {
+    for j in c.jobs()? {
+        if j.id != id { continue }
+        let out = j.clone()
+        let made = c.grouped("SELECT a.plan_step, e.number FROM evidence e JOIN actions a ON a.id = e.action WHERE a.job = ? AND a.plan_step IS NOT NULL AND e.deleted_at IS NULL ORDER BY e.number", [int(id)])?
+        out.plan = [Step { id: r.int(0), what: r.text(1), why: r.text(2), state: read_step_state(r.text(3)), result: r.text(4), reason: r.text(5), evidence: made.get(r.int(0)) ?? [] }
+            for r in c.rows("SELECT id, what, why, state, result, reason FROM plan_steps WHERE job = ? ORDER BY position, id", [int(id)])?]
+        return out
+    }
+    fail coded(NOT_THERE, "there is no goal $id")
+}
+
+/// Changes the state of a goal. Only the operator can start one, or start it again
+/// after it stood still. A goal that was made for Auto never starts here. Older
+/// versions saved the moment when the operator approved a whole plan, and a goal from
+/// then that never was stands still until the operator says go on.
+pub fn Case.move_job(mut c: Case, who: str, id: i64, state: JobState, reason: str = "") needs { System } fails { words.Problem } {
+    if state is .Running && who != BY_OPERATOR { fail coded(PERSON_ONLY, "only a person can do this") }
+    c.begin()?
+    errdefer c.undo()
+    let .Some(now) = c.row("SELECT state, plan_approved_at, mode FROM jobs WHERE id = ?", [int(id)])? else { fail coded(NOT_THERE, "there is no goal $id") }
+    if read_job_state(now.text(0)).ended() { fail coded(WRONG_STATE, "this goal is over") }
+    if state is .Running {
+        if now.text(2) == AUTO { fail no_auto() }
+        let _ = c.run("UPDATE jobs SET state = 'running', reason = ?, started_at = coalesce(started_at, ?), ended_at = NULL WHERE id = ?", [text(reason), int(c.now), int(id)])?
+        if now.is_null(1) { let _ = c.run("UPDATE jobs SET plan_approved_by = ?, plan_approved_at = ? WHERE id = ?", [text(who), int(c.now), int(id)])? }
+        c.reopen(id)?
+    } else { // a step that was cut off is never taken for finished
+        let _ = c.run("UPDATE jobs SET state = ?, reason = ?, ended_at = ? WHERE id = ?", [text(state.text()), text(reason), some(if state.ended() { c.now } else { 0 }), int(id)])?
+        let to = if state is .Paused { "needs_you" } else { "interrupted" }
+        let _ = c.run("UPDATE plan_steps SET state = ? WHERE job = ? AND state = 'running'", [text(to), int(id)])?
+    }
+    c.log(who, "goal_${state.text()}", [("job", "$id"), ("reason", said(reason))])?
+    c.commit()?
+}
+
+/// Goes on with the step that was cut off. What is left of a plan that an older
+/// version wrote in one piece is closed, because nobody is asked about it as a whole
+/// any more.
+fn Case.reopen(mut c: Case, job: i64) needs { System } fails { words.Problem } {
+    let .Some(r) = c.row("SELECT coalesce(max(id), 0) FROM plan_steps WHERE job = ? AND state IN ('running', 'needs_you', 'interrupted')", [int(job)])? else { fail broken() }
+    let open = r.int(0)
+    let n = 0
+    for (waiting, why) in [(true, "planned earlier. The agent now plans one step at a time"), (false, "it was cut off, and the agent went on without it")] {
+        n = n + c.run("UPDATE plan_steps SET state = 'skipped', reason = ? WHERE job = ? AND state NOT IN ('done', 'skipped', 'failed') AND (state = 'waiting') = ? AND id <> ?",
+            [text(why), int(job), yes(waiting), int(open)])?
+    }
+    if n > 0 { c.log("rogue", "old_steps_skipped", [("job", "$job"), ("steps", "$n")])? }
+    let _ = c.run("UPDATE plan_steps SET state = 'running' WHERE id = ?", [int(open)])?
+}
+
+/// Lets a job use this much more than it has used until now.
+pub fn Case.raise_limits(mut c: Case, who: str, id: i64, more: Limits) needs { System } fails { words.Problem } {
+    person(who)?
+    let j = c.job(id)?
+    if j.mode == AUTO { fail no_auto() }
+    let l = Limits { steps: j.used.steps + more.steps, time: j.used.time + more.time }
+    if more.dollars > 0.0 { l.dollars = j.used.dollars + more.dollars }
+    if more.tokens > 0 { l.tokens = j.used.tokens + more.tokens }
+    c.begin()?
+    errdefer c.undo()
+    let _ = c.run("UPDATE jobs SET limits = ? WHERE id = ?", [text(l.json()), int(id)])?
+    c.log(who, "goal_limits", [("job", "$id"), ("limits", l.json())])?
+    c.commit()?
+}
+
+/// Saves how much a job has used.
+pub fn Case.use_job(mut c: Case, id: i64, used: Limits) needs { System } fails { words.Problem } {
+    let _ = c.run("UPDATE jobs SET used = ? WHERE id = ?", [text(used.json()), int(id)])?
+}
+
+/// Adds the next step to a plan and opens it. There is only one open step at a time,
+/// so the plan grows with what the last one brought.
+pub fn Case.add_step(mut c: Case, who: str, job: i64, what: str, why: str) -> i64 needs { System } fails { words.Problem } {
+    if words.trim(what).is_empty() { fail words.problem("a step needs some words") }
+    c.begin()?
+    errdefer c.undo()
+    if c.row("SELECT 1 FROM jobs WHERE id = ? AND state = 'running' AND mode <> 'autonomous'", [int(job)])? is .None { fail coded(WRONG_STATE, "this goal is not running") }
+    let steps = c.rows("SELECT state FROM plan_steps WHERE job = ?", [int(job)])?
+    if steps.any(|s| !read_step_state(s.text(0)).ended()) { fail words.problem("the step before it is not over") }
+    let id = c.insert("INSERT INTO plan_steps (job, position, what, why, state) VALUES (?, ?, ?, ?, 'running')", [int(job), int(steps.len().to_i64()), text(what), text(why)])?
+    c.log(who, "step_added", [("job", "$job"), ("step", "$id"), ("what", said(what)), ("why", said(why))])?
+    c.commit()?
+    id
+}
+
+/// Why an action of the agent ended when the operator ran something else in its
+/// place.
+pub const OWN_VERSION: str = "the operator ran their own version of it"
+
+/// Whether an open step already had an action that reaches a target, besides
+/// `except`. One the operator said no to or replaced counts. One that was refused, or
+/// stopped before it started, does not.
+pub fn Case.step_used(mut c: Case, job: i64, step: i64, except: i64 = 0) -> bool needs { System } fails { words.Problem } {
+    if c.row("SELECT 1 FROM plan_steps WHERE id = ? AND job = ? AND state = 'running'", [int(step), int(job)])? is .None {
+        fail words.problem("this belongs to no open step of the plan")
+    }
+    c.row(r#"SELECT 1 FROM actions WHERE plan_step = ? AND id <> ? AND actor = 'agent' AND risk <> 'passive'
+        AND (started_at IS NOT NULL OR reason = ? OR state IN ('waiting_approval', 'queued', 'held', 'running', 'done', 'failed', 'declined')) LIMIT 1"#,
+        [int(step), int(except), text(OWN_VERSION)])? is .Some(_)
+}
+
+/// Changes the state of a step. A skipped or failed one needs a reason.
+pub fn Case.move_step(mut c: Case, who: str, step: i64, state: StepState, result: str = "", reason: str = "") needs { System } fails { words.Problem } {
+    if (state is .Skipped || state is .Failed) && words.trim(reason).is_empty() { fail words.problem("say why") }
+    c.begin()?
+    errdefer c.undo()
+    if c.run("UPDATE plan_steps SET state = ?, result = ?, reason = ? WHERE id = ? AND state NOT IN ('done', 'skipped', 'failed')", [text(state.text()), text(result), text(reason), int(step)])? != 1 {
+        fail words.problem("this step is already over")
+    }
+    c.log(who, "step_${state.text()}", [("step", "$step"), ("result", said(result)), ("reason", said(reason))])?
+    c.commit()?
+}
+
+/// Marks what was running when Rogue closed. Nothing starts again by itself.
+pub fn Case.interrupt_jobs(mut c: Case) needs { System } fails { words.Problem } {
+    for j in c.jobs()? { if j.state is .Running { c.move_job("rogue", j.id, .Interrupted, "Rogue was closed")? } }
+}

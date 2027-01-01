@@ -1,0 +1,228 @@
+namespace casefile
+
+fn new_job(mut c: Case) -> (Chat, i64) needs { System } fails { words.Problem } {
+    let _ = scoped(mut c, [])?
+    let ch = c.open_chat("")?
+    let id = c.add_job("operator", GoalJob { chat: ch.id, goal: "look at the web servers", mode: "assist", limits: Limits { dollars: 5.0 } })?
+    (ch, id)
+}
+
+// A plan grows by one step at a time, and only while the operator lets it.
+test "plans" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        let (_, id) = new_job(mut c)?
+        assert (try c.add_step("agent", id, "scan", "to see")) is .Err(_)
+        for who in ["agent", "", "rogue"] { assert code(try c.move_job(who, id, .Running)) == PERSON_ONLY }
+        let j = c.job(id)?
+        assert j.state == .Draft
+        assert j.approved_at == 0
+        c.move_job("operator", id, .Running)?
+        let began = c.job(id)?
+        assert began.approved_by == "operator"
+        assert began.approved_at > 0
+        assert began.plan.is_empty()
+        assert began.limits.dollars == 5.0
+        assert (try c.add_step("agent", id, "  ", "x")) is .Err(_)
+        let first = c.add_step("agent", id, "scan", "to see")?
+        assert (try c.add_step("agent", id, "look", "")) is .Err(_) // next to an open one
+        assert (try c.move_step("agent", first, .Failed, "", " ")) is .Err(_)
+        c.interrupt_jobs()?
+        let cut = c.job(id)?
+        assert cut.state == .Interrupted
+        assert cut.plan[0].state == .Interrupted
+        assert (try c.add_step("agent", id, "look", "")) is .Err(_)
+        c.move_job("operator", id, .Running)?
+        let on = c.job(id)?
+        assert on.plan[0].state == .Running
+        assert on.approved_at == began.approved_at
+        c.move_step("agent", first, .Done, "found 2")?
+        assert (try c.move_step("agent", first, .Running)) is .Err(_)
+        let _ = c.add_step("agent", id, "look", "")?
+        let two = c.job(id)?
+        assert two.plan.len() == 2
+        assert two.plan[0].result == "found 2"
+        assert two.plan[1].what == "look"
+        assert two.plan[1].state == .Running
+        c.use_job(id, Limits { dollars: 1.5, steps: 3, time: 60_000 })?
+        c.raise_limits("operator", id, Limits { dollars: 2.0, steps: 1, time: 1000 })?
+        assert code(try c.raise_limits("agent", id, Limits { dollars: 2.0 })) == PERSON_ONLY
+        assert c.job(id)?.limits == Limits { dollars: 3.5, steps: 4, time: 61_000 }
+        c.move_job("operator", id, .Stopped, "enough")?
+        assert code(try c.move_job("operator", id, .Running)) == WRONG_STATE
+        assert count(mut c, "SELECT count(*) FROM log WHERE event = 'plan_approved'")? == 0
+        let _ = c.verify_log()?
+    }
+}
+
+/// A goal as the version with four modes saved it: a whole plan, which the operator
+/// approved or not.
+fn old_goal(mut c: Case, state: JobState, approved: i64, steps: [StepState]) -> i64 needs { System } fails { words.Problem } {
+    let (_, id) = new_job(mut c)?
+    let _ = c.run("UPDATE jobs SET state = ?, plan_approved_at = ?, plan_approved_by = ? WHERE id = ?", [text(state.text()), some(approved), if approved == 0 { NULL } else { text("operator") }, int(id)])?
+    let before = "[]"
+    for i in 0..steps.len() {
+        let n = c.insert("INSERT INTO plan_steps (job, position, what, why, depends_on, state) VALUES (?, ?, ?, 'x', ?, ?)", [int(id), int(i.to_i64()), text("old step $i"), text(before), text(steps[i].text())])?
+        before = "[$n]"
+        let _ = c.run("INSERT INTO plan_changes (job, step, change, reason, at) VALUES (?, ?, 'added', 'x', 1)", [int(id), int(n)])?
+    }
+    id
+}
+
+test "old plans go on one step at a time" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        let id = old_goal(mut c, .Interrupted, 1000, [.Done, .Interrupted, .Interrupted, .Waiting, .Waiting])?
+        c.interrupt_jobs()?
+        let j = c.job(id)?
+        assert j.state == .Interrupted
+        assert j.plan[3].state == .Waiting
+        c.move_job("operator", id, .Running)?
+        let now = c.job(id)?
+        let want: [StepState; 5] = [.Done, .Skipped, .Running, .Skipped, .Skipped]
+        for i in 0..5 {
+            assert now.plan[i].state == want[i]
+            assert !(want[i] is .Skipped) || !now.plan[i].reason.is_empty()
+        }
+        assert now.approved_at == 1000
+        let _ = c.verify_log()?
+    }
+}
+
+test "an old plan nobody approved stands still" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        let id = old_goal(mut c, .Draft, 0, [.Waiting, .Waiting])?
+        c.interrupt_jobs()?
+        assert code(try c.move_job("agent", id, .Running)) == PERSON_ONLY
+        assert c.job(id)?.state == .Draft
+        c.move_job("operator", id, .Running)?
+        let j = c.job(id)?
+        assert j.state == .Running
+        assert j.approved_at > 0
+        assert j.plan[0].state == .Skipped && j.plan[1].state == .Skipped
+    }
+}
+
+fn agent_action(mut c: Case, job: i64, step: i64, state: State, risk: str) -> i64 needs { System } fails { words.Problem } {
+    c.add_action(Action { actor: "agent", kind: "service_scan", command: "nmap", tools_host: THIS_COMPUTER, risk: risk.clone(), state, reason: "x", job, step })?
+}
+
+// What makes a step's one action, and what does not.
+test "steps hold one action" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        let (_, id) = new_job(mut c)?
+        c.move_job("operator", id, .Running)?
+        let step = c.add_step("agent", id, "look", "")?
+        assert !c.step_used(id, step)?
+        let _ = agent_action(mut c, id, step, .Refused, "active")?
+        assert !c.step_used(id, step)?
+        let _ = agent_action(mut c, id, step, .Queued, "passive")?
+        assert !c.step_used(id, step)?
+        let n = agent_action(mut c, id, step, .Waiting, "active")?
+        assert !c.step_used(id, step, n)? // the action itself
+        assert c.step_used(id, step)?
+        c.move_action("operator", n, .Cancelled, "you paused it")?
+        assert !c.step_used(id, step)? // it never started
+        let own = agent_action(mut c, id, step, .Waiting, "active")?
+        c.move_action("operator", own, .Cancelled, OWN_VERSION)?
+        assert c.step_used(id, step)?
+        c.move_step("agent", step, .Done, "x")?
+        let second = c.add_step("agent", id, "look", "")?
+        assert !c.step_used(id, second)?
+        let no = agent_action(mut c, id, second, .Waiting, "intrusive")?
+        c.answer("operator", no, false)?
+        assert c.step_used(id, second)?
+        c.move_step("agent", second, .Done, "x")?
+        let third = c.add_step("agent", id, "look", "")?
+        let cut = agent_action(mut c, id, third, .Queued, "active")?
+        c.move_action("rogue", cut, .Running)?
+        c.move_action("rogue", cut, .Interrupted, "Rogue was closed")?
+        assert c.step_used(id, third)?
+        c.move_step("agent", third, .Done, "x")?
+        assert (try c.step_used(id, third)) is .Err(_)
+        assert (try c.step_used(id, 0)) is .Err(_)
+    }
+}
+
+test "chats" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        let (ch, id) = new_job(mut c)?
+        assert c.open_chat(" ")? == ch
+        assert c.chats()?.is_empty()
+        let e = saved(mut c, "x.txt")?
+        let hi = Turn { role: BY_OPERATOR.clone(), text: "hi" }
+        c.add_turn(ch.id, mut hi)?
+        let turn = Turn { role: BY_AGENT.clone(), text: "hello", job: id, calls: [ToolCall { name: "a", tool: "read", input: "{}" }, ToolCall { name: "b", tool: "ls", input: "{}" }] }
+        c.add_turn(ch.id, mut turn)?
+        c.end_call(ToolCall { result: "secret", state: CALL_DONE.clone(), evidence: [e], ..turn.calls[0].clone() })?
+        let got = c.turns(ch.id)?
+        assert got.len() == 2
+        assert got[1].calls.len() == 2
+        assert got[1].calls[0].result == "secret"
+        assert got[1].calls[0].evidence == [1]
+        assert got[1].calls[1].state == CALL_OPEN
+        assert got[1].job == id
+        c.add_usage(ch.id, id, "x", "m", 10, 5, 0.5)?
+        c.add_usage(ch.id, 0, "x", "m", 1, 1, 0.25)?
+        assert c.chat_usage(ch.id)? == Usage { dollars: 0.75, tokens: 17 }
+        assert code(try c.answer_share("agent", ch.id, "E-001", 3, true, true)) == PERSON_ONLY
+        c.answer_share("operator", ch.id, "E-001", 3, true, false)?
+        assert !c.shared(ch.id, "E-001")?
+        c.answer_share("operator", ch.id, "E-001", 3, true, true)?
+        assert c.shared(ch.id, "E-001")?
+        assert code(try c.delete_chat("agent", ch.id)) == PERSON_ONLY
+        c.delete_chat("operator", ch.id)?
+        for table in ["chat_turns", "tool_calls", "tool_call_evidence", "chat_shared"] { assert count(mut c, "SELECT count(*) FROM $table")? == 0 }
+    }
+}
+
+// Nobody can make, start or change a job that works alone here. One from the Go app
+// still opens.
+test "auto never starts" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        let (ch, _) = new_job(mut c)?
+        let brief = Brief { revision: 1, kinds: ["service_scan"], approved_by: "operator" }
+        for who in ["operator", "agent", "rogue", ""] {
+            assert (try c.add_job(who, GoalJob { chat: ch.id, goal: "look", mode: AUTO.clone(), brief: .Some(brief.clone()), limits: Limits { time: 1000, dollars: 5.0 } })) is .Err(_)
+        }
+        let id = c.insert("INSERT INTO jobs (chat, goal, mode, limits, brief, state, scope_revision) VALUES (?, 'look', 'autonomous', ?, ?, 'paused', 1)",
+            [int(ch.id), text(r#"{"dollars":5,"time":3600000000000}"#), text(r#"{"revision":1,"rate":100,"kinds":["service_scan"],"exploits":true,"approved_by":"operator","approved_at":"2026-12-01T10:00:00Z"}"#)])?
+        let j = c.job(id)?
+        assert j.limits.time == 3_600_000
+        let .Some(b) = j.brief else { assert false; return }
+        assert b.rate == 100 && b.exploits && b.kinds[0] == "service_scan"
+        for who in ["operator", "agent", "rogue", ""] { assert (try c.move_job(who, id, .Running)) is .Err(_) }
+        assert code(try c.move_job("operator", id, .Running)) == AUTO_OFF
+        assert code(try c.raise_limits("operator", id, Limits { steps: 1 })) == AUTO_OFF
+        assert c.job(id)?.state == .Paused
+        assert (try c.add_step("agent", id, "scan", "")) is .Err(_)
+        c.move_job("operator", id, .Stopped, "not in this app")?
+        // One that was running when the Go app closed stands still.
+        let _ = c.run("UPDATE jobs SET state = 'running' WHERE id = ?", [int(id)])?
+        assert (try c.add_step("agent", id, "scan", "")) is .Err(_)
+        c.interrupt_jobs()?
+        assert c.job(id)?.state == .Interrupted
+    }
+}
