@@ -1,20 +1,20 @@
-  💀 ROGUE  acme-external               firewall on   Auto
-────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external               firewall on   AUTO
 
- Brief                                                   1s
+
+ BRIEF                                                   1s
  Map all in-scope hosts
 
- Time          0s of 1h 30m
- AI tokens     3,300 of 1,000,000
+ time          ╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱  0s of 1h 30m
+ ai tokens     ▓╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱  3,300 of 1,000,000
 
- ◐ Service scan
+ ◆ Service scan
 
  ◐ Run action…
 
- Skipped for you to decide
+ SKIPPED FOR YOU TO DECIDE
   › hydra -l root -P words.txt ssh://10.0.0.5
     The brief does not allow password guessing
 
  Anything outside the brief is skipped, never tried.
-────────────────────────────────────────────────────────────
+
   p pause   x stop everything        ^K search   ? explain

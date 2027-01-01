@@ -1,14 +1,14 @@
-  💀 ROGUE  acme-external                                    ● this computer   not enforced   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                     ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                               ━━━━   ─────   ────
                       │
-  Targets             │  10.0.0.5 in scope                                      Last scan just now
+  TARGETS             │  10.0.0.5 ● in scope                                    last scan just now
  › ● 10.0.0.5       1 │
-   ● 10.0.0.0/24      │     Port       Service     Product           State             Evidence
+   ● 10.0.0.0/24      │     port       service     product           state             evidence
    ● app.acme.test    │     22/tcp     ssh         OpenSSH           open              E-001
    × 10.0.0… excluded │
-                      │  ─────────────────────────────────────────────────────────────────────────
-  Case                │  22 OpenSSH
-   Findings         0 │  First seen    10:24 (E-001)
+                      │  22 OpenSSH
+  CASE                │  first seen    10:24 (E-001)
+   Findings         0 │
    Evidence         1 │
    Timeline           │
    Graph              │

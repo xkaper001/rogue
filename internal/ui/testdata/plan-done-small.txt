@@ -1,18 +1,18 @@
-  💀 ROGUE  acme-external              not enforced   Plan
-────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external              not enforced   PLAN
 
- Plan
+
+ PLAN
  Enumerate the services on 10.0.0.5
 
- ✓ Service scan                                       E-002
-   Three ports are open, and 80 is new, E-002
+ ● Service scan                                       E-002
+ │ Three ports are open, and 80 is new, E-002
  – Look at the web server                           skipped
    you said no
 
  ✓ Done
  Port 80 is new. See E-002.
 
- Press g for a new goal.
+ ▸ press g for a new goal.
 
 
 

@@ -1,12 +1,12 @@
-  💀 ROGUE  ? waits for you             firewall on   Plan
-────────────────────────────────────────────────────────────
+  💀 ROGUE   ? waits for you            firewall on   PLAN
 
-  Targets
+
+  TARGETS
  › ● 10.0.0.5                                             2
    ● 10.0.0.0/24
    ● app.acme.test
 
-  Case
+  CASE
    Findings                                               0
    Evidence                                               1
    Timeline

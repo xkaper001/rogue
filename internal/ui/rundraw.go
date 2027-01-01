@@ -96,7 +96,7 @@ func (r *runMenu) drawCheck(m *Model, c app.Check, w, room int) []string {
 	if c.Answer == app.Refused {
 		add(wrap("Blocked: "+c.Reason+". Nothing was sent.", w, l.danger)...)
 		if c.Instead != nil {
-			add("", l.bold.Render("Run this instead"))
+			add("", l.label("Run this instead"))
 			add(wrapCommand(c.Safer, w, l.plain)...)
 			add(l.dim.Render("The same scan without the excluded part"), "")
 		} else {
@@ -120,7 +120,7 @@ func (r *runMenu) drawCheck(m *Model, c app.Check, w, room int) []string {
 		if i == 0 {
 			label = "Reaches"
 		}
-		add(l.fact(w, label, span{x.Name + " ", l.plain}, span{x.Verdict, st}))
+		add(l.fact(w, label, span{x.Name + " ", l.plain}, span{reachSign(x) + " " + x.Verdict, st}))
 	}
 	if len(c.Reaches) == 0 {
 		add(l.fact(w, "Reaches", span{"nothing that Rogue can see", l.attention}))

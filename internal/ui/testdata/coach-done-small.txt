@@ -1,5 +1,5 @@
-  💀 ROGUE  home-lab         not enforced   Learn · Guided
-────────────────────────────────────────────────────────────
+  💀 ROGUE  home-lab         not enforced   LEARN · GUIDED
+
 
  Your first scan                                   finished
 
@@ -11,7 +11,7 @@
  You practised: finding open ports, reading services.
  Saved in this case: E-001, E-002.
 
- enter choose a lesson
+ ▸ enter choose a lesson
 
 
 

@@ -30,13 +30,14 @@ func (d *driver) learn() {
 	d.t.Helper()
 	d.lab(0)
 	d.press("m", "down", "enter")
-	d.sees("This workspace is in Learn mode now.", "Learn · Guided", "choose a lesson")
+	d.mode("LEARN · GUIDED")
+	d.sees("This workspace is in Learn mode now.", "choose a lesson")
 }
 
 func (d *driver) firstScan() {
 	d.t.Helper()
 	d.press("l")
-	d.sees("Your first scan", "15 min", "coming later", "You’ll practise")
+	d.sees("Your first scan", "15 min", "coming later", "YOU’LL PRACTISE")
 	d.press("enter")
 	d.sees("Some exams and competitions ban help from an AI")
 	d.press("esc")
@@ -102,7 +103,8 @@ func TestCoachedInOwnWords(t *testing.T) {
 		d.press("l", "v", "down", "enter")
 		d.sees("The level is Coached now.")
 		d.press("enter", "esc")
-		d.sees("Learn · Coached", "What should you be sure of before you scan it?")
+		d.mode("LEARN · COACHED")
+		d.sees("What should you be sure of before you scan it?")
 		// Keys are words now, and never commands.
 		d.write("ratm?")
 		d.sees("ratm?")
@@ -135,7 +137,7 @@ func TestTheCoachAsksAnAI(t *testing.T) {
 		// Anything else can be explored with the agent.
 		d.world.AI.Says("The case holds nothing about this machine yet. What would you do here first, and why?")
 		d.press("esc", "l", "tab")
-		d.sees("Free exploration", "10.0.0.5")
+		d.sees("FREE EXPLORATION", "10.0.0.5")
 		d.picture("explore")
 		d.press("enter")
 		d.soon()
@@ -159,7 +161,7 @@ func TestTheCoachAsksAnAI(t *testing.T) {
 		for range 3 {
 			d.soon()
 		}
-		d.sees("New result", "talk about it")
+		d.sees("new result", "talk about it")
 		if d.world.AI.Requests() != before {
 			t.Error("the result went to the AI by itself")
 		}
@@ -168,7 +170,7 @@ func TestTheCoachAsksAnAI(t *testing.T) {
 		d.press("t")
 		d.soon()
 		d.sees("What do you notice in it?")
-		d.hides("New result")
+		d.hides("new result")
 		if !strings.Contains(d.world.AI.Sent(), "The result is E-001. Ask me what I notice.") {
 			t.Error("the coach does not know which result")
 		}
@@ -208,7 +210,7 @@ func TestLearningSettings(t *testing.T) {
 		d.sees("finished")
 		d.press("ctrl+k")
 		d.answer("learning")
-		d.sees("What I’ve learned", "Finding open ports", "introduced", "needed help with 1 of its steps")
+		d.sees("WHAT I’VE LEARNED", "Finding open ports", "introduced", "needed help with 1 of its steps")
 		d.picture("set-learning")
 		d.press("down", "enter")
 		d.sees("off")

@@ -1,12 +1,12 @@
-  💀 ROGUE  acme-external               firewall on   Auto
-────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external               firewall on   AUTO
 
-  Targets
+
+  TARGETS
    ● app.acme.test
    × 10.0.0.10                                     excluded
    × 10.0.0.20                                     excluded
 
-  Case
+  CASE
    Overview
    Findings                                               0
    Evidence                                               2

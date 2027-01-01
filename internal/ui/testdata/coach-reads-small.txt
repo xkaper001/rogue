@@ -1,5 +1,5 @@
-  💀 ROGUE  home-lab         not enforced   Learn · Guided
-────────────────────────────────────────────────────────────
+  💀 ROGUE  home-lab         not enforced   LEARN · GUIDED
+
 
  Your first scan                                step 5 of 7
 
@@ -15,6 +15,6 @@
  Which port would you look at first, and why that one?
   › 8080, because a program answered there
     None of them, because the scan found no weakness
- enter answer
+ ▸ enter answer
   ✓ Service scan on 10.0.0.5 is done.
   enter answer   ^G hint 1 of 4   ^O show me     ^K search

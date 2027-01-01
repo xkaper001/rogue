@@ -1,23 +1,23 @@
-  💀 ROGUE  acme-external                                                                                                ● this computer   not enforced   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                                                                                 ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                                                                                           ━━━━   ─────   ────
                               │                                                                                        │
-  Targets                     │  10.0.0.5 in scope                                                 Last scan just now  │ Plan
+  TARGETS                     │  10.0.0.5 ● in scope                                               last scan just now  │ PLAN
  › ● 10.0.0.5               3 │                                                                                        │ Enumerate the services on 10.0.0.5
-   ● 10.0.0.0/24              │     Port       Service     Product                      State             Evidence     │
-   ● app.acme.test            │   › 22/tcp     ssh         OpenSSH                      open              E-002        │ ✓ Service scan                   E-002
-   × 10.0.0.10       excluded │     80/tcp     http        nginx                        newly open        E-002        │   Three ports are open, and 80 is new…
+   ● 10.0.0.0/24              │     port       service     product                      state             evidence     │
+   ● app.acme.test            │   › 22/tcp     ssh         OpenSSH                      open              E-002        │ ● Service scan                   E-002
+   × 10.0.0.10       excluded │     80/tcp     http        nginx                        newly open        E-002        │ │ Three ports are open, and 80 is new…
                               │     8080/tcp   http        Apache Tomcat                last seen open    E-001        │ – Look at the web server       skipped
-  Case                        │                                                                                        │   you said no
-   Findings                 0 │  ────────────────────────────────────────────────────────────────────────────────────  │
-   Evidence                 2 │  22 OpenSSH                                                                            │ ✓ Done
-   Timeline                   │  First seen    10:24 (E-001)                                                           │ Port 80 is new. See E-002.
-   Graph                      │                                                                                        │
-   Checklist                  │  ────────────────────────────────────────────────────────────────────────────────────  │ Press g for a new goal.
-   Report                     │  E-002 Service scan                                                    lines 1–4 of 4  │
-   Scope                      │  10.0.0.5                                                                              │
-   Jobs                       │  Port       State           What runs there                                            │
-                              │  22/tcp     open            OpenSSH                                                    │
-                              │  80/tcp     open            nginx                                                      │
+  CASE                        │                                                                                        │   you said no
+   Findings                 0 │  22 OpenSSH                                                                            │
+   Evidence                 2 │  first seen    10:24 (E-001)                                                           │ ✓ Done
+   Timeline                   │                                                                                        │ Port 80 is new. See E-002.
+   Graph                      │  E-002 Service scan                                                    lines 1–4 of 4  │
+   Checklist                  │  10.0.0.5                                                                              │ ▸ press g for a new goal.
+   Report                     │  Port       State           What runs there                                            │
+   Scope                      │  22/tcp     open            OpenSSH                                                    │
+   Jobs                       │  80/tcp     open            nginx                                                      │
+                              │                                                                                        │
+                              │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │
