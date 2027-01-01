@@ -24,7 +24,10 @@ fn world(dir: str) -> Model needs { World } {
 }
 
 /// Lets everything happen that does not wait for the clock.
-fn Model.settle(mut m: Model) needs { World } { while m.go_on() {} }
+fn Model.settle(mut m: Model) needs { World } {
+    while m.go_on() || m.listen(0) { let _ = m.draw() }
+    let _ = m.draw()
+}
 
 fn Model.later(mut m: Model, ms: i64) needs { World } {
     std.sys.Clock.TestControl.advance(std.time.millis(ms))
@@ -116,6 +119,59 @@ fn Model.picture(mut m: Model, name: str, but: [str] = []) -> bool needs { World
 fn picture_of(name: str) -> str needs { World } {
     try { words.lossy(files.read("../internal/ui/testdata/$name.txt")?) } catch { x => x.why }
 }
+
+/// Quits and starts again.
+fn again(move m: Model, dir: str) -> Model needs { World } {
+    m.stop()
+    std.sys.Clock.TestControl.advance(std.time.seconds(60))
+    launch(dir)
+}
+
+/// Answers the questions of a new workspace on a practice network.
+fn Model.create(mut m: Model) needs { World } {
+    m.keys("n")
+    m.answer("acme-external")
+    m.answer("Check the public systems")
+    m.keys("enter enter") // my own lab, no limits
+    m.answer("10.0.0.0/24")
+    m.answer("app.acme.test")
+    m.keys("enter enter") // only the website, nothing more
+    m.answer("10.0.0.10")
+    m.keys("enter enter") // no other addresses, no VPN
+    m.keys("ctrl+s")
+}
+
+/// Moves down the list on the left to a line.
+fn Model.choose(mut m: Model, name: str) needs { World } {
+    m.keys("esc")
+    m.place = .Work
+    m.keys("up up up up up up up up up up up")
+    for _ in 0..20 {
+        if words.without_start(m.work.left, "target ") == name { return }
+        m.keys("down")
+    }
+    let _ = dbg("$name is not in the list:\n${m.text()}")
+    assert false
+}
+
+/// Finds something with ctrl+k and opens it.
+fn Model.command(mut m: Model, text: str) needs { World } { m.keys("ctrl+k"); m.answer(text) }
+
+fn Model.import_file(mut m: Model, dir: str, text: str) needs { World } {
+    let file = "$dir/monday scan.xml"
+    put(file, text)
+    m.keys("i")
+    m.paste(file.replace(" ", "\\ ")) // as a terminal does when a file is dropped
+    m.keys("enter")
+}
+
+/// Makes a file, and the folder it is in.
+fn put(file: str, text: str) needs { World } {
+    let parts = std.text.split(file, "/")
+    try { files.make_dirs(std.text.join(parts[0..parts.len() - 1].to_vec(), "/"))?; files.replace(file, words.to_bytes(text))? } catch { x => { let _ = dbg(x.why) } }
+}
+
+fn started() -> Vec<str> needs { World } { fake.Control.log().commands }
 
 /// Leaves the program.
 fn Model.stop(move m: Model) needs { World } { let _ = m.end() }

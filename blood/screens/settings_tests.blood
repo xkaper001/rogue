@@ -1,0 +1,135 @@
+namespace screens
+
+test "general settings" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        m.command("Open to")
+        assert m.sees(["Home", "Plan", "ROGUE_WORKSPACES says so"])
+        std.sys.Env.TestControl.set("ROGUE_WORKSPACES", "/home/you/Rogue/Workspaces")
+        m.keys("esc")
+        m.command("Open to")
+        assert m.picture("settings-general")
+        m.keys("down down enter")
+        assert m.sees(["Unset it to choose one here"])
+        m.later(10_000)
+        std.sys.Env.TestControl.set("ROGUE_WORKSPACES", "")
+        std.sys.Env.TestControl.set("HOME", "${t.path()}/person")
+        put("${t.path()}/person/notes", "")
+        m.keys("esc")
+        m.command("Workspaces folder")
+        m.keys("enter ctrl+u")
+        m.answer("clients")
+        assert m.sees(["Give the whole path"])
+        m.keys("ctrl+u")
+        m.answer("~/Clients")
+        assert m.sees(["/Clients"]) && files.exists("${t.path()}/person/Clients")
+        m.stop()
+    }
+}
+
+test "a long folder never pushes away what it is" {
+    let l = look("")
+    let c = Setting { part: "", label: "Workspaces folder", value: "/home/you/${"clients/".repeat(20)}acme", help: "" }
+    for w in [40u64, 60, 80, 160] {
+        let row = l.draw_settings([c.clone()], 0, w, 9)[0].text()
+        assert row.contains("Workspaces folder  ") && row.contains("…") && row.contains("/acme") && cell_width(row) <= w
+    }
+}
+
+test "starting where you left" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        m.command("Open to")
+        m.keys("enter")
+        assert m.sees(["your last workspace"])
+        m.keys("down enter")
+        assert m.sees(["New workspaces start in", "The ones you have keep their mode"])
+        m.keys("down down enter") // from Plan to Auto
+        assert m.sees(["Nothing works alone without"])
+        m.keys("enter down enter")
+        assert app.start_mode() == app.LEARN
+        m.keys("down down down down enter")
+        assert m.sees(["Which editor should open long text?"])
+        m.answer("no-such-editor-here")
+        assert m.sees(["There is no program"])
+        m.keys("ctrl+u")
+        m.answer("ls -l")
+        m.later(10_000)
+        assert m.sees(["ls -l"])
+        m = again(move m, t.path())
+        assert m.sees(["acme-external", "Targets"])
+        m.stop()
+    }
+}
+
+test "the mouse and the key hints" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        m.command("Mouse")
+        assert m.wants_mouse()
+        m.keys("enter")
+        assert !m.wants_mouse() && m.sees(["esc close"])
+        m.keys("down enter")
+        assert m.hides(["esc close"]) && m.sees(["Key hints along the bottom"])
+        m.keys("esc")
+        assert m.hides(["^K search"])
+        assert m.picture("work-no-hints")
+        m.keys("m")
+        assert m.sees(["esc close"]) // a question still says how to answer it
+        m.keys("esc j ctrl+k")
+        m.write("nothing at all")
+        assert m.sees(["Nothing matches"])
+        m.stop()
+    }
+}
+
+test "appearance" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        m.command("Movement")
+        assert m.sees(["Preview", "ROGUE_NO_ANIM switches it off for this start"]) // tests start like that
+        assert m.picture("settings-appearance")
+        m.keys("down enter")
+        assert m.sees(["◉ ROGUE"]) && m.hides(["💀"])
+        m.keys("down enter")
+        assert m.sees(["compact"])
+        assert m.picture("settings-appearance-compact")
+        m.keys("esc")
+        assert m.picture("work-compact")
+        m.keys("m down enter")
+        assert m.sees(["mode now."])
+        m.keys("n n")
+        m = again(move m, t.path())
+        assert m.hides(["⣿", "💀"])
+        assert m.picture("home-plain")
+        m.stop()
+    }
+}
+
+test "movement stops" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.o.no_movement = false
+        assert !m.still()
+        let _ = try app.change_settings(|mut p: app.Settings| { p.no_movement = .Some(true) })
+        m.load_prefs()
+        let before = m.spinner()
+        for _ in 0..3 { m.later(120) }
+        assert m.still() && m.spinner() == before
+        m.stop()
+    }
+}

@@ -1,0 +1,319 @@
+namespace screens
+
+test "import a scan and read the evidence" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        m.keys("i")
+        m.answer("/nowhere/scan.xml")
+        assert m.sees(["Which scan do you want to import?", "There is no file there"])
+        m.keys("esc")
+        let scan = fake.nmap_xml("10.0.0.5", ["22 ssh OpenSSH", "8080 http Apache Tomcat"])
+        m.import_file(t.path(), scan)
+        assert m.sees(["This looks like an nmap scan. Import it?", "Nothing is added until you say so.", "Hosts: 1. Open ports: 2, of which 2 are new."])
+        assert m.picture("import")
+        assert m.snap.evidence.is_empty()
+        m.keys("y")
+        assert m.sees(["E-001 Imported scan", "8080/tcp", "Original saved and unchanged"])
+        assert m.picture("evidence")
+
+        // Find in the text, then switch to the original.
+        m.keys("/")
+        m.answer("tomcat")
+        assert m.sees(["match 1 of 1"])
+        m.keys("esc tab")
+        assert m.sees(["<?xml"])
+        m.keys("tab")
+        assert m.sees(["This version has no AI yet."])
+        m.keys("tab")
+
+        // A finding from a marked line is about that port.
+        m.keys("end f")
+        assert m.sees(["What’s the problem?", "About 10.0.0.5:8080"])
+        m.answer("Old Tomcat")
+
+        // Leaving keeps it, and f brings it back.
+        m = again(move m, t.path())
+        m.keys("enter f")
+        assert m.sees(["You started a finding: Old Tomcat"])
+        m.keys("enter")
+        assert m.sees(["What did you see?"])
+        m.keys("esc")
+        assert m.sees(["Old Tomcat"])
+        m.keys("esc")
+        m.import_file(t.path(), scan)
+        assert m.sees(["This file is already here as E-001. Nothing changed."])
+        m.stop()
+    }
+}
+
+test "search" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.keys("ctrl+k")
+        assert m.sees(["New workspace", "Theme Rose"])
+        m.keys("esc")
+        m.create()
+        m.import_file(t.path(), fake.nmap_xml("10.0.0.5", ["22 ssh OpenSSH", "8080 http Apache Tomcat"]))
+        m.keys("y ctrl+k")
+        m.write("tomcat")
+        assert m.sees(["8080/tcp http Apache Tomcat", "10.0.0.5", "in the evidence"])
+        assert m.picture("search")
+        m.keys("enter")
+        assert m.sees(["› 8080/tcp"])
+        m.keys("ctrl+k")
+        m.write("zzz")
+        assert m.sees(["Nothing matches"])
+        m.keys("esc")
+        m.command("theme green")
+        assert m.prefs.theme == "Green"
+        m = again(move m, t.path())
+        assert m.prefs.theme == "Green"
+        m.stop()
+    }
+}
+
+test "explain" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.keys("n")
+        m.write("a?b")
+        assert m.sees(["a?b"]) // a letter while typing, not a key
+        m.keys("esc")
+        m.create()
+        m.import_file(t.path(), fake.nmap_xml("10.0.0.5", ["8080 http Apache Tomcat"]))
+        m.keys("y")
+        m.choose("10.0.0.5")
+        m.keys("tab down ?")
+        assert m.sees(["A port is a numbered door into a computer.", "Apache Tomcat is answering", "Why it matters", "Next step"])
+        assert m.picture("explain")
+        m.keys("?")
+        assert m.sees(["Keys", "run an action on the selection"])
+        m.keys("esc")
+        for name in ["10.0.0.0/24", "app.acme.test", "10.0.0.10", "Findings", "Evidence", "Scope", "Jobs"] {
+            m.choose(name)
+            m.keys("?")
+            assert m.popups.len() == 1
+            assert !m.explained.title.is_empty() && !m.explained.text.is_empty() && !m.explained.next.is_empty()
+            m.keys("esc")
+        }
+        m.stop()
+    }
+}
+
+test "a smaller scope stops scans" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        fake.Control.hold(true)
+        m.keys("ctrl+k")
+        m.write("own com")
+        m.keys("enter y")
+        m.answer("nmap -sV 10.0.0.5")
+        m.keys("enter")
+        assert m.ws[0].busy() == 1
+        m.choose("Scope")
+        m.keys("enter n")
+        m.answer("!10.0.0.5")
+        assert m.sees(["1 action was stopped, because the scope got smaller."]) && m.ws[0].busy() == 0
+        m.stop()
+    }
+}
+
+test "passwords go to the keychain" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        m.keys("ctrl+k")
+        m.write("own com")
+        m.keys("enter y")
+        m.answer("curl -u admin:${"made-up"}-pass http://10.0.0.5/")
+        m.keys("enter")
+        assert m.sees(["This command has a password in it."])
+        m.answer("web")
+        assert m.sees(["{{cred:web}}"]) && m.hides(["made-up-pass"]) && started().is_empty()
+        m.keys("enter")
+        assert started().len() == 1
+        assert m.snap.jobs.all(|j| !j.command.contains("made-up"))
+        m.stop()
+    }
+}
+
+test "when the runner cannot start" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        fake.Control.failing("sudo was cancelled")
+        m.create()
+        m.keys("ctrl+k")
+        m.write("own com")
+        m.keys("enter y")
+        m.answer("nmap -sV 10.0.0.5")
+        m.keys("enter")
+        assert m.sees(["Nothing was run.", "udo was cancelled"]) && m.snap.jobs.is_empty()
+        m.stop()
+    }
+}
+
+test "what a tool prints cannot draw" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        fake.Control.answer("nmap", "\x1b[2J\x1b[H\x1b]0;owned\x07fine \u{202e}txt.exe\u{202c}\r\nnext\u{9b}31mred")
+        m.keys("ctrl+k")
+        m.write("own com")
+        m.keys("enter y")
+        m.answer("nmap -sV 10.0.0.5")
+        m.keys("enter")
+        m.choose("Evidence")
+        m.keys("enter enter")
+        assert m.sees(["fine", "next"])
+        assert m.hides(["\x1b", "\x07", "\u{202e}", "\u{9b}"])
+        m.stop()
+    }
+}
+
+test "put a workspace away" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        m = again(move m, t.path())
+        m.keys("a")
+        assert m.sees(["No workspaces yet", "acme-external is archived."])
+        m.keys("v")
+        assert m.sees(["Archived workspaces", "acme-external"])
+        m.keys("a v")
+        assert m.sees(["acme-external"])
+        m.keys("n")
+        m.answer("half-done")
+        m = again(move m, t.path())
+        assert m.sees(["half-done", "Finish setting up"])
+        m.keys("a")
+        assert m.sees(["Delete the answers for half-done?"])
+        m.keys("y")
+        assert m.hides(["half-done"])
+        m.stop()
+    }
+}
+
+test "questions ignore early keys" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.ask(question("Sure?", "", "Yes", "No", .Quit))
+        m.press(key_of("y"))
+        assert m.popups.len() == 1 && !m.quit
+        m.keys("y")
+        assert m.popups.is_empty() && m.quit
+        m.stop()
+    }
+}
+
+test "review an address" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        fake.Control.answer("dig", "app.acme.test. 60 IN A 203.0.113.9\n")
+        fake.NamesControl.set("app.acme.test", ["203.0.113.9"], "")
+        m.choose("app.acme.test")
+        m.keys("r y")
+        assert m.sees(["DNS lookup"])
+        m.keys("enter")
+        if m.popups.len() > 0 { m.keys("y") } // Rogue asks, because the address is new
+        m.choose("Scope")
+        m.keys("enter end")
+        assert m.sees(["203.0.113.9", "◌ needs review", "Is this included in your permission?"])
+        assert m.picture("scope-review")
+        m.keys("l")
+        assert m.sees(["It stays here until you decide."])
+        m.keys("y")
+        assert m.sees(["203.0.113.9 is allowed."]) && m.snap.scope.pending.is_empty()
+        m.stop()
+    }
+}
+
+test "changed evidence needs review again" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        m.import_file(t.path(), fake.nmap_xml("10.0.0.5", ["22 ssh OpenSSH"]))
+        m.keys("y end f")
+        m.answer("Old SSH")
+        m.keys("enter enter enter ctrl+s")
+        m.keys("enter y")
+        assert m.sees(["F-001 is confirmed."])
+        m.keys("]") // fixed needs a newer check
+        assert m.sees(["Fixed needs evidence from a new check."])
+        m.choose("Evidence")
+        m.import_file(t.path(), fake.nmap_xml("10.0.0.5", ["22 ssh OpenSSH", "80 http nginx"]))
+        m.keys("y")
+        m.choose("Findings")
+        m.keys("enter e")
+        assert m.sees(["Ready to save"])
+        m.keys("up up up down down down enter")
+        assert m.sees(["What shows it?"])
+        m.keys("up up space enter ctrl+s")
+        assert m.snap.findings[0].state == 0 && m.snap.findings[0].text.evidence.len() == 2
+        m.keys("] y x")
+        assert m.sees(["Discard F-001?"])
+        m.keys("y")
+        assert m.sees(["No findings yet"])
+        m.keys("tab")
+        assert m.sees(["F-001", "Old SSH"])
+        m.stop()
+    }
+}
+
+test "a path is suggested and completed" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        let home = "${t.path()}/person"
+        std.sys.Env.TestControl.set("HOME", home)
+        for name in ["Downloads/.part", "Downloads/monday-scan.xml", "Downloads/monday-notes.txt", "Downloads/sc\x1b[2Jan", "Downloads/tuesday 1", "Downloads/tuesday 2", "Downloads/tuesday 3", "Downloads/wednesday", "Documents/a", "list.txt"] {
+            
+            put("$home/$name", if name.contains("scan.xml") { fake.nmap_xml("10.0.0.5", ["80 http nginx"]) } else { "admin\nlogin\n" })
+        }
+        m.keys("i")
+        assert m.sees(["Which scan do you want to import?", "tab complete"])
+        m.write("~/Do")
+        assert m.sees(["Documents/", "Downloads/"]) && m.hides(["list.txt"])
+        m.write("w")
+        m.keys("tab")
+        assert m.sees(["~/Downloads/", "monday-scan.xml", "sc\\u001b[2Jan", "and 3 more"]) && m.hides([".part"])
+        assert m.picture("import-path")
+        m.write(".")
+        assert m.sees([".part"])
+        m.keys("ctrl+u")
+        assert m.hides([".part"])
+        m.write("~/Downloads/mon")
+        m.keys("tab")
+        assert m.sees(["~/Downloads/monday-"])
+        m.write("s")
+        m.keys("tab enter")
+        assert m.sees(["This looks like an nmap scan. Import it?"])
+        m.stop()
+    }
+}

@@ -1,0 +1,165 @@
+namespace screens
+
+test "from an empty Home to a confirmed finding" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        assert m.sees(["app.acme.test", "10.0.0.0/24", "10.0.0.10", "excluded"])
+        assert started().is_empty() && fake.NamesControl.asked().is_empty()
+        assert m.picture("main-new")
+
+        // Find the hosts, then look at one.
+        fake.Control.answer("-sn", "<?xml version=\"1.0\"?><nmaprun scanner=\"nmap\" start=\"1\"><host><status state=\"up\"/><address addr=\"10.0.0.5\" addrtype=\"ipv4\"/></host><runstats><finished time=\"2\"/></runstats></nmaprun>")
+        fake.Control.answer("-sV", fake.nmap_xml("10.0.0.5", ["22 ssh OpenSSH", "80 http nginx", "8080 http Apache Tomcat"]))
+        m.choose("10.0.0.0/24")
+        m.keys("r")
+        assert m.sees(["Run tools in this workspace without the gateway?"])
+        assert m.picture("gateway", [
+            "scope is not running: it needs Linux. Without it      |scope is not running: this version has none. Without  ",
+            "Rogue only checks commands before they run, and it    |it Rogue only checks commands before they run, and    ",
+            "│  can misread one.                                      │|│  it can misread one.                                   │",
+            "it needs Linux. Without it Rogue only checks         |this version has none. Without it Rogue only checks  ",
+        ])
+        m.keys("y")
+        assert m.sees(["Run on 10.0.0.0/24", "Blocked:", "10.0.0.10 is excluded", "Run this instead", "Nothing was sent."])
+        assert m.picture("run-instead")
+        m.keys("enter")
+        assert started().is_empty() // it is shown first
+        assert m.sees(["--exclude 10.0.0.10", "in scope", "not enforced"]) && m.hides(["Blocked:"])
+        assert m.picture("run")
+        m.keys("enter")
+        assert started().len() == 1
+        m.choose("10.0.0.5")
+        m.keys("r")
+        assert m.sees(["Run on 10.0.0.5", "Service scan"])
+        m.keys("enter")
+        assert m.sees(["22/tcp", "80/tcp", "8080/tcp", "Apache Tomcat"])
+        m.keys("tab down down")
+        assert m.picture("main")
+
+        // Write a finding about the chosen port.
+        m.keys("f")
+        assert m.sees(["What’s the problem?", "About 10.0.0.5:8080"])
+        m.answer("Admin page can be reached")
+        m.answer("The admin page opens from outside.")
+        m.keys("up enter")
+        assert m.sees(["What shows it?", "[x] E-002"])
+        assert m.picture("finding-evidence")
+        m.keys("enter")
+        assert m.sees(["Ready to save"])
+        assert m.picture("finding-review")
+        m.keys("ctrl+s")
+        assert m.sees(["Needs review", "F-001", "Does the evidence support this?"])
+        assert m.picture("findings")
+        m.keys("enter")
+        assert m.sees(["Does the evidence support this?", "Yes, confirm it"])
+        m.keys("y")
+        assert m.snap.findings[0].state == 1 && m.snap.findings[0].text.severity == "high"
+        assert m.sees(["F-001 is confirmed."])
+
+        // It is all still there the next time.
+        m = again(move m, t.path())
+        assert m.sees(["acme-external"])
+        assert m.picture("home")
+        m.keys("enter")
+        m.choose("10.0.0.5")
+        m.keys("tab down down")
+        assert m.sees(["Apache Tomcat", "F-001 Admin page can be reached"])
+        m.stop()
+    }
+}
+
+test "stopping and quitting ask first" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        fake.Control.answer("nothing at all", "")
+        fake.Control.hold(true)
+        m.choose("10.0.0.0/24")
+        m.keys("r y enter enter")
+        m.later(3000)
+        assert m.sees(["x stop"])
+        assert m.picture("main-running")
+        m.keys("x")
+        assert m.sees(["Stop Find live hosts on 10.0.0.0/24?"])
+        m.keys("enter") // no is the default
+        assert m.ws[0].busy() == 1
+        m.keys("ctrl+c")
+        assert m.sees(["1 action is still working. Stop and quit?"])
+        m.keys("esc")
+        assert !m.quit
+        m.keys("x y")
+        assert m.ws[0].busy() == 0
+        m.choose("Jobs")
+        m.keys("enter")
+        assert m.picture("jobs")
+        m.stop()
+    }
+}
+
+test "the scope screen" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        m.choose("Scope")
+        m.keys("enter")
+        assert m.sees(["Version 1", "10.0.0.10", "× excluded"])
+        m.keys("n")
+        m.answer("!10.0.0.7")
+        assert m.sees(["Version 2", "10.0.0.7 is excluded."])
+        assert m.picture("scope")
+        m.keys("tab")
+        assert m.sees(["Version 1", "Version 2"])
+        assert m.picture("scope-history")
+        m.keys("tab d")
+        assert m.sees(["Remove 10.0.0.7 from the scope?"])
+        m.keys("y")
+        assert m.sees(["Version 3"]) && m.snap.scope.entries.len() == 3
+        m.stop()
+    }
+}
+
+test "an exclusion wins over the operator too" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        m.keys("ctrl+k")
+        m.write("own com")
+        m.keys("enter y")
+        m.answer("curl http://10.0.0.10/")
+        assert m.sees(["Blocked:", "Nothing was sent."])
+        assert m.picture("blocked")
+        m.keys("enter enter")
+        assert started().is_empty()
+        m.keys("esc")
+
+        // Outside the scope: the host has to be typed.
+        m.command("own com")
+        m.answer("curl http://192.0.2.7/")
+        assert m.sees(["192.0.2.7"])
+        m.keys("enter")
+        assert m.sees(["Type 192.0.2.7 to run it once."])
+        m.answer("yes")
+        assert m.sees(["That is not the same."]) && started().is_empty()
+        m.keys("esc esc")
+
+        // Many passwords need their own yes.
+        m.command("own com")
+        m.answer("hydra -l admin -P words.txt ssh://10.0.0.5")
+        m.keys("enter")
+        for _ in 0..3 { if m.text().contains("This may lock accounts") { break }; m.keys("y") }
+        assert m.sees(["This may lock accounts. Does the client allow it?"])
+        assert m.picture("lock-warning")
+        m.keys("enter")
+        assert !started().any(|c| c.starts_with("hydra"))
+        m.stop()
+    }
+}
