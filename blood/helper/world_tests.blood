@@ -1,0 +1,92 @@
+namespace fake
+
+/// What a made-up AI service does with one request: a code, and the events of its answer.
+struct Script { status: i64, events: Vec<str>, half: bool = false }
+
+struct Room { scripts: Vec<Script> = [], sent: Vec<str> = [], open: Vec<(i64, Script)> = [], stopped: u64 = 0, hold: bool = false, count: i64 = 0 }
+
+fn new_room() -> std.sync.Shared<std.sync.Mutex<Room>> { std.sync.Shared.new_mutex<Room>(Room {}) }
+
+/// Plays the AI service. It answers requests in the order of what it was told.
+pub shareable service Model {
+    fn says(text: str)
+    /// Answers with calls of tools, as name and input in turn.
+    fn does(what: [str])
+    /// Answers with a code and nothing else.
+    fn fails(status: i64)
+    /// Answers with these events, as they are. One that is `half` never ends properly.
+    fn raw(events: [str], half: bool)
+    /// Keeps every answer back from now on, or lets them come.
+    fn wait(on: bool)
+    /// The requests so far: each is the order of a helper.
+    fn sent() -> Vec<str>
+    fn stopped() -> u64
+}
+
+const USAGE: str = "{\"choices\":[],\"usage\":{\"prompt_tokens\":1000,\"completion_tokens\":100}}"
+
+pub layer Ai(): helper.Helpers, Model {
+    let st: std.sync.Shared<std.sync.Mutex<Room>> = new_room()
+    fn begin(part: str, order: str) -> i64 fails { words.Problem } {
+        std.sync.Shared.with_mutex<Room, i64>(st, |mut r: Room| {
+            r.count += 1
+            r.sent.push(order.clone())
+            let s = if r.scripts.is_empty() { Script { status: 400, events: [] } } else { r.scripts.remove(0) ?? Script { status: 400, events: [] } }
+            r.open.push((r.count, s))
+            r.count
+        })
+    }
+    fn next(id: i64, wait: i32) -> Vec<helper.Piece> {
+        std.sync.Shared.with_mutex<Room, Vec<helper.Piece>>(st, |mut r: Room| {
+            if r.hold { return [] }
+            for (n, s) in r.open {
+                if n != id { continue }
+                let out: Vec<helper.Piece> = [.Status { code: s.status }]
+                for e in s.events { out.push(.Data { bytes: words.to_bytes("data: $e\n\n") }) }
+                out.push(if s.half { .Failed { why: "the connection was cut off" } } else { .Done })
+                return out
+            }
+            []
+        })
+    }
+    fn stop(id: i64) { std.sync.Shared.with_mutex<Room, ()>(st, |mut r: Room| { r.stopped += 1 }) }
+    fn says(text: str) { add(st, Script { status: 200, events: [chunk("\"content\":${words.json_string(text)}", "stop"), USAGE, "[DONE]"] }) }
+    fn does(what: [str]) {
+        let calls: Vec<str> = []
+        for i in 0..what.len() / 2 {
+            calls.push("{\"index\":$i,\"id\":\"c$i\",\"type\":\"function\",\"function\":{\"name\":${words.json_string(what[2 * i])},\"arguments\":${words.json_string(what[2 * i + 1])}}}")
+        }
+        add(st, Script { status: 200, events: [chunk("\"tool_calls\":[${std.text.join(calls, ",")}]", "tool_calls"), USAGE, "[DONE]"] })
+    }
+    fn fails(status: i64) { add(st, Script { status, events: [] }) }
+    fn raw(events: [str], half: bool) { add(st, Script { status: 200, events: events.to_vec(), half }) }
+    fn wait(on: bool) { std.sync.Shared.with_mutex<Room, ()>(st, |mut r: Room| { r.hold = on }) }
+    fn sent() -> Vec<str> { std.sync.Shared.with_mutex<Room, Vec<str>>(st, |mut r: Room| r.sent.clone()) }
+    fn stopped() -> u64 { std.sync.Shared.with_mutex<Room, u64>(st, |mut r: Room| r.stopped) }
+}
+
+fn add(st: std.sync.Shared<std.sync.Mutex<Room>>, move s: Script) { std.sync.Shared.with_mutex<Room, ()>(st, |mut r: Room| { r.scripts.push(s.clone()) }) }
+
+fn chunk(delta: str, why: str) -> str { "{\"id\":\"1\",\"choices\":[{\"index\":0,\"delta\":{$delta},\"finish_reason\":\"$why\"}]}" }
+
+/// What the service was sent, as JSON.
+pub fn body(order: str) -> str { (std.json.decode<web.Order>(order) ?? web.Order { url: "" }).body }
+
+fn word(x: std.json.Value, k: str) -> str { if x.get_first_view(k) is .Some(s) { s.as_str() ?? "" } else { "" } }
+
+/// The conversation in a request, as plain text: who, and what.
+pub fn heard(order: str) -> str {
+    let out = ""
+    let v = std.json.Value.parse(body(order)) ?? .Null
+    let .Some(list) = v.get_first_view("messages") else { return "" }
+    for i in 0..list.len() {
+        let .Some(m) = list.at_view(i) else { continue }
+        out.push("${word(m, "role")}: ${word(m, "content")}\n")
+        if m.get_first_view("tool_calls") is .Some(calls) {
+            for j in 0..calls.len() {
+                if calls.at_view(j) is .Some(c) { if c.get_first_view("function") is .Some(f) { out.push("call ${word(f, "name")}${word(f, "arguments")}\n") } }
+            }
+        }
+    }
+    out
+}

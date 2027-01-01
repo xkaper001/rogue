@@ -1,0 +1,242 @@
+/// Plans and explains. It is the only part that talks to an AI model.
+namespace agent
+
+// Who wrote a message.
+pub const FROM_ROGUE: str = "system"
+pub const FROM_OPERATOR: str = "user"
+pub const FROM_AGENT: str = "assistant"
+
+/// One part of a conversation.
+@derive(Show)
+pub struct Message {
+    pub role: str
+    pub text: str = ""
+    /// What the agent wants to do, in its own messages.
+    pub calls: Vec<Call> = []
+    /// What came of the calls of the message before.
+    pub results: Vec<Answered> = []
+}
+
+/// A tool the agent wants to use.
+@derive(Eq, Show)
+pub struct Call { pub id: str, pub tool: str, pub input: str }
+
+/// The answer to a call.
+@derive(Show)
+pub struct Answered { pub id: str, pub text: str, pub failed: bool = false }
+
+/// Describes a tool to the model.
+pub struct Tool {
+    pub name: str
+    pub help: str
+    /// The JSON schema of each field, as the inside of an object.
+    pub fields: str = ""
+    pub required: Vec<str> = []
+}
+
+/// One call to a model.
+pub struct Request {
+    pub messages: Vec<Message>
+    pub tools: Vec<Tool> = []
+    /// Tokens it may write.
+    pub most: i64 = 0
+}
+
+/// What the model wrote.
+@derive(Show)
+pub struct Reply {
+    pub text: str = ""
+    pub calls: Vec<Call> = []
+    /// Tokens.
+    pub in_: i64 = 0
+    pub out: i64 = 0
+    /// It ran out of room.
+    pub cut: bool = false
+}
+
+/// The service that is used, with its key, so that the key can be hidden.
+pub struct Ai { pub provider: providers.Provider, pub key: str = "" }
+
+/// Says which model of which service reads a chat.
+pub fn Ai.name(a: Ai) -> str { "${a.provider.host()} ${a.provider.model}" }
+
+/// The code of a problem that may be gone when it is tried again.
+pub const BUSY: str = "busy"
+
+const STOPPED_ITSELF: str = "the service stopped with an error"
+const LONGEST_ANSWER: u64 = 3_600_000 // milliseconds
+const LONGEST_THOUGHT: u64 = 300_000 // a slow model on this computer thinks for a while
+
+/// An answer that is arriving.
+pub struct Talk {
+    priv call: web.Call
+    priv lines: http.SseParser
+    priv at: u64 = 0
+    priv ended: str = ""
+    priv pieces: std.BTreeMap<i64, Call> = std.BTreeMap.new()
+    pub reply: Reply = Reply {}
+    /// The service sent something that means it gave up.
+    priv broken: bool = false
+}
+
+/// Sends a request to the model. Every text in it must be clean already.
+fn ask(ai: Ai, r: Request) -> Talk needs { helper.Helpers } fails { words.Problem } {
+    let p = ai.provider
+    let address = providers.clean_address(p.address)?
+    Talk {
+        lines: http.SseParser.new(),
+        call: web.start(web.Order {
+            method: "POST", url: "$address/chat/completions", key: ai.key.clone(), body: body(p, r), accept: "text/event-stream", begin: LONGEST_THOUGHT, all: LONGEST_ANSWER, most: 64 << 20,
+        })?,
+    }
+}
+
+fn body(p: providers.Provider, r: Request) -> str {
+    let list: Vec<str> = []
+    for m in r.messages {
+        let fields: Vec<(str, str)> = [("role", words.json_string(m.role)), ("content", words.json_string(m.text))]
+        if !m.calls.is_empty() {
+            fields.push(("tool_calls", "[${std.text.join([call_json(c) for c in m.calls], ",")}]"))
+        }
+        if !m.text.is_empty() || !m.calls.is_empty() { list.push(words.json_object(fields)) }
+        for x in m.results { list.push(words.json_object([("role", "\"tool\""), ("tool_call_id", words.json_string(x.id)), ("content", words.json_string(x.text))])) }
+    }
+    let out: Vec<(str, str)> = [("model", words.json_string(p.model)), ("messages", "[${std.text.join(list, ",")}]"), ("stream", "true"), ("stream_options", "{\"include_usage\":true}")]
+    if r.most > 0 { out.push((if reasons(p.model) { "max_completion_tokens" } else { "max_tokens" }, "${r.most}")) }
+    if !p.thinking.is_empty() { out.push(("reasoning_effort", words.json_string(p.thinking))) }
+    if !r.tools.is_empty() { out.push(("tools", "[${std.text.join([t.json() for t in r.tools], ",")}]")) }
+    words.json_object(out)
+}
+
+fn call_json(c: Call) -> str {
+    // Services refuse a conversation with a broken call in it.
+    let input = if (try std.json.Value.parse(c.input)) is .Ok(_) { c.input.clone() } else { "{}" }
+    "{\"id\":${words.json_string(c.id)},\"type\":\"function\",\"function\":{\"name\":${words.json_string(c.tool)},\"arguments\":${words.json_string(input)}}}"
+}
+
+fn Tool.json(t: Tool) -> str {
+    "{\"type\":\"function\",\"function\":{\"name\":${words.json_string(t.name)},\"description\":${words.json_string(t.help)},\"parameters\":{\"type\":\"object\",\"properties\":{${t.fields}},\"required\":${words.json_strings(t.required)}}}}"
+}
+
+/// Whether this is one of the models that take the limit under another name.
+fn reasons(model: str) -> bool {
+    let m = model.lower()
+    if m.contains("gpt-3") || m.contains("gpt-4") || m.contains("chatgpt-") || m.contains("-chat") { return false }
+    for g in ["gpt-5", "gpt-6", "gpt-7", "gpt-8", "gpt-9", "codex-", "computer-use"] { if m.contains(g) { return true } }
+    for o in ["o1", "o3", "o4", "oss"] { if m.starts_with(o) || m.contains("-$o") || m.contains(".$o") { return true } }
+    false
+}
+
+/// Takes what arrived, after waiting up to this many milliseconds. Returns the new
+/// text, and whether the answer is over.
+fn Talk.listen(mut t: Talk, wait: i32) -> (str, bool) needs { helper.Helpers } {
+    let _ = t.call.listen(wait)
+    let before = t.reply.text.len()
+    if t.call.status == 200 {
+        loop {
+            let got = try t.lines.step(t.call.body, mut t.at)
+            if got is .Err(_) { t.broken = true }
+            if got is .Ok(.Some(e)) { t.take(e.data) } else { break }
+        }
+    }
+    (t.reply.text[before..t.reply.text.len()].clone(), t.call.over)
+}
+
+fn Talk.stop(mut t: Talk) needs { helper.Helpers } { t.call.stop() }
+
+/// One piece of the answer.
+fn Talk.take(mut t: Talk, data: str) {
+    if words.trim(data) == "[DONE]" { return }
+    let v = std.json.Value.parse(data) catch { _ => { t.broken = true; return } }
+    if v.get_first_view("error") is .Some(e) { if !e.is_null() { t.broken = true } }
+    if v.get_first_view("usage") is .Some(u) {
+        if u.is_object() {
+            t.reply.in_ = whole(u, "prompt_tokens")
+            t.reply.out = whole(u, "completion_tokens")
+        }
+    }
+    let .Some(choices) = v.get_first_view("choices") else { return }
+    for i in 0..choices.len() {
+        let .Some(c) = choices.at_view(i) else { continue }
+        if word_of(c, "finish_reason") is .Some(why) { t.ended = why }
+        let .Some(d) = c.get_first_view("delta") else { continue }
+        if word_of(d, "content") is .Some(s) { t.reply.text.push(s) }
+        let .Some(list) = d.get_first_view("tool_calls") else { continue }
+        for j in 0..list.len() {
+            let .Some(x) = list.at_view(j) else { continue }
+            let n = whole(x, "index")
+            let (name, input) = if x.get_first_view("function") is .Some(f) { (word_of(f, "name") ?? "", word_of(f, "arguments") ?? "") } else { ("", "") }
+            let call = if t.pieces.get_cloned(n) is .Some(had) { had } else {
+                if name.is_empty() && input.is_empty() { continue } // some services send empty ones
+                Call { id: word_of(x, "id") ?? "tool-call-$n", tool: name.clone(), input: "" }
+            }
+            call.input.push(input)
+            let _ = t.pieces.insert(n, call)
+        }
+    }
+}
+
+fn whole(v: std.json.Value, key: str) -> i64 { if v.get_first_view(key) is .Some(x) { std.num.max(x.as_i64() ?? 0, 0) } else { 0 } }
+
+fn word_of(v: std.json.Value, key: str) -> Option<str> {
+    let .Some(x) = v.get_first_view(key) else { return .None }
+    let .Some(s) = x.as_str() else { return .None }
+    if s.is_empty() { .None } else { .Some(s) }
+}
+
+/// The whole answer once it is over, or why there is none. What the service wrote
+/// about a problem is never repeated, because it can hold parts of the conversation.
+fn Talk.finish(mut t: Talk) -> Reply fails { words.Problem } {
+    let status = t.call.status
+    if status != 0 && status != 200 {
+        if too_long(words.lossy(t.call.body)) { fail words.problem("the conversation is longer than this model can read. Set how much it reads at once in Settings, AI providers") }
+        fail words.Problem { code: if status == 408 || status == 409 || status == 429 || status >= 500 { BUSY } else { "" }, why: providers.explain(status) }
+    }
+    if t.broken { fail words.problem(STOPPED_ITSELF) }
+    let why = t.call.problem
+    if !why.is_empty() {
+        // It was there and went away, so it may come back.
+        let again = status == 200 && why != web.NOT_IN_TIME || why == web.LOST
+        fail words.Problem { code: if again { BUSY } else { "" }, why: why.clone() }
+    }
+    let calls: Vec<Call> = []
+    for (_, x) in t.pieces.entries_cloned() {
+        let c = x.clone()
+        // Without a reason to end, a call may be only half of what it should be.
+        if t.ended.is_empty() && !((try std.json.Value.parse(c.input)) is .Ok(_)) { fail words.Problem { code: BUSY, why: "the AI service stopped in the middle of its answer" } }
+        if c.input.is_empty() { c.input = "{}" }
+        calls.push(c)
+    }
+    if t.ended.is_empty() && calls.is_empty() && t.reply.text.is_empty() { fail words.Problem { code: BUSY, why: "the AI service stopped in the middle of its answer" } }
+    t.reply.cut = t.ended == "length"
+    // A call that was cut off could say something else than it was going to.
+    if !t.reply.cut && t.ended != "content_filter" { t.reply.calls = calls }
+    t.reply.clone()
+}
+
+fn too_long(said: str) -> bool {
+    for part in ["maximum context length", "prompt is too long", "Range of input length should be", "exceeds the maximum allowed input length", "Input too long"] { if said.contains(part) { return true } }
+    false
+}
+
+/// A short message with nothing about the operator's work in it. It also finds out
+/// whether the model can use tools.
+pub fn start_test(ai: Ai) -> Talk needs { helper.Helpers } fails { words.Problem } {
+    ask(ai, Request { messages: [Message { role: FROM_OPERATOR, text: "This is a connection test. Call the tool named ready." }], tools: [Tool { name: "ready", help: "Shows that you can use tools." }], most: 2000 })?
+}
+
+/// What came of the test, or None while it goes on.
+pub fn Talk.tested(mut t: Talk, wait: i32) -> Option<Result<Reply, words.Problem>> needs { helper.Helpers } {
+    let (_, over) = t.listen(wait)
+    if !over { return .None }
+    .Some(try {
+        let r = t.finish()?
+        if !r.calls.any(|c| c.tool == "ready") { fail words.Problem { code: NO_TOOLS, why: "the model answers, but it did not use the tool Rogue asked it to use. The agent needs that. Try another model" } }
+        r
+    })
+}
+
+pub fn Talk.give_up(mut t: Talk) needs { helper.Helpers } { t.stop() }
+
+/// The code when a model answers, but did not use the tool it was asked to.
+pub const NO_TOOLS: str = "no_tools"

@@ -1,0 +1,78 @@
+namespace agent
+
+layer Line = { fake.Ai }
+
+const PRICES: str = "{\"id\":\"1\",\"choices\":[],\"usage\":{\"prompt_tokens\":120,\"completion_tokens\":8}}"
+
+fn made_up() -> Ai {
+    let p = providers.Provider { address: "https://ai.example/v1", model: "made-up", key_from: providers.NO_KEY }
+    p.fill()
+    Ai { provider: p, key: "the-ai-key" }
+}
+
+fn hear(mut t: Talk) -> Result<Reply, words.Problem> needs { helper.Helpers } {
+    for _ in 0..10u64 { if t.listen(0).1 { break } }
+    try t.finish()
+}
+
+test "a conversation" {
+    provide { Line } {
+        fake.Model.raw(["{\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Look\"}}]}", "{\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ing.\"}}]}",
+            "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"list_ports\",\"arguments\":\"{\\\"host\\\":\"}}]}}]}",
+            "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"10.0.0.5\\\"}\"}}]}}]}", "{\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}", PRICES, "[DONE]"], false)
+        let ai = made_up()
+        ai.provider.thinking = "low"
+        let t = ask(ai, Request { most: 500, tools: [Tool { name: "list_ports", help: "Lists ports.", fields: text("host", "the host") }], messages: [
+            Message { role: FROM_ROGUE, text: "rules" }, Message { role: FROM_OPERATOR, text: "hello" },
+            Message { role: FROM_AGENT, text: "ok", calls: [Call { id: "c0", tool: "case_summary", input: "not json" }], results: [Answered { id: "c0", text: "a summary" }] }] })?
+        let (live, over) = t.listen(0)
+        let got = t.finish()?
+        assert over && live == "Looking." && got.text == live && got.in_ == 120 && got.out == 8 && !got.cut
+        assert got.calls.len() == 1 && got.calls[0] == Call { id: "c1", tool: "list_ports", input: "{\"host\":\"10.0.0.5\"}" }
+        let sent = fake.Model.sent()[0].clone()
+        let body = fake.body(sent)
+        assert (try std.json.Value.parse(body)) is .Ok(_)
+        for want in ["\"rules\"", "\"hello\"", "\"a summary\"", "\"tool_call_id\":\"c0\"", "\"reasoning_effort\":\"low\"", "\"list_ports\"", "\"max_tokens\":500"] { assert body.contains(want) }
+        assert !body.contains("not json") && !body.contains("the-ai-key") // the key goes beside it
+    }
+}
+
+test "problems of the service" {
+    provide { Line } {
+        let r = Request { messages: [Message { role: FROM_OPERATOR, text: "hello" }] }
+        for (status, want, again) in [(401i64, "did not accept the key", false), (429, "busy", true), (500, "problem of its own", true)] {
+            fake.Model.fails(status)
+            let t = ask(made_up(), r)?
+            let .Err(e) = hear(mut t) else { fail words.problem("$status worked") }
+            assert e.why.contains(want) && (e.code == BUSY) == again
+        }
+        fake.Model.raw(["{\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Half\"}}]}", "{\"error\":{\"message\":\"SECRET-ECHO\"}}"], false)
+        let t = ask(made_up(), r)?
+        let .Err(e) = hear(mut t) else { fail words.problem("an error in the middle worked") }
+        assert e.why == STOPPED_ITSELF
+        // A call that arrived only in part could say something else than it was going to.
+        fake.Model.raw(["{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"shell\",\"arguments\":\"{\\\"command\\\":\\\"rm\"}}]}}]}"], true)
+        let half = ask(made_up(), r)?
+        let .Err(x) = hear(mut half) else { fail words.problem("half a call worked") }
+        assert x.code == BUSY || !x.why.is_empty()
+        // One that ran out of room keeps its words, but not its calls.
+        fake.Model.raw(["{\"choices\":[{\"index\":0,\"delta\":{\"content\":\"a\",\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"shell\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"length\"}]}"], false)
+        let cut = ask(made_up(), r)?
+        let got = hear(mut cut)
+        let .Ok(reply) = got else { fail words.problem("a long answer failed") }
+        assert reply.cut && reply.text == "a" && reply.calls.is_empty()
+        assert fake.Model.sent().len() == 6 // nothing is repeated here: each one costs
+    }
+}
+
+test "the connection test" {
+    provide { Line } {
+        fake.Model.does(["ready", "{}"])
+        let t = start_test(made_up())?
+        assert t.tested(0) is .Some(.Ok(_)) && fake.body(fake.Model.sent()[0]).contains("connection test")
+        fake.Model.says("Hello")
+        let u = start_test(made_up())?
+        let .Some(.Err(e)) = u.tested(0) else { fail words.problem("a model without tools passed") }
+        assert e.code == NO_TOOLS
+    }
+}

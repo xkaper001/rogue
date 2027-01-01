@@ -32,3 +32,10 @@ fn change(file: str, month: str, dollars: f64, tokens: i64) -> Spending needs { 
     files.replace(file, words.to_bytes("${std.json.encode(s)}\n"))?
     s
 }
+
+/// The month on this computer's calendar, like in the Go app.
+pub fn month() -> str needs { std.sys.Clock } {
+    let now = std.sys.Clock.wall()
+    let at = std.time.local(now) ?? std.time.utc(now)
+    "$at"[0..7].clone()
+}
