@@ -1,0 +1,233 @@
+namespace agent
+
+// How a tool can end without doing what it was asked.
+const REFUSED: str = "refused" // the model is told about it in these words
+const PAUSED: str = "paused" // the work stops until the operator changes something
+
+fn refuse(why: str) -> words.Problem { words.Problem { code: REFUSED, why: why.clone() } }
+fn pause(why: str) -> words.Problem { words.Problem { code: PAUSED, why: why.clone() } }
+
+/// What a tool came to.
+enum Out {
+    Text { text: str }
+    /// The operator must agree first. `after` follows the text and holds nothing of it.
+    Share { what: str, text: str, after: str }
+    /// It started or proposed an action, and waits for its end.
+    Act { id: i64 }
+}
+
+/// Runs the agent's tools during one stretch of work.
+struct Box {
+    /// One, made from the scope and the secrets before each step. Nothing works without.
+    f: Vec<Filter> = []
+    mode: str = ""
+    job: i64 = 0
+    /// On a goal.
+    works: bool = false
+    guides: Option<skills.Store> = .None
+    /// The evidence that the current call shows to the model, so that deleting it can
+    /// also clear the copy in the chat.
+    quoted: Vec<i64> = []
+    /// That the current call led to.
+    action: i64 = 0
+    /// The version of the report that it wrote.
+    draft: i64 = 0
+    card: Option<Card> = .None
+    /// What comes before the outcome of an action.
+    note: str = ""
+    /// Milliseconds for the operator.
+    waited: i64 = 0
+    /// The operator said no to the open step, or ran their own version.
+    chose: bool = false
+    /// The last words, when the model has nothing left to do.
+    finished: str = ""
+    progress: Progress = Progress {}
+}
+
+/// The input of a call. Models are not strict about types, so neither is this.
+struct Args { v: std.json.Value }
+
+fn loose(v: std.json.Value) -> str {
+    match v { .Str { value } => words.trim(value), .Number { .. } | .Bool { .. } => std.json.encode(v), _ => "" }
+}
+
+fn args(input: str) -> Args { Args { v: std.json.Value.parse(input) ?? .Null } }
+
+/// The input inside a field.
+fn Args.inner(a: Args, name: str) -> Args {
+    if a.v.get_first_view(name) is .Some(x) { return Args { v: std.json.Value.parse(std.json.encode(x)) ?? .Null } }
+    Args { v: .Null }
+}
+
+fn Args.str(a: Args, name: str) -> str { if a.v.get_first_view(name) is .Some(x) { loose(x) } else { "" } }
+
+fn Args.num(a: Args, name: str) -> i64 { std.num.parse_i64(a.str(name)) ?? 0 }
+
+fn Args.list(a: Args, name: str) -> Vec<str> {
+    let .Some(x) = a.v.get_first_view(name) else { return [] }
+    if x.is_str() { return [w.clone() for w in words.fields((x.as_str() ?? "").replace(",", " "))] }
+    let out: Vec<str> = []
+    if x.is_array() { for i in 0..x.len() { if x.at_view(i) is .Some(y) { let s = loose(y); if !s.is_empty() { out.push(s) } } } }
+    out
+}
+
+fn text(name: str, help: str) -> str { "\"$name\":{\"type\":\"string\",\"description\":${words.json_string(help)}}" }
+fn whole_(name: str, help: str) -> str { "\"$name\":{\"type\":\"integer\",\"description\":${words.json_string(help)}}" }
+fn texts(name: str, help: str) -> str { "\"$name\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":${words.json_string(help)}}" }
+fn one_of(name: str, choices: [str]) -> str { "\"$name\":{\"type\":\"string\",\"enum\":${words.json_strings(choices)}}" }
+
+fn tool(name: str, help: str, fields: [str] = [], required: [str] = []) -> Tool {
+    Tool { name: name.clone(), help: help.clone(), fields: std.text.join(fields.to_vec(), ","), required: required.to_vec() }
+}
+
+const SKILL_TOOL: str = "load_skill"
+
+/// These only read what is saved. They work in every mode.
+fn read_tools(guides: bool) -> Vec<Tool> {
+    let out = [
+        tool("case_summary", "The scope, targets, open ports, findings and what ran lately. Start here."),
+        tool("what_changed", "What is new or different in the case.", [whole_("hours", "how far to look back, 24 if left out")]),
+        tool("list_ports", "Every port that was seen, in its newest state.", [text("host", "only this host"), "\"all\":{\"type\":\"boolean\",\"description\":\"closed and filtered ones too\"}"]),
+        tool("port_history", "Everything that was ever seen on a host's ports, oldest first.", [text("host", "the host"), whole_("port", "only this port")], ["host"]),
+        tool("get_evidence", "Reads saved evidence. The operator may have to allow it. Long evidence is shortened, so ask for lines or a search if you need more.",
+            [text("id", "such as E-014"), text("search", "only lines holding this text"), whole_("from_line", "the first line"), whole_("to_line", "the last line")], ["id"]),
+        tool("list_findings", "The findings so far, with their state and evidence."),
+        tool("graph_paths", "How things in the case are connected: what is near something, or the shortest path between two.",
+            [text("from", "a host, a name or a finding"), text("to", "where the path should end")], ["from"]),
+        tool("vpn_status", "Whether the workspace has a VPN and whether it is up."),
+        tool("ls", "Lists a folder of the workspace.", [text("path", "the folder, or nothing for the first one")]),
+        tool("find", "Finds files in the workspace by a part of their name.", [text("name", "a part of the name, or a pattern such as *.txt")], ["name"]),
+        tool("read", "Reads a text file in the workspace. The operator may have to allow it. Use get_evidence for evidence.",
+            [text("path", "the file"), whole_("from_line", "the first line"), whole_("to_line", "the last line")], ["path"]),
+        tool("grep", "Finds lines holding a text in the files of the workspace. The operator may have to allow it.",
+            [text("text", "what to look for, capitals or not"), text("path", "only in this file or folder")], ["text"]),
+    ].to_vec()
+    if guides { out.push(tool(SKILL_TOOL, "Reads one of the guides listed above.", [text("name", "its name")], ["name"])) }
+    out
+}
+
+/// This writes to the case, but reaches no target.
+fn finding_tool() -> Tool {
+    tool("propose_finding", "Writes a finding for the operator to review. Only for a problem that saved evidence shows.",
+        [text("title", "one line"), text("summary", "what is wrong, how the evidence shows it and why it matters"), one_of("severity", casefile.SEVERITIES),
+            text("host", "where it is"), whole_("port", "its port"), one_of("protocol", ["tcp", "udp"]),
+            texts("evidence", "the IDs that show it"), text("uncertain", "what is not certain yet"), text("fix", "how to fix it")],
+        ["title", "summary", "severity", "evidence"])
+}
+
+/// These can reach a target, always through the action engine.
+fn act_tools() -> Vec<Tool> {
+    let help = "Runs one of Rogue's own actions. Prefer it to shell. Fields for each kind:"
+    for k in action.KINDS {
+        let fields: Vec<str> = []
+        for f in action.fields(k) {
+            let s = f.name.clone()
+            if !f.choices.is_empty() { s.push(" (${std.text.join(f.choices, "|")})") }
+            if !f.default.is_empty() { s.push(" [${f.default}]") }
+            fields.push(s)
+        }
+        help.push("\n$k: ${std.text.join(fields, ", ")}")
+    }
+    let why = text("why", "one sentence for the operator: why this step, and what you expect")
+    let shows = texts("evidence", "IDs of evidence that made you want this step")
+    [
+        tool("run_action", help, [one_of("kind", action.KINDS), "\"fields\":{\"type\":\"object\",\"description\":\"the fields of this kind\",\"additionalProperties\":{\"type\":\"string\"}}", why.clone(), shows.clone()], ["kind", "why"]),
+        tool("shell", "Runs one bash command on the tools host. The operator sees the exact command and decides. Name every target in the command itself. Write a login as {{cred:name}}, never as a password.",
+            [text("command", "the command"), why, shows], ["command", "why"]),
+    ]
+}
+
+/// The plan of a goal.
+fn work_tools() -> Vec<Tool> {
+    [
+        tool("next_step", "Plans the one next step and opens it. Finish the step before it first.", [text("what", "one short line"), text("why", "the reason, in a few words, from what you know now")], ["what", "why"]),
+        tool("finish_step", "Says how the open step ended.", [one_of("state", ["done", "skipped", "failed"]), text("result", "one line on what it showed, with the evidence"), text("reason", "why it was skipped or failed")], ["state"]),
+        tool("finish_goal", "Ends the work, when the goal is met or nothing sensible is left.", [text("summary", "what was done, what was found with its evidence, and what is left")], ["summary"]),
+    ]
+}
+
+/// Runs one tool. A problem that is not a refusal stops the work.
+fn Box.call(mut b: Box, mut e: engine.Engine, tools: [Tool], c: Call) -> Out needs { World } fails { words.Problem } {
+    b.quoted = []
+    b.action = 0
+    b.note = ""
+    let .Some(t) = tools.find(|t| t.name == c.tool) else { fail refuse("There is no tool ${words.quote(c.tool)} here.") }
+    let v = std.json.Value.parse(if c.input.is_empty() { "{}" } else { c.input }) catch { _ => fail refuse("The input was not valid JSON with named fields. Nothing was done.") }
+    if !v.is_object() { fail refuse("The input was not valid JSON with named fields. Nothing was done.") }
+    let in_ = args(b.f[0].real_json(c.input))
+    for name in t.required {
+        if in_.str(name).is_empty() && in_.list(name).is_empty() { fail refuse("The field ${words.quote(name)} is missing. Nothing was done.") }
+    }
+    match c.tool {
+        "case_summary" => b.case_summary(mut e)?,
+        "what_changed" => b.what_changed(mut e, in_)?,
+        "list_ports" => b.list_ports(mut e, in_)?,
+        "port_history" => b.port_history(mut e, in_)?,
+        "get_evidence" => b.get_evidence(mut e, in_)?,
+        "list_findings" => b.list_findings(mut e)?,
+        "graph_paths" => b.graph_paths(mut e, in_)?,
+        "vpn_status" => say("This workspace has no VPN."),
+        "ls" => b.ls(e, in_)?,
+        "find" => b.find_files(e, in_)?,
+        "read" => b.read_file(mut e, in_)?,
+        "grep" => b.grep(mut e, in_)?,
+        "load_skill" => b.load_skill(in_)?,
+        "propose_finding" => b.propose_finding(mut e, in_)?,
+        "run_action" => b.run_action(mut e, in_)?,
+        "shell" => b.act(mut e, engine.Ask { command: in_.str("command") }, in_)?,
+        "next_step" => b.next_step(mut e, in_)?,
+        "finish_step" => b.finish_step(mut e, in_)?,
+        "finish_goal" => b.finish_goal(mut e, in_)?,
+        "write_report_draft" => b.write_report(mut e, in_)?,
+        _ => fail refuse("There is no tool ${words.quote(c.tool)} here."),
+    }
+}
+
+fn say(text: str) -> Out { .Text { text: text.clone() } }
+
+fn Box.load_skill(b: Box, in_: Args) -> Out needs { World } fails { words.Problem } {
+    let .Some(s) = b.guides else { fail refuse("There are no guides here.") }
+    say(s.read(in_.str("name")) catch { e => fail refuse("This guide cannot be read: ${e.why}.") })
+}
+
+/// The IDs of evidence in a text, such as E-014, with their numbers.
+fn evidence_ids(text: str) -> Vec<(str, i64)> {
+    let out: Vec<(str, i64)> = []
+    let b: [u8] = text
+    for i in 0..b.len() {
+        if (b[i] != 'E' && b[i] != 'e') || i + 2 >= b.len() || b[i + 1] != '-' || i > 0 && in_word(b[i - 1]) { continue }
+        let n = run(b, i + 2, false)
+        let end = i + 2 + n
+        if n == 0 || end < b.len() && in_word(b[end]) { continue }
+        let x = std.num.parse_i64(text[i + 2..end]) ?? -1
+        if x >= 0 && x < 1_000_000_000_000_000 { out.push((text[i..end].clone(), x)) }
+    }
+    out
+}
+
+fn in_word(c: u8) -> bool { std.text.is_ascii_alnum(c) || c == '_' }
+
+/// Reads an ID such as E-014.
+fn evidence_number(id: str) -> i64 fails { words.Problem } {
+    for (found, n) in evidence_ids(id) { if found == id { return n } }
+    fail refuse("${words.quote(id)} is not the ID of evidence. They look like E-014.")
+}
+
+/// Says in a few words what a call was about.
+pub fn describe(tool: str, input: str) -> str {
+    let a = args(input)
+    let inner = a.inner("fields")
+    let about = ""
+    for name in ["command", "what", "id", "path", "name", "text", "host", "from", "title", "number", "target", "url"] {
+        about = a.str(name)
+        if about.is_empty() { about = inner.str(name) }
+        if !about.is_empty() { break }
+    }
+    let kind = a.str("kind")
+    one_line("${if action.is_built_in(kind) { action.title(kind) } else { tool.replace("_", " ") }} $about")
+}
+
+fn one_line(s: str) -> str {
+    let out = std.text.join(words.fields(s), " ")
+    if out.len() > 300 { "${words.start_of(out, 300)}…" } else { out }
+}

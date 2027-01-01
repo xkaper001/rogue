@@ -1,0 +1,257 @@
+namespace agent
+
+const MOST_ROWS: u64 = 200
+
+/// Writes rows, and says how many did not fit.
+struct Table { text: str = "", rows: u64 = 0, more: u64 = 0 }
+
+fn Table.head(mut t: Table, s: str) {
+    t.note()
+    t.rows = 0
+    t.text.push("$s\n")
+}
+
+fn Table.row(mut t: Table, s: str) {
+    t.rows += 1
+    if t.rows > MOST_ROWS { t.more += 1; return }
+    // What a target sent must not look like a row of its own.
+    t.text.push("- ${std.text.join(words.fields(s), " ")}\n")
+}
+
+fn Table.note(mut t: Table) {
+    if t.more > 0 { t.text.push("- and ${t.more} more\n") }
+    t.more = 0
+}
+
+fn Table.done(mut t: Table, empty: str) -> str {
+    t.note()
+    if t.text.is_empty() { empty.clone() } else { t.text.clone() }
+}
+
+fn ago(ms: i64) -> str {
+    let min = ms / 60_000
+    if min < 60 { "$min min ago" } else if min < 48 * 60 { "${min / 60} h ago" } else { "${min / 60 / 24} days ago" }
+}
+
+fn spaced(s: str) -> str { s.replace("_", " ") }
+
+fn Table.port(mut t: Table, p: casefile.Service, now: i64) {
+    t.row("${p.host} ${p.port}/${p.protocol} ${spaced(p.state.text())} ${p.product} ${p.version} (${p.evidence}, ${ago(now - p.seen_at)})")
+}
+
+fn clock() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }
+
+fn Box.case_summary(mut b: Box, mut e: engine.Engine) -> Out needs { World } fails { words.Problem } { say(b.summary(mut e)?) }
+
+fn Box.summary(mut b: Box, mut e: engine.Engine) -> str needs { World } fails { words.Problem } {
+    let known = e.known() catch { x => {
+        if x.code == casefile.NO_SCOPE { return "This workspace has no scope yet, so nothing may be tested. The operator has to add one." }
+        fail x
+    } }
+    let t = Table {}
+    b.scope(mut t, known)
+    let allowed = try e.c.current_scope()?.terms.allowed(clock() / 1000)
+    if allowed is .Err(x) { t.row("nothing may be sent now: ${x.why}") }
+    t.row("the network gateway is not running: ${engine.NO_GATEWAY}")
+    b.open_ports(mut e, mut t)?
+    b.pages(mut e, mut t, 0)?
+    b.findings(mut e, mut t)?
+    b.actions(mut e, mut t, 10, 0)?
+    t.done("")
+}
+
+fn Box.scope(b: Box, mut t: Table, known: scope.Context) {
+    t.head("In scope:")
+    let excluded = false
+    for e in known.entries {
+        if e.rule is .Exclude { excluded = true; continue }
+        if !b.f[0].shows(e.value) { continue }
+        let name = e.kind is .Domain || e.kind is .Wildcard
+        t.row(if name { "${e.value} (${if e.covers is .Website { "website" } else { "server" }})" } else { e.value.clone() })
+    }
+    if excluded { t.row("some things are excluded. You are not told which, and Rogue refuses anything that would touch them") }
+}
+
+fn Box.open_ports(b: Box, mut e: engine.Engine, mut t: Table) needs { World } fails { words.Problem } {
+    let open = [p.last.clone() for p in e.c.ports()? if p.last.state is .Open && b.f[0].shows(p.last.host)]
+    t.head(if open.is_empty() { "No open ports are known yet." } else { "Open ports:" })
+    for p in open { t.port(p, clock()) }
+}
+
+fn Box.pages(b: Box, mut e: engine.Engine, mut t: Table, since: i64) needs { World } fails { words.Problem } {
+    let fresh = std.BTreeSet.new()
+    for x in e.c.evidence_list()? { if x.evidence.created_at >= since { let _ = fresh.insert(x.evidence.id()) } }
+    let first = true
+    for p in e.c.pages()? {
+        if !fresh.contains(p.evidence) || !b.f[0].shows(p.seen.url) || !b.f[0].shows(p.seen.site) { continue }
+        if first { first = false; t.head("Web pages:") }
+        t.row("${p.seen.url} ${p.seen.status} ${words.quote(p.seen.title)} ${std.text.join(p.seen.technologies, ", ")} (${p.evidence})")
+    }
+    first = true
+    for l in e.c.leads()? {
+        if !fresh.contains(l.evidence) || !b.f[0].shows(l.seen.site) || !b.f[0].shows(l.seen.title) { continue }
+        if first { first = false; t.head("Leads that nobody checked, from tools:") }
+        t.row("${l.seen.severity} ${l.seen.title} ${l.seen.site} (${l.evidence})")
+    }
+}
+
+fn Box.actions(b: Box, mut e: engine.Engine, mut t: Table, most: i64, since: i64) needs { World } fails { words.Problem } {
+    let list = e.c.last_actions(most)?
+    let evidence = e.c.evidence_list()?
+    let first = true
+    for a in list {
+        if a.ended_at != 0 && a.ended_at < since || !b.f[0].shows(a.command) { continue }
+        if first { first = false; t.head("Last actions, newest first:") }
+        let made = [x.evidence.id() for x in evidence if x.evidence.action == a.id]
+        t.row("${spaced(a.state.text())} by the ${a.actor}: ${a.command} ${a.reason} ${std.text.join(made, " ")}")
+    }
+}
+
+fn Box.what_changed(mut b: Box, mut e: engine.Engine, in_: Args) -> Out needs { World } fails { words.Problem } {
+    let hours = in_.num("hours")
+    if hours <= 0 { hours = 24 }
+    let since = clock() - std.num.min(hours, 24 * 365) * 3_600_000
+    let t = Table {}
+    for p in e.c.services()? {
+        if p.seen_at < since || !b.f[0].shows(p.host) { continue }
+        let before = ""
+        for h in e.c.port_history(p.host, p.port)? { if h.protocol == p.protocol && h.seen_at < since { before = words.trim("${h.state.text()} ${h.product} ${h.version}") } }
+        let now = words.trim("${p.state.text()} ${p.product} ${p.version}")
+        if before == now { continue }
+        if before.is_empty() { before = "not seen" }
+        if t.text.is_empty() { t.head("Ports:") }
+        t.row("${p.host} ${p.port}/${p.protocol} was $before, now $now (${p.evidence})")
+    }
+    b.pages(mut e, mut t, since)?
+    b.actions(mut e, mut t, 50, since)?
+    say(t.done("Nothing changed in the last $hours hours."))
+}
+
+fn Box.list_ports(mut b: Box, mut e: engine.Engine, in_: Args) -> Out needs { World } fails { words.Problem } {
+    let t = Table {}
+    let host = in_.str("host").lower()
+    for p in e.c.services()? {
+        if !host.is_empty() && p.host != host || in_.str("all") != "true" && !(p.state is .Open) || !b.f[0].shows(p.host) { continue }
+        t.port(p, clock())
+    }
+    say(t.done("No such ports are known. That can also mean that nobody looked."))
+}
+
+fn Box.port_history(mut b: Box, mut e: engine.Engine, in_: Args) -> Out needs { World } fails { words.Problem } {
+    let host = in_.str("host").lower()
+    if !b.f[0].shows(host) { fail refuse("This is excluded.") }
+    let t = Table {}
+    for s in e.c.port_history(host, in_.num("port"))? {
+        let at = std.time.Timestamp { ns: s.seen_at * 1_000_000 }
+        let day = "${std.time.local(at) ?? std.time.utc(at)}".replace("T", " ")
+        t.row("${words.start_of(day, 16)} ${s.port}/${s.protocol} ${spaced(s.state.text())} ${s.product} ${s.version} (${s.evidence})")
+    }
+    say(t.done("Nothing was ever seen there."))
+}
+
+/// Gives the text of evidence, after asking the operator.
+fn Box.get_evidence(mut b: Box, mut e: engine.Engine, in_: Args) -> Out needs { World } fails { words.Problem } {
+    let number = evidence_number(in_.str("id"))?
+    let record = e.c.evidence(number) catch { _ => fail refuse("There is no ${in_.str("id")}.") }
+    let id = record.id()
+    if record.deleted_at != 0 { fail refuse("The content of $id was deleted.") }
+    if record.kind == "screenshot" { fail refuse("$id is a picture. Pictures are never sent.") }
+    if !record.media.is_empty() { fail refuse("$id is not text. Such files are never sent.") }
+    let content = e.content(number)?
+    let raw = content.text.clone()
+    if content.cut { raw.push("\n[the rest of the file is too long to read here]\n") }
+    let out = ""
+    if content.facts is .Some(f) {
+        out = b.facts(f)
+        // The original of a format Rogue knows says things about a host without naming
+        // it on the same line. So it is only read if nothing is hidden.
+        if !b.f[0].shows(raw) {
+            raw = ""
+            out.push("\n[the original is not shown, because it also holds something excluded]\n")
+        }
+    }
+    if !raw.is_empty() { out.push("\n${b.f[0].short(mut e.c, pick(b.f[0].full(raw), in_), id)?}") }
+    b.quoted.push(number)
+    b.share(mut e, id, words.trim(out), "")
+}
+
+/// Keeps the lines that were asked for, with their numbers.
+fn pick(text: str, in_: Args) -> str {
+    let from = in_.num("from_line")
+    let to = in_.num("to_line")
+    let search = in_.str("search").lower()
+    if from <= 0 && to <= 0 && search.is_empty() { return text.clone() }
+    let out = ""
+    let i: i64 = 0
+    for line in lines_of(text) {
+        i += 1
+        if i < from || to > 0 && i > to || !search.is_empty() && !line.lower().contains(search) { continue }
+        out.push("$i: ${words.without_end(words.without_end(line, "\n"), "\r")}\n")
+    }
+    if out.is_empty() { "No line matches.\n" } else { out }
+}
+
+/// What the operator is asked about. They see exactly what would be sent.
+fn Box.share(mut b: Box, mut e: engine.Engine, what: str, text: str, after: str) -> Out needs { World } { .Share { what: what.clone(), text: b.f[0].words(mut e.c, text), after: after.clone() } }
+
+/// Writes what Rogue read in evidence, without anything excluded.
+fn Box.facts(b: Box, f: casefile.Facts) -> str {
+    let t = Table {}
+    for a in f.assets { if b.f[0].shows(a.value) { t.row("${a.kind.text()} ${a.value} answered or was named") } }
+    for s in f.services { if b.f[0].shows(s.host) { t.row("${s.host} ${s.port}/${s.protocol} ${spaced(s.state.text())} ${s.product} ${s.version}") } }
+    for p in f.pages {
+        if b.f[0].shows(p.url) && b.f[0].shows(p.site) { t.row("${p.url} ${p.status}, ${p.size} bytes, ${words.quote(p.title)} ${p.redirect} ${std.text.join(p.technologies, ", ")}") }
+    }
+    for l in f.leads { if b.f[0].shows(l.site) && b.f[0].shows(l.title) { t.row("lead: ${l.severity} ${l.title} ${l.site}") } }
+    for a in f.addresses { if b.f[0].shows(a.name) && b.f[0].shows(a.address) { t.row("${a.name} leads to ${a.address}") } }
+    t.done("Rogue read nothing in it that the case keeps.")
+}
+
+fn Box.findings(b: Box, mut e: engine.Engine, mut t: Table) needs { World } fails { words.Problem } {
+    let first = true
+    for f in e.c.findings()? {
+        let x = f.text
+        if f.discarded || !b.f[0].shows(x.host) || !b.f[0].shows(x.title) { continue }
+        if first { first = false; t.head("Findings:") }
+        let place = if x.port == 0 { x.host.clone() } else { "${x.host} ${x.port}/${x.protocol}" }
+        t.row("${f.id()} ${x.severity}, ${spaced(f.state.text())}, $place: ${x.title} (${std.text.join([casefile.evidence_id(n) for n in x.evidence], " ")})")
+    }
+}
+
+fn Box.list_findings(mut b: Box, mut e: engine.Engine) -> Out needs { World } fails { words.Problem } {
+    let t = Table {}
+    b.findings(mut e, mut t)?
+    say(t.done("There are no findings yet."))
+}
+
+fn Box.propose_finding(mut b: Box, mut e: engine.Engine, in_: Args) -> Out needs { World } fails { words.Problem } {
+    let f = casefile.FindingText {
+        title: in_.str("title"), summary: in_.str("summary"), severity: in_.str("severity").lower(), uncertain: in_.str("uncertain"), fix: in_.str("fix"),
+        host: in_.str("host").lower(), port: in_.num("port"), protocol: in_.str("protocol"),
+    }
+    if f.port != 0 && f.protocol.is_empty() { f.protocol = "tcp" }
+    for id in in_.list("evidence") {
+        let n = evidence_number(id)?
+        if !f.evidence.contains(n) { f.evidence.push(n) }
+    }
+    let number = e.c.add_finding(action.AGENT, f) catch { x => fail refuse("The finding was not saved: ${x.why}.") }
+    say("Saved as ${casefile.finding_id(number)}. The operator reviews it.")
+}
+
+fn Box.graph_paths(mut b: Box, mut e: engine.Engine, in_: Args) -> Out needs { World } fails { words.Problem } {
+    let g = graph.Graph.new(e.links(|s| b.f[0].shows(s))?)
+    let from = g.find(in_.str("from"))
+    if from.is_empty() { return say("Nothing in the case is connected to that.") }
+    let t = Table {}
+    if in_.str("to").is_empty() {
+        for p in g.reach(from[0], 2) { t.row(p.links[p.links.len() - 1].text()) }
+        return say(t.done(""))
+    }
+    for to in g.find(in_.str("to")) {
+        if g.shortest(from[0], to) is .Some(p) {
+            for l in p.links { t.row(l.text()) }
+            return say(t.done("They are the same."))
+        }
+    }
+    say("The case shows no connection between them.")
+}

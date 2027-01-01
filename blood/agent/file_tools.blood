@@ -1,0 +1,92 @@
+namespace agent
+
+// The agent sees a workspace through these. Rogue's own folder does not exist for it,
+// and links are never followed, wherever they lead.
+
+const MOST_FILE: u64 = 4 << 20
+
+fn workspace(e: engine.Engine) -> files.Folder needs { World } fails { words.Problem } { files.folder(e.c.dir(), ".rogue") catch { x => fail told(x) } }
+
+fn told(x: words.Problem) -> words.Problem { if x.code == files.NOT_THERE { refuse(x.why) } else { x.clone() } }
+
+fn is_evidence(name: str) -> bool { words.before(name, "/").lower() == "evidence" }
+
+fn Box.ls(b: Box, e: engine.Engine, in_: Args) -> Out needs { World } fails { words.Problem } {
+    let w = workspace(e)?
+    let at = w.find(in_.str("path")) catch { x => fail told(x) }
+    if !at.folder { return say("${at.path} is a file of ${at.size} bytes.") }
+    let t = Table {}
+    for f in w.below(at.path, false) catch { x => fail told(x) } {
+        if b.f[0].shows(f.path) { t.row(if f.folder { "${f.path}/" } else { "${f.path}, ${f.size} bytes" }) }
+    }
+    say(t.done("The folder is empty."))
+}
+
+fn base_name(path: str) -> str { if words.last(path, "/") is .Some(at) { path[at + 1..path.len()].clone() } else { path.clone() } }
+
+fn Box.find_files(b: Box, e: engine.Engine, in_: Args) -> Out needs { World } fails { words.Problem } {
+    let want = in_.str("name").lower()
+    let t = Table {}
+    for f in workspace(e)?.below("", true) catch { x => fail told(x) } {
+        let name = base_name(f.path).lower()
+        if (name.contains(want) || like(name, want)) && b.f[0].shows(f.path) { t.row(f.path) }
+    }
+    say(t.done("No file has such a name."))
+}
+
+/// Whether a name fits a pattern, where * stands for anything and ? for one letter.
+fn like(name: [u8], pattern: [u8]) -> bool {
+    let (n, p): (u64, u64) = (0, 0)
+    let back: Option<(u64, u64)> = .None
+    while n < name.len() {
+        if p < pattern.len() && pattern[p] == '*' { back = .Some((n, p)); p += 1; continue }
+        if p < pattern.len() && (pattern[p] == '?' || pattern[p] == name[n]) { n += 1; p += 1; continue }
+        let .Some((from, star)) = back else { return false }
+        back = .Some((from + 1, star))
+        n = from + 1
+        p = star + 1
+    }
+    while p < pattern.len() && pattern[p] == '*' { p += 1 }
+    p == pattern.len()
+}
+
+/// Reads a text file.
+fn load(w: files.Folder, name: str) -> str needs { World } fails { words.Problem } {
+    let raw = w.read(name, MOST_FILE) catch { x => fail told(x) }
+    if words.has(raw, 0) { fail refuse("this is not a text file") }
+    words.lossy(raw)
+}
+
+fn Box.read_file(mut b: Box, mut e: engine.Engine, in_: Args) -> Out needs { World } fails { words.Problem } {
+    let w = workspace(e)?
+    let at = w.find(in_.str("path")) catch { x => fail told(x) }
+    if at.folder { fail refuse("${at.path} is a folder. Use ls.") }
+    if is_evidence(at.path) { fail refuse("Use get_evidence with its ID to read evidence.") }
+    let text = pick(b.f[0].full(load(w, at.path)?), in_)
+    let short = b.f[0].short(mut e.c, text, at.path)?
+    b.share(mut e, at.path, short, "")
+}
+
+fn Box.grep(mut b: Box, mut e: engine.Engine, in_: Args) -> Out needs { World } fails { words.Problem } {
+    let w = workspace(e)?
+    let at = w.find(in_.str("path")) catch { x => fail told(x) }
+    let want = in_.str("text").lower()
+    let skipped = false
+    let t = Table {}
+    let list = if at.folder { w.below(at.path, true) catch { x => fail told(x) } } else { [at.clone()].to_vec() }
+    for f in list {
+        if f.folder { continue }
+        if is_evidence(f.path) { skipped = true; continue }
+        if !b.f[0].shows(f.path) { continue }
+        let .Ok(raw) = (try load(w, f.path)) else { continue }
+        let i: u64 = 0
+        for line in lines_of(b.f[0].full(raw)) {
+            i += 1
+            if line.lower().contains(want) { t.row("${f.path}: ${words.start_of(line, 400)}") }
+        }
+    }
+    let note = if skipped { "\nEvidence was not searched. Use get_evidence for that." } else { "" }
+    if t.text.is_empty() { return say("No line holds that text.$note") }
+    let short = b.f[0].short(mut e.c, t.done(""), "in the files")?
+    b.share(mut e, "lines with ${words.quote(in_.str("text"))}", short, note)
+}
