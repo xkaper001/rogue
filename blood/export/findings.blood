@@ -36,7 +36,12 @@ pub fn Findings.csv(f: Findings) -> str {
 
 fn csv_row(cells: [str]) -> str { "${std.text.join([quoted(cell(c)) for c in cells], ",")}\n" }
 
-fn quoted(s: str) -> str { if words.has_any(s, ",\"\n\r") || s.starts_with(" ") || s == "\\." { "\"${s.replace("\"", "\"\"")}\"" } else { s.clone() } }
+/// As Go writes a cell, which also puts quotes around one that begins with a space.
+fn quoted(s: str) -> str {
+    let text = words.trim(s)
+    let space = !s.is_empty() && (text.is_empty() || !s.starts_with(text))
+    if words.has_any(s, ",\"\n\r") || space || s == "\\." { "\"${s.replace("\"", "\"\"")}\"" } else { s.clone() }
+}
 
 /// Keeps a spreadsheet from reading text as a formula, also when something that
 /// spreadsheets skip comes first.

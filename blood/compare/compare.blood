@@ -13,7 +13,7 @@ fn main() needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Process, st
         let f = std.text.split(line, "\t")
         let fields: Vec<Vec<u8>> = []
         for i in 1..f.len() { fields.push(std.enc.base64_decode_vec(f[i], .Standard)?) }
-        out.push_bytes(answer(mut t, f[0], fields)?)
+        provide { digest.Sys } { out.push_bytes(answer(mut t, f[0], fields)?) }
         out.push('\n')
     }
     std.sys.Fs.write(args[1], out)?
@@ -41,7 +41,7 @@ fn yes(b: bool) -> str { if b { "true" } else { "false" } }
 /// How Go prints a list.
 fn list(items: Vec<str>) -> str { "[${std.text.join(items, " ")}]" }
 
-fn answer(mut t: Tools, task: str, raw: [Vec<u8>]) -> str needs { std.sys.Fs } fails { words.Problem } {
+fn answer(mut t: Tools, task: str, raw: [Vec<u8>]) -> str needs { std.sys.Fs, digest.Sys } fails { words.Problem } {
     let in = [words.lossy(x) for x in raw]
     if task == "addr" { return match try scope.parse_addr(in[0]) { .Ok(a) => a.text(), .Err(e) => row(["error", e.why()]) } }
     if task == "bounds" { return bounds(in[0]) }
@@ -81,7 +81,23 @@ fn answer(mut t: Tools, task: str, raw: [Vec<u8>]) -> str needs { std.sys.Fs } f
         if b == raw[0] { return row([f.text(), "the same"]) }
         return row([f.text(), facts(parse.read(f, b, parse.Hint {}))])
     }
+    if task == "export" { return exported(in[0]) }
     fail words.problem("there is no task $task")
+}
+
+/// What a text becomes in each format.
+fn exported(s: str) -> str needs { digest.Sys } {
+    let d: Vec<export.Block> = [
+        export.Block { kind: .Title, text: s.clone() }, export.Block { kind: .Heading, text: s.clone() }, export.Block { kind: .Smaller, text: s.clone() },
+        export.Block { kind: .Warning, text: s.clone() }, export.Block { kind: .Text, text: s.clone() }, export.Block { kind: .Facts, rows: [["Name", s.clone()]] },
+        export.Block { kind: .Table, head: ["A", s.clone()], rows: [[s.clone(), s.clone()], ["b", s.clone()]] },
+    ]
+    d.append_move(export.prose(s))
+    let f = export.Findings {
+        made: "now", log: s.clone(), left_out: ["F-002"],
+        findings: [export.Finding { id: "F-001", title: s.clone(), severity: "low", status: "open", where_: s.clone(), summary: s.clone(), fix: s.clone(), evidence: ["E-001", s.clone()] }],
+    }
+    row([export.html(d), export.markdown(d), f.csv(), f.json()])
 }
 
 fn bounds(s: str) -> str {

@@ -23,7 +23,8 @@ import (
 
 // A task is one thing both apps can do.
 type task struct {
-	name string
+	steady bool // Go always gives the same answer
+	name   string
 	// inputs makes the fields of each question.
 	inputs func(m *maker) [][]string
 	// answers are the lines that are right. There can be more than one where Go
@@ -56,6 +57,14 @@ func main() {
 func fail(why string) {
 	fmt.Fprintln(os.Stderr, why)
 	os.Exit(1)
+}
+
+// tries is how often Go may answer again, because of the order of its maps.
+func (t task) tries() int {
+	if t.steady {
+		return 0
+	}
+	return 5000
 }
 
 func makeInputs(file string) error {
@@ -127,7 +136,7 @@ func check(inputs, answers string) error {
 				continue
 			}
 		}
-		for range 5000 { // Go goes through its maps in any order
+		for range t.tries() { // Go goes through its maps in any order
 			if slices.Contains(want, b.Text()) {
 				break
 			}
