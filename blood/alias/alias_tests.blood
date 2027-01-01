@@ -1,0 +1,38 @@
+namespace alias
+
+test "names become aliases and back" {
+    provide { casefile.System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = casefile.create("${t.path()}/acme", "acme")?
+        defer c.close()?
+        let entries = [scope.parse_entry("*.acme.test")?]
+        let n = names(mut c, entries, true)?
+        let text = "app.acme.test is 10.0.0.5, and 10.0.0.5 is not 10.0.0.6. example.org stays"
+        let hidden = n.replace(mut c, text)
+        assert hidden == "DOMAIN-1 is HOST-1, and HOST-1 is not HOST-2. example.org stays"
+        assert n.back(hidden) == text
+        assert n.back("HOST-11 XHOST-1 HOST-1x HOST- HOST-1") == "HOST-11 XHOST-1 HOST-1x HOST- 10.0.0.5"
+        assert n.problem == ""
+        // They are the same the next time, and come back even when they are off.
+        let off = names(mut c, entries, false)?
+        assert off.replace(mut c, text) == text
+        assert off.back("HOST-2") == "10.0.0.6"
+        let again = names(mut c, entries, true)?
+        assert again.replace(mut c, "10.0.0.6") == "HOST-2"
+    }
+}
+
+// If an alias cannot be written down, the name is hidden all the same.
+test "a name without an alias is not shown" {
+    provide { casefile.System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = casefile.create("${t.path()}/acme", "acme")?
+        defer c.close()?
+        let n = names(mut c, [], true)?
+        c.shut()?
+        assert n.replace(mut c, "see 10.0.0.5") == "see [excluded]"
+        assert !n.problem.is_empty()
+    }
+}

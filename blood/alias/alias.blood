@@ -1,0 +1,98 @@
+/// Replaces the names of machines and domains with aliases such as HOST-1, for the AI
+/// and for exports. It is not a guarantee: a name that is spelled in a way nobody
+/// expects stays.
+namespace alias
+
+const FAILED: str = "[excluded]"
+
+/// Knows the aliases of one workspace.
+pub struct Names {
+    /// The domains that aliases are for.
+    priv roots: Vec<str> = []
+    priv on: bool = false
+    priv aliases: Map<str, str>
+    priv real: Map<str, str>
+    /// The first problem with writing down an alias. After one, nothing may be sent.
+    pub problem: str = ""
+}
+
+/// Reads the aliases that exist. If `on` is false, it only puts real names back.
+pub fn names(mut c: casefile.Case, entries: [scope.Entry], on: bool) -> Names needs { casefile.System } fails { words.Problem } {
+    let n = Names { on, aliases: Map.new(), real: Map.new() }
+    // Old messages may hold aliases even if they are off now.
+    for (a, value) in c.aliases()? {
+        let _ = n.aliases.insert(value.clone(), a.clone())
+        let _ = n.real.insert(a.clone(), value.clone())
+    }
+    if !on { return n }
+    for e in entries {
+        if e.kind is .Wildcard { n.root(words.without_start(e.value, "*.")) }
+        n.root(e.host)
+    }
+    for a in c.assets()? { if a.kind is .Domain { n.root(a.value) } }
+    n.roots.sort_by(|a, b| std.Ord.cmp((b.len(), a.clone()), (a.len(), b.clone()))) // the longest first
+    n
+}
+
+fn Names.root(mut n: Names, name: str) {
+    let host = scope.parse_host(name) catch { _ => return }
+    if !n.roots.contains(host) { n.roots.push(host) }
+}
+
+/// Puts an alias in place of every name in a text.
+pub fn Names.replace(mut n: Names, mut c: casefile.Case, text: str) -> str needs { casefile.System } {
+    if !n.on { return text.clone() }
+    let out = ""
+    let last: u64 = 0
+    for x in scope.names(text, n.roots) {
+        let known: Option<str> = try n.aliases.get(x.value)
+        let a = if known is .Some(k) { k.clone() } else {
+            let made = c.alias(if x.address { "HOST" } else { "DOMAIN" }, x.value) catch { e => { if n.problem.is_empty() { n.problem = e.why.clone() }; FAILED.clone() } }
+            let _ = n.aliases.insert(x.value.clone(), made.clone())
+            let _ = n.real.insert(made.clone(), x.value.clone())
+            made
+        }
+        out.push(text[last..x.at.from])
+        out.push(a)
+        last = x.at.to
+    }
+    out.push(text[last..text.len()])
+    out
+}
+
+/// Turns aliases back into what they stand for, for the operator's screen and for
+/// what runs.
+pub fn Names.back(n: Names, text: str) -> str {
+    if n.real.is_empty() { return text.clone() }
+    let out = ""
+    let b: [u8] = text
+    let last: u64 = 0
+    let i: u64 = 0
+    while i < b.len() {
+        let end = written(b, i)
+        if end == i { i += 1; continue }
+        let known: Option<str> = try n.real.get(text[i..end].clone())
+        if known is .Some(k) {
+            out.push(text[last..i])
+            out.push(k)
+            last = end
+        }
+        i = end
+    }
+    out.push(text[last..text.len()])
+    out
+}
+
+/// Where the alias that starts here ends, or the start if there is none.
+fn written(b: [u8], at: u64) -> u64 {
+    if at > 0 && word(b[at - 1]) { return at }
+    for kind in ["HOST-", "DOMAIN-"] {
+        if !words.starts_at(b, kind, at) { continue }
+        let end = at + kind.len()
+        while end < b.len() && b[end] >= '0' && b[end] <= '9' { end += 1 }
+        if end > at + kind.len() && (end == b.len() || !word(b[end])) { return end }
+    }
+    at
+}
+
+fn word(c: u8) -> bool { std.text.is_ascii_alnum(c) || c == '_' }
