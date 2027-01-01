@@ -1,0 +1,84 @@
+namespace burp
+
+fn plain() -> str { "GET /shop?id=1 HTTP/1.1\r\nHost: app.acme.test\r\nAccept: */*\r\n\r\n" }
+
+fn posted(body: str, length: u64) -> str { "${plain().replace("GET", "POST").replace("Accept: */*", "Content-Length: $length")}$body" }
+
+/// The fields of a call, with some of them different. An empty text leaves one out.
+fn one(content: str, changed: [(str, str)] = []) -> std.json.Value fails { std.json.Bad } {
+    fields([("content", words.json_string(content)), ("targetHostname", "\"app.acme.test\""), ("targetPort", "443"), ("usesHttps", "true")], changed)?
+}
+
+fn fields(usual: [(str, str)], changed: [(str, str)]) -> std.json.Value fails { std.json.Bad } {
+    let all: Vec<(str, str)> = [(k.clone(), v.clone()) for (k, v) in usual if !changed.any(|c| c.0 == k)]
+    for (k, v) in changed { if !v.is_empty() { all.push((k.clone(), v.clone())) } }
+    std.json.Value.parse("{${std.text.join(["${words.json_string(k)}:$v" for (k, v) in all], ",")}}")?
+}
+
+test "reads a request" {
+    for content in [
+        plain(), plain().replace("\r\n", "\n"), plain().replace("\r\n", "\\r\\n"), plain().replace("\r\n", "\\n"), plain().replace("/shop", "https://app.acme.test/shop"), plain().replace("/shop", "https://APP.acme.test:443/shop"),
+        plain().replace("Host: app.acme.test", "host: app.acme.test:443"),
+    ] {
+        let r = http1(one(content)?)?
+        assert r.target.host == "app.acme.test" && r.target.web && r.target.ports[0] == 443 && r.target.path == "/shop?id=1" && r.effects == cmdscan.Effects {}
+        assert !r.content.contains("\\") && r.content.ends_with("\r\n\r\n") && !r.content.replace("\r\n", "").contains("\n")
+    }
+}
+
+// Each of these could reach something else than its target.
+test "refuses what cannot be read with certainty" {
+    let p = plain()
+    for content in [
+        p.replace("Host: app", "Host: admin"), p.replace("Accept: */*", "Host: admin.acme.test"), p.replace("Accept: */*", "Host: app.acme.test"), p.replace("Accept: */*", "Accept: */*\\r\\nHost: admin.acme.test"),
+        p.replace("Accept: */*", "Accept: */*\\nHost: admin.acme.test"), p.replace("Accept: */*", "Ho\\rst: admin.acme.test"), p.replace("Accept: */*", "Ho\rst: admin.acme.test"), p.replace("Host: app.acme.test\r\n", ""),
+        p.replace("Host: app.acme.test", "Host: app.acme.test:8443"), p.replace("/shop", "https://admin.acme.test/shop"), p.replace("/shop", "https://app.acme.test:8443/shop"), p.replace("/shop", "http://app.acme.test:443/shop"),
+        p.replace("/shop", "//admin.acme.test/shop"), p.replace("Accept: */*", "Accept: */*\r\n Host: x"), p.replace("Accept:", "Accept :"), p.replace("Accept: */*", "Accept"), p.replace("Accept", "Ноst"), p.replace("*/*", "*/*\0"),
+        p.replace("Host: app", "Host:\tapp"), p.replace("GET /shop", "GET /shop /admin"), p.replace("GET /shop", "GET  /shop"), p.replace(" HTTP/1.1", ""), p.replace("HTTP/1.1", "HTTP/2"),
+        p.replace("GET /shop?id=1", "CONNECT app.acme.test:443"), words.without_end(p, "\r\n"), "$p${p.replace("/shop", "/admin")}", "${p.replace("GET", "POST")}a=b", posted("a=b", 1),
+        p.replace("Accept: */*", "Content-Length: +3\r\n\r\na=b"), "${p.replace("Accept: */*", "Content-Length: 3\r\nContent-Length: 3")}a=b", "${p.replace("Accept: */*", "Transfer-Encoding: chunked")}0\r\n\r\n", posted("é", 2),
+        p.replace("Accept: */*", "Accept: */*\n\r\nHost: admin.acme.test"), "",
+    ] { assert (try http1(one(content)?)) is .Err(_) }
+    for changed in [
+        ("targetHostname", ""), ("targetHostname", "\"admin.acme.test\""), ("targetHostname", "\"app.acme.test/x\""), ("targetHostname", "\"010.0.0.1\""), ("targetPort", "\"443x\""), ("targetPort", "0"), ("targetPort", "443.5"),
+        ("usesHttps", ""), ("viaProxy", "\"10.0.0.1\""), ("content", "[\"x\"]"), ("tabName", "\"a\\u0000\""),
+    ] { assert (try http1(one(p, [changed.clone()])?)) is .Err(_) }
+    // Two fields of one name: Burp might take the other one.
+    let twice = std.json.encode(one(p)?).replace("{", "{\"targetPort\":1,")
+    assert (try http1(std.json.Value.parse(twice)?)) is .Err(_)
+}
+
+test "what a request does" {
+    let p = plain()
+    let word = "pass${"word"}"
+    let none = cmdscan.Effects {}
+    for (content, want) in [
+        (p.clone(), none), (posted("a=b", 3), cmdscan.Effects { exploits: true }), (p.replace("GET", "DELETE"), cmdscan.Effects { exploits: true }), (p.replace("shop", "logout"), cmdscan.Effects { changes_things: true }),
+        (p.replace("Accept: */*", "Authorization: Basic eDp5"), cmdscan.Effects { guesses_passwords: true }), (posted("$word=x", 10), cmdscan.Effects { exploits: true, guesses_passwords: true }),
+    ] { assert http1(one(content)?)?.effects == want }
+}
+
+test "fields of a login" {
+    for s in ["pass=", "PASSWD : x", "\"password\": 1", "user_pin=1", "otp=", "x&pin=3", "mypwd='"] { assert logs_in(s) }
+    for s in ["", "shopping=1", "spin=1", "pass", "compass/=", "passing=1"] { assert !logs_in(s) }
+}
+
+fn two(pseudo: (str, str), header: (str, str), changed: [(str, str)] = []) -> std.json.Value fails { std.json.Bad } {
+    let p = fields([("method", "\"GET\""), ("path", "\"/shop?id=1\""), ("scheme", "\"https\""), ("authority", "\"app.acme.test\"")], [x.clone() for x in [pseudo.clone()] if !x.0.is_empty()])?
+    let h = fields([("accept", "\"*/*\"")], [x.clone() for x in [header.clone()] if !x.0.is_empty()])?
+    fields([("pseudoHeaders", std.json.encode(p)), ("headers", std.json.encode(h)), ("requestBody", "\"\""), ("targetHostname", "\"app.acme.test\""), ("targetPort", "443"), ("usesHttps", "true")], changed)?
+}
+
+test "requests in pieces" {
+    let r = http2(two(("", ""), ("", ""))?)?
+    assert r.target.host == "app.acme.test" && r.target.path == "/shop?id=1" && r.effects == cmdscan.Effects {}
+    assert http2(two(("", ""), ("", ""), [("requestBody", "\"a=b\"")])?)?.effects == cmdscan.Effects { exploits: true }
+    let _ = http2(two(("", ""), ("host", "\"app.acme.test\""))?)?
+    for bad in [("authority", "\"admin.acme.test\""), ("authority", ""), ("scheme", "\"http\""), ("path", "\"https://admin.acme.test/\""), (":authority", "\"admin.acme.test\""), ("protocol", "\"websocket\"")] { assert (try http2(two(bad, ("", ""))?)) is .Err(_) }
+    for bad in [
+        ("host", "\"admin.acme.test\""), (":authority", "\"admin.acme.test\""), ("x", "\"a\\r\\nhost: admin.acme.test\""), ("x", "\"a\\\\r\\\\nhost: admin.acme.test\""), ("x\r\nhost", "\"admin.acme.test\""), ("content-length", "\"9\""),
+        ("transfer-encoding", "\"chunked\""), ("x", "1"),
+    ] { assert (try http2(two(("", ""), bad)?)) is .Err(_) }
+    let both = "{\"host\":\"app.acme.test\",\"Host\":\"app.acme.test\"}"
+    for bad in [("headers", both), ("requestBody", ""), ("requestBody", "\"é\"")] { assert (try http2(two(("", ""), ("", ""), [bad.clone()])?)) is .Err(_) }
+}

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/xkaper001/rogue/internal/burp"
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/parse"
 	"github.com/xkaper001/rogue/internal/redact"
@@ -20,6 +21,8 @@ import (
 )
 
 var tasks = []task{
+	{name: "http1", steady: true, inputs: webInputs(oneInput), answers: webAnswers(burp.HTTP1, true)},
+	{name: "http2", steady: true, inputs: webInputs(twoInput), answers: webAnswers(burp.HTTP2, false)},
 	{name: "addr", inputs: addressInputs, answers: func(in []string) []string {
 		a, err := scope.ParseAddr(in[0])
 		if err != nil {

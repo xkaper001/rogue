@@ -1,0 +1,223 @@
+/// Reads what the agent wants to send through Burp Suite. It contacts nobody, and this
+/// app never sends any of it: that needs the network gateway. Reading it all the same
+/// makes sure that the operator sees what a call would reach.
+namespace burp
+
+/// What a call would send.
+pub struct Request {
+    pub target: scope.Target
+    pub effects: cmdscan.Effects = cmdscan.Effects {}
+    /// For a request that is written out as text: the text that was checked, which
+    /// takes the place of the one in the field `content`.
+    pub content: str = ""
+}
+
+/// Where Burp would connect.
+struct Site { target: scope.Target = scope.Target {}, host: str, port: u16, https: bool }
+
+struct Header { name: str, value: str }
+
+/// Reads the fields of a request that is written out as text. Burp changes line ends in
+/// the head of such a text, so Rogue makes the same change first.
+pub fn http1(input: std.json.Value) -> Request fails { words.Problem } {
+    let at = connects(input, ["content", "tabName"])?
+    let .Some(content) = text(input, "content") else { fail words.problem("the field content must be the request as text") }
+    let (head, body) = split(content)?
+    let lines = std.text.split(head, "\r\n")
+    let parts = std.text.split(lines[0], " ")
+    if parts.len() != 3 || parts[2] != "HTTP/1.1" && parts[2] != "HTTP/1.0" { fail words.problem("the first line must be a method, a page and HTTP/1.1, with one space between them") }
+    let headers: Vec<Header> = []
+    for l in lines[1..] {
+        let .Some((name, value)) = words.cut(l, ":") else { fail words.problem("cannot read the header line ${quoted(l)}") }
+        headers.push(Header { name, value })
+    }
+    let hosts = at.headers(headers, body)?
+    if !body.is_empty() && !has(headers, "content-length") { fail words.problem("the request needs one Content-Length, and the body has ${body.len()} bytes") }
+    if hosts != 1 { fail words.problem("the request needs exactly one Host header, with the name it goes to") }
+    let r = at.request(parts[0], parts[1], headers, body)?
+    r.content = "$head\r\n\r\n$body"
+    r
+}
+
+/// Makes the change that Burp makes to line ends, and finds where the head stops. If the
+/// two could disagree about that, it is refused.
+fn split(content: str) -> (str, str) fails { words.Problem } {
+    let stop = content.len()
+    let size: u64 = 0
+    for mark in ["\r\n\r\n", "\n\n", "\\r\\n\\r\\n", "\\n\\n"] {
+        let .Ok(i) = (try std.text.find(content, mark)) else { continue }
+        if i < stop {
+            stop = i
+            size = mark.len()
+        }
+    }
+    if size == 0 { fail words.problem("the headers must end with an empty line") }
+    let typed = content[..stop].clone()
+    let head: str = typed.clone().replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\r", "").replace("\r", "")
+    if head.contains("\n\n") || head.starts_with("\n") || head.ends_with("\n") || head.contains("\\r") || head.contains("\\n") { fail words.problem("it is not clear where the headers end") }
+    if !printable(head.replace("\n", "")) { fail words.problem("the head of the request holds a character that is not plain text") }
+    // A real CR that disappears could join two halves of a name.
+    if typed.replace("\r\n", "").contains("\r") || typed.replace("\\r\\n", "").contains("\\r") { fail words.problem("the head of the request holds half a line end") }
+    (head.replace("\n", "\r\n"), content[stop + size..].clone())
+}
+
+/// Reads the fields of a request that comes in pieces.
+pub fn http2(input: std.json.Value) -> Request fails { words.Problem } {
+    let at = connects(input, ["pseudoHeaders", "headers", "requestBody", "tabName"])?
+    let pseudo = texts(input, "pseudoHeaders")?
+    let headers = texts(input, "headers")?
+    let .Some(body) = text(input, "requestBody") else { fail words.problem("the field requestBody must be a text. It can be empty") }
+    let names: Vec<(str, str)> = []
+    for h in pseudo {
+        let name = words.without_start(h.name, ":")
+        let known = ["method", "path", "scheme", "authority"].any(|k| k == name)
+        if !known || names.any(|n| n.0 == name) || !printable(h.value) { fail words.problem("the pseudo-header ${quoted(name)} is not sent") }
+        names.push((name, h.value.clone()))
+    }
+    if names.len() != 4 { fail words.problem("the request needs the pseudo-headers method, path, scheme and authority") }
+    if words.value_of(names, "scheme") != at.scheme() { fail words.problem("the scheme is not ${at.scheme()}, which usesHttps asks for") }
+    at.same(words.value_of(names, "authority"))?
+    if at.headers(headers, body)? > 1 { fail words.problem("the Host header appears twice") }
+    let path = words.value_of(names, "path")
+    if !path.starts_with("/") { fail words.problem("the path must start with /") }
+    at.request(words.value_of(names, "method"), path, headers, body)?
+}
+
+/// Reads where Burp would connect, and refuses fields Rogue does not know.
+fn connects(input: std.json.Value, more: [str]) -> Site fails { words.Problem } {
+    let .Object { keys, values: _ } = input else { fail words.problem("the call needs targetHostname, targetPort and usesHttps") }
+    for i in 0..keys.len() {
+        let k = keys[i]
+        if !["targetHostname", "targetPort", "usesHttps"].any(|n| n == k) && !more.any(|n| n == k) { fail words.problem("unknown field ${quoted(k)} of this tool") }
+        for j in 0..i { if keys[j] == k { fail words.problem("the field ${quoted(k)} appears twice") } }
+    }
+    if input.get_view("tabName") is .Some(v) { if !v.is_null() && !printable(v.as_str() ?? "\0") { fail words.problem("the name of a tab must be plain text") } }
+    let missing = words.problem("the call needs targetHostname, targetPort and usesHttps")
+    let .Some(host) = text(input, "targetHostname") else { fail missing }
+    let .Some(p) = input.get_view("targetPort") else { fail missing }
+    let .Some(s) = input.get_view("usesHttps") else { fail missing }
+    let .Some(https) = s.as_bool() else { fail missing }
+    let .Some(port) = p.as_u64() else { fail missing }
+    if port < 1 || port > 65535 { fail missing }
+    let site = Site { host, port: port.to_u16(), https }
+    site.target = site.address("/")?.0
+    site
+}
+
+fn text(input: std.json.Value, field: str) -> Option<str> { if input.get_view(field) is .Some(v) { v.as_str() } else { .None } }
+
+fn texts(input: std.json.Value, field: str) -> Vec<Header> fails { words.Problem } {
+    let wrong = words.problem("the field $field must hold names and texts")
+    let .Some(given) = input.get_view(field) else { fail wrong }
+    let .Object { keys, values } = given else { fail wrong }
+    let out: Vec<Header> = []
+    for i in 0..keys.len() {
+        let .Str { value } = values[i] else { fail words.problem("${quoted(keys[i])} in $field is not a text") }
+        if out.any(|h| h.name == keys[i]) { fail words.problem("${quoted(keys[i])} appears twice in $field") }
+        out.push(Header { name: keys[i].clone(), value: value.clone() })
+    }
+    out
+}
+
+fn Site.scheme(s: Site) -> str { if s.https { "https" } else { "http" } }
+
+/// The target together with one of its pages.
+fn Site.address(s: Site, path: str) -> (scope.Target, cmdscan.Effects) fails { words.Problem } {
+    let host = if s.host.len() > 2 && s.host.starts_with("[") && s.host.ends_with("]") { s.host[1..s.host.len() - 1].clone() } else { s.host.clone() }
+    if (try scope.parse_addr(host)) is .Err(_) && (try scope.parse_host(host)) is .Err(_) { fail words.problem("it is not clear what ${quoted(s.host)} is") }
+    cmdscan.web_address("${s.scheme()}://${if host.contains(":") { "[$host]" } else { host }}:${s.port}$path")?
+}
+
+/// Makes sure that a name inside the request is the one Burp connects to.
+fn Site.same(s: Site, named: str) fails { words.Problem } {
+    let differs = words.problem("the request names ${quoted(named)}, but it goes to ${s.target.text()}")
+    let host = named.clone()
+    if !named.ends_with("]") {
+        if words.last(named, ":") is .Some(i) {
+            host = named[..i].clone()
+            if named[i + 1..] != "${s.port}" { fail differs }
+        }
+    }
+    if words.has_any(host, "/?#@ ") { fail differs }
+    let .Ok(other) = (try Site { host, port: s.port, https: s.https }.address("/")) else { fail differs }
+    if other.0.text() != s.target.text() { fail differs }
+}
+
+const LETTERS: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+const IN_NAMES: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$$%&'*+.^_`|~-"
+
+/// Checks every header, and counts the ones that name a host.
+fn Site.headers(s: Site, list: [Header], body: str) -> u64 fails { words.Problem } {
+    let hosts: u64 = 0
+    let lengths: u64 = 0
+    for h in list {
+        let value = words.without_start(h.value, " ")
+        if h.name.is_empty() || h.name.len() > 100 || !words.only(h.name, IN_NAMES) || !printable(value) || value.contains("\\r") || value.contains("\\n") { fail words.problem("cannot read the header ${quoted(h.name)} with certainty") }
+        match std.text.ascii_lower_str(h.name) {
+            "host" => {
+                hosts += 1
+                s.same(value)?
+            },
+            "content-length" => {
+                lengths += 1
+                if lengths > 1 || value != "${body.len()}" { fail words.problem("the request needs one Content-Length, and the body has ${body.len()} bytes") }
+            },
+            "transfer-encoding" => fail words.problem("no request is sent in chunks, because another one could hide in them. Use Content-Length"),
+            _ => (),
+        }
+    }
+    hosts
+}
+
+fn has(list: [Header], name: str) -> bool { list.any(|h| std.text.ascii_lower_str(h.name) == name) }
+
+/// Puts together what the call reaches and does.
+fn Site.request(s: Site, method: str, page: str, headers: [Header], body: str) -> Request fails { words.Problem } {
+    if method.is_empty() || method.len() > 20 || !words.only(method, LETTERS) || method == "CONNECT" { fail words.problem("the method ${quoted(method)} is not sent") }
+    if !printable(body.replace("\r", "").replace("\n", "").replace("\t", "")) { fail words.problem("the body holds a character that is not plain text. Write it encoded, for example as %C3%A9 or \\u00e9") }
+    let path = s.path(page)?
+    let (target, does) = s.address(path)?
+    let e = cmdscan.method(method)
+    e.exploits = e.exploits || does.exploits || !body.is_empty()
+    e.changes_things = e.changes_things || does.changes_things
+    e.many_passwords = e.many_passwords || does.many_passwords
+    e.guesses_passwords = e.guesses_passwords || does.guesses_passwords || has(headers, "authorization") || has(headers, "proxy-authorization") || logs_in(body) || logs_in(path)
+    Request { target, effects: e }
+}
+
+/// Takes the page out of the first line. A whole address must be the target.
+fn Site.path(s: Site, page: str) -> str fails { words.Problem } {
+    if words.has_any(page, "#\\ ") || page.starts_with("//") { fail words.problem("cannot read the page ${quoted(page)} with certainty") }
+    if page.starts_with("/") { return page.clone() }
+    let (scheme, rest) = words.cut(page, "://") ?? ("", "")
+    if std.text.ascii_lower_str(scheme) != s.scheme() { fail words.problem("the page ${quoted(page)} must start with /") }
+    let host = words.before(words.before(rest, "/"), "?")
+    s.same(host)?
+    let after = rest[host.len()..]
+    if after.starts_with("/") { after.clone() } else { "/$after" }
+}
+
+/// Whether a text has a field for a password or a code.
+fn logs_in(s: str) -> bool {
+    let b = words.lower_bytes(s)
+    for i in 0..b.len() {
+        if b[i] != '=' && b[i] != ':' { continue }
+        let end = i
+        while end > 0 && (b[end - 1] == ' ' || b[end - 1] >= 9 && b[end - 1] <= 13 && b[end - 1] != 11) { end -= 1 }
+        if end > 0 && (b[end - 1] == '"' || b[end - 1] == '\'') { end -= 1 }
+        for name in ["pass", "password", "passwd", "passphrase", "passcode", "pwd", "otp", "pin"] {
+            if end < name.len() || !words.starts_at(b, name, end - name.len()) { continue }
+            let from = end - name.len()
+            // The short ones only as a word of their own.
+            if name != "otp" && name != "pin" || from == 0 || !std.text.is_ascii_alnum(b[from - 1]) { return true }
+        }
+    }
+    false
+}
+
+fn printable(s: str) -> bool {
+    let b: [u8] = s
+    b.all(|c| c >= ' ' && c <= '~')
+}
+
+fn quoted(s: str) -> str { words.quote_ascii(if s.len() > 80 { "${words.start_of(s, 80)}…" } else { s.clone() }) }

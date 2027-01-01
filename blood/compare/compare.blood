@@ -67,6 +67,17 @@ fn answer(mut t: Tools, task: str, raw: [Vec<u8>]) -> str needs { std.sys.Fs, di
         let (text, found) = redact.Hider.new([("x", in[0].clone()), ("y", in[2].clone())]).hide(in[1])
         return row([text, yes(found), yes(redact.good_name(in[0]))])
     }
+    if task == "http1" || task == "http2" {
+        let input = json.decode<std.json.Value>(in[0]) catch { _ => return "error" }
+        let r = try { if task == "http1" { burp.http1(input)? } else { burp.http2(input)? } }
+        return match r {
+            .Ok(r) => {
+                let e = r.effects
+                row([r.target.text(), "${r.target.ports[0]}", r.target.path.clone(), yes(e.guesses_passwords), yes(e.exploits), yes(e.changes_things), yes(e.many_passwords), r.content.clone()])
+            },
+            .Err(e) => if task == "http1" { row(["error", e.why.clone()]) } else { "error" },
+        }
+    }
     if task == "sift" {
         let (text, cut) = sift.shorten(in[0], std.num.parse_u64(in[1]) ?? 0, "E-001")?
         return row([text, yes(cut)])
