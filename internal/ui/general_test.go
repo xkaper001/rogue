@@ -26,7 +26,7 @@ func TestGeneralSettings(t *testing.T) {
 	drive(t, func(t *testing.T, d *driver) {
 		d.create()
 		d.setting("Open to")
-		d.sees("Home", "Direct", "ROGUE_WORKSPACES says so")
+		d.sees("Home", "Plan", "ROGUE_WORKSPACES says so")
 		t.Setenv("ROGUE_WORKSPACES", "/home/you/Rogue/Workspaces")
 		d.press("esc")
 		d.setting("Open to")
@@ -73,10 +73,10 @@ func TestStartingWhereYouLeft(t *testing.T) {
 		d.sees("your last workspace")
 		d.press("down", "enter")
 		d.sees("New workspaces start in", "The ones you have keep their mode")
-		d.press("down", "down", "enter") // from Direct to Autonomous
+		d.press("down", "down", "enter") // from Plan to Auto
 		d.sees("Nothing works alone without")
 		d.press("enter", "down", "enter")
-		if got := d.world.App.StartMode(); got != app.Plan {
+		if got := d.world.App.StartMode(); got != app.Learn {
 			t.Error(got)
 		}
 		d.press("down", "down", "down", "down", "enter")
@@ -199,9 +199,8 @@ func TestTheUsualLimits(t *testing.T) {
 		d.press("esc")
 		d.press("m", "down", "down", "enter")
 		d.answer("Look at 10.0.0.5")
-		d.sees("How long may it work?")
-		d.sees("› 1 hour")
-		d.press("esc", "esc", "esc")
+		d.sees("Ready to start", "1 hour")
+		d.press("esc", "esc")
 		d.setting("Longest run")
 		d.press("w", "down", "down", "down", "down", "enter")
 		d.hides("Only in acme-external")

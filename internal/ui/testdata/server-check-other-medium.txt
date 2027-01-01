@@ -17,7 +17,7 @@
                    off until you allow it here
 
             Nothing on the network holds this server to your scope. If a tool may reach
-            a target, Assist asks each time and Autonomous leaves it out.
+            a target, Plan asks each time and Auto leaves it out.
 
 
 

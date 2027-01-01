@@ -117,7 +117,7 @@ func (c *Case) BriefInForce(ctx context.Context, job int64) (Brief, time.Duratio
 	case err != nil:
 		return Brief{}, 0, err
 	case j.ApprovedAt.IsZero():
-		return Brief{}, 0, fmt.Errorf("%w: the operator has not approved the plan", ErrNoBrief)
+		return Brief{}, 0, fmt.Errorf("%w: the operator has not let it start", ErrNoBrief)
 	case j.State != JobRunning:
 		return Brief{}, 0, fmt.Errorf("%w: the job is not running", ErrNoBrief)
 	case j.Brief.Revision != rev.Number:

@@ -23,31 +23,27 @@ func guarded(t *testing.T) (*apptest.World, *app.Workspace) {
 	return w, ws
 }
 
-// started approves a brief and the plan the agent writes for it.
+// started approves a brief. The agent begins at once.
 func started(t *testing.T, w *apptest.World, ws *app.Workspace) {
 	t.Helper()
 	d, err := ws.BriefDraft(t.Context())
 	must(t, err)
 	d.Goal = "look at 10.0.0.5"
-	w.AI.Does("propose_plan", `{"steps":[{"what":"Scan the host"}]}`)
 	must(t, ws.StartBrief(t.Context(), d, load(t, ws).Scope.Version))
-	until(t, ws, still)
 }
 
 func TestAnUnattendedJobAndItsResults(t *testing.T) {
 	w, ws := guarded(t)
-	started(t, w, ws)
-	s := load(t, ws)
-	if s.Mode != app.Auto || s.Work.Limits.Time != 4*time.Hour || s.Work.Limits.Dollars+float64(s.Work.Limits.Tokens) == 0 || s.Away != nil || len(w.Started()) != 0 {
-		t.Fatalf("%+v %q", s.Work, w.Started())
-	}
 	w.Answer("nmap", apptest.NmapXML("10.0.0.5", "22 ssh OpenSSH"))
-	w.AI.Does("start_step", `{"number":1}`).Does("run_action", `{"kind":"service_scan","fields":{"target":"10.0.0.5"},"why":"to see"}`).
+	w.AI.Does("next_step", `{"what":"Scan the host","why":"to see"}`).Does("run_action", `{"kind":"service_scan","fields":{"target":"10.0.0.5"},"why":"to see"}`).
 		Does("shell", `{"command":"hydra -l root -P words.txt ssh://10.0.0.5","why":"to try"}`).
-		Does("finish_step", `{"number":1,"state":"done","result":"ssh is open"}`).Does("finish_goal", `{"summary":"One port is open."}`)
-	must(t, ws.ApprovePlan(t.Context(), *s.Work))
+		Does("finish_step", `{"state":"done","result":"ssh is open"}`).Does("finish_goal", `{"summary":"One port is open."}`)
+	started(t, w, ws)
 	until(t, ws, still)
-	s = load(t, ws)
+	s := load(t, ws)
+	if s.Mode != app.Auto || s.Work.Limits.Time != 4*time.Hour || s.Work.Limits.Dollars+float64(s.Work.Limits.Tokens) == 0 {
+		t.Errorf("%+v", s.Work)
+	}
 	if s.Work.State != "done" || len(s.Away.Services) != 1 || len(s.Away.Skipped) != 1 || len(s.Away.Blocked) != 1 {
 		t.Fatalf("%+v %+v", s.Work, s.Away)
 	}
@@ -67,20 +63,18 @@ func TestAnUnattendedJobAndItsResults(t *testing.T) {
 
 func TestABriefIsForOneScope(t *testing.T) {
 	w, ws := guarded(t)
+	// A change of the scope stops what the agent does.
+	release := w.Hold()
+	defer release()
+	w.AI.Does("next_step", `{"what":"Scan the host","why":"to see"}`).Does("run_action", `{"kind":"service_scan","fields":{"target":"10.0.0.5"},"why":"to see"}`)
 	started(t, w, ws)
+	until(t, ws, func(app.AgentView) bool { return len(w.Started()) > 0 })
 	s := load(t, ws)
 	old := s.Scope.Version
 	d := app.BriefOf(*s.Work)
 	if d.Goal != "look at 10.0.0.5" || !d.Allows(app.AllowScan) || !d.Allows(app.AllowCommands) || d.Allows(app.AllowPasswords) || d.Allows(app.AllowExploits) {
 		t.Fatalf("%+v", d)
 	}
-
-	// A change of the scope stops what the agent does.
-	release := w.Hold()
-	defer release()
-	w.AI.Does("start_step", `{"number":1}`).Does("run_action", `{"kind":"service_scan","fields":{"target":"10.0.0.5"},"why":"to see"}`)
-	must(t, ws.ApprovePlan(t.Context(), *s.Work))
-	until(t, ws, func(app.AgentView) bool { return len(w.Started()) > 0 })
 	_, _, err := ws.AddToScope(t.Context(), "!10.0.0.20")
 	must(t, err)
 	until(t, ws, still)
@@ -144,11 +138,10 @@ func TestBriefDrafts(t *testing.T) {
 
 func TestStoppingEverything(t *testing.T) {
 	w, ws := guarded(t)
-	started(t, w, ws)
 	release := w.Hold()
 	defer release()
-	w.AI.Does("start_step", `{"number":1}`).Does("run_action", `{"kind":"service_scan","fields":{"target":"10.0.0.5"},"why":"to see"}`)
-	must(t, ws.ApprovePlan(t.Context(), *load(t, ws).Work))
+	w.AI.Does("next_step", `{"what":"Scan the host","why":"to see"}`).Does("run_action", `{"kind":"service_scan","fields":{"target":"10.0.0.5"},"why":"to see"}`)
+	started(t, w, ws)
 	until(t, ws, func(app.AgentView) bool { return len(w.Started()) > 0 })
 	c, err := ws.Check(t.Context(), app.OwnCommand, nil, "nmap -sV 10.0.0.6")
 	must(t, err)

@@ -1,4 +1,4 @@
-  💀 ROGUE  acme-external                                                                                           ● this computer   firewall on   Autonomous
+  💀 ROGUE  acme-external                                                                                                 ● this computer   firewall on   Auto
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
                               │                                                                                        │
   Targets                     │  Running now                                                  0 jobs on this computer  │ Brief
@@ -7,23 +7,23 @@
    ● app.acme.test            │  ────────────────────────────────────────────────────────────────────────────────────  │ Time          1h 20m of 1h 30m
    × 10.0.0.10       excluded │  Findings to review                                          you confirm what is real  │ AI tokens     8,800 of 1,000,000
                               │  F-001 SSH accepts passwords                                                           │
-  Case                        │        10.0.0.5:22 · E-002 · suggested severity: low                                   │ Plan
- › Overview                   │             ╭──────────────────────────────────────────────────────────────────────╮   │ ✓ Scan the host                  E-002
+  Case                        │        10.0.0.5:22 · E-002 · suggested severity: low                                   │ ✓ Service scan                   E-002
+ › Overview                   │             ╭──────────────────────────────────────────────────────────────────────╮   │   SSH and a web server E-002
    Findings                 1 │  ───────────│  While you were away                                         7h 20m  │─  │ – Try the logins               skipped
-   Evidence                 2 │  Recent acti│  The agent finished its brief at 11:44. It used 1h 20m and 8,800     │   │
-   Timeline                   │  11:44  Serv│  tokens.                                                             │2  │ ✓ Done
-   Graph                      │  10:24  Skip│                                                                      │…  │ Port 80 is new.
-   Checklist                  │             │   › 1 finding to review                                              │   │
-   Report                     │             │     1 low                                                            │   │ Press b for a new brief.
-   Scope                      │             │     1 new service                                                    │   │
-   Jobs                       │             │     10.0.0.5:80                                                      │   │ Skipped for you to decide
-                              │             │     1 skipped step for you to decide                                 │   │  › hydra -l root -P words.txt ssh:/…
-                              │             │     hydra -l root -P words.txt ssh://10.0.0.5                        │   │    The brief does not allow password
-                              │             │     1 blocked connection                                             │   │    guessing
-                              │             │     10.0.0.10 ports 1-1000/tcp                                       │   │
-                              │             │                                                                      │   │ Anything outside the brief is skipped,
-                              │             │  Everything is saved on this computer.                               │   │ never tried.
+   Evidence                 2 │  Recent acti│  The agent finished its brief at 11:44. It used 1h 20m and 8,800     │   │   not allowed
+   Timeline                   │  11:44  Serv│  tokens.                                                             │2  │
+   Graph                      │  10:24  Skip│                                                                      │…  │ ✓ Done
+   Checklist                  │             │   › 1 finding to review                                              │   │ Port 80 is new.
+   Report                     │             │     1 low                                                            │   │
+   Scope                      │             │     1 new service                                                    │   │ Press b for a new brief.
+   Jobs                       │             │     10.0.0.5:80                                                      │   │
+                              │             │     1 skipped step for you to decide                                 │   │ Skipped for you to decide
+                              │             │     hydra -l root -P words.txt ssh://10.0.0.5                        │   │  › hydra -l root -P words.txt ssh:/…
+                              │             │     1 blocked connection                                             │   │    The brief does not allow password
+                              │             │     10.0.0.10 ports 1-1000/tcp                                       │   │    guessing
                               │             │                                                                      │   │
+                              │             │  Everything is saved on this computer.                               │   │ Anything outside the brief is skipped,
+                              │             │                                                                      │   │ never tried.
                               │             │  enter review   ↑↓ choose                                 esc close  │   │
                               │             ╰──────────────────────────────────────────────────────────────────────╯   │
                               │                                                                                        │

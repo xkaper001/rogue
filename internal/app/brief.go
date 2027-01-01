@@ -159,7 +159,7 @@ func (w *Workspace) MayWorkAlone() error {
 	return nil
 }
 
-// StartBrief approves a brief and lets the agent write its plan. It takes the
+// StartBrief approves a brief and lets the agent start at once. It takes the
 // place of a goal that is still open.
 func (w *Workspace) StartBrief(ctx context.Context, d BriefDraft, seen int64) error {
 	if strings.TrimSpace(d.Goal) == "" {

@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external               firewall on   Plan
+────────────────────────────────────────────────────────────
+
+ ╭────────────────────────────────────────────────────────╮
+ │  How do you want to work?                              │
+ │                                                        │
+ │   › Plan                                               │
+ │     The AI plans each step, and you approve it         │
+ │     Learn                                              │
+ │     The AI asks what you would do, and why             │
+ │     Auto                                               │
+ │     It works alone, inside limits you set first        │
+ │                                                        │
+ │  enter choose   ↑↓ move                     esc close  │
+ ╰────────────────────────────────────────────────────────╯
+   Report
+   Scope
+   Jobs
+  ✓ Imported as E-001.
+  enter open   r run   a ask         ^K search   ? explain

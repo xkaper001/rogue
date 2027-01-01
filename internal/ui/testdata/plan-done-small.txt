@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external              not enforced   Plan
+────────────────────────────────────────────────────────────
+
+ Plan
+ Enumerate the services on 10.0.0.5
+
+ ✓ Service scan                                       E-002
+   Three ports are open, and 80 is new, E-002
+ – Look at the web server                           skipped
+   you said no
+
+ ✓ Done
+ Port 80 is new. See E-002.
+
+ Press g for a new goal.
+
+
+
+  ✓ Denied. The agent may not try the same thing again.
+  a ask   g give a goal   c chat     ^K search   ? explain

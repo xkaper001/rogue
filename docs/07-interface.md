@@ -77,7 +77,7 @@ Two rows, in the theme's primary colour, centred under the emblem.
 
 - **Left:** targets, then the case: findings, evidence, timeline, graph, checklist, report.
 - **Centre:** the selected item.
-- **Right:** the coach in Learn, the agent in Assist, the brief and plan in Autonomous. Hidden in Direct unless the operator asks something.
+- **Right:** the agent and its steps in Plan, the coach in Learn, the brief and the steps in Auto. Without an AI it is hidden in Plan.
 - **Header:** workspace, tools host, firewall, mode. Show problems first, in plain words.
 - **Bottom:** only the keys that work now.
 
@@ -89,10 +89,10 @@ Three panes at 110+ columns, two from 80 to 109 with the right pane as an overla
 |---|---|
 | First launch | Splash, Start, ToolsHost, HostUser, HostCheck, AiChoice, AiAddress, AiKey, AiModel, AiCheck, Engagement |
 | Home | Home |
-| Modes | Main (Direct), Learn, Plan, Assist, Autonomous |
+| Modes | Main (Plan without an AI), Plan (between two steps), Assist (Plan, a step waits), Learn, Autonomous (Auto) |
 | Popups | RunAction, Search, Explain, Blocked, Welcome |
 | New workspace | WsName, WsGoal, WsPermission, WsReference, WsWhen, WsTargets, WsCovers (names only), WsExclude, WsExcludeMore (addresses only), WsVpn, WsReview |
-| Autonomous brief | BriefGoal, BriefTime, BriefSpend, BriefAllowed, Brief (review) |
+| Start of Auto | BriefGoal, Brief (review), and one page for each line: BriefTime, BriefSpend, BriefAllowed |
 | Case | Graph, GraphPath, Findings, Evidence, Timeline, Report, Checklist |
 | Setup | Scope, VPN |
 | Work and chat | Chat, ChatWaiting, Jobs |
@@ -139,7 +139,7 @@ Points that are easy to miss:
 - End with a review page. Choosing a line goes to that question and then straight back to the review.
 - **Saving a draft never starts anything.** No target is contacted, and no agent runs, until the operator confirms on the review page. Drafts never contain passwords or keys.
 
-First launch, new workspace, the Autonomous brief, and adding a host, provider, MCP server, VPN or finding all follow this. First launch has four steps: mode, tools host, AI and first workspace. It shows only to somebody with no workspace, tools host or AI yet, goes on where it was left, and never comes back once it is finished or skipped. Autonomous cannot be chosen where the gateway cannot run, and Rogue says why. Any [sponsored provider](01-vision.md#sponsors) is labelled and never preselected. The AI step can be skipped: Learn then uses its built-in lessons, Direct works fully, and Assist and Autonomous ask for an AI before the agent can start. Step 4 runs the same questions as New workspace. The last of them is whether the work needs a VPN, and only a yes leads to the questions about it. If the operator has no permission yet, they can prepare the workspace, but nothing that reaches a target will run.
+First launch, new workspace, the start of Auto, and adding a host, provider, MCP server, VPN or finding all follow this. First launch has four steps: mode, tools host, AI and first workspace. It shows only to somebody with no workspace, tools host or AI yet, goes on where it was left, and never comes back once it is finished or skipped. Auto cannot be chosen where the gateway cannot run, and Rogue says why. Any [sponsored provider](01-vision.md#sponsors) is labelled and never preselected. The AI step can be skipped: in Plan you then work by hand, Learn uses its built-in lessons, and Auto asks for an AI before it can start. Step 4 runs the same questions as New workspace. The last of them is whether the work needs a VPN, and only a yes leads to the questions about it. If the operator has no permission yet, they can prepare the workspace, but nothing that reaches a target will run.
 
 Settings pages are lists, not forms: each change is saved by itself. `/` finds a page or a setting.
 
@@ -180,7 +180,7 @@ Connecting to a tools host, starting the part that runs tools and looking at a p
 | `/` | filter this list |
 | `Ctrl+K` | search everything and run any command |
 | `?` | explain the selection; press again for all keys |
-| `p`, `t`, `b` | in Autonomous: pause or go on, take over, edit the brief. `x` stops everything there |
+| `p`, `t`, `b` | in Auto: pause or go on, take over, edit the brief. `x` stops everything there |
 | `Ctrl+C` | quit the screens; ask first if work is running, and say what will stop |
 
 In Settings, MCP servers, `u` switches a server on or off in the open workspace, `Space` allows a tool, `l` changes its label, `t` tests the connection, `n` adds a server, `x` removes one and `r` answers the question about Burp's old settings.
@@ -204,10 +204,11 @@ Use these where the terminal supports them, and lose nothing where it does not:
 
 ## Behaviour
 
-- `a` opens a small prompt that already knows the selection. The answer appears in the agent panel. In Direct, `Esc` closes that panel again, and in Learn it goes back to the coach.
+- `a` opens a small prompt that already knows the selection. The answer appears in the agent panel. In Learn, `Esc` goes back to the coach.
 - **Learn:** the coach has the right pane. While it has the keys and waits for words, every letter goes into its box, and `Esc` gives the keys back to the app. When a step is about a port, Rogue selects it and marks its line in the evidence.
-- A new workspace opens in the mode chosen at first launch, and in Direct before there is one. The mode is saved with the workspace. Changing it stops what the agent does.
-- **Autonomous:** choosing it opens the questions of the brief. The list on the left then starts with **Overview**, which shows what runs, findings to review and recent activity. Each skipped step says why, and `Enter` opens it as a command for the operator to check and run. Before the work starts, Rogue says that it must stay open, with the computer awake and connected, and shows the command that stops everything. Taking over switches to Assist, where the same goal goes on step by step.
+- A new workspace opens in the mode chosen at first launch, and in Plan before there is one. The mode is saved with the workspace. Changing it stops what the agent does.
+- **Plan:** the right pane shows the goal and one growing list: the steps that are over, each with its one-line result, then the one that runs or waits. A step that waits has its approval card below the list, and that is the only approval. Later steps are never shown. Before the first thing in a workspace whose tools would run without the firewall, Rogue asks once whether that is fine.
+- **Auto:** choosing it asks for the goal, then shows one review page, filled in with careful defaults. Each line opens its own page and comes back. `Enter` on **Start** starts, and it is chosen at first only if all the lines fit on the screen. The list on the left then starts with **Overview**, which shows what runs, findings to review and recent activity. Each skipped step says why, and `Enter` opens it as a command for the operator to check and run. The review page says that Rogue must stay open, with the computer awake, and shows the command that stops everything. After it, nothing is asked. Taking over switches to Plan, where the same goal goes on step by step.
 - **"While you were away"** lists findings to review, new services, skipped steps and blocked connections. It opens when the agent stopped and nobody pressed a key for a minute, or when the workspace opens again. The first key only shows that somebody is back.
 - `r` lists actions that fit the selection, then shows the exact command, where it runs, what it reaches and its scope result.
 - **Approvals never steal focus or accept a key typed for something else.** Show a badge and the card in the agent panel. It must be focused before Enter works, and it ignores input for the first 300 ms.

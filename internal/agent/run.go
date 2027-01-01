@@ -3,10 +3,8 @@ package agent
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -17,8 +15,8 @@ import (
 
 type shareAnswer struct{ yes, always bool }
 
-// run is one stretch of work: an answer, a plan, or the work on a goal until it
-// ends or stands still.
+// run is one stretch of work: an answer, or the work on a goal until it ends or
+// stands still.
 type run struct {
 	a       *Agent
 	chat    casefile.Chat
@@ -39,7 +37,8 @@ type run struct {
 	used   casefile.Limits // by this run
 	scale  float64         // how far the guesses about tokens were off
 	seen   map[string]int
-	fails  int
+	fails  int // in a row
+	undone int // actions in a row that did not run
 
 	// Both belong to the lock of the agent.
 	view View
@@ -56,7 +55,7 @@ func (r *run) begin(ai AI, mode action.Mode) {
 	r.mode, r.tag = mode, "data-"+strings.ToLower(rand.Text()[:10])
 	r.done, r.answer = make(chan struct{}), make(chan shareAnswer, 1)
 	r.began, r.limits, r.scale, r.seen = r.a.o.Now(), usual(ai), 1, map[string]int{}
-	r.view = View{Busy: true, Target: r.chat.Target, Job: r.job, Plans: r.phase == makesPlan, Since: r.began}
+	r.view = View{Busy: true, Target: r.chat.Target, Job: r.job, Since: r.began}
 	r.box = &toolbox{e: r.a.o.Engine, now: r.a.o.Now, share: r.share, mode: mode, planner: planner{job: r.job, works: r.phase == works, skills: r.a.o.Skills},
 		card: func(c *Card) { r.show(func(v *View) { v.Card = c }) }}
 }
@@ -116,18 +115,15 @@ func (r *run) total() casefile.Limits {
 }
 
 func (r *run) tools() []tool {
-	var list, use []tool
+	var use []tool
 	if r.servers {
 		use = serverTools()
-		list = use[:1]
 	}
 	switch r.phase {
 	case talks:
 		if r.mode == action.AutoMode { // it acts only on a goal with a brief
 			return append(readTools(r.a.o.Skills != nil), findingTool())
 		}
-	case makesPlan:
-		return slices.Concat(readTools(r.a.o.Skills != nil), list, planTools())
 	case drafts:
 		if r.mode == action.AutoMode { // it writes nothing that its brief does not name
 			return nil
@@ -146,6 +142,9 @@ func (r *run) loop(ctx context.Context) error {
 			return err
 		}
 		r.before, r.limits = j.Used, j.Limits
+		if r.box.progress.counts, err = r.box.known(ctx); err != nil {
+			return err
+		}
 	}
 	on, err := r.a.o.Engine.ServersInUse(ctx)
 	if err != nil {
@@ -217,12 +216,13 @@ func (r *run) loop(ctx context.Context) error {
 			if err := r.calls(ctx, tools, turn.Calls); err != nil {
 				return err
 			}
+			nudge = ""
 			continue
 		}
 		if r.said() {
 			continue
 		}
-		if nudge, err = r.idle(ctx, nudge); err != nil {
+		if nudge, err = r.idle(nudge); err != nil {
 			return err
 		}
 	}
@@ -233,27 +233,6 @@ func (r *run) said() bool {
 	r.a.mu.Lock()
 	defer r.a.mu.Unlock()
 	return r.news
-}
-
-// idle decides what it means that the model only wrote something.
-func (r *run) idle(ctx context.Context, nudged string) (string, error) {
-	if r.phase != works {
-		return "", ended{}
-	}
-	plan, err := r.box.plan(ctx)
-	if err != nil {
-		return "", err
-	}
-	if !slices.ContainsFunc(plan, func(s casefile.Step) bool { return !s.State.Ended() }) {
-		return "", ended{casefile.JobDone, "every step is over"}
-	}
-	if nudged != "" {
-		return "", ended{casefile.JobPaused, Asked}
-	}
-	if r.alone() {
-		return "The operator is away and cannot answer now. The plan has steps that are not over. Go on with what the brief allows, and finish the rest as skipped with the reason. Use a tool now.", nil
-	}
-	return "The plan has steps that are not over. If you can go on, use a tool now. If you need the operator, write your question once more.", nil
 }
 
 // messages is everything the model reads.
@@ -427,8 +406,6 @@ func (r *run) filter(ctx context.Context, ai AI) (*Filter, error) {
 	return NewFilter(ctx, r.a.o.Engine, ai.Key, r.a.o.Settings().Aliases)
 }
 
-var changing = regexp.MustCompile(`\bE-[0-9]+\b|\b[0-9]+ (?:min|h|days) ago\b`)
-
 // calls runs what the model asked for, one after the other.
 func (r *run) calls(ctx context.Context, tools []tool, list []casefile.ToolCall) error {
 	var stop error
@@ -478,26 +455,8 @@ func (r *run) calls(ctx context.Context, tools []tool, list []casefile.ToolCall)
 	switch {
 	case stop != nil:
 		return stop
-	case r.box.planned:
-		return ended{}
 	case r.box.finished != "":
 		return ended{casefile.JobDone, r.box.finished}
-	}
-	return nil
-}
-
-// circles notices when nothing new happens.
-func (r *run) circles(x casefile.ToolCall) error {
-	if x.State == casefile.CallFailed {
-		if r.fails++; r.fails == 6 {
-			return pause("six things in a row did not work. The last one: %s", oneLine(x.Result))
-		}
-	} else {
-		r.fails = 0
-	}
-	key := fmt.Sprintf("%x", sha256.Sum256([]byte(x.Tool+"\x00"+eachText(x.Input, strings.TrimSpace)+"\x00"+changing.ReplaceAllString(x.Result, ""))))
-	if r.seen[key]++; r.seen[key] == 3 {
-		return pause("the agent did the same thing three times with the same result: %s", x.Tool)
 	}
 	return nil
 }

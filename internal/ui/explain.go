@@ -79,16 +79,22 @@ func (f *form) explain(*Model) explanation {
 	return explanation{title: p.title, kind: "question", text: p.help, next: next}
 }
 
+var agentHelp = map[string]string{
+	app.Plan:  "The AI plans one step at a time, from what the last one brought. It asks before each step that would reach a target, and your yes covers only the command you see.",
+	app.Learn: "The AI asks what you would do and why, and answers your reasoning. It never starts anything that reaches a target. You do that.",
+	app.Auto:  "The AI answers questions from what Rogue lets it read. To let it work alone, write a brief with b.",
+}
+
 func (w *work) explain(m *Model) explanation {
 	t, p, _ := w.about()
 	switch {
 	case w.coaches() && w.toRight:
 		return (*lessons)(nil).explain(m)
 	case w.alone() && (w.toRight || w.left == navWork):
-		return explanation{title: "Working alone", kind: w.snap.Mode + " mode", text: "The agent does what the brief allows without asking. Everything else is skipped and listed, so that you can decide.",
+		return explanation{title: "Working alone", kind: w.snap.Mode + " mode", text: "The agent plans a step, runs it, reads the result and plans the next one. It does what the brief allows without asking. Everything else is skipped and listed, so that you can decide.",
 			matters: "It works only while Rogue is open and the firewall is on. If either stops, so does the agent", next: "Read what it found, and confirm only what the evidence shows."}
 	case w.toRight:
-		return explanation{title: "The agent", kind: w.snap.Mode + " mode", text: "The AI reads what Rogue lets it read, and asks for each step that would reach a target. In Learn it only suggests.",
+		return explanation{title: "The agent", kind: w.snap.Mode + " mode", text: agentHelp[w.snap.Mode],
 			matters: "It may have read text that somebody wrote to mislead it, so look at the command and not only at its reason", next: "Press d to say no. It may not try the same thing again."}
 	case p.Number != 0:
 		return explainPort(p)

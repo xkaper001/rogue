@@ -189,101 +189,138 @@ func ok(t *testing.T, errs ...error) {
 	}
 }
 
-const onePlan = `{"steps":[{"what":"Scan the host","why":"to see what runs"},{"what":"Sum up","after":[1]}]}`
+// look is the first step the made-up model plans.
+const look = `{"what":"Scan the host","why":"to see what runs"}`
 
-func (o *office) planned(t *testing.T) casefile.GoalJob {
+const scanFive = `{"kind":"service_scan","fields":{"target":"10.0.0.5"},"why":"see what runs"}`
+
+// yes lets the step that waits run once.
+func (o *office) yes(t *testing.T) string {
 	t.Helper()
-	o.model.does("propose_plan", onePlan)
-	ok(t, o.SetGoal(t.Context(), "", "look at 10.0.0.5"))
-	if v := o.idle(t); v.Problem != "" {
-		t.Fatal(v.Problem)
-	}
-	return o.goal(t)
+	c := o.until(t, func(v View) bool { return v.Card != nil && o.Undecided(v.Card.ID) }).Card
+	ok(t, o.lab.Approve(t.Context(), c.ID, "", false))
+	return c.Command
 }
 
 func TestAGoalFromStartToEnd(t *testing.T) {
 	o := newOffice(t)
-	j := o.planned(t)
-	if j.State != casefile.JobDraft || len(j.Plan) != 2 || len(o.ran()) != 0 {
-		t.Fatalf("%+v", j)
-	}
-	for _, x := range o.model.sent()[0].Tools {
-		if x.Name == "shell" || x.Name == "run_action" {
-			t.Error("the plan is not approved, but the agent may already act")
-		}
-	}
-	o.model.does("run_action", `{"kind":"service_scan","fields":{"target":"10.0.0.5"},"why":"x"}`). // before start_step: refused
-													does("start_step", `{"number":1}`, "run_action", `{"kind":"service_scan","fields":{"target":"10.0.0.5"},"why":"see what runs"}`).
-													does("finish_goal", `{"summary":"done"}`). // too early
-													does("finish_step", `{"number":1,"state":"done","result":"SSH is open E-099"}`).
-													does("finish_step", `{"number":1,"state":"done","result":"SSH is open E-001"}`, "start_step", `{"number":2}`, "finish_step", `{"number":2,"state":"done","result":"nothing else"}`).
-													does("finish_goal", `{"summary":"One open port E-001. Nothing is left."}`)
-	ok(t, o.Approve(t.Context(), j.Plan))
+	o.model.does("run_action", scanFive). // before next_step: refused
+						does("next_step", look, "run_action", scanFive).
+						does("finish_goal", `{"summary":"done"}`, "next_step", `{"what":"Another","why":"x"}`). // too early, both
+						does("finish_step", `{"state":"done","result":"SSH is open E-099"}`, "finish_step", `{"state":"done"}`).
+						does("finish_step", `{"state":"done","result":"SSH is open E-001"}`, "next_step", `{"what":"Look at the version","why":"OpenSSH was seen"}`, "finish_step", `{"state":"done","result":"nothing else"}`).
+						does("finish_goal", `{"summary":"One open port E-001. Nothing is left."}`)
+	ok(t, o.SetGoal(t.Context(), "", "look at 10.0.0.5"))
 	v := o.until(t, card)
 	if v.Card.Why != "see what runs" || !v.Busy || len(o.ran()) != 0 {
 		t.Errorf("%+v", v)
+	}
+	if j := o.goal(t); len(j.Plan) != 1 || j.Plan[0].What != "Scan the host" || j.Plan[0].State != casefile.StepRunning {
+		t.Errorf("%+v", j.Plan)
 	}
 	ok(t, o.lab.Approve(t.Context(), v.Card.ID, "", false))
 	if v := o.idle(t); v.Problem != "" {
 		t.Fatal(v.Problem)
 	}
-	j = o.goal(t)
-	if j.State != casefile.JobDone || j.Reason != "One open port E-001. Nothing is left." || j.Plan[0].Result != "SSH is open E-001" || len(j.Plan[0].Evidence) != 1 || j.Used.Steps != 7 {
+	j := o.goal(t)
+	if j.State != casefile.JobDone || j.Reason != "One open port E-001. Nothing is left." || j.Plan[0].Result != "SSH is open E-001" || len(j.Plan[0].Evidence) != 1 || len(j.Plan) != 2 || j.Used.Steps != 6 {
 		t.Errorf("%+v", j)
 	}
-	last := all(o.model.sent()[6])
-	for _, want := range []string{"Say with start_step", "Step 1 is not over yet", "There is no E-099", "22/tcp open OpenSSH", "[done] Scan the host"} {
+	last := all(o.model.sent()[5])
+	for _, want := range []string{"Plan it with next_step first", `"Scan the host" is not over yet`, `"Scan the host" is still open`, "There is no E-099", "Say in \"result\"", "22/tcp open OpenSSH", "[done] Scan the host"} {
 		if !strings.Contains(last, want) {
 			t.Errorf("%q is not in:\n%s", want, last)
 		}
 	}
-	if u, err := o.Case().ChatUsage(t.Context(), 1); err != nil || u.Tokens != 7*1100 {
+	if u, err := o.Case().ChatUsage(t.Context(), 1); err != nil || u.Tokens != 6*1100 {
 		t.Errorf("%+v %v", u, err)
 	}
 }
 
-func TestOnlyApprovedPlansRun(t *testing.T) {
+// The second step is planned from the result of the first, and nothing reaches a
+// target before its own yes.
+func TestPlanGoesOneStepAtATime(t *testing.T) {
 	o := newOffice(t)
-	j := o.planned(t)
-	if err := o.Resume(t.Context(), false); !errors.Is(err, casefile.ErrWrongState) {
-		t.Error("a plan nobody approved can go on:", err)
+	o.model.does("next_step", look).does("run_action", scanFive).
+		add(func(q Request) (Reply, error) {
+			if j := o.goal(t); len(j.Plan) != 1 || len(o.ran()) != 1 || !strings.Contains(all(q), "22/tcp open OpenSSH") {
+				t.Errorf("the next step is planned too early: %+v, ran %q", j.Plan, o.ran())
+			}
+			return Reply{In: 1, Out: 1, Calls: []Call{{ID: "x1", Tool: "finish_step", Input: `{"state":"done","result":"SSH E-001"}`}, {ID: "x2", Tool: "next_step", Input: `{"what":"Look at the web page","why":"a server may run there"}`}}}, nil
+		}).
+		does("shell", shell("curl http://10.0.0.5/")).
+		does("finish_step", `{"state":"done","result":"a page E-002"}`).does("finish_goal", `{"summary":"Done."}`)
+	ok(t, o.SetGoal(t.Context(), "", "look at 10.0.0.5"))
+	if o.until(t, card); len(o.ran()) != 0 || len(o.goal(t).Plan) != 1 {
+		t.Fatalf("ran %q", o.ran())
 	}
-	mine := append([]casefile.Step(nil), j.Plan...)
-	mine[0].What = "Only look at port 22"
-	ok(t, o.ChangePlan(t.Context(), mine))
-	if err := o.Approve(t.Context(), j.Plan); !errors.Is(err, casefile.ErrOldPlan) {
-		t.Error("an old plan was approved:", err)
+	o.yes(t)
+	c := o.until(t, func(v View) bool { return v.Card != nil && strings.Contains(v.Card.Command, "curl") }).Card
+	if len(o.ran()) != 1 {
+		t.Errorf("the second step ran without its own yes: %q", o.ran())
 	}
-	o.mode = action.Learn
-	if err := o.Approve(t.Context(), mine); !errors.Is(err, ErrMode) {
-		t.Error(err)
+	if j := o.goal(t); len(j.Plan) != 2 || j.Plan[0].State != casefile.StepDone || j.Plan[1].State != casefile.StepRunning {
+		t.Errorf("%+v", j.Plan)
 	}
-	if err := o.SetGoal(t.Context(), "", "x"); !errors.Is(err, ErrMode) {
-		t.Error(err)
+	ok(t, o.lab.Approve(t.Context(), c.ID, "", false))
+	ok(t, o.Answer(o.until(t, sharing).Sharing, true, true))
+	if v := o.idle(t); v.Problem != "" || len(o.ran()) != 2 || o.goal(t).State != casefile.JobDone {
+		t.Errorf("%+v, ran %q", v, o.ran())
+	}
+}
+
+func TestANoLeadsToAnotherStep(t *testing.T) {
+	o := newOffice(t)
+	o.model.does("next_step", look, "run_action", scanFive, "run_action", scanFive, "shell", shell("nmap 10.0.0.6")).
+		does("finish_step", `{"state":"skipped","reason":"the operator said no"}`, "next_step", `{"what":"The same again","why":"x"}`, "run_action", scanFive).
+		does("finish_step", `{"state":"skipped","reason":"refused"}`, "next_step", `{"what":"Another host","why":"x"}`, "shell", shell("nmap 10.0.0.6")).
+		does("finish_step", `{"state":"skipped","reason":"the operator said no"}`, "finish_goal", `{"summary":"Nothing was allowed."}`)
+	ok(t, o.SetGoal(t.Context(), "", "look"))
+	asked := o.deny(t)
+	if len(asked) != 2 || !strings.Contains(asked[0], "10.0.0.5") || !strings.Contains(asked[1], "10.0.0.6") || len(o.ran()) != 0 {
+		t.Errorf("asked %q, ran %q", asked, o.ran())
+	}
+	if j := o.goal(t); j.State != casefile.JobDone || len(j.Plan) != 3 {
+		t.Errorf("%+v", j)
+	}
+}
+
+func TestGoalsBelongToTheirMode(t *testing.T) {
+	o := newOffice(t)
+	o.model.says("Which port?").says("Which port?")
+	ok(t, o.SetGoal(t.Context(), "", "look at 10.0.0.5"))
+	o.idle(t)
+	for _, mode := range []action.Mode{action.Learn, action.ByHand, "direct"} {
+		o.mode = mode
+		if err := o.Resume(t.Context(), false); !errors.Is(err, ErrMode) {
+			t.Error(mode, err)
+		}
+		if err := o.SetGoal(t.Context(), "", "x"); !errors.Is(err, ErrMode) {
+			t.Error(mode, err)
+		}
 	}
 	o.mode = action.PlanMode
 	if err := o.SetGoal(t.Context(), "", "x"); !errors.Is(err, ErrOtherGoal) {
 		t.Error(err)
 	}
 	ok(t, o.EndGoal(t.Context()))
-	if len(o.model.sent()) != 1 || o.goal(t).State != casefile.JobStopped {
+	if len(o.model.sent()) != 2 || o.goal(t).State != casefile.JobStopped {
 		t.Error("something ran")
 	}
 }
 
 func TestQuestionsAndAnswers(t *testing.T) {
 	o := newOffice(t)
-	j := o.planned(t)
 	o.model.says("Which port do you mean?").says("Which port do you mean?")
-	ok(t, o.Approve(t.Context(), j.Plan))
+	ok(t, o.SetGoal(t.Context(), "", "look at 10.0.0.5"))
 	o.idle(t)
 	if j := o.goal(t); j.State != casefile.JobPaused || j.Reason != Asked {
 		t.Fatalf("%+v", j)
 	}
-	o.model.does("change_plan", `{"steps":[{"number":2}],"reason":"no scan needed"}`).does("finish_step", `{"number":1,"state":"skipped","reason":"not needed"}`).says("All done.")
+	o.model.does("finish_goal", `{"summary":"Stopped as you said."}`)
 	ok(t, o.Say(t.Context(), "", "None. Stop here."))
 	o.idle(t)
-	if j := o.goal(t); j.State != casefile.JobDone || len(j.Plan) != 1 {
+	if j := o.goal(t); j.State != casefile.JobDone || j.Reason != "Stopped as you said." {
 		t.Errorf("%+v", j)
 	}
 }
@@ -293,10 +330,9 @@ func TestQuestionsAndAnswers(t *testing.T) {
 func TestAfterACrash(t *testing.T) {
 	o := newOffice(t)
 	o.hold = make(chan struct{})
-	j := o.planned(t)
 	scan := `{"kind":"service_scan","fields":{"target":"10.0.0.5"},"why":"x"}`
-	o.model.does("start_step", `{"number":1}`, "run_action", scan, "list_ports", `{}`)
-	ok(t, o.Approve(t.Context(), j.Plan))
+	o.model.does("next_step", look, "run_action", scan, "list_ports", `{}`)
+	ok(t, o.SetGoal(t.Context(), "", "look at 10.0.0.5"))
 	ok(t, o.ApproveAlways(t.Context(), o.until(t, card).Card.ID))
 	for len(o.ran()) == 0 {
 		time.Sleep(time.Millisecond)
@@ -306,11 +342,12 @@ func TestAfterACrash(t *testing.T) {
 	o.hold = nil
 	o.open(dir)
 	o.hire(t)
-	j = o.goal(t)
+	j := o.goal(t)
 	if j.State != casefile.JobInterrupted || j.Plan[0].State != casefile.StepInterrupted || o.View().Busy || len(o.ran()) != 1 {
 		t.Fatalf("%+v ran %v", j, o.ran())
 	}
-	o.model.does("start_step", `{"number":1}`, "run_action", scan).says("ok").says("ok")
+	o.model.does("run_action", scan). // the yes of that step is used up
+						does("finish_step", `{"state":"failed","reason":"it was cut off"}`, "next_step", look, "run_action", scan).says("ok").says("ok")
 	ok(t, o.Resume(t.Context(), false))
 	v := o.until(t, card) // even though it is always allowed
 	sent := o.model.sent()
@@ -362,13 +399,12 @@ func TestSharingEvidence(t *testing.T) {
 func TestLimits(t *testing.T) {
 	o := newOffice(t)
 	o.ai.JobLimit = 0.01 // a request costs $0.002, and less than 200 tokens are left after some
-	j := o.planned(t)
 	for i := range 20 {
 		o.model.does("list_ports", fmt.Sprintf(`{"host":"10.0.0.%d"}`, i))
 	}
-	ok(t, o.Approve(t.Context(), j.Plan))
+	ok(t, o.SetGoal(t.Context(), "", "look at 10.0.0.5"))
 	v := o.idle(t)
-	j = o.goal(t)
+	j := o.goal(t)
 	if j.State != casefile.JobPaused || !strings.HasPrefix(j.Reason, LimitReached) || j.Used.Dollars > 0.01 || v.Problem != j.Reason {
 		t.Errorf("%+v %+v", j, v)
 	}
@@ -511,9 +547,8 @@ func TestStoppingAndSteering(t *testing.T) {
 		t.Errorf("%d requests", len(s))
 	}
 
-	j := o.planned(t)
-	o.model.does("start_step", `{"number":1}`, "shell", `{"command":"nmap 10.0.0.5","why":"x"}`)
-	ok(t, o.Approve(t.Context(), j.Plan))
+	o.model.does("next_step", look, "shell", `{"command":"nmap 10.0.0.5","why":"x"}`)
+	ok(t, o.SetGoal(t.Context(), "", "look at 10.0.0.5"))
 	id := o.until(t, card).Card.ID
 	ok(t, o.Stop(t.Context()))
 	if a, err := o.Case().Action(t.Context(), id); err != nil || a.State != casefile.StateCancelled {

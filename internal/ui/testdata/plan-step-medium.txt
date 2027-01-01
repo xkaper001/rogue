@@ -1,11 +1,11 @@
-  💀 ROGUE  acme-external   ? waits for you                ● this computer   not enforced   Assist
+  💀 ROGUE  acme-external   ? waits for you                  ● this computer   not enforced   Plan
 ────────────────────────────────────────────────────────────────────────────────────────────────────
                       │                          │
-  Targets             │  10.0.0.5 in scope       │ Agent                                         1s
+  Targets             │  10.0.0.5 in scope       │ Plan                                          1s
  › ● 10.0.0.5       2 │                          │ Enumerate the services on 10.0.0.5
    ● 10.0.0.0/24      │     Port       Service   │
-   ● app.acme.test    │     22/tcp     ssh       │ ? Service scan                   waiting for you
-   × 10.0.0… excluded │     8080/tcp   http      │ ○ Summarise what was found
+   ● app.acme.test    │     22/tcp     ssh       │ ? Service scan                             waits
+   × 10.0.0… excluded │     8080/tcp   http      │
                       │                          │
   Case                │  ────────────────────────│
    Findings         0 │  22 OpenSSH              │

@@ -15,7 +15,7 @@ type JobState string
 
 // The states of a job.
 const (
-	JobDraft       JobState = "draft" // its plan is not approved yet
+	JobDraft       JobState = "draft" // the operator has not let it start
 	JobRunning     JobState = "running"
 	JobPaused      JobState = "paused"
 	JobDone        JobState = "done"
@@ -43,8 +43,8 @@ type GoalJob struct {
 	Reason     string // why it stands still, or how it ended
 	Limits     Limits
 	Used       Limits
-	ApprovedBy string
-	ApprovedAt time.Time
+	ApprovedBy string    // who let it start
+	ApprovedAt time.Time // when that was
 	Plan       []Step
 	Brief      *Brief // of a job that works alone
 }
@@ -70,14 +70,13 @@ func (s StepState) Ended() bool { return s == StepDone || s == StepSkipped || s 
 type Step struct {
 	ID        int64
 	What, Why string
-	After     []int // the numbers of the steps it needs, counted from 1
 	State     StepState
 	Result    string
 	Reason    string  // why it was skipped or failed
 	Evidence  []int64 // that its actions made
 }
 
-// AddJob starts a goal. Its plan comes later.
+// AddJob saves a goal. It starts with MoveJob, and its plan grows from then on.
 func (c *Case) AddJob(ctx context.Context, who string, j GoalJob) (id int64, err error) {
 	if who == "agent" || who == "" {
 		return 0, errPersonOnly
@@ -141,52 +140,48 @@ func (c *Case) Job(ctx context.Context, id int64) (GoalJob, error) {
 }
 
 func (c *Case) plan(ctx context.Context, job int64) ([]Step, error) {
-	var needs [][]int64
-	steps, err := query(ctx, c, `SELECT s.id, s.what, s.why, s.depends_on, s.state, s.result, s.reason,
+	return query(ctx, c, `SELECT s.id, s.what, s.why, s.state, s.result, s.reason,
 		(SELECT json_group_array(e.number) FROM evidence e JOIN actions a ON a.id = e.action WHERE a.plan_step = s.id AND e.deleted_at IS NULL)
 		FROM plan_steps s WHERE s.job = ? ORDER BY s.position, s.id`, []any{job}, func(scan func(...any) error, s *Step) error {
-		var after, made string
-		if err := scan(&s.ID, &s.What, &s.Why, &after, &s.State, &s.Result, &s.Reason, &made); err != nil {
+		var made string
+		if err := scan(&s.ID, &s.What, &s.Why, &s.State, &s.Result, &s.Reason, &made); err != nil {
 			return err
 		}
-		var ids []int64
-		err := errors.Join(json.Unmarshal([]byte(after), &ids), json.Unmarshal([]byte(made), &s.Evidence))
-		needs = append(needs, ids)
-		return err
+		return json.Unmarshal([]byte(made), &s.Evidence)
 	})
-	for i := range steps {
-		for _, id := range needs[i] {
-			if n := slices.IndexFunc(steps, func(s Step) bool { return s.ID == id }); n >= 0 {
-				steps[i].After = append(steps[i].After, n+1)
-			}
-		}
-	}
-	return steps, err
 }
 
-// MoveJob changes the state of a goal. Only a person can start one, or start it
-// again after it stood still.
+// MoveJob changes the state of a goal. Only the operator can start one, or start
+// it again after it stood still. The first time is when they let it work: with a
+// goal in Plan, with a brief in Auto. Older versions saved the same moment when
+// the operator approved a whole plan, and a goal from then that never was stands
+// still until the operator says go on.
 func (c *Case) MoveJob(ctx context.Context, who string, id int64, state JobState, reason string) error {
-	if state == JobRunning && (who == "agent" || who == "") {
+	if state == JobRunning && who != ByOperator {
 		return errPersonOnly
 	}
 	return c.Tx(ctx, func(tx *Tx) error {
-		var approved, ended any
+		var began, ended any
 		if state.Ended() {
 			ended = tx.now.UnixMilli()
 		}
 		if state == JobRunning {
-			approved = tx.now.UnixMilli()
+			began = tx.now.UnixMilli()
 		}
-		r, err := tx.exec(`UPDATE jobs SET state = ?1, reason = ?2, started_at = coalesce(started_at, ?3), ended_at = ?4
-			WHERE id = ?5 AND state NOT IN ('done', 'stopped') AND (?1 <> 'running' OR plan_approved_at IS NOT NULL)`, state, reason, approved, ended, id)
+		r, err := tx.exec(`UPDATE jobs SET state = ?1, reason = ?2, started_at = coalesce(started_at, ?3), ended_at = ?4,
+			plan_approved_by = iif(?1 = 'running' AND plan_approved_at IS NULL, ?6, plan_approved_by), plan_approved_at = coalesce(plan_approved_at, ?3)
+			WHERE id = ?5 AND state NOT IN ('done', 'stopped')`, state, reason, began, ended, id, who)
 		if err != nil {
 			return err
 		}
 		if n, err := r.RowsAffected(); err != nil || n != 1 {
 			return errors.Join(err, ErrWrongState)
 		}
-		if state != JobRunning { // a step that was cut off is never taken for finished
+		if state == JobRunning {
+			if err := tx.reopen(id); err != nil {
+				return err
+			}
+		} else { // a step that was cut off is never taken for finished
 			to := StepInterrupted
 			if state == JobPaused {
 				to = StepNeedsYou
@@ -197,6 +192,27 @@ func (c *Case) MoveJob(ctx context.Context, who string, id int64, state JobState
 		}
 		return tx.Log(who, "goal_"+string(state), map[string]any{"job": id, "reason": reason})
 	})
+}
+
+// reopen goes on with the step that was cut off. What is left of a plan that an
+// older version wrote in one piece is closed, because nobody is asked about it as
+// a whole any more.
+func (t *Tx) reopen(job int64) error {
+	open := "(SELECT max(id) FROM plan_steps WHERE job = ?1 AND state IN ('running', 'needs_you', 'interrupted'))"
+	r, err := t.exec(`UPDATE plan_steps SET state = 'skipped', reason = iif(state = 'waiting', 'planned earlier. The agent now plans one step at a time', 'it was cut off, and the agent went on without it')
+		WHERE job = ?1 AND state NOT IN ('done', 'skipped', 'failed') AND id IS NOT `+open, job)
+	if err != nil {
+		return err
+	}
+	if n, err := r.RowsAffected(); err != nil {
+		return err
+	} else if n > 0 {
+		if err := t.Log("rogue", "old_steps_skipped", map[string]any{"job": job, "steps": n}); err != nil {
+			return err
+		}
+	}
+	_, err = t.exec("UPDATE plan_steps SET state = 'running' WHERE id = "+open, job)
+	return err
 }
 
 // RaiseLimits lets a job use this much more than it has used until now.
@@ -242,133 +258,50 @@ func (c *Case) UseJob(ctx context.Context, id int64, used Limits) error {
 	})
 }
 
-// ErrOldPlan means the plan changed after the operator looked at it.
-var ErrOldPlan = errors.New("the plan changed since it was shown. Look at it again")
-
-// ApprovePlan lets the agent start. Seen is the plan the operator looked at.
-func (c *Case) ApprovePlan(ctx context.Context, who string, id int64, seen []Step) error {
-	if who == "agent" || who == "" {
-		return errPersonOnly
+// AddStep adds the next step to a plan and opens it. There is only one open step
+// at a time, so the plan grows with what the last one brought.
+func (c *Case) AddStep(ctx context.Context, who string, job int64, what, why string) (id int64, err error) {
+	if strings.TrimSpace(what) == "" {
+		return 0, errors.New("a step needs some words")
 	}
-	now, err := c.plan(ctx, id)
-	if err != nil {
-		return err
-	}
-	if len(now) == 0 {
-		return errors.New("there is no plan yet")
-	}
-	if !slices.EqualFunc(now, seen, func(a, b Step) bool {
-		return a.ID == b.ID && a.What == b.What && a.Why == b.Why && slices.Equal(a.After, b.After)
-	}) {
-		return ErrOldPlan
-	}
-	return c.Tx(ctx, func(tx *Tx) error {
-		if _, err := tx.exec("UPDATE jobs SET plan_approved_by = ?, plan_approved_at = ? WHERE id = ?", who, tx.now.UnixMilli(), id); err != nil {
+	err = c.Tx(ctx, func(tx *Tx) error {
+		var running bool
+		var open, steps int
+		if err := tx.tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM jobs WHERE id = ?1 AND state = 'running'),
+			coalesce(sum(state NOT IN ('done', 'skipped', 'failed')), 0), count(*) FROM plan_steps WHERE job = ?1`, job).Scan(&running, &open, &steps); err != nil {
 			return err
 		}
-		var what []string
-		for _, s := range now {
-			what = append(what, s.What)
+		if !running {
+			return ErrWrongState
 		}
-		return tx.Log(who, "plan_approved", map[string]any{"job": id, "plan": what})
-	})
-}
-
-// SetPlan replaces what is left of a plan. Steps that have started keep their
-// words and their place in the list, whatever the new one says.
-func (c *Case) SetPlan(ctx context.Context, who string, id int64, steps []Step, reason string) error {
-	old, err := c.plan(ctx, id)
-	if err != nil {
-		return err
-	}
-	before := map[int64]Step{}
-	for _, s := range old {
-		before[s.ID] = s
-		if s.State != StepWaiting && !slices.ContainsFunc(steps, func(n Step) bool { return n.ID == s.ID }) {
-			return fmt.Errorf("%q has already started, so it stays in the plan", s.What)
+		if open > 0 {
+			return errors.New("the step before it is not over")
 		}
-	}
-	for i, s := range steps {
-		if strings.TrimSpace(s.What) == "" {
-			return fmt.Errorf("step %d needs some words", i+1)
-		}
-		if o, ok := before[s.ID]; s.ID != 0 && !ok {
-			return fmt.Errorf("there is no step %d in this plan", s.ID)
-		} else if ok && o.State != StepWaiting && (o.What != s.What || o.Why != s.Why) {
-			return fmt.Errorf("%q has already started, so it cannot change", o.What)
-		}
-		for _, n := range s.After {
-			if n < 1 || n > i {
-				return fmt.Errorf("step %d can only wait for a step before it", i+1)
-			}
-		}
-	}
-	return c.Tx(ctx, func(tx *Tx) error {
-		change := func(step any, what string) error {
-			_, err := tx.exec("INSERT INTO plan_changes (job, step, change, reason, at) VALUES (?, ?, ?, ?, ?)", id, step, what, reason, tx.now.UnixMilli())
+		if id, err = tx.insert("INSERT INTO plan_steps (job, position, what, why, state) VALUES (?, ?, ?, ?, 'running')", job, steps, what, why); err != nil {
 			return err
 		}
-		for _, o := range old {
-			if slices.ContainsFunc(steps, func(n Step) bool { return n.ID == o.ID }) {
-				continue
-			}
-			if err := change(nil, "removed: "+o.What); err != nil {
-				return err
-			}
-			if _, err := tx.exec("DELETE FROM plan_steps WHERE id = ?", o.ID); err != nil {
-				return err
-			}
-		}
-		ids := make([]int64, len(steps))
-		for i, s := range steps {
-			after := []int64{}
-			for _, n := range s.After {
-				after = append(after, ids[n-1])
-			}
-			needs, err := json.Marshal(after)
-			if err != nil {
-				return err
-			}
-			if ids[i] = s.ID; s.ID == 0 {
-				if ids[i], err = tx.insert("INSERT INTO plan_steps (job, position, what, why, depends_on, state) VALUES (?, ?, ?, ?, ?, 'waiting')", id, i, s.What, s.Why, string(needs)); err != nil {
-					return err
-				}
-				if err := change(ids[i], "added: "+s.What); err != nil {
-					return err
-				}
-				continue
-			}
-			if _, err := tx.exec("UPDATE plan_steps SET position = ?, what = ?, why = ?, depends_on = ? WHERE id = ?", i, s.What, s.Why, string(needs), s.ID); err != nil {
-				return err
-			}
-			if o := before[s.ID]; o.What != s.What || o.Why != s.Why {
-				if err := change(s.ID, "changed: "+o.What); err != nil {
-					return err
-				}
-			} else if old[min(i, len(old)-1)].ID != s.ID {
-				if err := change(s.ID, "moved: "+s.What); err != nil {
-					return err
-				}
-			}
-		}
-		return tx.Log(who, "plan_changed", map[string]any{"job": id, "steps": len(steps), "reason": reason})
+		return tx.Log(who, "step_added", map[string]any{"job": job, "step": id, "what": what, "why": why})
 	})
+	return id, err
 }
 
-// PlanChange is one change to a plan.
-type PlanChange struct {
-	Change, Reason string
-	At             time.Time
-}
+// OwnVersion is why an action of the agent ended when the operator ran something
+// else in its place.
+const OwnVersion = "the operator ran their own version of it"
 
-// PlanChanges lists how a plan changed, oldest first.
-func (c *Case) PlanChanges(ctx context.Context, job int64) ([]PlanChange, error) {
-	return query(ctx, c, "SELECT change, reason, at FROM plan_changes WHERE job = ? ORDER BY id", []any{job}, func(scan func(...any) error, p *PlanChange) error {
-		var at int64
-		err := scan(&p.Change, &p.Reason, &at)
-		p.At = when(at)
-		return err
-	})
+// StepUsed reports whether an open step already had an action that reaches a
+// target, besides except. One the operator said no to or replaced counts. One
+// that was refused, or stopped before it started, does not.
+func (c *Case) StepUsed(ctx context.Context, job, step, except int64) (bool, error) {
+	var open, used bool
+	err := c.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM plan_steps WHERE id = ?1 AND job = ?2 AND state = 'running'),
+		EXISTS (SELECT 1 FROM actions WHERE plan_step = ?1 AND id <> ?3 AND actor = 'agent' AND risk <> 'passive'
+			AND (started_at IS NOT NULL OR reason = ?4 OR state IN ('waiting_approval', 'queued', 'held', 'running', 'done', 'failed', 'declined')))`,
+		step, job, except, OwnVersion).Scan(&open, &used)
+	if err == nil && !open {
+		err = errors.New("this belongs to no open step of the plan")
+	}
+	return used, err
 }
 
 // MoveStep changes the state of a step. A skipped or failed one needs a reason.

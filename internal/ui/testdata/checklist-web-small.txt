@@ -1,4 +1,4 @@
-  💀 ROGUE  acme-external            not enforced   Direct
+  💀 ROGUE  acme-external              not enforced   Plan
 ────────────────────────────────────────────────────────────
   Checklist‹  Web app               app.acme.test  0 of 17
 ────────────────────────────────────────────────────────────

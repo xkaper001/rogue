@@ -36,7 +36,7 @@ var steps = []string{
 	"facts_recorded", "tool_used", "decline_cleared", "chat_shared", "blocked",
 	"action_proposed", "action_waiting_approval", "action_queued", "action_held", "action_running",
 	"goal_running", "goal_paused", "goal_limits", "goal_interrupted", "goal_draft", "plan_changed",
-	"step_waiting", "step_running", "step_needs_you", "step_done", "step_failed", "step_skipped", "step_interrupted",
+	"step_added", "old_steps_skipped", "step_waiting", "step_running", "step_needs_you", "step_done", "step_failed", "step_skipped", "step_interrupted",
 }
 
 // History lists what happened, newest first, without the steps in between.

@@ -1,4 +1,4 @@
-  💀 ROGUE  acme-external             firewall on   Direct
+  💀 ROGUE  acme-external               firewall on   Plan
 ────────────────────────────────────────────────────────────
  ╭────────────────────────────────────────────────────────╮
  │  1 action goes on without Rogue, on kali-cloud. Quit   │

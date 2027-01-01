@@ -8,7 +8,7 @@ These come before features, looks and speed.
 
 1. **Every command or network action takes one path.** Operator, agent, MCP and CLI all go through the action engine ([Actions and data](04-actions-and-data.md)). Nothing else may start a process that can reach a target.
 2. **Exclusions always win,** for everyone, in every mode. With the gateway on, Rogue's tools cannot send anything to an excluded address. Excluded names and pages are [checked before each run](#exclusions). Without the gateway, exclusions depend on Rogue reading the command correctly, and the header says **not enforced**. To reach something excluded, the operator must save a new scope revision first.
-3. **Unknown is never treated as safe.** If Rogue cannot tell what a command will reach, it asks. In Autonomous mode there is nobody to ask, so it skips the step and lists it. "Always allow" never skips this rule.
+3. **Unknown is never treated as safe.** If Rogue cannot tell what a command will reach, it asks. In Auto there is nobody to ask, so it skips the step and lists it. "Always allow" never skips this rule.
 4. **The model cannot change its own limits.** No agent tool can edit scope, modes, briefs, budgets, approvals, settings or credentials.
 5. **Target output is untrusted data.** Wrap it as untrusted for the model. Instructions inside it are never followed.
 6. **Excluded assets and secrets are removed before anything reaches the model.** Everything outbound passes through one redaction function, including what the file tools read. It removes what it recognises, and can miss a name Rogue does not know or an unusual format. Images are never sent by default.
@@ -16,7 +16,7 @@ These come before features, looks and speed.
 8. **Findings need a human.** The agent can only create findings that need review. Only a person can confirm one.
 9. **Credentials you give Rogue are never written to its files or logs.** Credentials found in target output stay only in the original evidence, marked as sensitive, and are hidden everywhere else. For credentials you give Rogue, store environment variable names or keychain references, and use them in commands through [placeholders](#credentials-in-commands). The AI key never leaves the operator's computer, except in requests to the AI provider. The VPN key and login reach the tools host only in memory ([Architecture](03-architecture.md#engagement-vpn)). The only exception is a value a tool must read from a file: that file is short-lived, and deleted after use.
 10. **Everything is logged:** who acted, the exact command with placeholders in place of credentials, host, scope decision, approval, result and evidence ID.
-11. **No unattended work without enforcement.** Autonomous mode runs only while the network gateway (below) is active. If the gateway or VPN fails, it pauses. There are no exceptions: MCP servers that contact targets go [through the same gateway](05-agent-and-decisions.md#traffic-proxy).
+11. **No unattended work without enforcement.** Auto runs only while the network gateway (below) is active. If the gateway or VPN fails, it pauses. There are no exceptions: MCP servers that contact targets go [through the same gateway](05-agent-and-decisions.md#traffic-proxy).
 12. **A VPN drop stops everyone.** If a workspace has a VPN and it is not up, every action that reaches a host is held, whether from the agent or the operator. The gateway enforces this too: tools may leave through the VPN and no other way. The operator can lift this explicitly, and that is logged.
 13. **Decision models may only add caution.** A probability never allows anything (a [later idea](08-roadmap.md#later-ideas), not in the first version).
 
@@ -30,27 +30,28 @@ These come before features, looks and speed.
 
 | Mode | Passive | Active, in scope | Intrusive, in scope |
 |---|---|---|---|
+| Plan | runs | asks | asks |
 | Learn | runs | suggests only | suggests only |
-| Direct | runs | suggests only | suggests only |
-| Assist | runs | asks | asks |
-| Autonomous | runs | runs if the brief allows it | runs only if the brief names that kind of action |
+| Auto | runs | runs if the brief allows it | runs only if the brief names that kind of action |
 
-- Raw shell counts as at least active. In Autonomous, the agent may run its own commands if the brief allows it, which is on by default.
-- **What a command does:** parsers also label what each option they understand does. Trying a login or password list counts as password guessing. Attack scripts, and web requests that send or change data, count as exploitation. These run only if the brief names them. If Rogue cannot tell, the command is unclear, and Autonomous skips it and lists it.
-- **Limits of that check:** a plain web address can still delete something or carry an attack, and Rogue cannot always see it. In Autonomous, Rogue skips web requests whose address contains words such as `delete`, `reset` or `logout`, and any command that carries a name, an address or a long word from the evidence of a different host. This catches common cases, not all of them.
+- **In Plan, one yes covers one step.** A [step](05-agent-and-decisions.md#plans) has at most one action that reaches a target, and that action is asked about with its exact command. There is no other approval: nobody approves a whole plan. The engine counts the actions of a step in the case, and refuses a second one with "plan it as the next step". An action that was refused, or cancelled before it started, does not count. One the operator said no to does.
+- **In Auto, the approved [brief](#the-brief-of-auto) is the approval**, and there is no separate one for a plan. A step may hold several actions, and each is checked against the brief by itself.
+- A mode that Rogue does not know refuses every active action of the agent.
+- Raw shell counts as at least active. In Auto, the agent may run its own commands if the brief allows it, which is on by default.
+- **What a command does:** parsers also label what each option they understand does. Trying a login or password list counts as password guessing. Attack scripts, and web requests that send or change data, count as exploitation. These run only if the brief names them. If Rogue cannot tell, the command is unclear, and Auto skips it and lists it.
+- **Limits of that check:** a plain web address can still delete something or carry an attack, and Rogue cannot always see it. In Auto, Rogue skips web requests whose address contains words such as `delete`, `reset` or `logout`, and any command that carries a name, an address or a long word from the evidence of a different host. This catches common cases, not all of them.
 - Hosts that are not approved are refused in every mode.
-- "Always allow" may skip the card only in Assist, for in-scope, non-intrusive built-in actions. It covers one action, on one target, within set field limits, in one workspace and one scope revision, and ends after 24 hours. It is never offered for raw commands.
+- "Always allow" may skip the card only in Plan, for in-scope, non-intrusive built-in actions. It covers one action, on one target, within set field limits, in one workspace and one scope revision, and ends after 24 hours. It is never offered for raw commands.
 - A declined action is recorded by target and kind. Rogue refuses the same kind on that target from the agent, whatever tool it picks, until the operator asks for it. This also covers a command Rogue cannot fully read, such as a script inside `bash -c`, if its text names the target. A command declined word for word stays declined, even if Rogue found no target in it. If a script hides its target completely, Rogue cannot match it to an earlier no, so it asks again.
-- The agent's own password guessing that may lock accounts asks the same [extra question](#operator) as the operator's. In Autonomous, the brief asks it once, when password guessing is switched on. After a no it stays off.
-- An action that was cut off before, for example by a crash, always asks before it runs again, even with "always allow". Autonomous skips it and lists it.
-- In Learn, the agent suggests nothing on client work. It reads the case and explains.
-- In Direct, a step of the agent is only a suggestion, and nothing can approve it. It can be made where tools may not run yet, because it runs nothing. When the operator starts it, it is checked as their own command.
+- The agent's own password guessing that may lock accounts asks the same [extra question](#operator) as the operator's. In Auto, the brief asks it once, when password guessing is switched on. After a no it stays off.
+- An action that was cut off before, for example by a crash, always asks before it runs again, even with "always allow". Auto skips it and lists it.
+- In Learn, a step of the agent is only a suggestion, and nothing can approve it. It can be made where tools may not run yet, because it runs nothing. When the operator starts it, it is checked as their own command. On client work the agent suggests nothing there: it reads the case and explains.
 - The operator can run their own version of a step the agent asked for. The agent's step then ends without running, and the agent gets the result of the operator's.
-- Password guessing and exploitation are always separate choices, off by default. The Autonomous brief words the first one as "Password guessing: allowed if the agent finds it useful".
+- Password guessing and exploitation are always separate choices, off by default. The brief of Auto words the first one as "Password guessing: allowed if the agent finds it useful".
 
-### The Autonomous brief
+### The brief of Auto
 
-The brief is approved before work starts and saved with the job: goal, scope revision, exclusions, time limit, AI budget, traffic limit, which kinds of action are allowed, and whether the agent may read this job's evidence without asking. The operator then approves the agent's [plan](05-agent-and-decisions.md#plans) before anything runs. Changing scope or the brief pauses the job until the operator confirms, and [scope that gets smaller](#scope) also stops running actions. Anything outside the brief is skipped and listed, never tried.
+The brief is approved before work starts and saved with the job: goal, scope revision, exclusions, time limit, AI budget, traffic limit, which kinds of action are allowed, and whether the agent may read this job's evidence without asking. Approving it is the one approval of the work: after that the agent [plans and runs](05-agent-and-decisions.md#plans) step after step without asking. Changing scope or the brief pauses the job until the operator confirms, and [scope that gets smaller](#scope) also stops running actions. Anything outside the brief is skipped and listed, never tried.
 
 - The action engine reads the brief from the case for every step, never from the agent. It counts only for the job it was approved for, while that job runs, and for the scope revision it was approved with.
 - A tool never gets more time than the brief has left, so the tools host stops it then, even without a connection to Rogue.
@@ -73,13 +74,13 @@ Entry types: `ip`, `cidr`, `domain`, `wildcard`, `app` (URL or name). Each is an
 - `example.test` covers only itself. `*.example.test` covers subdomains, not the apex.
 - An IP linked to an in-scope domain is not automatically in scope. It is recorded as **pending** for review.
 - **A name can never widen scope.** Whoever controls a name chooses its address, so:
-  - The operator confirms a name's addresses when adding it, and Rogue keeps to those. A new address is pending: Rogue asks first, and Autonomous skips it and lists it.
+  - The operator confirms a name's addresses when adding it, and Rogue keeps to those. A new address is pending: Rogue asks first, and Auto skips it and lists it.
   - A name never allows a private, loopback, link-local or cloud metadata address, or the tools host itself, unless that address is in scope in its own right.
   - If a name is an alias (CNAME) for a domain outside scope, it is pending, because it is probably another company's service.
 - **Website or whole server:** a name may point to a server that others share. When the operator adds a name, ask what they may test there:
   - **Only the website** (default): web actions on ports 80 and 443, or a port the operator lists. Port scans of that name are refused, with the reason and an offer to change the answer.
   - **The whole server:** port scans of that name are allowed too. This covers the addresses the name has when the operator confirms them. If the name later points somewhere new, nothing there is tested until they confirm it.
-  - For a wildcard, start with only the website, and ask about a single name when a port scan of it is wanted. In Autonomous, skip the step and list it.
+  - For a wildcard, start with only the website, and ask about a single name when a port scan of it is wanted. In Auto, skip the step and list it.
 - Ranges are in scope only if every address is included and none is excluded.
 - The first and last address of a range, and the tools host's own addresses, are [blocked by the gateway](#the-gateway). Naming one alone is not approved until the operator adds it on its own. A scan of the whole range is allowed, and records them as not tested.
 - Support IPv4 and IPv6 fully, using `net/netip`.
@@ -92,7 +93,7 @@ Entry types: `ip`, `cidr`, `domain`, `wildcard`, `app` (URL or name). Each is an
 | Excluded | What Rogue does |
 |---|---|
 | **Address or range** | the gateway drops it. When one address is added, ask whether the machine has others, including IPv6 |
-| **Name or wildcard** | look it up before every run and block those addresses too. If the lookup fails, use the last known addresses and say so. With no known address, ask, and in Autonomous skip any action that covers a range |
+| **Name or wildcard** | look it up before every run and block those addresses too. If the lookup fails, use the last known addresses and say so. With no known address, ask, and in Auto skip any action that covers a range |
 | **Name sharing an address with an allowed website** | block the whole address and tell the operator. They may choose to allow only web actions that name the allowed site |
 | **Page** (a URL with a path) | page checks, content discovery and web fingerprints skip it and everything under it. Known issues checks, Burp and raw commands are refused for that website, because Rogue cannot be sure they would avoid the page |
 

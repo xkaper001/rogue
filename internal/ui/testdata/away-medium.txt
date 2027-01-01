@@ -1,4 +1,4 @@
-  💀 ROGUE  acme-external                               ● this computer   firewall on   Autonomous
+  💀 ROGUE  acme-external                                     ● this computer   firewall on   Auto
 ────────────────────────────────────────────────────────────────────────────────────────────────────
                       │                          │
   Targets             │  Running now             │ Brief
@@ -7,8 +7,8 @@
    ● app.acme.│  The agent finished its brief at 11:44. It used 1h 20m and 8,800     │
    × 10.0.0… e│  tokens.                                                             │
               │                                                                      │
-  Case        │   › 1 finding to review                                              │
- › Overview   │     1 low                                                            │        E-002
+  Case        │   › 1 finding to review                                              │        E-002
+ › Overview   │     1 low                                                            │
    Findings   │     1 new service                                                    │      skipped
    Evidence   │     10.0.0.5:80                                                      │
    Timeline   │     1 skipped step for you to decide                                 │
@@ -17,12 +17,12 @@
    Report     │     10.0.0.10 ports 1-1000/tcp                                       │
    Scope      │                                                                      │
    Jobs       │  Everything is saved on this computer.                               │
-              │                                                                      │/10.0.0.5
-              │  enter review   ↑↓ choose                                 esc close  │d guessing
-              ╰──────────────────────────────────────────────────────────────────────╯
+              │                                                                      │
+              │  enter review   ↑↓ choose                                 esc close  │/10.0.0.5
+              ╰──────────────────────────────────────────────────────────────────────╯d guessing
+                      │                          │
                       │                          │ Anything outside the brief is skipped, never
                       │                          │ tried.
-                      │                          │
                       │                          │
                       │                          │
                       │                          │

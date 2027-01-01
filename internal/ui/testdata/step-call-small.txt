@@ -1,4 +1,4 @@
-  💀 ROGUE  ? waits for you           firewall on   Assist
+  💀 ROGUE  ? waits for you             firewall on   Plan
 ────────────────────────────────────────────────────────────
 
   Targets
@@ -16,5 +16,5 @@
    Scope
    MCP servers                                         1 on
    Jobs                                           1 working
-  ✓ This workspace is in Assist mode now.
+  ✓ Burp Suite is connected.
   tab to the agent   enter open      ^K search   ? explain

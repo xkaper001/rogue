@@ -1,4 +1,4 @@
-  💀 ROGUE  acme-exter… VPN dropped, trying again   Direct
+  💀 ROGUE  acme-external VPN dropped, trying again   Plan
 ────────────────────────────────────────────────────────────
   VPN   Status   Log               for this workspace only
 ────────────────────────────────────────────────────────────

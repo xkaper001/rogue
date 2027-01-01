@@ -1,4 +1,4 @@
-  💀 ROGUE  acme-external            not enforced   Direct
+  💀 ROGUE  acme-external              not enforced   Plan
 ────────────────────────────────────────────────────────────
 
   10.0.0.5 in scope                     Last scan just now

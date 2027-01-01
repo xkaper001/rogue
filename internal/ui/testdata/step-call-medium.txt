@@ -1,4 +1,4 @@
-  💀 ROGUE  acme-external   ? waits for you                 ● this computer   firewall on   Assist
+  💀 ROGUE  acme-external   ? waits for you                   ● this computer   firewall on   Plan
 ────────────────────────────────────────────────────────────────────────────────────────────────────
                       │
   Targets             │  10.0.0.5 in scope                                      Last scan just now
@@ -26,5 +26,5 @@
                       │
                       │
                       │
-  ✓ This workspace is in Assist mode now.
+  ✓ Burp Suite is connected.
   r run   a ask   f new finding   tab next pane   enter open   g goal        ^K search   ? explain

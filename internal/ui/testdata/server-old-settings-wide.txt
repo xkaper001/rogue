@@ -24,7 +24,7 @@
                                              │     Rogue forgets the old settings. Change them in the program.    │
                                              │                                                                    │
                                              │  enter choose   ↑↓ move                                 esc close  │, when it connects.
-                                             ╰────────────────────────────────────────────────────────────────────╯e.
+                                             ╰────────────────────────────────────────────────────────────────────╯
                                                                                │  Everything it sends goes through Rogue’s firewall and VPN.
                                                                                │
                                                                                │

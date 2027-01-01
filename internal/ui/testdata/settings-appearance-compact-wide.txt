@@ -4,7 +4,7 @@
                                                                                │
  Comfort                                                                       │  Preview
     Movement                                                              off  │
-    ROGUE_NO_ANIM switches it off for this start                               │    ◉ ROGUE  acme-external                                            Assist
+    ROGUE_NO_ANIM switches it off for this start                               │    ◉ ROGUE  acme-external                                              Plan
     Skull and other symbols                                               off  │   › ● 10.0.0.5                                                      in scope
     Turn off if they look broken in your terminal                              │     ◌ 10.0.0.8                                                  needs review
   › Spacing                                                           compact  │   | Service scan on 10.0.0.5

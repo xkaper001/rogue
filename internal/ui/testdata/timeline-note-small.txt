@@ -1,4 +1,4 @@
-  💀 ROGUE  acme-external            not enforced   Direct
+  💀 ROGUE  acme-external              not enforced   Plan
 ────────────────────────────────────────────────────────────
   Timeline   Everything   Changes   Notes         6 events
 ────────────────────────────────────────────────────────────

@@ -1,4 +1,4 @@
-  💀 ROGUE  acme-external       VPN not connected   Direct
+  💀 ROGUE  acme-external         VPN not connected   Plan
 ────────────────────────────────────────────────────────────
 
   Targets

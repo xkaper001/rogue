@@ -205,7 +205,7 @@ func TestAnotherServer(t *testing.T) {
 		d.press("u")
 		d.sees("Helper is outside Rogue’s firewall")
 		d.press("y", "enter")
-		d.sees("may reach a target", "Autonomous leaves those steps out")
+		d.sees("may reach a target", "Auto leaves those steps out")
 		d.press("enter")
 		d.sees("These are the words of Helper. Nobody checked them")
 		d.picture("server-words")

@@ -314,7 +314,7 @@ func (c *aiCheck) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 				return tea.Batch(m.setupGoesOn("workspace"), said)
 			}
 			if s, ok := c.back.(*settings); ok {
-				return tea.Batch(s.load(m), said)
+				return tea.Batch(s.load(m), m.sameCase(), said)
 			}
 			return said
 		})
@@ -434,7 +434,7 @@ func (s *aiList) key(m *Model, back *settings, k tea.KeyPressMsg) tea.Cmd {
 	case "x":
 		return m.ask(question{title: "Remove " + p.Model + " at " + p.Host() + "?", help: "Rogue forgets it and its key. Your workspaces and chats stay.", yes: "Remove", no: "Keep",
 			then: func(m *Model) tea.Cmd {
-				return do(m, func(context.Context) error { return m.app.RemoveAI(p.ID) }, s.load)
+				return do(m, func(context.Context) error { return m.app.RemoveAI(p.ID) }, func(m *Model) tea.Cmd { return tea.Batch(s.load(m), m.sameCase()) })
 			}})
 	}
 	return nil
@@ -503,4 +503,13 @@ func (s *aiList) drawOne(m *Model, w, _ int) []string {
 // money writes an amount with two decimals, or more if it is very small.
 func money(v float64) string {
 	return strings.TrimSuffix(strconv.FormatFloat(v, 'f', 4, 64), "00")
+}
+
+// sameCase loads the open workspace again, because whether there is an AI decides
+// what its screen shows.
+func (m *Model) sameCase() tea.Cmd {
+	if m.work == nil {
+		return nil
+	}
+	return m.work.reload(m)
 }

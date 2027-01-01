@@ -1,11 +1,11 @@
-  💀 ROGUE  ? waits for you          not enforced   Assist
+  💀 ROGUE  ? waits for you            not enforced   Plan
 ────────────────────────────────────────────────────────────
 
- Agent                                                   1s
+ Plan                                                    1s
  Enumerate the services on 10.0.0.5
 
- ? Service scan                             waiting for you
- ○ Summarise what was found
+ ? Service scan                                       waits
+
  ──────────────────────────────────────────────────────────
  Approve this step?                                  active
  nmap -n --privileged -Pn --max-rate 50 -sS -sV --top-ports

@@ -67,7 +67,6 @@ type phase int
 
 const (
 	talks phase = iota
-	makesPlan
 	works
 	drafts // it writes a report once, and does nothing else
 )
@@ -77,7 +76,6 @@ type View struct {
 	Busy    bool
 	Target  string // of the chat it works in
 	Job     int64
-	Plans   bool // it writes a plan
 	Since   time.Time
 	Text    string    // what it is writing
 	Doing   string    // the tool it uses
@@ -162,10 +160,7 @@ func (a *Agent) Say(ctx context.Context, target, words string) error {
 	}
 	r := &run{a: a, chat: chat, phase: talks}
 	if goal != nil && goal.Chat == chat.ID && a.mayWorkOn(*goal) == nil {
-		switch {
-		case goal.State == casefile.JobDraft:
-			r.phase, r.job = makesPlan, goal.ID
-		case goal.State == casefile.JobPaused && goal.Reason == Asked:
+		if goal.State == casefile.JobPaused && goal.Reason == Asked {
 			r.phase, r.job = works, goal.ID
 		}
 	}
@@ -191,8 +186,8 @@ func (a *Agent) steer(ctx context.Context, chat casefile.Chat, words string) err
 	return nil
 }
 
-// SetGoal lets the agent write a plan for a goal. It only reads until the plan
-// is approved.
+// SetGoal lets the agent work on a goal, one step at a time. The operator still
+// sees each action that reaches a target first, and says yes or no.
 func (a *Agent) SetGoal(ctx context.Context, target, goal string) error {
 	if a.o.Mode() != action.PlanMode {
 		return ErrMode
@@ -230,7 +225,7 @@ func (a *Agent) newGoal(ctx context.Context, target string, j casefile.GoalJob) 
 	if err != nil {
 		return err
 	}
-	return a.start(ctx, &run{a: a, chat: chat, phase: makesPlan, job: id}, j.Goal)
+	return a.start(ctx, &run{a: a, chat: chat, phase: works, job: id}, j.Goal)
 }
 
 const (
@@ -249,30 +244,12 @@ func usual(ai AI) casefile.Limits {
 	return l
 }
 
-// Approve starts the work on a plan. Seen is the plan the operator looked at.
-func (a *Agent) Approve(ctx context.Context, seen []casefile.Step) error {
-	g, err := a.waiting(ctx)
-	if err != nil {
-		return err
-	}
-	if g.State != casefile.JobDraft {
-		return casefile.ErrWrongState
-	}
-	if err := a.c().ApprovePlan(ctx, casefile.ByOperator, g.ID, seen); err != nil {
-		return err
-	}
-	return a.resume(ctx, g, "I approve the plan. Start.")
-}
-
 // Resume goes on with a goal that stands still. With more, it may use as much
 // again as it could at first.
 func (a *Agent) Resume(ctx context.Context, more bool) error {
 	g, err := a.waiting(ctx)
 	if err != nil {
 		return err
-	}
-	if g.State == casefile.JobDraft {
-		return casefile.ErrWrongState
 	}
 	if more {
 		ai, err := a.o.AI()
@@ -283,7 +260,13 @@ func (a *Agent) Resume(ctx context.Context, more bool) error {
 			return err
 		}
 	}
-	return a.resume(ctx, g, "Go on with the plan.")
+	words := "Go on with the goal."
+	if slices.ContainsFunc(g.Plan, func(s casefile.Step) bool {
+		return s.State == casefile.StepNeedsYou || s.State == casefile.StepInterrupted
+	}) {
+		words += " The step that is open was cut off, so look at what it already did."
+	}
+	return a.resume(ctx, g, words)
 }
 
 func (a *Agent) resume(ctx context.Context, g casefile.GoalJob, words string) error {
@@ -316,15 +299,6 @@ func (a *Agent) waiting(ctx context.Context) (casefile.GoalJob, error) {
 		return casefile.GoalJob{}, err
 	}
 	return *g, nil
-}
-
-// ChangePlan saves the operator's own version of the plan.
-func (a *Agent) ChangePlan(ctx context.Context, plan []casefile.Step) error {
-	g, err := a.waiting(ctx)
-	if err != nil {
-		return err
-	}
-	return a.c().SetPlan(ctx, casefile.ByOperator, g.ID, plan, "changed by you")
 }
 
 // EndGoal gives up a goal. What was found stays in the case.

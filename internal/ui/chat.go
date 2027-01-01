@@ -73,7 +73,7 @@ func (c *chat) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		target := c.about()
-		return m.toAgent(target, func(ctx context.Context) error { return w.ws.Say(ctx, target, words) }, func(m *Model) tea.Cmd {
+		return m.toldPlan(target, words, func(m *Model) tea.Cmd {
 			c.up = 0
 			if c.field.value() == words {
 				c.field.set("")

@@ -1,4 +1,4 @@
-  💀 ROGUE  acme-external             firewall on   Direct
+  💀 ROGUE  acme-external               firewall on   Plan
 ────────────────────────────────────────────────────────────
   Jobs                                0 running, 0 waiting
 ────────────────────────────────────────────────────────────

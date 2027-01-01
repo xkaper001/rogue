@@ -115,7 +115,7 @@ func TestTheDraftChangesNothingOfAPerson(t *testing.T) {
 	}
 }
 
-func TestNoDraftInAutonomous(t *testing.T) {
+func TestNoDraftInAuto(t *testing.T) {
 	o := newOffice(t)
 	o.evidence("x", &casefile.Facts{Services: []casefile.ServiceSeen{seen("10.0.0.5", 22, "OpenSSH")}})
 	o.mode = action.AutoMode

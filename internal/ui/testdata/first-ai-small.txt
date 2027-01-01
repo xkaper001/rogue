@@ -11,10 +11,10 @@
      None for now
      You can add one later in Settings
 
-  Without one, lessons and everything you run yourself
-  still work. Assist and Autonomous need one before the
-  agent can start.
+  Without one, you run every step yourself in Plan, and
+  the lessons of Learn work. Auto cannot start.
 
+  ✓ Saved. You can leave and finish later.
 
 ────────────────────────────────────────────────────────────
   enter save and continue             ? explain   esc back

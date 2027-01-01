@@ -1,4 +1,4 @@
-  💀 ROGUE  acme-external                                  ● this computer   not enforced   Direct
+  💀 ROGUE  acme-external                                    ● this computer   not enforced   Plan
 ────────────────────────────────────────────────────────────────────────────────────────────────────
     ╭──────────────────────────────────────────────────────────────────────────────────────────╮
   Ta│  Run on 10.0.0.0/24                                                                      │

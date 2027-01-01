@@ -20,7 +20,6 @@ func TestACallWaitsForTheOperator(t *testing.T) {
 		d.guarded()
 		d.addBurp()
 		d.press("u", "y", "esc")
-		d.press("m", "down", "enter")
 		in, err := json.Marshal(map[string]any{"server": "Burp Suite", "tool": "send_http1_request", "why": "to see the page",
 			"input": map[string]any{"content": "GET /admin HTTP/1.1\r\nHost: 10.0.0.5\r\n\r\n", "targetHostname": "10.0.0.5", "targetPort": 80, "usesHttps": false}})
 		if err != nil {
@@ -54,6 +53,7 @@ func TestACallWaitsForTheOperator(t *testing.T) {
 func TestTheOperatorStartsASuggestedCall(t *testing.T) {
 	drive(t, func(t *testing.T, d *driver) {
 		d.withAI()
+		d.press("m", "down", "enter")
 		d.addOther("send")
 		d.press("space", "enter", "u", "y", "esc")
 		d.world.AI.Does("use_server_tool", `{"server":"Helper","tool":"send","why":"to see","input":{"to":"10.0.0.5"}}`)

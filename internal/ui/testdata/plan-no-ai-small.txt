@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external              not enforced   Plan
+────────────────────────────────────────────────────────────
+
+  Targets
+ › ● 10.0.0.5                                             1
+   ● 10.0.0.0/24
+   ● app.acme.test
+   × 10.0.0.10                                     excluded
+
+  Case
+   Findings                                               0
+   Evidence                                               1
+   Timeline
+   Graph
+   Checklist
+   Report
+   Scope
+   Jobs
+  ✓ Imported as E-001.
+  enter open   r run   a ask         ^K search   ? explain

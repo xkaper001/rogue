@@ -41,10 +41,7 @@ func TestBrief(t *testing.T) {
 	if _, _, err := c.BriefInForce(ctx, id); !errors.Is(err, ErrNoBrief) {
 		t.Errorf("a draft has a brief in force: %v", err)
 	}
-	must(t, c.SetPlan(ctx, "agent", id, []Step{{What: "scan"}}, "x"))
-	j, err = c.Job(ctx, id)
-	must(t, err)
-	must(t, c.ApprovePlan(ctx, "operator", id, j.Plan), c.MoveJob(ctx, "operator", id, JobRunning, ""), c.UseJob(ctx, id, Limits{Time: time.Minute}))
+	must(t, c.MoveJob(ctx, "operator", id, JobRunning, ""), c.UseJob(ctx, id, Limits{Time: time.Minute}))
 	if _, left, err := c.BriefInForce(ctx, id); err != nil || left != 59*time.Minute {
 		t.Errorf("%s, %v", left, err)
 	}

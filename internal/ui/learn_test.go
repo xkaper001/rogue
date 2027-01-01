@@ -29,7 +29,7 @@ func (d *driver) lab(permission int) {
 func (d *driver) learn() {
 	d.t.Helper()
 	d.lab(0)
-	d.press("m", "up", "enter")
+	d.press("m", "down", "enter")
 	d.sees("This workspace is in Learn mode now.", "Learn · Guided", "choose a lesson")
 }
 
@@ -115,9 +115,9 @@ func TestCoachedInOwnWords(t *testing.T) {
 		d.press("n", "tab", "ctrl+o")
 		d.sees("Hint 4 of 4", "nmap")
 		// The lesson waits while the mode changes, and while Rogue is closed.
-		d.press("esc", "m", "down", "enter")
+		d.press("esc", "m", "up", "enter")
 		d.hides("Your first scan")
-		d.press("m", "up", "enter")
+		d.press("m", "down", "enter")
 		d.sees("Your first scan", "step 3 of 7")
 	})
 }
@@ -188,7 +188,7 @@ func TestLearningSettings(t *testing.T) {
 func TestNoLessonsOnClientWork(t *testing.T) {
 	drive(t, func(_ *testing.T, d *driver) {
 		d.lab(2)
-		d.press("m", "up", "enter")
+		d.press("m", "down", "enter")
 		d.sees("No lessons here", "belongs to a client")
 		d.picture("learn-client")
 		d.press("l", "enter")

@@ -57,23 +57,22 @@ var Styles = agent.Styles
 
 // Errors that a screen has an answer to.
 var (
-	ErrNoAI        = errors.New("there is no AI yet")
-	ErrOtherAI     = agent.ErrOtherAI
-	ErrPlanChanged = casefile.ErrOldPlan
+	ErrNoAI    = errors.New("there is no AI yet")
+	ErrOtherAI = agent.ErrOtherAI
 )
 
 // AgentView is what the agent does now.
 type AgentView struct {
-	Busy, Plans bool
-	Target      string // of the chat it works in
-	Since       time.Time
-	Text        string // what it is writing
-	Doing       string
-	Note        string
-	Problem     string // why it stopped
-	Step        *AgentStep
-	Asks        *Sharing
-	Until       time.Time // it waits for the testing hours until then
+	Busy    bool
+	Target  string // of the chat it works in
+	Since   time.Time
+	Text    string // what it is writing
+	Doing   string
+	Note    string
+	Problem string // why it stopped
+	Step    *AgentStep
+	Asks    *Sharing
+	Until   time.Time // it waits for the testing hours until then
 }
 
 // AgentStep is an action the agent asked for.
@@ -180,7 +179,7 @@ func (w *Workspace) agentChanged() {
 	w.looking.Lock()
 	defer w.looking.Unlock()
 	v := w.agent.View()
-	now := &AgentView{Busy: v.Busy, Plans: v.Plans, Target: v.Target, Since: v.Since, Text: v.Text, Doing: v.Doing, Note: v.Note, Problem: v.Problem, Asks: v.Sharing, Until: v.Until}
+	now := &AgentView{Busy: v.Busy, Target: v.Target, Since: v.Since, Text: v.Text, Doing: v.Doing, Note: v.Note, Problem: v.Problem, Asks: v.Sharing, Until: v.Until}
 	if v.Text != "" && w.a.agentSettings().Aliases {
 		if text, err := w.agent.Real(context.Background(), v.Text); err == nil {
 			now.Text = text
@@ -249,7 +248,7 @@ func (w *Workspace) Say(ctx context.Context, target, words string) error {
 	return w.told(w.agent.Say(ctx, target, words))
 }
 
-// SetGoal lets the agent plan. It takes the place of a goal that is still open.
+// SetGoal lets the agent work on a goal, one step at a time. It takes the place of a goal that is still open.
 func (w *Workspace) SetGoal(ctx context.Context, target, goal string) error {
 	if _, err := w.useAI(); err != nil {
 		return err
@@ -261,16 +260,6 @@ func (w *Workspace) SetGoal(ctx context.Context, target, goal string) error {
 		return err
 	}
 	return w.told(w.agent.SetGoal(ctx, target, goal))
-}
-
-// ApprovePlan starts the work. Seen is the goal as it was shown.
-func (w *Workspace) ApprovePlan(ctx context.Context, seen Goal) error {
-	return w.told(w.agent.Approve(ctx, seen.Plan))
-}
-
-// ChangePlan saves the operator's version of the plan.
-func (w *Workspace) ChangePlan(ctx context.Context, plan []PlanStep) error {
-	return w.told(w.agent.ChangePlan(ctx, plan))
 }
 
 // Continue goes on with a goal that stands still.

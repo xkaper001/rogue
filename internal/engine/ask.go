@@ -35,6 +35,8 @@ type Ask struct {
 	// Agree sees the request right before it is saved. An error stops it, for
 	// example because it is no longer what the operator was shown.
 	Agree func(Proposal) error
+
+	saved int64 // the action this became, or 0
 }
 
 // Proposal is an action that was checked and saved.
@@ -216,6 +218,11 @@ func (e *Engine) check(ctx context.Context, ask Ask) (checked, error) {
 	}
 	if ask.Actor == action.Agent {
 		if r.SaidNo, r.Interrupted, err = e.c.Before(ctx, string(ask.Kind), out.saved); err != nil {
+			return out, err
+		}
+	}
+	if ask.Actor == action.Agent && ask.Mode == action.PlanMode && ask.Job != 0 {
+		if r.StepUsed, err = e.c.StepUsed(ctx, ask.Job, ask.Step, ask.saved); err != nil {
 			return out, err
 		}
 	}
@@ -440,6 +447,7 @@ func (e *Engine) Propose(ctx context.Context, ask Ask) (Proposal, error) {
 		e.mu.Unlock()
 		return Proposal{}, err
 	}
+	ask.saved = c.ID
 	switch state {
 	case casefile.StateQueued, casefile.StateWaiting:
 		e.jobs[c.ID] = &job{
@@ -452,7 +460,7 @@ func (e *Engine) Propose(ctx context.Context, ask Ask) (Proposal, error) {
 		}
 	case casefile.StateProposed, casefile.StateSkipped:
 		if c.call != nil {
-			ask.Agree = nil
+			ask.Agree, ask.saved = nil, 0
 			e.asked[c.ID] = ask
 		}
 	}

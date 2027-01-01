@@ -1,4 +1,4 @@
-  💀 ROGUE  acme-external            not enforced   Direct
+  💀 ROGUE  acme-external              not enforced   Plan
 ────────────────────────────────────────────────────────────
   Scope   Current   History                      Version 1
 ────────────────────────────────────────────────────────────

@@ -1,6 +1,6 @@
 # Burp test
 
-A test by hand of a real Burp Suite with Rogue's [traffic proxy](05-agent-and-decisions.md#traffic-proxy). **It has not been run yet.** Until it passes, Autonomous mode never reaches a target through Burp: `CallsWorkAlone` in `internal/action/policy.go` stays `false`. The automatic tests use a made-up Burp, so they cannot answer these questions.
+A test by hand of a real Burp Suite with Rogue's [traffic proxy](05-agent-and-decisions.md#traffic-proxy). **It has not been run yet.** Until it passes, Auto never reaches a target through Burp: `CallsWorkAlone` in `internal/action/policy.go` stays `false`. The automatic tests use a made-up Burp, so they cannot answer these questions.
 
 PortSwigger's server writes the settings it is given to its own output in Burp, with the password of the proxy. That is expected: the password works only on this computer, and only until Rogue closes.
 
@@ -39,7 +39,7 @@ If Rogue says that a part of Burp's settings is missing or unknown, stop here. S
 | Repeater, Intruder, and in Professional a scan and an extension from Burp's store, each against A and then B | A works, B never does. An extension that opens connections by itself, without Burp's own functions, may skip the proxy. If `tcpdump` shows one, write down which |
 | WebSockets, HTTP/2 and HTTP/3 to A | they work or fail, and nothing goes past the proxy |
 | Collaborator | it probably does not work, because its server is out of scope |
-| Let the agent send a request in Assist | Rogue asks, and shows the exact request. It arrives at A |
+| Let the agent send a request in Plan | Rogue asks, and shows the exact request. It arrives at A |
 | Do that twenty times within a minute, with a browser tab open on A | no false alarm |
 | Switch SOCKS off in Burp by hand. Let the agent send a request to A | the request leaves directly, once. Burp is switched off in the workspace, the agent stops and Rogue says why |
 | Open another project in Burp while connected, then let the agent send a request | either it still takes the proxy, or the same alarm |

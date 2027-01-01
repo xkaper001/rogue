@@ -1,4 +1,4 @@
-  💀 ROGUE  acme-external         firewall on   Autonomous
+  💀 ROGUE  acme-external               firewall on   Auto
 ────────────────────────────────────────────────────────────
 
   Targets

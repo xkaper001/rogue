@@ -1,20 +1,20 @@
-  💀 ROGUE  acme-external            not enforced   Assist
+  💀 ROGUE  acme-external              not enforced   Plan
 ────────────────────────────────────────────────────────────
 
- Agent
+ Plan
  Enumerate the services on 10.0.0.5
 
  ✓ Service scan                                       E-002
- ✓ Summarise what was found
+   Three ports are open, and 80 is new, E-002
 
- ✓ Done
- Port 80 is new. See E-002.
+ Shall I look at port 80 or at 8080 first?
 
- Press g for a new goal.
+ Stands still: the agent has a question for you
+
 
 
 
 
 
   ✓ Service scan on 10.0.0.5 is done.
-  a ask   g give a goal   c chat     ^K search   ? explain
+  enter answer   g change goal       ^K search   ? explain

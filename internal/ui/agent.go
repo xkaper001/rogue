@@ -3,7 +3,6 @@ package ui
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"time"
 
@@ -44,13 +43,7 @@ func (w *work) goal() *app.Goal {
 
 func (w *work) stepWaits() bool { return w.agent.Step != nil && w.agent.Step.Waits }
 
-// planWaits reports whether a plan is there to be approved.
-func (w *work) planWaits() bool {
-	g := w.goal()
-	return g != nil && g.State == "draft" && len(g.Plan) > 0 && !w.agent.Busy
-}
-
-func (w *work) needsYou() bool { return w.stepWaits() || w.agent.Asks != nil || w.planWaits() }
+func (w *work) needsYou() bool { return w.stepWaits() || w.agent.Asks != nil }
 
 // withAI goes on once there is a service to talk to.
 func (m *Model) withAI(next func(*Model) tea.Cmd) tea.Cmd {
@@ -137,10 +130,11 @@ func (m *Model) askAgent() tea.Cmd {
 	if excluded {
 		return m.tell(target+" is excluded, so the AI never hears of it.", true)
 	}
+	answers := w.asksBack()
 	title, help := "Ask about "+target, "The AI sees what the case knows, without passwords and excluded systems."
 	switch {
-	case w.asksBack():
-		target, name, title, help = "", "", "Answer the agent", "It goes on with the plan after that."
+	case answers:
+		target, name, title, help = "", "", "Answer the agent", "It goes on with the goal after that."
 	case name != "":
 		title = "Ask about " + name
 	case target == "":
@@ -156,12 +150,12 @@ func (m *Model) askAgent() tea.Cmd {
 			if name != "" {
 				words = "About " + name + ": " + words
 			}
-			return m.toAgent(target, func(ctx context.Context) error { return w.ws.Say(ctx, target, words) }, func(m *Model) tea.Cmd {
+			return m.toldPlan(target, words, func(m *Model) tea.Cmd {
 				m.pop()
 				if m.screen != screen(w) {
 					return m.openChat(target)
 				}
-				w.asked, w.toRight = true, m.w < threePanes
+				w.asked, w.toRight = !answers, m.w < threePanes // an answer belongs to the goal
 				return w.readChat(m, target)
 			})
 		}
@@ -176,7 +170,30 @@ func (w *work) asksBack() bool {
 	return g != nil && !w.agent.Busy && app.Asked(*g)
 }
 
-// giveGoal lets the agent write a plan.
+// toldPlan sends the agent a message. Before the first one in Plan it asks once
+// whether tools may run without the gateway, because each step may need that.
+func (m *Model) toldPlan(target, words string, next func(*Model) tea.Cmd) tea.Cmd {
+	w := m.work
+	say := func(m *Model) tea.Cmd {
+		return m.toAgent(target, func(ctx context.Context) error { return w.ws.Say(ctx, target, words) }, next)
+	}
+	if w.snap.Mode != app.Plan || w.askedGate {
+		return say(m)
+	}
+	return m.withAI(func(m *Model) tea.Cmd {
+		w.askedGate = true
+		shown := len(m.popups)
+		cmd := m.withPermission(say)
+		if len(m.popups) > shown {
+			if q, ok := m.popups[len(m.popups)-1].(*question); ok {
+				q.or = say // an agent that only reads can still answer
+			}
+		}
+		return cmd
+	})
+}
+
+// giveGoal lets the agent work on something, one step at a time.
 func (m *Model) giveGoal() tea.Cmd {
 	w := m.work
 	if w.alone() {
@@ -188,7 +205,7 @@ func (m *Model) giveGoal() tea.Cmd {
 		}})
 	}
 	return m.withAI(func(m *Model) tea.Cmd {
-		p := &prompt{title: "What should the agent do?", help: "It reads the case and writes a plan. Nothing is sent to a target before you approve it.", does: "plan it", field: newField(m.look, "", "Find out which web services 10.0.0.5 runs"), size: 80}
+		p := &prompt{title: "What should the agent do?", help: "It plans one step at a time. Nothing is sent to a target before you say yes to that step.", does: "start", field: newField(m.look, "", "Find out which web services 10.0.0.5 runs"), size: 80}
 		if w.goal() != nil {
 			p.help = "This ends the goal there is now. What was found stays."
 		}
@@ -197,7 +214,7 @@ func (m *Model) giveGoal() tea.Cmd {
 				p.err = "Type a goal first."
 				return nil
 			}
-			return m.toAgent("", func(ctx context.Context) error { return w.ws.SetGoal(ctx, "", goal) }, func(m *Model) tea.Cmd {
+			return m.agentRuns(func(ctx context.Context) error { return w.ws.SetGoal(ctx, "", goal) }, func(m *Model) tea.Cmd {
 				m.pop()
 				m.screen, w.toRight, w.planAt = w, true, 0
 				return w.readChat(m, "")
@@ -215,15 +232,15 @@ func (m *Model) chooseMode() tea.Cmd {
 	if w.agent.Busy {
 		p.help = "Switching stops what the agent does now."
 	}
-	for _, x := range [][2]string{{app.Plan, "The AI plans each step. You approve it before it runs"}, {app.Learn, "The AI asks what you would do and why. You run every step"},
-		{app.Auto, "The AI works alone towards your goal, inside limits you set first"}} {
+	for _, x := range [][2]string{{app.Plan, "The AI plans each step, and you approve it"}, {app.Learn, "The AI asks what you would do, and why"},
+		{app.Auto, "It works alone, inside limits you set first"}} {
 		if x[0] == w.snap.Mode {
 			p.at = len(p.items)
 		}
 		missing := error(nil)
 		if x[0] == app.Auto {
 			if missing = w.ws.MayWorkAlone(); missing != nil {
-				x[1] = "Not here: " + missing.Error()
+				x[1] = "Not here: Rogue’s firewall is not on"
 			}
 		}
 		p.items = append(p.items, menuItem{x[0], x[1], func(m *Model) tea.Cmd {
@@ -244,7 +261,8 @@ func (m *Model) chooseMode() tea.Cmd {
 				if x[0] != app.Plan || !w.assists() {
 					return said
 				}
-				// A no still leaves an agent that reads and plans.
+				// A no still leaves an agent that reads and answers.
+				w.askedGate = true
 				return tea.Batch(said, m.withPermission(func(*Model) tea.Cmd { return nil }))
 			})
 		}})
@@ -281,11 +299,7 @@ func (m *Model) stopAgent() tea.Cmd {
 	case g == nil:
 		return m.say("The agent is not working.")
 	}
-	q := question{title: "End this goal?", help: "The agent drops its plan. What was found stays.", yes: "End it", no: "Keep it"}
-	if g.State == "draft" {
-		q.title, q.help = "Cancel this plan?", "Nothing was sent, and nothing will be."
-		q.yes = "Cancel the plan"
-	}
+	q := question{title: "End this goal?", help: "The agent drops it. What was found stays.", yes: "End it", no: "Keep it"}
 	q.then = func(m *Model) tea.Cmd { return m.change(w.ws.EndGoal, nil) }
 	return m.ask(q)
 }
@@ -322,86 +336,6 @@ func (m *Model) agentRuns(f func(context.Context) error, next func(*Model) tea.C
 		}
 		return m.prepare("The agent did not start. ", begin)
 	})
-}
-
-func (m *Model) approvePlan() tea.Cmd {
-	w := m.work
-	if !w.planWaits() || tooEarly(m, w.planSince) {
-		return nil
-	}
-	seen := *w.goal()
-	begin := func(m *Model) tea.Cmd {
-		return m.agentRuns(func(ctx context.Context) error { return w.ws.ApprovePlan(ctx, seen) }, nil)
-	}
-	switch {
-	case !w.alone():
-		return begin(m)
-	case w.oldBrief(&seen):
-		return m.editBrief()
-	}
-	return m.approveAlone(begin)
-}
-
-// inOrder rebuilds a plan from its old numbers, so that no step waits for one
-// that is gone or comes later.
-func inOrder(plan []app.PlanStep, order []int) []app.PlanStep {
-	var out []app.PlanStep
-	for i, old := range order {
-		s := plan[old]
-		after := s.After
-		s.After = nil
-		for _, n := range after {
-			if at := slices.Index(order[:i], n-1); at >= 0 {
-				s.After = append(s.After, at+1)
-			}
-		}
-		out = append(out, s)
-	}
-	return out
-}
-
-func (m *Model) planKey(key string) tea.Cmd {
-	w, plan := m.work, m.work.goal().Plan
-	at := max(0, min(w.planAt, len(plan)-1))
-	save := func(list []app.PlanStep) tea.Cmd {
-		return m.change(func(ctx context.Context) error { return w.ws.ChangePlan(ctx, list) }, nil)
-	}
-	order := make([]int, len(plan))
-	for i := range order {
-		order[i] = i
-	}
-	to := at
-	switch key {
-	case "enter":
-		p := &prompt{title: "What should this step do?", help: "The agent follows your words. Approving the plan runs nothing by itself.", does: "save", field: newField(m.look, plan[at].What, ""), size: 80}
-		p.use = func(m *Model, s string) tea.Cmd {
-			if s == "" {
-				p.err = "A step needs some words."
-				return nil
-			}
-			m.pop()
-			list := slices.Clone(plan)
-			list[at].What = s
-			return save(list)
-		}
-		m.push(p)
-		return nil
-	case "d":
-		if len(plan) == 1 {
-			return m.say("This is the only step. Press x to cancel the plan.")
-		}
-		return save(inOrder(plan, slices.Delete(order, at, at+1)))
-	case "]":
-		to = at + 1
-	case "[":
-		to = at - 1
-	}
-	if to == at || to < 0 || to >= len(plan) {
-		return nil
-	}
-	order[at], order[to] = order[to], order[at]
-	w.planAt = to
-	return save(inOrder(plan, order))
 }
 
 // openShare shows the exact text the agent wants to read.

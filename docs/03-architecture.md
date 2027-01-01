@@ -25,9 +25,9 @@ On every tools host, each action runs as its **own user**, inside the [tool sand
 The agent stops when Rogue is closed, or when this computer sleeps, shuts down or loses its connection to the tools host. There is no background program and no setting to keep the agent running elsewhere. If work is running, quitting asks first and says what will stop.
 
 - Nothing new starts on the tools host while it is disconnected.
-- A scan already running continues for up to **30 minutes** without a connection. Then the runner stops it, keeps the partial output and marks it incomplete. Reconnecting in time resets the clock. The time can be changed in Settings, including "always let them finish". The end of the [allowed testing time](02-safety.md#scope) always stops it, whatever this setting says. If the scan is likely to need longer than that when quitting, say so. The runner keeps the gateway and the action's time limit in force without the engine, and holds the output until the engine returns. Rogue cannot stop it while disconnected, but `ssh <host> rogue runner stop --all` works from any computer that can sign in to the host. Show that command before Autonomous starts and before any long scan.
+- A scan already running continues for up to **30 minutes** without a connection. Then the runner stops it, keeps the partial output and marks it incomplete. Reconnecting in time resets the clock. The time can be changed in Settings, including "always let them finish". The end of the [allowed testing time](02-safety.md#scope) always stops it, whatever this setting says. If the scan is likely to need longer than that when quitting, say so. The runner keeps the gateway and the action's time limit in force without the engine, and holds the output until the engine returns. Rogue cannot stop it while disconnected, but `ssh <host> rogue runner stop --all` works from any computer that can sign in to the host. Show that command before Auto starts and before any long scan.
 - On return, collect the output of finished scans as normal evidence and reconnect to any still running. Mark anything that was cut off as interrupted, and never re-run it automatically. The agent waits for the operator to continue.
-- Before Autonomous starts, say that Rogue must stay open and this computer awake and connected.
+- Before Auto starts, say that Rogue must stay open and this computer awake and connected.
 - Unattended jobs always have a time limit and an AI budget.
 - After the operator has been away from a job, show the "While you were away" summary: findings to review, new services, skipped steps and blocked connections.
 
@@ -91,7 +91,7 @@ In the screens, Rogue asks for the password itself and hands it to the program t
 - **Every start asks.** Rogue tells `sudo` not to use a password it remembers from before (`-k`), as [decided](decisions.md).
 - **Never** in an argument, an environment variable, a file or a shell line. The environment of `ssh` and `sudo` holds only where the helper finds Rogue, and the token.
 - **What they print** is collected, limited in size, and shown escaped when something fails. A line that repeats the password is left out.
-- **Who may ask:** only what the operator just started. The right to ask travels with that one piece of work and ends with it. A reconnect in the background, Autonomous and every step of the agent have no such right, so they say that signing in is needed.
+- **Who may ask:** only what the operator just started. The right to ask travels with that one piece of work and ends with it. A reconnect in the background, Auto and every step of the agent have no such right, so they say that signing in is needed.
 - **Host keys:** the box never answers a question about the key of a machine.
 - **Where the box cannot work,** as with a `sudo` that insists on a terminal (`requiretty`), Rogue says so and offers to go on in the terminal, after a yes.
 - **Wiping:** Rogue overwrites the buffers it controls as soon as the answer is passed on. Go may have made copies, and a text field cannot be wiped with certainty, so parts can stay in Rogue's memory until it closes, and the system may write memory to its swap space.

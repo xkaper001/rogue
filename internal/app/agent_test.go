@@ -93,19 +93,16 @@ func TestPlanAsksBeforeEachStep(t *testing.T) {
 	addAI(t, w)
 	ctx := t.Context()
 	must(t, ws.SetMode(ctx, app.Plan))
-	w.AI.Does("propose_plan", `{"steps":[{"what":"Scan the host","why":"to see what runs"}]}`)
+	w.Answer("nmap", apptest.NmapXML("10.0.0.5", "22 ssh OpenSSH"))
+	w.AI.Does("next_step", `{"what":"Scan the host","why":"to see what runs"}`).Does("run_action", `{"kind":"service_scan","fields":{"target":"10.0.0.5"},"why":"to see"}`).
+		Does("finish_step", `{"state":"done","result":"ssh is open"}`).Does("finish_goal", `{"summary":"One port is open."}`)
 	must(t, ws.SetGoal(ctx, "", "look at 10.0.0.5"))
-	until(t, ws, still)
+	v := until(t, ws, asks)
 	s, err := ws.Load(ctx)
 	must(t, err)
-	if s.Mode != app.Plan || s.Work == nil || len(s.Work.Plan) != 1 || len(w.Started()) != 0 {
-		t.Fatalf("%+v", s.Work)
+	if s.Mode != app.Plan || s.Work == nil || len(s.Work.Plan) != 1 || slices.ContainsFunc(w.Started(), func(c string) bool { return strings.Contains(c, "10.0.0.5") }) {
+		t.Fatalf("%+v, ran %q", s.Work, w.Started())
 	}
-	w.Answer("nmap", apptest.NmapXML("10.0.0.5", "22 ssh OpenSSH"))
-	w.AI.Does("start_step", `{"number":1}`).Does("run_action", `{"kind":"service_scan","fields":{"target":"10.0.0.5"},"why":"to see"}`).
-		Does("finish_step", `{"number":1,"state":"done","result":"ssh is open"}`).Does("finish_goal", `{"summary":"One port is open."}`)
-	must(t, ws.ApprovePlan(ctx, *s.Work))
-	v := until(t, ws, asks)
 	if v.Step.Why != "to see" || !strings.Contains(v.Step.Check.Command, "nmap") || !v.Step.Check.Reaches[0].InScope {
 		t.Fatalf("%+v", v.Step)
 	}

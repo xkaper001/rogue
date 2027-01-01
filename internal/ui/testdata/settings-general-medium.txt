@@ -6,7 +6,7 @@
   Starting up
    › Open to                                                                 Home
      Home lists your workspaces. Or go straight to the last one
-     New workspaces start in                                               Direct
+     New workspaces start in                                                 Plan
      You can switch modes at any time
      Workspaces folder                                 /home/you/Rogue/Workspaces
      ROGUE_WORKSPACES says so, for as long as it is set

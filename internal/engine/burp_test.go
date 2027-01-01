@@ -272,7 +272,7 @@ func TestNothingIsSentWhileTheProxyIsDown(t *testing.T) {
 	w.ends(t, w.yes(t, "send_http1_request", request("app.acme.test", "/")).ID, casefile.StateDone)
 }
 
-func TestAutonomousNeverSendsThroughBurp(t *testing.T) {
+func TestAutoNeverSendsThroughBurp(t *testing.T) {
 	w, _, b := burpWorld(t)
 	p, err := w.Propose(ctx, toServer(action.AutoMode, "send_http1_request", request("app.acme.test", "/")))
 	if err != nil || p.Answer == action.Run || p.Answer == action.Ask {

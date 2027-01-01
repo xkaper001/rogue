@@ -24,7 +24,7 @@
                                                ╰────────────────────────────────────────────────────────────────╯
                                                                                │  Always applies
                                                                                │  The proxy is set and checked once, when it connects.
-                                                                               │  Assist asks before anything active.
+                                                                               │  Plan asks before anything active.
                                                                                │  Everything it sends goes through Rogue’s firewall and VPN.
                                                                                │
                                                                                │

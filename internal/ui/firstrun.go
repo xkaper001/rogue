@@ -102,7 +102,7 @@ func (m *Model) setup(step string) tea.Cmd {
 	return task(m, func(context.Context) (known, error) {
 		names, err := m.app.NewHosts()
 		if step == "mode" {
-			return known{names, app.Learn}, err
+			return known{names, app.Plan}, err
 		}
 		return known{names, m.app.StartMode()}, err
 	}, func(m *Model, k known, err error) tea.Cmd {

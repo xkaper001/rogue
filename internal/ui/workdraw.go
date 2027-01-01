@@ -102,9 +102,6 @@ func (w *work) draw(m *Model, width, height int) []string {
 	}
 	if w.toRight {
 		if keys := append(w.aloneKeys(), w.agentKeys()...); w.alone() {
-			if w.planWaits() { // approving comes first
-				keys = append(w.agentKeys(), w.aloneKeys()...)
-			}
 			return append(rows, l.footer(width, append(keys, hint{"tab", "next pane"}, hint{"m", "mode"}), []hint{{"^K", "search"}, {"?", "explain"}})...)
 		}
 		return append(rows, l.footer(width, append(w.agentKeys(), hint{"tab", "next pane"}, hint{"m", "mode"}), []hint{{"^K", "search"}, {"?", "explain"}})...)

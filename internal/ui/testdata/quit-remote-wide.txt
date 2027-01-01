@@ -1,4 +1,4 @@
-  💀 ROGUE  acme-external                                                                                                  ● kali-cloud   firewall on   Direct
+  💀 ROGUE  acme-external                                                                                                    ● kali-cloud   firewall on   Plan
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
                               │
   Targets                     │  10.0.0.0/24 in scope

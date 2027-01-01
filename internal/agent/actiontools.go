@@ -112,6 +112,9 @@ func (b *toolbox) act(ctx context.Context, ask engine.Ask, in args) (string, err
 	b.action = p.ID
 	switch p.Answer {
 	case action.Refuse:
+		if p.Reason == action.OnePerStep {
+			return "", refuse("Rogue did not run this, because %s. End this step with finish_step first.", p.Reason)
+		}
 		return "", refuse("Rogue refused this: %s. Do not try the same in another form.", p.Reason)
 	case action.Hold:
 		return "", pause("%s", p.Reason)
@@ -130,6 +133,7 @@ func (b *toolbox) act(ctx context.Context, ask engine.Ask, in args) (string, err
 		if a, err = b.wait(ctx, other); err != nil {
 			return "", err
 		}
+		b.chose = true
 		note += "The operator ran their own version instead: " + a.Command + "\n"
 	}
 	if a.State == casefile.StateFailed && a.Reason == engine.Missed {
@@ -168,7 +172,8 @@ func (b *toolbox) wait(ctx context.Context, id int64) (casefile.Action, error) {
 func (b *toolbox) outcome(ctx context.Context, a casefile.Action) (string, error) {
 	switch a.State {
 	case casefile.StateDeclined:
-		return "", refuse("The operator said no. Do not try the same in another form. Go on with something else, or ask what they would like.")
+		b.chose = true
+		return "", refuse("The operator said no. Do not try the same in another form. Plan something else, or ask what they would like.")
 	case casefile.StateRefused, casefile.StateHeld:
 		return "", refuse("It did not run: %s.", a.Reason)
 	}

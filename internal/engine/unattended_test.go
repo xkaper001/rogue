@@ -43,14 +43,7 @@ func (w *world) works(t *testing.T, b casefile.Brief) int64 {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := w.c.SetPlan(ctx, "agent", id, []casefile.Step{{What: "scan"}}, "first"); err != nil {
-		t.Fatal(err)
-	}
-	j, err := w.c.Job(ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := errors.Join(w.c.ApprovePlan(ctx, "operator", id, j.Plan), w.c.MoveJob(ctx, "operator", id, casefile.JobRunning, "")); err != nil {
+	if err := w.c.MoveJob(ctx, "operator", id, casefile.JobRunning, ""); err != nil {
 		t.Fatal(err)
 	}
 	return id
@@ -147,7 +140,7 @@ func TestNothingRunsAloneWithoutTheRest(t *testing.T) {
 }
 
 // A goal of another mode has no brief, whatever the agent says.
-func TestAGoalFromAssistDoesNotWorkAlone(t *testing.T) {
+func TestAGoalFromPlanDoesNotWorkAlone(t *testing.T) {
 	w := guarded(t)
 	id, err := w.c.AddJob(ctx, "operator", casefile.GoalJob{Chat: w.chat(t), Goal: "x", Mode: "assist"})
 	if err != nil {

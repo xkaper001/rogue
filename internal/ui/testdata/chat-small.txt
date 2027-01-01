@@ -1,4 +1,4 @@
-  💀 ROGUE  acme-external            not enforced   Direct
+  💀 ROGUE  acme-external              not enforced   Plan
 ────────────────────────────────────────────────────────────
   Chat   10.0.0.5   Whole engagement
 ────────────────────────────────────────────────────────────

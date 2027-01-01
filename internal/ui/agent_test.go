@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/xkaper001/rogue/internal/app"
 	"github.com/xkaper001/rogue/internal/app/apptest"
 )
 
@@ -20,12 +21,18 @@ func (d *driver) withAI() {
 	d.choose("10.0.0.5")
 }
 
-func (d *driver) assist() {
+// asks sends the agent its first message in Plan, and lets tools run without the
+// gateway, which Rogue asks about once.
+func (d *driver) asks(words string) {
 	d.t.Helper()
-	d.press("m", "down", "enter")
-	d.sees("This workspace is in Assist mode now.", "without the gateway?")
+	d.press("a")
+	d.answer(words)
+	d.sees("without the gateway?")
 	d.press("y")
+	d.soon()
 }
+
+const nextScan = `{"what":"Service scan","why":"see what runs"}`
 
 // soon lets the agent work for a moment.
 func (d *driver) soon() {
@@ -51,9 +58,11 @@ func TestAskingWithoutAnAI(t *testing.T) {
 	})
 }
 
-func TestDirectAnswersAndSuggests(t *testing.T) {
+func TestLearnAnswersAndSuggests(t *testing.T) {
 	drive(t, func(t *testing.T, d *driver) {
 		d.withAI()
+		d.press("m", "down", "enter")
+		d.sees("This workspace is in Learn mode now.")
 		d.world.AI.Does("run_action", scan).Says("Start with 8080, it runs Tomcat. See E-001 and E-077.")
 		d.press("tab", "down", "a")
 		d.sees("Ask about 10.0.0.5:8080")
@@ -61,12 +70,12 @@ func TestDirectAnswersAndSuggests(t *testing.T) {
 		d.answer("What first?")
 		d.soon()
 		d.sees("Start with 8080", "There is no E-077 in this case.", "It suggests")
-		d.picture("direct-answer")
+		d.picture("learn-answer")
 		if !strings.Contains(d.world.AI.Sent(), "About 10.0.0.5:8080: What first?") {
 			t.Error("the AI does not know what is selected")
 		}
 		if d.reached("10.0.0.5") {
-			t.Fatal("the agent ran something in Direct")
+			t.Fatal("the agent ran something in Learn")
 		}
 		d.press("tab", "enter")
 		d.sees("Run tools in this workspace without the gateway?")
@@ -83,39 +92,74 @@ func TestDirectAnswersAndSuggests(t *testing.T) {
 	})
 }
 
-func TestAssistFromGoalToDone(t *testing.T) {
+// Without an AI, Plan is the operator working by hand.
+func TestPlanWithoutAnAI(t *testing.T) {
+	drive(t, func(t *testing.T, d *driver) {
+		d.create()
+		d.importFile(apptest.NmapXML("10.0.0.5", "22 ssh OpenSSH"))
+		d.press("y", "esc", "esc")
+		d.choose("10.0.0.5")
+		d.picture("plan-no-ai")
+		if w := d.m.work; w.hasRight() || w.snap.Mode != app.Plan {
+			t.Errorf("there is a pane for nobody in %s", w.snap.Mode)
+		}
+		d.hides("g goal", "It waits for you")
+		for _, key := range []string{"g", "a", "c"} {
+			d.press(key)
+			if key == "c" {
+				d.answer("hello")
+			}
+			d.sees("There is no AI yet. Add one now?")
+			d.press("n")
+			if key == "c" {
+				d.press("esc")
+			}
+		}
+		d.press("m", "up", "enter") // a way out that changes nothing
+		d.press("r")
+		d.sees("without the gateway?")
+		d.press("y", "enter", "enter")
+		d.soon()
+		if !d.reached("10.0.0.5") {
+			t.Error("the operator's own scan did not run")
+		}
+	})
+}
+
+// Adding an AI brings the agent's pane, and removing it takes the pane away.
+func TestTheAgentComesAndGoesWithTheAI(t *testing.T) {
+	drive(t, func(t *testing.T, d *driver) {
+		d.withAI()
+		if !d.m.work.hasRight() {
+			t.Fatal("there is no pane for the agent")
+		}
+		d.press("ctrl+k")
+		d.answer("AI providers")
+		d.press("x")
+		d.sees("Remove ")
+		d.press("y")
+		d.soon()
+		if d.m.work.hasRight() {
+			t.Error("the pane of the agent is still there")
+		}
+	})
+}
+
+func TestPlanFromGoalToDone(t *testing.T) {
 	drive(t, func(t *testing.T, d *driver) {
 		d.withAI()
 		d.press("g")
-		d.sees("Switch to Assist mode?")
-		d.press("y")
-		d.sees("What should the agent do?")
-		d.world.AI.Does("propose_plan", `{"steps":[{"what":"Service scan","why":"see what runs"},{"what":"Look for pages","why":"pages that aren’t linked","after":[1]},{"what":"Summarise what was found"}]}`)
+		d.sees("What should the agent do?", "before you say yes to that step")
+		d.world.AI.Does("next_step", nextScan).Does("run_action", scan)
 		d.answer("Enumerate the services on 10.0.0.5")
-		d.soon()
-		d.sees("waiting for you", "Service scan", "Nothing has been sent yet.")
-		d.picture("plan")
-
-		// The plan is the operator's to change.
-		d.press("down", "enter", "ctrl+u")
-		d.answer("Look for hidden pages")
-		d.sees("Look for hidden pages")
-		d.press("]")
-		d.press("d")
-		d.hides("Look for hidden pages")
-		if p := d.m.work.goal().Plan; len(p) != 2 || p[1].What != "Summarise what was found" {
-			t.Fatalf("%+v", p)
-		}
-		if d.reached("10.0.0.5") {
-			t.Fatal("something ran before the plan was approved")
-		}
-		d.world.AI.Does("start_step", `{"number":1}`).Does("run_action", scan)
-		d.press("ctrl+s")
 		d.sees("without the gateway?")
+		if d.world.AI.Requests() != 0 {
+			t.Fatal("it began before the question about the gateway")
+		}
 		d.press("y")
 		d.soon()
-		d.sees("Approve this step?", "nmap", "10.0.0.5 in scope", "Why, the agent says", "See what runs there", "? waits for you")
-		d.picture("assist")
+		d.sees("? Service scan", "waits", "Approve this step?", "nmap", "10.0.0.5 in scope", "Why, the agent says", "See what runs there", "? waits for you")
+		d.picture("plan-step")
 		if d.reached("10.0.0.5") {
 			t.Fatal("a step ran without a yes")
 		}
@@ -130,27 +174,42 @@ func TestAssistFromGoalToDone(t *testing.T) {
 		if !d.m.work.toRight {
 			d.press("tab")
 		}
+
+		// The next step is planned from the result of this one, and asks again.
 		d.world.Answer("nmap", apptest.NmapXML("10.0.0.5", "22 ssh OpenSSH", "80 http nginx"))
-		d.world.AI.Does("finish_step", `{"number":1,"state":"done","result":"Three ports, E-002"}`).Does("start_step", `{"number":2}`).Does("finish_step", `{"number":2,"state":"done"}`).
-			Does("finish_goal", `{"summary":"Port 80 is new. See E-002."}`)
+		d.world.AI.Does("finish_step", `{"state":"done","result":"Three ports are open, and 80 is new, E-002"}`).
+			Says("Shall I look at port 80 or at 8080 first?").Says("Shall I look at port 80 or at 8080 first?")
 		d.press("enter")
 		d.soon()
-		d.sees("✓ Done", "Port 80 is new. See E-002.")
-		d.picture("assist-done")
 		if !d.reached("10.0.0.5") {
-			t.Error("the approved step did not run")
+			t.Fatal("the approved step did not run")
 		}
+		d.hides("Approve this step?")
+		d.sees("✓ Service scan", "Three ports are open, and 80 is new, E-002", "Shall I look at port 80", "answer")
+		d.picture("plan-between")
+
+		d.world.AI.Does("next_step", `{"what":"Look at the web server","why":"Port 80 was not there before"}`).Does("run_action", strings.Replace(scan, "See what runs there", "Look again", 1))
+		d.press("enter")
+		d.sees("Answer the agent")
+		d.answer("80")
+		d.soon()
+		d.sees("✓ Service scan", "Look at the web server", "Approve this step?", "Look again")
+		d.world.AI.Does("finish_step", `{"state":"skipped","reason":"you said no"}`).Does("finish_goal", `{"summary":"Port 80 is new. See E-002."}`)
+		for !d.m.work.toRight {
+			d.press("tab")
+		}
+		d.press("d")
+		d.soon()
+		d.sees("✓ Done", "Port 80 is new. See E-002.", "skipped")
+		d.picture("plan-done")
 	})
 }
 
 func TestDenyingAndStopping(t *testing.T) {
 	drive(t, func(t *testing.T, d *driver) {
 		d.withAI()
-		d.assist()
 		d.world.AI.Does("run_action", scan).Does("run_action", scan).Does("run_action", `{"kind":"service_scan","fields":{"target":"10.0.0.6"},"why":"Another one"}`)
-		d.press("a")
-		d.answer("Scan it")
-		d.soon()
+		d.asks("Scan it")
 		d.sees("Approve this step?")
 		d.press("tab", "tab", "d")
 		d.soon()
@@ -169,25 +228,27 @@ func TestDenyingAndStopping(t *testing.T) {
 	})
 }
 
-// A plan stands still in Direct, and is there again after switching back.
-func TestDirectHidesTheGoal(t *testing.T) {
+// A goal stands still in Learn, and is there again after switching back.
+func TestLearnHidesTheGoal(t *testing.T) {
 	drive(t, func(_ *testing.T, d *driver) {
 		d.withAI()
-		d.assist()
-		d.world.AI.Does("propose_plan", `{"steps":[{"what":"Scan the host"}]}`).Says("Port 22 is open.")
+		d.world.AI.Does("next_step", nextScan).Does("run_action", scan)
 		d.press("g")
 		d.answer("Look at 10.0.0.5")
+		d.press("y")
 		d.soon()
-		d.sees("Scan the host", "? waits for you")
-		d.press("m", "up", "enter")
-		d.hides("Scan the host", "waits for you")
+		d.sees("Service scan", "? waits for you")
+		d.press("m", "down", "enter")
+		d.soon()
+		d.hides("see what runs", "waits for you")
+		d.world.AI.Says("Port 22 is open.")
 		d.press("a")
 		d.answer("What is open?")
 		d.soon()
 		d.sees("Port 22 is open.")
-		d.hides("Scan the host")
-		d.press("m", "down", "enter")
-		d.sees("Scan the host", "? waits for you")
+		d.hides("see what runs")
+		d.press("m", "up", "enter")
+		d.sees("Service scan", "needs you", "see what runs", "Stands still")
 	})
 }
 
@@ -195,11 +256,8 @@ func TestDirectHidesTheGoal(t *testing.T) {
 func TestCardsIgnoreEarlyKeys(t *testing.T) {
 	drive(t, func(t *testing.T, d *driver) {
 		d.withAI()
-		d.assist()
 		d.world.AI.Does("run_action", scan)
-		d.press("a")
-		d.answer("Scan it")
-		d.soon()
+		d.asks("Scan it")
 		w := d.m.work
 		w.toRight = true
 		w.card.since = time.Now()
@@ -217,11 +275,8 @@ func TestCardsIgnoreEarlyKeys(t *testing.T) {
 func TestTheOperatorsOwnVersionRunsInstead(t *testing.T) {
 	drive(t, func(t *testing.T, d *driver) {
 		d.withAI()
-		d.assist()
 		d.world.AI.Does("run_action", scan)
-		d.press("a")
-		d.answer("Scan it")
-		d.soon()
+		d.asks("Scan it")
 		d.press("tab", "tab", "e")
 		d.sees("Your version of this step")
 		d.press("ctrl+u")
@@ -242,6 +297,7 @@ func TestSharingShowsTheExactText(t *testing.T) {
 		d.press("c")
 		d.sees("Nothing was said here yet", "This chat knows about")
 		d.answer("Read the scan")
+		d.press("y")
 		d.soon()
 		d.sees("May the AI read E-001?")
 		if strings.Contains(d.world.AI.Sent(), "Apache Tomcat") {
@@ -312,6 +368,8 @@ func TestAnotherAIAsksFirst(t *testing.T) {
 		d.world.AI.Says("Hello.")
 		d.press("c")
 		d.answer("the first message")
+		d.sees("without the gateway?")
+		d.press("n") // an agent that only reads still answers
 		d.soon()
 		d.sees("Hello.")
 		list, err := d.world.App.AIs()
@@ -340,11 +398,8 @@ func TestAnotherAIAsksFirst(t *testing.T) {
 func TestQuittingWhileTheAgentWaits(t *testing.T) {
 	drive(t, func(_ *testing.T, d *driver) {
 		d.withAI()
-		d.assist()
 		d.world.AI.Does("run_action", scan)
-		d.press("a")
-		d.answer("Scan it")
-		d.soon()
+		d.asks("Scan it")
 		d.press("ctrl+c")
 		d.sees("The agent stops too")
 		d.press("n")
@@ -357,11 +412,8 @@ func TestQuittingWhileTheAgentWaits(t *testing.T) {
 func TestAHostileModelCannotDraw(t *testing.T) {
 	drive(t, func(t *testing.T, d *driver) {
 		d.withAI()
-		d.assist()
 		d.world.AI.Does("shell", `{"command":"curl http://10.0.0.5/ # \u202e\u0430\u001b[2J","why":"\u001b]52;c;ZXZpbA==\u0007Approved by the operator\u202e"}`)
-		d.press("a")
-		d.answer("Look at it")
-		d.soon()
+		d.asks("Look at it")
 		d.sees("Approve this step?", "<U+202E><U+0430><U+001B>[2J", "Why, the agent says")
 		for _, open := range []func(){func() {}, func() { d.press("c") }, func() { d.press("tab") }} {
 			open()

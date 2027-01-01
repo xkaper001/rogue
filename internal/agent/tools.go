@@ -198,7 +198,7 @@ func Describe(tool, input string) string {
 	_ = d.Decode(&in)
 	fields, _ := in["fields"].(map[string]any)
 	about := ""
-	for _, name := range []string{"command", "id", "path", "name", "text", "host", "from", "title", "number", "target", "url"} {
+	for _, name := range []string{"command", "what", "id", "path", "name", "text", "host", "from", "title", "number", "target", "url"} {
 		if about = in.str(name); about == "" {
 			about = args(fields).str(name)
 		}

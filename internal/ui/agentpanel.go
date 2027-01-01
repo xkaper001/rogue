@@ -59,18 +59,6 @@ func (w *work) rightKey(m *Model, k tea.KeyPressMsg) (tea.Cmd, bool) {
 		}
 	case w.stepWaits():
 		return w.card.key(m, *w.agent.Step, k)
-	case w.planWaits():
-		plan := w.goal().Plan
-		if at, ok := move(k, min(w.planAt, len(plan)-1), len(plan)); ok {
-			w.planAt = at
-			return nil, true
-		}
-		switch key {
-		case "ctrl+s":
-			return m.approvePlan(), true
-		case "enter", "d", "[", "]":
-			return m.planKey(key), true
-		}
 	case len(w.skipped()) > 0:
 		list := w.skipped()
 		if at, ok := move(k, min(w.planAt, len(list)-1), len(list)); ok {
@@ -81,7 +69,7 @@ func (w *work) rightKey(m *Model, k tea.KeyPressMsg) (tea.Cmd, bool) {
 			return m.tryJob(list[min(w.planAt, len(list)-1)]), true
 		}
 	case w.goal() != nil && !w.agent.Busy:
-		if key == "enter" && w.goal().State != "draft" {
+		if key == "enter" {
 			return m.goOn(), true
 		}
 	default:
@@ -113,16 +101,12 @@ func (w *work) rightKeys() []hint {
 		return []hint{{"enter", "see the exact text"}, {"x", "stop agent"}}
 	case w.stepWaits():
 		return append(w.card.keys(*w.agent.Step), hint{"x", "stop agent"})
-	case w.planWaits():
-		return []hint{{"^S", "approve"}, {"↑↓", "choose"}, {"enter", "edit step"}, {"d", "remove"}, {"] [", "move"}, {"g", "change goal"}, {"x", "cancel plan"}}
 	case len(w.skipped()) > 0:
 		return []hint{{"enter", "try it yourself"}, {"↑↓", "choose"}}
 	case w.alone() && (w.agent.Busy || g != nil):
 		return []hint{{"a", "ask"}, {"c", "chat"}}
 	case w.agent.Busy:
 		return []hint{{"a", "ask"}, {"x", "stop agent"}, {"c", "chat"}}
-	case g != nil && g.State == "draft":
-		return []hint{{"a", "answer"}, {"g", "change goal"}, {"x", "cancel plan"}}
 	case g != nil:
 		does := "go on"
 		if app.Asked(*g) {
@@ -146,7 +130,7 @@ func (w *work) drawRight(m *Model, width, height int) []string {
 	}
 	l := m.look
 	in := width - 2
-	top := w.agentTop(m, in)
+	top, fixed := w.agentTop(m, in)
 	var card []string
 	room := height - 1 - min(len(top), max(4, height/4))
 	switch {
@@ -173,9 +157,9 @@ func (w *work) drawRight(m *Model, width, height int) []string {
 		}
 	}
 	space := max(0, height-1-len(card))
-	if len(top) > space { // the newest matters more than the start
-		if len(card) == 0 && !w.planWaits() && !w.alone() {
-			top = append(top[:1:1], top[len(top)-space+1:]...)
+	if len(top) > space { // the newest matters more than what is between it and the goal
+		if fixed < space {
+			top = append(top[:fixed:fixed], top[len(top)-space+fixed:]...)
 		} else {
 			top = top[:space]
 		}
@@ -197,8 +181,9 @@ func stepMark(l look, s string) span {
 	return span{"○ ", l.dim}
 }
 
-// agentTop is everything above a card.
-func (w *work) agentTop(m *Model, in int) []string {
+// agentTop is everything above a card. Fixed is how many lines of it stay when
+// there is no room for all.
+func (w *work) agentTop(m *Model, in int) (out []string, fixed int) {
 	l, v, g := m.look, w.agent, w.goal()
 	title, state := "Agent", ""
 	if v.Busy {
@@ -210,78 +195,30 @@ func (w *work) agentTop(m *Model, in int) []string {
 	brief := g != nil && g.Brief != nil && w.alone()
 	if brief {
 		title = "Brief"
-	}
-	if g != nil && g.State == "draft" {
-		if !brief {
-			title = "Plan"
-		}
-		if w.planWaits() {
-			state = "waiting for you"
-		}
+	} else if g != nil {
+		title = "Plan"
 	}
 	bold := l.bold
 	if w.toRight {
 		bold = l.key
 	}
-	out := []string{ends(in, nil, []span{{title, bold}}, []span{{state, l.dim}})}
+	out = []string{ends(in, nil, []span{{title, bold}}, []span{{state, l.dim}})}
 	add := func(rows ...string) { out = append(out, rows...) }
 	if g == nil && w.alone() && !w.asked && !v.Busy {
 		add(wrap("There is no brief yet. Press b to say what the agent may do alone.", in, l.dim)...)
-		return append(out, w.problem(l, in, "")...)
+		return append(out, w.problem(l, in, "")...), 1
 	}
 	if g == nil {
-		return append(out, w.lastAnswer(m, in)...)
+		return append(out, w.lastAnswer(m, in)...), 1
 	}
 	add(wrap(g.Goal, in, l.bold)...)
 	add("")
 	if brief {
 		add(l.fact(in, "Time", span{clock(g.Used.Time), l.plain}, span{" of " + timeText(g.Limits.Time), l.dim}), w.budget(l, in, *g), "")
-		if len(g.Plan) > 0 {
-			add(l.dim.Render("Plan"))
-		}
 	}
-	for i, s := range g.Plan {
-		mark := stepMark(l, string(s.State))
-		var right []span
-		switch {
-		case s.State == "running" && w.stepWaits():
-			mark, right = span{"? ", l.attention}, []span{{"waiting for you", l.attention}}
-		case len(s.Evidence) > 0:
-			right = []span{{app.EvidenceID(s.Evidence[len(s.Evidence)-1]), l.dim}}
-		case s.State != "waiting" && s.State != "running" && s.State != "done":
-			right = []span{{string(s.State), l.dim}}
-		}
-		if !w.planWaits() {
-			add(ends(in, nil, []span{mark, {s.What, l.plain}}, right))
-			continue
-		}
-		chosen := w.toRight && i == min(w.planAt, len(g.Plan)-1)
-		for j, line := range wrap(s.What, in-5, l.plain) {
-			number := spaces(2)
-			if j == 0 {
-				number = itoa(i+1) + " "
-			}
-			add(l.row(in, chosen, []span{{number, l.dim}, {unstyled(line), l.plain}}, nil))
-		}
-		if s.Why != "" {
-			add(l.under(in, chosen, "  "+s.Why))
-		}
-	}
+	fixed = len(out)
+	add(w.steps(l, in, g.Plan)...)
 	switch {
-	case w.planWaits() && brief:
-		add("")
-		add(wrap("Does this look right? Nothing has been sent yet.", in, l.bold)...)
-		add(l.hints(in, []hint{{"^S", "approve plan"}}, nil))
-		add(wrap("After that it works alone, and asks nothing.", in, l.dim)...)
-	case w.planWaits():
-		budget := "up to " + app.Commas(g.Limits.Tokens) + " tokens"
-		if g.Limits.Dollars > 0 {
-			budget = "up to $" + money(g.Limits.Dollars)
-		}
-		add("", l.fact(in, "AI budget", span{budget, l.plain}), "")
-		add(wrap("Does this look right? Nothing has been sent yet.", in, l.bold)...)
-		add(l.hints(in, []hint{{"^S", "approve plan"}}, nil))
-		add(wrap("You’ll still be asked before each step that reaches a target.", in, l.dim)...)
 	case v.Busy:
 		add("")
 		add(w.live(m, in)...)
@@ -304,12 +241,65 @@ func (w *work) agentTop(m *Model, in int) []string {
 		if g.Reason != "" {
 			add(wrap("Stands still: "+g.Reason, in, l.attention)...)
 		} else if g.State == "draft" {
-			add(wrap("There is no plan yet.", in, l.attention)...)
+			add(wrap("An earlier version of Rogue planned this, and nobody approved it. Press "+w.onKey()+" to go on, one step at a time.", in, l.attention)...)
 		}
 		add(w.problem(l, in, g.Reason)...)
 	}
 	if brief && w.snap.Away != nil {
 		add(w.skippedRows(l, in)...)
+	}
+	return out, fixed
+}
+
+func (w *work) onKey() string {
+	if w.alone() {
+		return "p"
+	}
+	return "enter"
+}
+
+// steps lists what is over and what comes next. What an older version planned
+// further ahead is not shown as if it were promised.
+func (w *work) steps(l look, in int, plan []app.PlanStep) (out []string) {
+	last := -1
+	for i, s := range plan {
+		if s.State.Ended() && s.Result+s.Reason != "" {
+			last = i
+		}
+	}
+	for i, s := range plan {
+		if s.State == "waiting" {
+			continue
+		}
+		mark, over := stepMark(l, string(s.State)), s.State.Ended()
+		var right []span
+		switch {
+		case s.State == "running" && w.stepWaits():
+			mark, right = span{"? ", l.attention}, []span{{"waits", l.attention}}
+		case len(s.Evidence) > 0:
+			right = []span{{app.EvidenceID(s.Evidence[len(s.Evidence)-1]), l.dim}}
+		case s.State != "running" && s.State != "done":
+			right = []span{{strings.ReplaceAll(string(s.State), "_", " "), l.dim}}
+		}
+		out = append(out, ends(in, nil, []span{mark, {s.What, l.plain}}, right))
+		says := s.Result
+		if !over && (w.stepWaits() || w.alone()) {
+			says = "" // the card says why, and nobody reads it in Auto
+		} else if !over {
+			says = s.Why
+		} else if s.State != "done" && s.Reason != "" {
+			says = s.Reason
+		}
+		if says == "" {
+			continue
+		}
+		lines := []string{l.dim.Render(cut(says, in-2, "…"))}
+		if !over || i == last { // the next step follows from this one, so all of it shows
+			lines = wrap(says, in-2, l.dim)
+		}
+		for _, x := range lines {
+			out = append(out, "  "+x)
+		}
 	}
 	return out
 }

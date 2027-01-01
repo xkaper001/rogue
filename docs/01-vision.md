@@ -12,18 +12,19 @@ It is not a chat app. The case is the main screen, and a text box appears only w
 
 Everyone doing authorised security testing: people learning on their own lab, people on training platforms, and professionals on client engagements. Beginners and professionals use the same app and the same case, not separate versions.
 
-## The four modes
+## The three modes
 
 All four use the same case, the same action engine and the same safety rules. A person can switch at any time without losing work.
 
 | Mode | Who does the work | The agent |
 |---|---|---|
-| **Learn** | the learner | coaches, and never starts an active action |
-| **Direct** | the operator | answers when asked, and never starts an active action |
-| **Assist** (default) | both | plans and runs steps, asking before each one that reaches a target |
-| **Autonomous** | the agent | works alone inside a brief the operator approved |
+| **Plan** (default) | both | plans one step at a time, and asks before each one that reaches a target |
+| **Learn** | the learner | asks what they would do and why, and never starts an active action |
+| **Auto** | the agent | plans, runs and reads step after step, alone, inside a brief the operator approved |
 
-First launch asks one question, "How do you want to start?": **Teach me**, **I'll drive**, **Work with me** or **Do it for me**.
+Running things by hand works in every mode, also without an AI, so it needs no mode of its own.
+
+First launch asks one question, "How do you want to start?": **Plan with me**, **Teach me** or **Do it for me**.
 
 ## What Rogue believes
 
@@ -50,7 +51,7 @@ First launch asks one question, "How do you want to start?": **Teach me**, **I'l
 
 ## Licence and money
 
-Rogue is **free and open source under AGPL version 3**. That covers all four modes, every safety feature and all reports, including ones with the tester's own branding. Nobody has to pay to use any feature. Income comes from sponsors and from people who choose to support Rogue.
+Rogue is **free and open source under AGPL version 3**. That covers all three modes, every safety feature and all reports, including ones with the tester's own branding. Nobody has to pay to use any feature. Income comes from sponsors and from people who choose to support Rogue.
 
 Outside contributors sign an agreement before their code is accepted, so the owner can still change the licence later.
 

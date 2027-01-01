@@ -20,7 +20,7 @@ All of these are done.
 - [x] **Security review:** done on 24 December 2026, see the [review](reviews/2026-12-24-security-review.md) and the [brief](15-security-review.md) it answered. The clear fixes are in the docs.
 - [x] **Decisions from the review:** all settled.
   - [x] Burp (item 9): its traffic goes through Rogue's [traffic proxy](05-agent-and-decisions.md#traffic-proxy)
-  - [x] raw commands in Autonomous (item 10): [allowed, with checks](02-safety.md#agent)
+  - [x] raw commands when the agent works alone (item 10): [allowed, with checks](02-safety.md#agent)
   - [x] stopping scans after a long disconnect (item 14): [after 30 minutes](03-architecture.md#when-rogue-closes-or-this-computer-disconnects)
   - [x] exclusions that are names or web addresses, and the wording of rule 2 (item 7): see [Exclusions](02-safety.md#exclusions)
   - [x] a firewall prototype before phase 1: done, see [Firewall test](16-firewall-test.md)
@@ -48,6 +48,8 @@ If one is ever added:
 
 ## Build order
 
+The modes were called Direct, Assist, Learn and Autonomous while these phases were built. They are [Plan, Learn and Auto](01-vision.md#the-three-modes) now.
+
 Finish one phase at a time. A phase is done only when its tests pass and the app runs. Phase 1 has no app, so its tests are the proof.
 
 1. **Foundation:** scope, command scanning, case database, evidence, migrations. Every row of the command table in [Safety](02-safety.md) passes.
@@ -62,7 +64,7 @@ Finish one phase at a time. A phase is done only when its tests pass and the app
 10. **Connections:** MCP, the traffic proxy, skills settings and remaining settings.
 11. **Release:** themes, notifications, packaging, signed releases, automatic updates, licence notices, documentation.
 
-Until phase 4 is complete, show **not enforced** in the header and treat unclear commands with extra caution. Where the gateway cannot run, such as tools on a Mac, keep showing it and leave Autonomous mode unavailable, with the reason.
+Until phase 4 is complete, show **not enforced** in the header and treat unclear commands with extra caution. Where the gateway cannot run, such as tools on a Mac, keep showing it and leave Auto unavailable, with the reason.
 
 ## Tests the build must pass
 
@@ -71,11 +73,13 @@ Until phase 4 is complete, show **not enforced** in the header and treat unclear
 - Test that an update with a wrong signature or hash, or an older version, is refused, that nothing updates during work, and that a version that does not start is rolled back.
 - Test that sponsor messages never appear on the screens or in the files the [sponsor rules](01-vision.md#sponsors) forbid, never reach the AI, and cause no network traffic.
 - Use a mock model server, mock MCP server and fake `ssh`. The automatic checks also start a real SSH server that only they can reach, and connect to it from the same machine. Automated tests must never contact a real target or paid API.
+- Test that in Plan nothing reaches a target before its own yes, that a second action under the same yes is refused, and that the next step is planned only after the result of the one before.
+- Test that cases, preferences and goals saved with the older mode names open in the right mode, start nothing and keep their log intact.
 - Test that closing at every setup question and reopening returns to the same place with nothing lost, and that a draft never contacts a target.
 - Test two workspaces with their VPNs up at once and the same address range on both sides. No traffic or name lookup may cross, and dropping one VPN must not affect the other.
 - Test that a running scan stops when the allowed testing time ends, both connected and disconnected.
 - Test that disconnecting, reconnecting, restarting the host and losing the gateway or VPN each behave as [Architecture](03-architecture.md) says. Test that tools cannot read the app's memory, files or key, and that the AI key and case are never sent to a tools host.
-- Test that Autonomous mode refuses to start without the gateway, stops at its limits and skips anything outside the brief. Without password guessing or exploitation in the brief, these are skipped: `curl -u admin:admin`, `curl -X DELETE`, `nmap --script brute`, `sqlmap`, and a request for `/admin/reset?confirm=1`.
+- Test that Auto refuses to start without the gateway, stops at its limits and skips anything outside the brief, and that it stops when nothing new comes out. Without password guessing or exploitation in the brief, these are skipped: `curl -u admin:admin`, `curl -X DELETE`, `nmap --script brute`, `sqlmap`, and a request for `/admin/reset?confirm=1`.
 - Test the gateway with local network namespaces. An excluded address must stay unreachable by a raw socket, through a VPN tunnel, after another program resets the host's firewall, and with a spoofed source address. The tools host's own services must be unreachable too. Change rules during a flood, and use a host where Docker is installed. Repeat all of this for IPv6, on every Linux version Rogue supports. The [firewall test](16-firewall-test.md) lists what to repeat.
 - Test that a tool cannot reach the runner's socket, the Docker socket, `/run` or another workspace's files, and that name lookups cannot leave through them.
 - Test every row of the [exclusions table](02-safety.md#exclusions): an excluded name inside an allowed range, one that shares an address with an allowed site, and a page whose website is allowed.
@@ -83,6 +87,6 @@ Until phase 4 is complete, show **not enforced** in the header and treat unclear
 - Test that a paused and resumed host does not scan past the agreed time, that the emergency stop works, that a scan stops after 30 minutes without a connection but survives a shorter drop, and that tools die with the runner.
 - Test that a deleted word is gone from the database file and the search index, that an edited log entry is detected, and that the file tools' output is redacted.
 - Compare scans with and without the gateway in a lab. Check what other programs can read from the keychain on a Mac.
-- Test against a real Burp Suite, by hand on a local lab ([the steps](17-burp-test.md)), that all its traffic, including name lookups, goes through the traffic proxy; that excluded and out-of-scope hosts are blocked; that it works through a VPN; and that stopping the proxy leaves Burp with no connection. Autonomous may not use Burp until this passes.
+- Test against a real Burp Suite, by hand on a local lab ([the steps](17-burp-test.md)), that all its traffic, including name lookups, goes through the traffic proxy; that excluded and out-of-scope hosts are blocked; that it works through a VPN; and that stopping the proxy leaves Burp with no connection. Auto may not use Burp until this passes.
 - Run `go vet`, `staticcheck`, `govulncheck` and `go test -race ./...` in CI on Linux for every push, and also on macOS for `dev` and `main`.
 - For manual end-to-end checks, use only deliberately vulnerable local labs such as OWASP Juice Shop.

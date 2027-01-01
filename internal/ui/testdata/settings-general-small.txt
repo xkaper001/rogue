@@ -5,7 +5,7 @@
   Starting up
    › Open to                                         Home
      Home lists your workspaces. Or go straight to the la…
-     New workspaces start in                       Direct
+     New workspaces start in                         Plan
      Workspaces folder         /home/you/Rogue/Workspaces
   Getting around
      Mouse                                             on

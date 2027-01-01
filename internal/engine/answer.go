@@ -85,7 +85,7 @@ func (e *Engine) Replace(ctx context.Context, id int64, ask Ask) (Proposal, erro
 	e.mu.Lock()
 	e.replaced[id] = p.ID
 	e.mu.Unlock()
-	return p, e.drop(ctx, id, casefile.StateCancelled, "the operator ran their own version of it")
+	return p, e.drop(ctx, id, casefile.StateCancelled, casefile.OwnVersion)
 }
 
 // Undecided reports whether an action still waits for the operator's answer.

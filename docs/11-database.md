@@ -42,8 +42,8 @@ The current state of a service is its newest observation. Older ones stay as his
 
 | Table | Main columns |
 |---|---|
-| `jobs` | goal, chat, mode, scope revision, brief, limits, plan approved by and when, amount used, state, reason, started, ended |
-| `plan_steps` | job, position, what, why, depends on, state, result, reason |
+| `jobs` | goal, chat, mode, scope revision, brief, limits, who let it start first and when (stored as `plan_approved_by` and `plan_approved_at`), amount used, state, reason, started, ended |
+| `plan_steps` | job, position, what, why, depends on (only in goals from an older Rogue), state, result, reason |
 | `plan_changes` | job, step, what changed, reason, time |
 | `actions` | job, plan step, actor, kind, exact command or MCP call, tools host, asset, risk, state, scope revision, time limit, tool path, version and hash, started, ended, reason |
 | `action_targets` | action, address or name, scope result |

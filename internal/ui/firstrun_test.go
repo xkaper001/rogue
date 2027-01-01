@@ -52,7 +52,7 @@ func TestFirstLaunch(t *testing.T) {
 		d.press("enter", "enter", "enter")
 		d.answer("10.0.0.5")
 		d.press("enter", "enter", "enter", "ctrl+s") // nothing more, nothing off limits, no VPN
-		d.sees("Learn · Guided", "choose a lesson")
+		d.sees("Plan", "It waits for you.")
 		d.exit()
 		d.launch("")
 		d.sees("Workspaces", "home-lab")
@@ -68,7 +68,7 @@ func TestSkippingTheFirstLaunch(t *testing.T) {
 		d.launch("")
 		d.sees("No workspaces yet")
 		d.fresh()
-		d.press("enter", "down", "enter", "enter", "down", "down", "enter", "down", "down", "enter")
+		d.press("enter", "enter", "enter", "down", "down", "enter", "down", "down", "enter")
 		d.sees("No workspaces yet")
 		if got := d.world.App.StartMode(); got != app.Plan {
 			t.Error(got)

@@ -1,4 +1,4 @@
-  ◉ ROGUE  acme-external                                   ● this computer   not enforced   Direct
+  ◉ ROGUE  acme-external                                     ● this computer   not enforced   Plan
                       │
   Targets             │  10.0.0.0/24 in scope
  › ● 10.0.0.0/24      │

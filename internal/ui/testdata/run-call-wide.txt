@@ -1,4 +1,4 @@
-  💀 ROGUE  acme-external                                                                                              ● this computer   not enforced   Direct
+  💀 ROGUE  acme-external                                                                                      ● this computer   not enforced   Learn · Guided
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
                               │                                                                                        │
   Targets                     │  10.0.0.5 in scope                                                 Last scan just now  │ Agent
@@ -42,4 +42,4 @@
                               │                                                                                        │
                               │                                                                                        │
   ✓ Helper is connected.
-  enter look at it   a ask   c chat   tab next pane   m mode                                                                             ^K search   ? explain
+  enter look at it   a ask   c chat   esc back to the coach   tab next pane   m mode                                                     ^K search   ? explain

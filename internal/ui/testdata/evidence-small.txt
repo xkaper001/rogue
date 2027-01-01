@@ -1,4 +1,4 @@
-  💀 ROGUE  acme-external            not enforced   Direct
+  💀 ROGUE  acme-external              not enforced   Plan
 ────────────────────────────────────────────────────────────
   Evidence   Reader   Original   What the AI sees   1 item
 ────────────────────────────────────────────────────────────

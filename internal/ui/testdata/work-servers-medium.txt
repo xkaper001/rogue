@@ -1,4 +1,4 @@
-  💀 ROGUE  acme-external                                   ● this computer   firewall on   Direct
+  💀 ROGUE  acme-external                                     ● this computer   firewall on   Plan
 ────────────────────────────────────────────────────────────────────────────────────────────────────
                       │
   Targets             │  MCP servers
@@ -27,4 +27,4 @@
                       │
                       │
 ────────────────────────────────────────────────────────────────────────────────────────────────────
-  a ask   f new finding   tab next pane   enter open   i import   / filter   ^K search   ? explain
+  a ask   f new finding   tab next pane   enter open   g goal   i import     ^K search   ? explain

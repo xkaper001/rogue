@@ -32,8 +32,8 @@ type work struct {
 
 	agent     app.AgentView
 	card      stepCard
-	planAt    int // in a plan, or in what the agent suggests
-	planSince time.Time
+	planAt    int  // in what the agent suggests
+	askedGate bool // whether tools may run without the gateway, before the first message in Plan
 	asked     bool // the agent has a pane in Learn, or without an AI
 	toRight   bool // it has the keys
 	chat      app.Chat
@@ -47,7 +47,7 @@ type work struct {
 func newWork(m *Model, ws *app.Workspace, snap *app.Snapshot) *work {
 	w := &work{ws: ws, snap: snap, tails: map[int64][]string{}, docs: map[int64]app.Document{}, row: map[string]string{}}
 	w.ctx, w.stop = context.WithCancel(m.ctx)
-	w.agent, w.chats, w.planSince = ws.Agent(), w.assists(), m.opts.Now()
+	w.agent, w.chats = ws.Agent(), w.assists()
 	if w.alone() && snap.Away != nil {
 		w.left = navWork
 	} else if len(snap.Targets) > 0 {
@@ -135,14 +135,8 @@ func (w *work) reload(m *Model) tea.Cmd {
 		if err != nil {
 			return m.problem(err)
 		}
-		if w.snap.Away == nil && s.Away != nil && w.alone() {
+		if w.snap.Away == nil && s.Away != nil && s.Mode == app.Auto {
 			w.left, w.inCentre = navWork, false
-		}
-		if waited := w.planWaits(); s.Work != nil {
-			old := w.snap.Work
-			if w.snap = s; w.planWaits() && (!waited || old == nil || !samePlan(old.Plan, s.Work.Plan)) {
-				w.planSince = m.opts.Now()
-			}
 		}
 		w.snap = s
 		next := w.follow(m)
@@ -161,10 +155,6 @@ func (w *work) reload(m *Model) tea.Cmd {
 		}
 		return tea.Batch(next, w.excerpt(m))
 	})
-}
-
-func samePlan(a, b []app.PlanStep) bool {
-	return slices.EqualFunc(a, b, func(x, y app.PlanStep) bool { return x.ID == y.ID && x.What == y.What })
 }
 
 // change does something to the case, then loads it again.
@@ -314,7 +304,7 @@ func (w *work) nextPane(m *Model, centre, forward bool) {
 	}
 	now = panes[(max(0, slices.Index(panes, now))+by)%len(panes)]
 	if w.toRight = now == 2; w.toRight {
-		w.card.since, w.planSince = m.opts.Now(), m.opts.Now()
+		w.card.since = m.opts.Now()
 	} else {
 		w.inCentre = now == 1
 	}

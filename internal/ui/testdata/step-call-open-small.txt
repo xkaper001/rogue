@@ -1,4 +1,4 @@
-  💀 ROGUE  ? waits for you           firewall on   Assist
+  💀 ROGUE  ? waits for you             firewall on   Plan
 ────────────────────────────────────────────────────────────
 
  Agent                                                   2s
@@ -16,5 +16,5 @@
  \r\n",
  lines 1–7 of 15
  enter read on   d deny
-  ✓ This workspace is in Assist mode now.
+  ✓ Burp Suite is connected.
   enter read on   d deny             ^K search   ? explain

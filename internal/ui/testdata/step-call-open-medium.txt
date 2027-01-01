@@ -1,4 +1,4 @@
-  💀 ROGUE  acme-external   ? waits for you                 ● this computer   firewall on   Assist
+  💀 ROGUE  acme-external   ? waits for you                   ● this computer   firewall on   Plan
 ────────────────────────────────────────────────────────────────────────────────────────────────────
                       │                          │
   Targets             │  10.0.0.5 in scope       │ Agent                                         2s
@@ -26,5 +26,5 @@
                       │                          │ enter run   d deny
                       │                          │ You can keep working. The agent waits here until
                       │                          │ you answer.
-  ✓ This workspace is in Assist mode now.
+  ✓ Burp Suite is connected.
   enter run   d deny   x stop agent   tab next pane   m mode                 ^K search   ? explain

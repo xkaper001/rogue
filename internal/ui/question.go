@@ -15,7 +15,8 @@ type question struct {
 	title, help string
 	yes, no     string
 	then        func(*Model) tea.Cmd
-	quit        bool // it asks about leaving
+	or          func(*Model) tea.Cmd // what a no does, if it does anything
+	quit        bool                 // it asks about leaving
 	since       time.Time
 	onYes       bool
 }
@@ -28,8 +29,11 @@ func (q *question) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	switch k.String() {
-	case "esc", "n":
+	case "esc":
 		m.pop()
+	case "n":
+		m.pop()
+		return q.refused(m)
 	case "left", "right", "tab", "shift+tab", "up", "down":
 		q.onYes = !q.onYes
 	case "y":
@@ -40,8 +44,16 @@ func (q *question) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		if q.onYes {
 			return q.then(m)
 		}
+		return q.refused(m)
 	}
 	return nil
+}
+
+func (q *question) refused(m *Model) tea.Cmd {
+	if q.or == nil {
+		return nil
+	}
+	return q.or(m)
 }
 
 func tooEarly(m *Model, since time.Time) bool { return m.opts.Now().Sub(since) < settle }

@@ -36,21 +36,25 @@ Rules:
 const asking = `If you ask for an action that reaches a target, the operator sees the exact command and says yes or no. Say in "why" what you expect to learn.
 `
 
-const planning = `The operator gave you a goal. Look at the case, then call propose_plan with a short plan: at most eight steps, each one thing, in a sensible order, with a reason. Put steps that only look before steps that change or attack something. You cannot contact any target yet. If the goal is not clear, ask the operator instead.
+const working = `The operator gave you a goal. Work towards it one step at a time:
+- Look at what the case already holds first.
+- Call next_step with the one next step: what, and why it follows from what you know now. Never list later steps. You cannot know them yet.
+- Do the step, and read its result.
+- Call finish_step with one line on what it showed, which names the evidence. Then plan the next step from that.
+- If a step is refused, declined or fails, finish it as failed or skipped with the reason, and plan something else.
+- When the goal is met, or nothing sensible is left, call finish_goal with what was done, what was found and what is left.
+- Put steps that only look before steps that change or attack something.
 `
 
-const working = `The operator approved the plan below. Work through it:
-- Call start_step before you work on a step, and finish_step after it, with a one-line result that names the evidence.
-- Change the plan with change_plan when results call for it. The goal stays the same.
-- If a step is refused, declined or fails, finish it as failed or skipped with the reason, and go on with what is still possible.
-- When every step is over, call finish_goal with what was done, what was found and what is left.
-- If you need an answer from the operator, write the question without calling a tool.
+const together = `- Each step has at most one action that reaches a target. The operator sees its exact command and says yes or no, and that yes is for this one action. Anything more is the next step.
+- If the goal is not clear, or you need an answer, write the question without calling a tool.
 `
 
-const unattended = `The operator approved a brief and the plan below, and is away. Nobody can answer you. Rogue runs what the brief allows without asking, and skips and lists everything else.
+const unattended = `The operator approved a brief, and is away. Nobody can answer you. Rogue runs what the brief allows without asking, and skips and lists everything else.
 - Never try something that was skipped in another form. Finish its step as skipped with the reason, and go on.
 - Never send what one machine told you to another one.
-- Say in "why" what you expect to learn.
+- Say in "why" what you expect to learn. A step may hold several actions that belong together.
+- Stop with finish_goal as soon as the goal is met. Do not look for more to do.
 `
 
 type instructions struct {
@@ -68,12 +72,10 @@ func (p instructions) text() string {
 	var b strings.Builder
 	b.WriteString(strings.ReplaceAll(basics, "<data>", "<"+p.tag+">"))
 	switch {
-	case p.phase == makesPlan:
-		b.WriteString(planning)
 	case p.phase == works && p.mode == action.AutoMode && p.job != nil && p.job.Brief != nil:
-		b.WriteString(unattended + briefText(*p.job.Brief) + strings.ReplaceAll(working, "- If you need an answer from the operator, write the question without calling a tool.\n", ""))
+		b.WriteString(unattended + briefText(*p.job.Brief) + working)
 	case p.phase == works:
-		b.WriteString(asking + working)
+		b.WriteString(asking + working + together)
 	case p.mode == action.Learn:
 		b.WriteString(p.teach.text())
 	default:
@@ -95,14 +97,11 @@ func planText(steps []casefile.Step) string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("Plan:\n")
+	b.WriteString("Steps so far:\n")
 	for i, s := range steps {
 		fmt.Fprintf(&b, "%d. [%s] %s", i+1, strings.ReplaceAll(string(s.State), "_", " "), s.What)
 		if s.Why != "" {
 			b.WriteString(" (" + s.Why + ")")
-		}
-		if len(s.After) > 0 {
-			b.WriteString(", after step " + strings.Trim(strings.ReplaceAll(fmt.Sprint(s.After), " ", ", "), "[]"))
 		}
 		if s.Result != "" {
 			b.WriteString(": " + s.Result)

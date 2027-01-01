@@ -1,4 +1,4 @@
-  💀 ROGUE  acme-external                                                                                              ● this computer   not enforced   Direct
+  💀 ROGUE  acme-external                                                                                      ● this computer   not enforced   Learn · Guided
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
                               │                                                                                        │
   Targets                     │  10.0.0.5 in scope                                                 Last scan just now  │ Agent
@@ -41,5 +41,5 @@
                               │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  r run   a ask   f new finding   tab next pane   enter open   i import   / filter   m mode                                              ^K search   ? explain
+  ✓ This workspace is in Learn mode now.
+  r run   a ask   l lessons   f new finding   tab next pane   enter open   i import   / filter   m mode                                  ^K search   ? explain
