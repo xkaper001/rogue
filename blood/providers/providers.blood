@@ -1,0 +1,181 @@
+/// The AI services the operator chose: where they are, which key they take and what
+/// they may cost. Nothing here sends anything about the operator's work.
+namespace providers
+
+// Where a key is kept.
+pub const IN_KEYCHAIN: str = "keychain"
+pub const IN_ENVIRONMENT: str = "environment"
+pub const NO_KEY: str = "none"
+
+const SMALLEST_WINDOW: i64 = 8_000
+
+/// The reasoning levels. The first leaves it to the service.
+pub const THINKING: [str; 4] = ["", "low", "medium", "high"]
+
+/// An AI service with one model. The names are those of the Go app, which reads the
+/// same file.
+@derive(std.Json, Eq)
+pub struct Provider {
+    pub id: str = ""
+    pub address: str = ""
+    pub model: str = ""
+    pub key_from: str = ""
+    /// Of a key in the keychain. A new key has a new one.
+    @std.Json(omit_empty) pub key_id: str = ""
+    /// The variable of the environment that holds the key.
+    @std.Json(omit_empty) pub variable: str = ""
+    /// Tokens it reads at once.
+    pub window: i64 = 0
+    @std.Json(omit_empty) pub thinking: str = ""
+    /// The two prices are known. They can be 0.
+    pub priced: bool = false
+    /// Dollars for a million tokens sent, and for as many that it writes.
+    @std.Json(rename: "in") pub in_: f64 = 0.0
+    pub out: f64 = 0.0
+    pub job_limit: f64 = 0.0
+    pub month_limit: f64 = 0.0
+    /// The limit without a price.
+    pub job_tokens: i64 = 0
+    @std.Json(omit_empty) pub tested: str = ""
+    @std.Json(omit_empty) pub default: Option<bool> = .None
+}
+
+/// Sets what was not answered to the usual values of docs/05-agent-and-decisions.md.
+pub fn Provider.fill(mut p: Provider) {
+    if p.window == 0 { p.window = 128_000 }
+    if p.job_limit == 0.0 { p.job_limit = 5.0 }
+    if p.month_limit == 0.0 { p.month_limit = 40.0 }
+    if p.job_tokens == 0 { p.job_tokens = 1_000_000 }
+}
+
+/// Says what is wrong with a provider, if something is.
+pub fn Provider.check(p: Provider) fails { words.Problem } {
+    if clean_address(p.address)? != p.address { fail words.problem("the address is not written as Rogue saves it") }
+    if words.trim(p.model).is_empty() { fail words.problem("choose a model") }
+    if p.window < SMALLEST_WINDOW { fail words.problem("a model that reads fewer than $SMALLEST_WINDOW tokens at once is too small for the agent") }
+    if !(p.in_ >= 0.0 && p.out >= 0.0) { fail words.problem("a price cannot be below zero") }
+    if !(p.job_limit > 0.0 && p.month_limit > 0.0) || p.job_tokens <= 0 { fail words.problem("a limit must be more than zero") }
+    if !THINKING.any(|t| t == p.thinking) { fail words.problem("choose low, medium or high") }
+    if p.key_from != IN_KEYCHAIN && p.key_from != IN_ENVIRONMENT && p.key_from != NO_KEY { fail words.problem("say where the key is") }
+}
+
+/// The name of the service, as people know it.
+pub fn Provider.host(p: Provider) -> str {
+    let u = weburl.parse(p.address) catch { _ => return p.address.clone() }
+    u.host.clone()
+}
+
+/// The price of a call in dollars. It is 0 without a price.
+pub fn Provider.cost(p: Provider, in_: i64, out: i64) -> f64 { (in_.to_f64() * p.in_ + out.to_f64() * p.out) / 1_000_000.0 }
+
+/// Whether the service runs on this computer.
+pub fn Provider.local(p: Provider) -> bool {
+    let u = weburl.parse(p.address) catch { _ => return false }
+    u.name() == "localhost" || near(u.name(), false)
+}
+
+/// Whether this is the address of this computer, or of a private network too.
+fn near(host: str, private: bool) -> bool {
+    let a = (scope.parse_addr(words.without_end(words.without_start(host, "["), "]")) catch { _ => return false }).unmap()
+    if a.is6() { return a.text() == "::1" || private && (a.text().starts_with("fc") || a.text().starts_with("fd")) && words.before(a.text(), ":").len() == 4 }
+    let (x, y) = (a.octet(0), a.octet(1))
+    x == 127 || private && (x == 10 || x == 172 && y >= 16 && y < 32 || x == 192 && y == 168)
+}
+
+/// Checks where a service is. Everything the agent knows goes there, so plain HTTP
+/// is only for this computer and private networks.
+pub fn clean_address(text: str) -> str fails { words.Problem } {
+    let s = words.trim(text)
+    if s.is_empty() { fail words.problem("type the address, such as https://api.example.com/v1") }
+    if !s.contains("://") { s = "https://$s" }
+    let u = weburl.parse(s) catch { _ => fail words.problem("this is not a web address") }
+    if u.name().is_empty() { fail words.problem("this is not a web address") }
+    if u.user { fail words.problem("leave the name and password out of the address. The next page asks for the key") }
+    if !u.query.is_empty() || u.bare_query || !u.fragment.is_empty() { fail words.problem("leave out everything from the ? or # on") }
+    if u.scheme == "http" {
+        if u.name() != "localhost" && !near(u.name(), true) {
+            fail words.problem("use https, or others on the way can read everything you send. Plain http is only for this computer and private addresses")
+        }
+    } else if u.scheme != "https" { fail words.problem("the address must start with https:// or http://") }
+    u.host = u.host.lower()
+    while u.path.ends_with("/") { u.path = words.without_end(u.path, "/") }
+    words.without_end(u.text(), "/chat/completions")
+}
+
+fn key_name(id: str) -> str { "ai/$id" }
+
+/// Puts a key in the system's keychain.
+pub fn save_key(id: str, typed: str) needs { vault.Keys } fails { words.Problem } {
+    let key = words.trim(typed)
+    if key.is_empty() { fail words.problem("type the key") }
+    if std.bytes.of_str(key).any(|b| b <= ' ' || b > '~') { fail words.problem("a key has no spaces or special letters in it. Copy it again") }
+    vault.Keys.set(key_name(id), key) catch { e => fail words.problem("saving to the keychain: ${e.why}") }
+}
+
+/// Removes a key from the keychain.
+pub fn forget_key(id: str) needs { vault.Keys } fails { words.Problem } {
+    vault.Keys.forget(key_name(id)) catch { e => fail words.problem("removing the key from the keychain: ${e.why}") }
+}
+
+/// Whether this can be the name of an environment variable.
+pub fn good_variable(s: str) -> bool {
+    let b = std.bytes.of_str(s)
+    !b.is_empty() && !(b[0] >= '0' && b[0] <= '9') && b.all(|c| c == '_' || c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z')
+}
+
+/// Finds the key of a provider.
+pub fn Provider.key(p: Provider) -> str needs { vault.Keys, std.sys.Env } fails { words.Problem } {
+    if p.key_from == NO_KEY { return "" }
+    if p.key_from == IN_ENVIRONMENT {
+        let key = words.trim(std.sys.Env.var(p.variable) ?? "")
+        if key.is_empty() { fail words.problem("the variable ${p.variable}, which should hold the key, is not set") }
+        return key
+    }
+    let found = vault.Keys.get(key_name(p.key_id)) catch { e => fail words.problem("reading the key from the keychain: ${e.why}") }
+    let .Some(key) = found else { fail words.problem("the key is not in the keychain any more. Add it again in Settings, AI providers") }
+    key
+}
+
+/// A model that the key can use.
+@derive(Eq, Show)
+pub struct Model {
+    pub name: str
+    /// 0 if the service does not say.
+    pub window: i64 = 0
+}
+
+/// Asks a service for its models. Nothing about the operator's work is sent.
+pub fn Provider.models_order(p: Provider) -> web.Order needs { vault.Keys, std.sys.Env } fails { words.Problem } {
+    web.Order { url: "${clean_address(p.address)?}/models", key: p.key()? }
+}
+
+/// Reads the answer.
+pub fn read_models(status: i64, body: [u8]) -> Vec<Model> fails { words.Problem } {
+    if status != 200 { fail words.problem(explain(status)) }
+    let no_list = "the service did not answer with a list of models. Check the address, which often ends in /v1"
+    let doc = json.parse(words.lossy(body)) catch { _ => fail words.problem(no_list) }
+    let out: Vec<Model> = []
+    let read = try {
+        for m in json.items(json.root(doc)?, "data")? {
+            let name = json.text(m, "id")?
+            let window: i64 = 0
+            for key in ["context_length", "context_window", "max_model_len"] { window = std.num.max(window, json.number(m, key)?) }
+            if !name.is_empty() { out.push(Model { name, window }) }
+        }
+    }
+    if read is .Err(_) { fail words.problem(no_list) }
+    out.sort_by(|a, b| std.Ord.cmp(a.name, b.name))
+    out
+}
+
+/// Why a service did not do what it was asked, in plain words. What the service wrote
+/// is left out, because it can repeat what was sent to it.
+pub fn explain(status: i64) -> str {
+    match status {
+        401 | 403 => "the service did not accept the key",
+        402 => "the service says there is no money left on the account",
+        404 => "the service does not know this address or model",
+        429 => "the service is busy, or your limit with it was reached. Try again later",
+        _ => if status >= 500 { "the service has a problem of its own ($status). Try again later" } else { "the service refused the request ($status)" },
+    }
+}

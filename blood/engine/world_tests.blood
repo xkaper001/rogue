@@ -173,6 +173,7 @@ pub layer Keys(): vault.Keys, KeysControl {
     fn set(reference: str, value: str) fails { words.Problem } {
         std.sync.Shared.with_mutex<Chain, ()>(st, |mut s: Chain| { s.values.insert(reference.clone(), value.clone()) })
     }
+    fn forget(reference: str) fails { words.Problem } { std.sync.Shared.with_mutex<Chain, ()>(st, |mut s: Chain| { let _ = s.values.remove(reference) }) }
     fn lock(on: bool) { std.sync.Shared.with_mutex<Chain, ()>(st, |mut s: Chain| { s.locked = on }) }
 }
 

@@ -1,0 +1,96 @@
+namespace providers
+
+layer World = { std.sys.SystemFs, std.os.Libc, std.sys.Env.Test, fake.Keys }
+
+test "addresses" {
+    for (typed, want) in [
+        ("https://API.example.com/v1/", "https://api.example.com/v1"), ("api.example.com/v1", "https://api.example.com/v1"),
+        ("http://localhost:11434/v1", "http://localhost:11434/v1"), ("http://127.0.0.1:8080", "http://127.0.0.1:8080"),
+        ("http://[::1]:8080/v1", "http://[::1]:8080/v1"), ("http://192.168.1.9/v1", "http://192.168.1.9/v1"), ("http://[fd00::1]/v1", "http://[fd00::1]/v1"),
+        ("https://api.example.com/chat/completions", "https://api.example.com"),
+    ] { assert clean_address(typed)? == want }
+    for typed in [
+        "", "http://api.example.com/v1", "http://203.0.113.5/v1", "http://localhost.example.com", "ftp://x.test", "https://user:pw@api.example.com",
+        "https://api.example.com?key=1", "https://api.example.com?", "https://", "http://169.254.169.254/v1", "http://172.32.0.1", "http://[fe80::1]/v1", "http://[2001:db8::1]/v1",
+    ] { assert (try clean_address(typed)) is .Err(_) }
+}
+
+test "keys" {
+    provide { World } {
+        let p = Provider { key_id: "one", key_from: IN_KEYCHAIN.clone() }
+        assert (try p.key()) is .Err(_)
+        assert (try save_key("one", "two words")) is .Err(_)
+        assert (try save_key("one", " ")) is .Err(_)
+        save_key("one", " made-up-key\n")?
+        assert p.key()? == "made-up-key"
+        forget_key("one")?
+        forget_key("one")? // twice is fine
+        assert (try p.key()) is .Err(_)
+        let e = Provider { key_from: IN_ENVIRONMENT.clone(), variable: "ROGUE_TEST_KEY" }
+        let none = try e.key()
+        assert none is .Err(x) && x.why.contains("ROGUE_TEST_KEY")
+        std.sys.Env.TestControl.set("ROGUE_TEST_KEY", "from-env")
+        assert e.key()? == "from-env"
+        assert good_variable("A_1") && !good_variable("1A") && !good_variable("A B") && !good_variable("")
+    }
+}
+
+// This app has no keychain, and says so instead of keeping a key somewhere else.
+test "without a keychain" {
+    provide { vault.None, std.sys.Env.Test } {
+        let saved = try save_key("one", "made-up-key")
+        assert saved is .Err(x) && x.why.contains("cannot use the system's keychain")
+    }
+}
+
+test "models" {
+    provide { World } {
+        std.sys.Env.TestControl.set("ROGUE_TEST_KEY", "made-up-key")
+        let p = Provider { address: "https://ai.example/v1", key_from: IN_ENVIRONMENT.clone(), variable: "ROGUE_TEST_KEY" }
+        let o = p.models_order()?
+        assert o.url == "https://ai.example/v1/models" && o.key == "made-up-key" && o.body.is_empty()
+        let list = read_models(200, words.to_bytes(r#"{"data":[{"id":"small"},{"id":"large","context_length":200000}]}"#))?
+        assert list == [Model { name: "large", window: 200000 }, Model { name: "small" }]
+        let no = try read_models(401, words.to_bytes("bad key made-up-key"))
+        assert no is .Err(x) && x.why == "the service did not accept the key"
+        for answer in ["<html>", "[]", r#"{"data":3}"#, r#"{"data":[{"id":5}]}"#] {
+            let bad = try read_models(200, words.to_bytes(answer))
+            assert bad is .Err(x) && x.why.contains("list of models")
+        }
+    }
+}
+
+test "what is wrong, and what it costs" {
+    let p = Provider { address: "https://api.example.com/v1", model: "m", key_from: NO_KEY.clone() }
+    assert (try p.check()) is .Err(_) // without limits
+    p.fill()
+    p.check()?
+    assert !p.local() && Provider { address: "http://localhost:1/v1" }.local() && Provider { address: "http://[::1]:1" }.local() && !Provider { address: "http://10.0.0.5" }.local()
+    assert Provider { address: "https://ai.example:8443/v1" }.host() == "ai.example:8443"
+    p.in_ = 3.0
+    p.out = 15.0
+    assert p.cost(1_000_000, 100_000) == 4.5
+    for i in 0..7 {
+        let q = p.clone()
+        match i {
+            0 => { q.model = " " }, 1 => { q.in_ = -1.0 }, 2 => { q.window = 100 }, 3 => { q.thinking = "lots" },
+            4 => { q.key_from = "" }, 5 => { q.month_limit = -1.0 }, _ => { q.address = "http://api.example.com" },
+        }
+        assert (try q.check()) is .Err(_)
+    }
+}
+
+test "the ledger" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let file = "${t.path()}/home/ai-spending.json"
+        for _ in 0..100 { let _ = add(file, "2026-12", 0.5, 10)? }
+        let s = spent(file, "2026-12")?
+        assert s.dollars == 50.0 && s.tokens == 1000
+        assert words.lossy(files.read(file)?) == "{\"month\":\"2026-12\",\"dollars\":50.0,\"tokens\":1000}\n"
+        assert spent(file, "2027-01")? == Spending { month: "2027-01" } // a new month starts with nothing
+        files.replace(file, words.to_bytes("{"))?
+        assert (try spent(file, "2026-12")) is .Err(_) // it never counts as nothing spent
+    }
+}
