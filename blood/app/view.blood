@@ -37,6 +37,8 @@ pub struct Snapshot {
     pub no_lessons: str = ""
     /// How much help the coach gives.
     pub level: str = ""
+    /// The MCP servers that are on.
+    pub servers: Vec<ServerUse> = []
 }
 
 /// Something in the list on the left.
@@ -130,6 +132,7 @@ pub fn Workspace.load(mut w: Workspace) -> Snapshot needs { World } fails { word
     s.evidence = [evidence_view(e, about.get_cloned(e.evidence.action) ?? "") for e in evidence]
     s.findings = w.findings()?
     s.scope = w.scope_view()?
+    s.servers = w.server_uses()?
     s.lesson = w.lesson()?
     s.level = learner_now()?.level
     w.may_practise() catch { x => s.no_lessons = x.why }

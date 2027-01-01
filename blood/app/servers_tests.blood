@@ -1,0 +1,147 @@
+namespace app
+
+/// Adds a server with the tools read and send, both allowed.
+fn helper_server() -> servers.Server needs { fake.Whole } fails { words.Problem } {
+    fake.invite(|mut p: fake.Party| { p.tools = [fake.tool("read"), fake.tool("send")] })
+    let s = new_server()?.server
+    set_server_kind(mut s, servers.OTHER)?
+    set_server_place(mut s, "127.0.0.1:7000/mcp")?
+    set_server_name(mut s, "Helper")?
+    checked(mut s)?
+    add_server(s)?
+    label_tool(s.id, "read", "passive", true)?
+    allow_tool(s.id, "read", true)?
+    allow_tool(s.id, "send", true)?
+    s
+}
+
+fn checked(mut s: servers.Server) needs { fake.Whole } fails { words.Problem } {
+    let c = ask_server(s)?
+    c.finish()?
+    c.into(mut s)
+}
+
+test "adding a server" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        fresh(t.path())
+        fake.invite(|mut p: fake.Party| { p.tools = [fake.tool(n) for n in ["get_proxy_http_history", "send_http1_request", "send_to_intruder", "set_user_options", "brand_new"]] })
+        let d = new_server()?
+        set_server_kind(mut d.server, servers.BURP)?
+        d.step = "prepare"
+        save_server_draft(d)?
+        let again = server_draft()?
+        assert again.server == d.server && again.step == "prepare" && again.server.address == "http://127.0.0.1:9876/mcp"
+        assert (try add_server(again.server)) is .Err(_) // nobody checked it
+        checked(mut again.server)?
+        assert [x.name.clone() for x in again.server.tools if x.is_on()] == ["get_proxy_http_history", "send_http1_request"]
+        add_server(again.server)?
+        assert (try add_server(again.server)) is .Err(_)
+        assert server_draft()?.server.preset == "" && server_draft()?.step == ""
+        let file = "${t.path()}/home/servers.json"
+        assert files.exists(file) && std.sys.Fs.stat(file)?.mode & 0o777 == 0o600
+
+        let id = again.server.id
+        assert (try allow_tool(id, "set_user_options", true)) is .Err(_)
+        assert (try label_tool(id, "send_http1_request", "passive", true)) is .Err(x) && x.code == ""
+        assert (try label_tool(id, "send_to_intruder", "active", false)) is .Err(x) && x.code == servers.LOWER
+        // What the Go app keeps about the settings of a Burp must not be lost.
+        files.replace("${t.path()}/home/burp-9876.json", words.to_bytes("{}"))?
+        assert (try remove_server(id)) is .Err(_) && server_list()?.len() == 1
+        std.sys.Fs.remove("${t.path()}/home/burp-9876.json")?
+        remove_server(id)?
+        assert (try allow_tool(id, "brand_new", true)) is .Err(_) && server_list()?.is_empty()
+    }
+}
+
+test "the place of a server" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        fresh(t.path())
+        let s = new_server()?.server
+        set_server_kind(mut s, servers.OTHER)?
+        for (text, want) in [
+            ("127.0.0.1:9000", "http://127.0.0.1:9000"), ("https://tools.acme.test/mcp", "https://tools.acme.test/mcp"), ("/bin/sh --at http://127.0.0.1:1", "/bin/sh --at http://127.0.0.1:1"),
+            ("/bin/sh \"two words\" x", "/bin/sh 'two words' x"), ("/bin/sh \"it's\" ''", "/bin/sh \"it's\" ''"),
+        ] {
+            set_server_place(mut s, text)?
+            assert server_place(s) == want
+        }
+        let before = s.clone()
+        for text in ["", "http://192.0.2.1/", "helper \"open", "ftp://127.0.0.1/", "http://a:b@127.0.0.1/"] { assert (try set_server_place(mut s, text)) is .Err(_) && s == before }
+        set_server_kind(mut s, servers.BURP)?
+        set_server_place(mut s, "127.0.0.1:9999")?
+        assert s.address == "http://127.0.0.1:9999/mcp" && server_place(s) == "127.0.0.1:9999"
+        assert (try set_server_place(mut s, "10.0.0.5:9876")) is .Err(_)
+        // What was learned at the old place, and a token of it, do not go along.
+        checked(mut s)?
+        s.token_id = "somewhere"
+        set_server_place(mut s, "127.0.0.1:9998")?
+        assert s.tools.is_empty() && s.token_id.is_empty() && s.checked.is_empty() && s.seen is .None
+    }
+}
+
+test "a server in a workspace" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = with_agent(t.path())?
+        let done = try {
+            let s = helper_server()?
+            let dials = fake.Parties.party().dials
+            assert w.load()?.servers.is_empty() && server_users(w.folder, [])?.is_empty()
+            w.use_server(s.id, true)?
+            w.begin_connect(s.id)
+            for _ in 0..100 { if !w.server_answered(s.id) { let _ = w.next(1) } }
+            let now = w.load()?.servers
+            assert now.len() == 1 && now[0].state.connected && now[0].name == "Helper" && fake.Parties.party().dials == dials + 1
+            assert server_users("", [])?.get_cloned(s.id) == .Some(1) && server_users(w.folder, [s.id.clone()])?.get_cloned(s.id) == .Some(1)
+            fake.invite(|mut p: fake.Party| { p.tools[1].hash = "other" })
+            w.begin_connect(s.id)
+            for _ in 0..100 { if !w.server_answered(s.id) { let _ = w.next(1) } }
+            assert server_list()?[0].tool("send") is .Some(x) && !x.is_on() && x.has_changed()
+            w.use_server(s.id, false)?
+            assert w.load()?.servers.is_empty() && server_users("", [])?.is_empty()
+
+            let c = ask_server(s)?
+            c.finish()?
+            let said = c.describes("read")?
+            assert said.contains("Made-up tool read") && said.contains("\"type\": \"object\"") && (try c.describes("gone")) is .Err(_)
+        }
+        w.close()?
+        done?
+    }
+}
+
+// What the agent suggests in Learn is started by the operator, with everything that is
+// hidden in the saved copy.
+test "starting a suggested call" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = with_agent(t.path())?
+        let done = try {
+            let s = helper_server()?
+            w.use_server(s.id, true)?
+            add_an_ai()?
+            w.set_mode(LEARN)?
+            let word = "pass${"word="}hunter2222"
+            fake.Model.does(["use_server_tool", "{\"server\":\"Helper\",\"tool\":\"send\",\"input\":{\"to\":\"10.0.0.5\",\"form\":\"$word\"},\"why\":\"look\"}"])
+            fake.Model.says("done")
+            w.say("", "go on")?
+            let _ = w.until()
+            let jobs = [j.clone() for j in w.load()?.jobs if j.state == "proposed"]
+            assert jobs.len() == 1 && jobs[0].call && !jobs[0].command.contains("hunter") && fake.Parties.party().calls.is_empty()
+            let c = w.check_call(jobs[0].id)?
+            assert c.call is .Some(x) && x.input.contains(word)
+            let _ = w.start(c, std.text.join(c.names, " "), true)?
+            for _ in 0..100 { let _ = w.next(1) }
+            assert fake.Parties.party().calls.len() == 1 && fake.Parties.party().calls[0].contains(word)
+            assert (try w.check_call(999)) is .Err(_)
+        }
+        w.close()?
+        done?
+    }
+}

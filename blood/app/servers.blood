@@ -1,0 +1,257 @@
+namespace app
+
+// The MCP servers the operator added, such as Burp Suite. The list is for all workspaces,
+// and each workspace says which of them it uses.
+
+const SERVERS: str = "servers.json"
+const SERVER_DRAFT: str = "new-server.json"
+
+/// What a tool can count as, from the least to the most.
+pub const LABELS: [str; 3] = [action.PASSIVE, action.ACTIVE, action.INTRUSIVE]
+
+/// A server that is on in a workspace.
+pub struct ServerUse { pub id: str, pub name: str, pub state: engine.ServerState }
+
+fn servers_file() -> str needs { std.sys.Env, std.sys.Fs } fails { words.Problem } { "${home()?}/$SERVERS" }
+
+pub fn server_list() -> Vec<servers.Server> needs { std.sys.Env, std.sys.Fs } fails { words.Problem } { servers.load(servers_file()?)? }
+
+fn change_server(id: str, change: (mut servers.Server) -> Result<(), words.Problem>) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    let list = server_list()?
+    for i in 0..list.len() {
+        if list[i].id != id { continue }
+        let done = change(mut list[i])
+        done?
+        return servers.save(servers_file()?, list)?
+    }
+    fail servers.gone()
+}
+
+/// Forgets a server. Nothing changes on the server.
+pub fn remove_server(id: str) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    let list = server_list()?
+    for s in list { if s.id == id { no_old_settings(s)? } }
+    servers.save(servers_file()?, [s.clone() for s in list if s.id != id])?
+}
+
+/// The Go app keeps the settings a Burp had before it used its traffic proxy. They are
+/// lost to the operator if the server is forgotten here.
+fn no_old_settings(s: servers.Server) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    if s.preset != servers.BURP { return }
+    let port = words.after(s.place(), ":")
+    if files.exists("${home()?}/burp-$port.json") { fail words.problem("this server may still point at the traffic proxy of Rogue's Go version. Open that version first, and let it give the old settings back") }
+}
+
+/// Switches a tool of a server on or off, in every workspace that uses the server.
+pub fn allow_tool(id: str, tool: str, on: bool) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } { change_server(id, |mut s| try { s.allow(tool, on)? })? }
+
+/// Changes what a tool counts as. Without `sure`, going down gives the code `servers.LOWER`.
+pub fn label_tool(id: str, tool: str, label: str, sure: bool) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } { change_server(id, |mut s| try { s.set_label(tool, label, sure)? })? }
+
+/// What was answered so far about a server that is being added. It is in the same file as
+/// the Go app keeps it in, where the step is one more field of the server.
+pub struct ServerDraft { pub server: servers.Server, pub step: str = "" }
+
+@derive(std.Json)
+struct JustStep { @std.Json(omit_empty) step: str = "" }
+
+pub fn new_server() -> ServerDraft needs { std.sys.Random } fails { words.Problem } { ServerDraft { server: servers.Server { id: casefile.random_name()? } } }
+
+/// The answers from an earlier time, or new ones.
+pub fn server_draft() -> ServerDraft needs { World } fails { words.Problem } {
+    let .Some(s) = read_file<servers.Server>(SERVER_DRAFT)? else { return new_server()? }
+    if s.id.is_empty() { return new_server()? }
+    ServerDraft { server: s, step: (read_file<JustStep>(SERVER_DRAFT)? ?? JustStep {}).step }
+}
+
+pub fn save_server_draft(d: ServerDraft) needs { World } fails { words.Problem } {
+    let v = std.json.Value.parse(std.json.encode(d.server)) ?? .Null
+    let fields: Vec<(str, str)> = []
+    if v is .Object { keys, values } { for i in 0..keys.len() { fields.push((keys[i].clone(), std.json.encode(values[i]))) } }
+    if !d.step.is_empty() { fields.push(("step", words.json_string(d.step))) }
+    files.make_dirs(home()?)?
+    files.replace("${home()?}/$SERVER_DRAFT", words.to_bytes("${words.json_object(fields)}\n"))?
+}
+
+/// Fills in what Rogue knows about a kind of server.
+pub fn set_server_kind(mut s: servers.Server, kind: str) needs { World } fails { words.Problem } {
+    let .Some(about) = servers.about(kind) else { fail words.problem("there is no such kind of server") }
+    let name = free_server_name(server_list()?, if kind == servers.OTHER { "My server" } else { about.title })
+    s = servers.Server { id: s.id.clone(), preset: kind.clone(), name, address: about.address.clone(), command: about.command.clone() }
+}
+
+fn free_server_name(list: [servers.Server], name: str) -> str {
+    let out = name.clone()
+    let i: i64 = 2
+    while list.any(|s| s.name.lower() == out.lower()) { out = "$name $i"; i += 1 }
+    out
+}
+
+/// Reads an address or a command as someone types it. A command is split at spaces, with
+/// quotes around a part that holds one. No shell reads it.
+pub fn set_server_place(mut s: servers.Server, text: str) needs { World } fails { words.Problem } {
+    let next = s.clone()
+    let t = words.trim(text)
+    next.address = ""
+    next.command = []
+    if is_address(t) {
+        let at = mcplink.check_address(t)?
+        if s.preset == servers.BURP && std.text.split(at, "/").len() <= 4 { at = "${words.without_end(at, "/")}/mcp" }
+        next.address = at
+    } else { next.command = split_words(t)? }
+    next.check()?
+    if next.address == s.address && next.command == s.command { return }
+    // What was learned is about the old place. So is a token, and Rogue never sends one.
+    next.token_id = ""
+    next.tools = []
+    next.seen = .None
+    next.checked = ""
+    s = next
+}
+
+/// Tells an address from a command: it has no spaces, and either names a scheme or a port.
+fn is_address(s: str) -> bool {
+    if words.has_any(s, " \t'\"") || s.starts_with("/") || s.starts_with("~") { return false }
+    s.contains("://") || words.before(s, "/").contains(":")
+}
+
+fn split_words(s: str) -> Vec<str> fails { words.Problem } {
+    let out: Vec<str> = []
+    let word: Vec<u8> = []
+    let quote: u8 = 0
+    let in_ = false
+    let b: [u8] = s
+    for i in 0..b.len() {
+        let c = b[i]
+        if quote != 0 { if c == quote { quote = 0 } else { word.push(c) } }
+        else if c == '\'' || c == '"' { quote = c; in_ = true }
+        else if c == ' ' || c == '\t' {
+            if in_ { out.push(words.lossy(word)) }
+            word.clear()
+            in_ = false
+        } else { word.push(c); in_ = true }
+    }
+    if quote != 0 { fail words.problem("a quote is missing") }
+    if in_ { out.push(words.lossy(word)) }
+    out
+}
+
+/// Where a server is, as `set_server_place` reads it.
+pub fn server_place(s: servers.Server) -> str {
+    if s.command.is_empty() { return s.place() }
+    std.text.join([if w.is_empty() || words.has_any(w, " \t\"") { "'$w'" } else if w.contains("'") { "\"$w\"" } else { w.clone() } for w in s.command], " ")
+}
+
+fn name_taken(name: str) -> words.Problem { words.problem("there is already a server called $name") }
+
+/// Changes the name of a server that is being added.
+pub fn set_server_name(mut s: servers.Server, name: str) needs { World } fails { words.Problem } {
+    let next = s.clone()
+    next.name = words.trim(name)
+    next.check()?
+    if server_list()?.any(|o| o.id != s.id && o.name.lower() == next.name.lower()) { fail name_taken(next.name) }
+    s.name = next.name.clone()
+}
+
+/// One question to a server: which tools it has now. It is begun, and then `turn` is
+/// called until it has the answer, so nobody waits for a slow server.
+pub struct ServerCheck {
+    pub server: servers.Server
+    link: mcplink.Link
+    tools: Vec<mcplink.Tool> = []
+    /// Which tools Rogue does not take, and why.
+    pub odd: Vec<str> = []
+}
+
+/// Connects to a server, and asks nothing but its tools.
+pub fn ask_server(s: servers.Server) -> ServerCheck needs { World } fails { words.Problem } {
+    s.check()?
+    let link = mcplink.connect(s.at()?)?
+    let _ = link.list()
+    ServerCheck { server: s.clone(), link }
+}
+
+/// Waits up to this many milliseconds. Returns whether the answer is there.
+pub fn ServerCheck.turn(mut c: ServerCheck, wait: i32) -> bool needs { World } fails { words.Problem } {
+    for a in c.link.next(wait) {
+        c.link.close()
+        c.tools = a.tools.clone()
+        c.odd = ["${o.name}: ${o.why}" for o in a.odd]
+        return true
+    }
+    if c.link.over { fail words.problem(c.link.problem) }
+    false
+}
+
+fn ServerCheck.finish(mut c: ServerCheck) needs { World } fails { words.Problem } { while !c.turn(1000)? {} }
+
+pub fn ServerCheck.close(mut c: ServerCheck) needs { World } { c.link.close() }
+
+/// Takes the answer over into a server that is being added.
+pub fn ServerCheck.into(c: ServerCheck, mut s: servers.Server) needs { World } {
+    let _ = s.learn(c.tools)
+    s.checked = write_time(now())
+}
+
+/// Keeps the answer of a server in the list. New and changed tools are off.
+pub fn ServerCheck.keep(c: ServerCheck) needs { World } fails { words.Problem } { change_server(c.server.id, |mut s| { c.into(mut s); .Ok(()) })? }
+
+/// How the server describes a tool. The words are its own.
+pub fn ServerCheck.describes(c: ServerCheck, tool: str) -> str fails { words.Problem } {
+    let .Some(t) = c.tools.find(|t| t.name == tool) else { fail words.problem("${c.server.name} has no tool ${words.quote(tool)} any more") }
+    let said = words.trim(t.description)
+    if said.is_empty() { said = "It says nothing about this tool." }
+    let v = std.json.Value.parse(t.schema) catch { _ => return said }
+    if v.is_null() { said } else { "$said\n\nWhat it takes:\n${std.json.encode_pretty(v)}" }
+}
+
+/// Saves a server that was checked, and forgets the draft. It is off in every workspace.
+pub fn add_server(s: servers.Server) needs { World } fails { words.Problem } {
+    s.check()?
+    if s.checked.is_empty() { fail words.problem("check the server first") }
+    let list = server_list()?
+    if list.any(|o| o.id == s.id || o.name.lower() == s.name.lower()) { fail name_taken(s.name) }
+    list.push(s.clone())
+    servers.save(servers_file()?, list)?
+    save_server_draft(new_server()?)?
+}
+
+/// Counts the workspaces that each server is on in, by its ID. The closed ones say what
+/// they had when they were closed. `here` are the servers of the one that is open, and
+/// `open` is its folder, or "".
+pub fn server_users(open: str, here: [str]) -> std.BTreeMap<str, i64> needs { World } fails { words.Problem } {
+    let out: std.BTreeMap<str, i64> = std.BTreeMap.new()
+    let ids = [id.clone() for id in here]
+    let there = list()?
+    for r in known()? { if r.folder != open && there.any(|l| l.folder == r.folder) { for id in r.servers { ids.push(id.clone()) } } }
+    for id in ids { let _ = out.insert(id.clone(), (out.get_cloned(id) ?? 0) + 1) }
+    out
+}
+
+/// Switches a server on or off for this workspace.
+pub fn Workspace.use_server(mut w: Workspace, id: str, on: bool) needs { World } fails { words.Problem } {
+    w.e.use_server(id, on)?
+    let ids = w.e.servers_on()? // for when the workspace is closed
+    remember(w.folder, |mut r| { r.servers = ids.clone() })?
+}
+
+/// The servers that are on here. It contacts nobody.
+pub fn Workspace.server_uses(mut w: Workspace) -> Vec<ServerUse> needs { World } fails { words.Problem } { [ServerUse { id: s.id.clone(), name: s.name.clone(), state: w.e.server_state(s.id)? } for s in w.e.servers_in_use()?] }
+
+/// Begins to connect to a server that is on. `server_answered` says when that is over.
+pub fn Workspace.begin_connect(mut w: Workspace, id: str) needs { World } { w.e.look(id) }
+
+pub fn Workspace.server_answered(w: Workspace, id: str) -> bool { w.e.looked(id) }
+
+/// Says what a call that the agent suggested, or that was skipped, would do if the
+/// operator starts it.
+pub fn Workspace.check_call(mut w: Workspace, id: i64) -> Check needs { World } fails { words.Problem } {
+    let .Some(a) = w.e.asked_call(id) else { fail words.problem("this was suggested before Rogue opened this workspace, and what is saved has its secrets hidden. Ask the agent to suggest it again") }
+    let ask = a.clone()
+    ask.actor = action.OPERATOR.clone()
+    ask.mode = if w.mode == LEARN { action.LEARN.clone() } else { action.BY_HAND.clone() }
+    ask.job = 0
+    ask.step = 0
+    let p = w.e.preview(ask)?
+    check_of(ask, p)
+}

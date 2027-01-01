@@ -69,7 +69,7 @@ pub fn Update.is_empty(u: Update) -> bool { !u.judged && !u.started && !u.reload
 /// Opens a workspace by name or path. `own` are the addresses of this computer.
 pub fn open(name: str, own: [scope.Addr]) -> Workspace needs { World } fails { words.Problem } {
     let dir = folder(name)?
-    let e = engine.open(dir, engine.Options { addresses: [a for a in own], only_prepared: true, remote: remote_of(dir)? }) catch { x => fail if x.code == casefile.NOT_WORKSPACE { words.problem("there is no workspace at $dir") } else { x } }
+    let e = engine.open(dir, engine.Options { addresses: [a for a in own], only_prepared: true, remote: remote_of(dir)?, servers: servers_file()? }) catch { x => fail if x.code == casefile.NOT_WORKSPACE { words.problem("there is no workspace at $dir") } else { x } }
     let hired = try agent.hire(mut e, agent.Choices {})
     let a = match hired { .Ok(a) => a.clone(), .Err(x) => { shut(move e) catch { _ => () }; fail x.clone() } }
     let w = Workspace { e: move e, a, folder: dir.clone(), mode: PLAN }

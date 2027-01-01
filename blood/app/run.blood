@@ -79,6 +79,8 @@ pub struct Check {
     /// The same action without what is excluded, if this was refused, and its command.
     pub instead: Vec<(str, str)> = []
     pub safer: str = ""
+    /// A call to a server, instead of a command.
+    pub call: Option<engine.CallShown> = .None
     priv ask: engine.Ask = engine.Ask {}
     priv seen: str = ""
     /// The step of the agent that this is the operator's own version of, or 0.
@@ -97,7 +99,7 @@ fn check_of(ask: engine.Ask, p: engine.Proposal) -> Check {
         command: p.command.clone(), answer: p.answer, reason: p.reason.clone(), confirm: p.confirm.clone(), reasons: without_repeats(p.reasons), warnings: without_repeats(p.warnings),
         reaches: [Reach { name: short(t.target.text()), verdict: t.decision.verdict.text(), reason: t.decision.reason.clone(), in_scope: t.decision.verdict is .InScope } for t in p.targets],
         not_tested: [a.text() for a in p.not_tested], names: p.names.clone(), estimate: p.estimate, limit: p.time_limit, passwords: p.passwords.len().to_i64(),
-        ask: ask.clone(), seen: p.seen.clone(), secrets: p.passwords.clone(),
+        ask: ask.clone(), seen: p.seen.clone(), secrets: p.passwords.clone(), call: p.call.clone(),
     }
 }
 
