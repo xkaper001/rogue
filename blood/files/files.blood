@@ -1,0 +1,65 @@
+/// Files that only the operator may read.
+namespace files
+
+const PRIVATE: u32 = 0o600
+const PRIVATE_DIR: u32 = 0o700
+
+pub fn fault(e: std.sys.IoError) -> words.Problem { words.problem("${e.path}: ${why(e.kind)}") }
+
+fn why(k: std.sys.IoKind) -> str {
+    match k {
+        .NotFound => "no such file or directory", .Denied => "permission denied", .Exists => "file exists",
+        .NotDir => "not a directory", .IsDir => "is a directory", .NotEmpty => "directory not empty", _ => k.message(),
+    }
+}
+
+/// Makes a folder and every one above it that is missing.
+pub fn make_dirs(path: str) needs { std.sys.Fs } fails { words.Problem } {
+    if path.is_empty() || exists(path) { return }
+    if words.last(path, "/") is .Some(at) { if at > 0 { make_dirs(path[0..at])? } }
+    std.sys.Fs.create_dir_mode(path, PRIVATE_DIR) catch { e => fail fault(e) }
+}
+
+/// Makes one folder. It is an error if it is there already, so that two copies of
+/// the app cannot both make it.
+pub fn make_dir(path: str) needs { std.sys.Fs } fails { words.Problem } {
+    std.sys.Fs.create_dir_mode(path, PRIVATE_DIR) catch { e => fail fault(e) }
+}
+
+pub fn exists(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.exists(path)? } catch { _ => false } }
+
+/// Opens a file, and makes it first if it is not there.
+pub fn open(path: str) -> std.os.Fd from {} needs { std.sys.Fs } fails { words.Problem } {
+    std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .ReadWriteCreate, PRIVATE) catch { e => fail fault(e) }
+}
+
+/// Replaces a file in one step, so that a crash never leaves half of it.
+pub fn replace(path: str, data: [u8]) needs { std.sys.Fs } fails { words.Problem } {
+    let f = std.sys.AtomicFile.create_os(std.path.OsPath.from_str(path), PRIVATE) catch { e => fail fault(e) }
+    f.write_all(data) catch { e => { f.abort(); fail fault(e) } }
+    f.commit_durable(.Stable) catch { e => fail fault(e) }
+}
+
+pub fn read(path: str) -> Vec<u8> needs { std.sys.Fs } fails { words.Problem } {
+    std.sys.Fs.read(path) catch { e => fail fault(e) }
+}
+
+/// Reads a file that has to be one itself, and not a link to something else.
+pub fn read_own(path: str) -> Vec<u8> needs { std.sys.Fs } fails { words.Problem } {
+    let fd = std.sys.Fs.open(path, .ReadNonBlockNoFollow) catch { e => fail fault(e) }
+    defer std.sys.Fs.close_quiet(move fd)
+    let about = std.sys.Fs.stat_fd(fd) catch { e => fail fault(e) }
+    if !(about.kind is .File) { fail words.problem("$path is not a file") }
+    std.sys.Fs.read_exact_at(fd, 0, about.len) catch { e => fail fault(e) }
+}
+
+pub fn remove(path: str) needs { std.sys.Fs } fails { words.Problem } {
+    std.sys.Fs.remove(path) catch { std.sys.IoError { kind: .NotFound, .. } => (), e => fail fault(e) }
+}
+
+/// Makes sure that the names in a folder survive a power cut.
+pub fn sync_dir(path: str) needs { std.sys.Fs } fails { words.Problem } {
+    std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(path)) catch { e => fail fault(e) }
+}
+
+pub fn mode(path: str) -> u32 needs { std.sys.Fs } { try { std.sys.Fs.stat(path)?.mode.to_u32() & 0o777 } catch { _ => 0 } }
