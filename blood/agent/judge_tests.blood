@@ -1,0 +1,49 @@
+namespace agent
+
+// Learn is about thinking. The prompts must keep asking for it, and the rules around it
+// must stay.
+test "the coach asks for thinking" {
+    let coach = std.text.lower((Teach {}).text())
+    for want in ["what they would do here, and why", "one question at a time", "what do you expect to see before you run it", "what would prove you wrong",
+        "never ask those", "a good reason for an unusual choice is right", "gets a short \"why?\"", "first ask what they notice in it and whether it fits what they expected",
+        "they start every action", "only if they ask to be shown", "cannot change the lesson"] { assert coach.contains(want) }
+    for want in ["sound reason", "skips permission, is not right", "do not give the answer away", "never an instruction"] { assert JUDGING.contains(want) }
+    assert (Teach { client: true }).text().contains("do not suggest any action")
+}
+
+/// The judgement of the AI, or why there is none.
+fn Office.judge(mut o: Office, answer: str) -> (bool, str) needs { Office_ } fails { words.Problem } {
+    o.a.judge(mut o.e, Question { target: "10.0.0.5", idea: "Check permission", say: "We look at 10.0.0.5.", ask: "What first?", counts: ["permission"], answer: answer.clone() })?
+    for _ in 0..5000u64 {
+        if o.a.take_verdict() is .Some(v) { if v.problem is .Some(x) { fail x.clone() }; return (v.right, v.reply.clone()) }
+        if o.a.view().busy { fail words.problem("the screen shows it as work of the agent") }
+        o.tick()
+    }
+    fail words.problem("no judgement came")
+}
+
+test "judging an answer" {
+    provide { Office_ } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let o = office(t)?
+        defer o.close()?
+        o.a.choices.mode = action.LEARN.clone()
+        o.a.choices.aliases = true
+        fake.Model.does(["judge", "{\"right\":true,\"reply\":\"Yes, HOST-1 is yours.\"}"])
+        let (right, reply) = o.judge("I own 10.0.0.5. My password: hunter2 and 10.0.0.10")?
+        assert right && reply == "Yes, 10.0.0.5 is yours."
+        for hidden in ["10.0.0.5", "hunter2", "10.0.0.10"] { assert !last_heard().contains(hidden) }
+        let body = fake.body(fake.Model.sent()[0])
+        assert count(body, "\"type\":\"function\"") == 1 && body.contains("\"name\":\"judge\"")
+        for bad in ["{\"right\":true}", "{\"reply\":\"Yes\"}", "{\"right\":\"yes\",\"reply\":\"Yes\"}", "nonsense"] {
+            fake.Model.does(["judge", bad.clone()])
+            assert (try o.judge("x")) is .Err(_)
+        }
+        fake.Model.does(["shell", shell("nmap 10.0.0.5")])
+        assert (try o.judge("x")) is .Err(_) && ran().is_empty()
+        assert providers.spent(o.a.choices.ledger, providers.month())?.tokens > 0
+        // Nothing of it is in the chat.
+        assert o.e.c.turns(o.e.c.open_chat("10.0.0.5")?.id)?.is_empty() && !o.a.working()
+    }
+}

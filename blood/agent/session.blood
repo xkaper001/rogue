@@ -27,6 +27,7 @@ pub struct Agent {
     priv run: Run = no_run()
     /// How the last work ended.
     priv last: View = View {}
+    priv verdict: Option<Verdict> = .None
 }
 
 /// What the screen shows of the agent.
@@ -186,8 +187,9 @@ fn Agent.start(mut a: Agent, mut e: engine.Engine, move r: Run, said: str) needs
     a.busy = true
 }
 
-/// What the agent does now, or how the last work ended.
-pub fn Agent.view(a: Agent) -> View { if a.busy { a.run.view.clone() } else { a.last.clone() } }
+/// What the agent does now, or how the last work ended. Judging an answer is no work of
+/// its own.
+pub fn Agent.view(a: Agent) -> View { if a.busy && !a.judging() { a.run.view.clone() } else { a.last.clone() } }
 
 pub fn Agent.working(a: Agent) -> bool { a.busy }
 

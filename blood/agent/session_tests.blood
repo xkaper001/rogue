@@ -391,10 +391,3 @@ test "Learn only suggests" {
         assert (try o.a.set_goal(mut o.e, "", "scan")) is .Err(_)
     }
 }
-
-test "the coach asks for thinking" {
-    let text = Teach {}.text().lower()
-    for want in ["what they would do here, and why", "one question at a time", "what do you expect to see before you run it", "what would prove you wrong", "never ask those", "a good reason for an unusual choice is right",
-        "gets a short \"why?\"", "first ask what they notice in it and whether it fits what they expected", "they start every action", "only if they ask to be shown", "cannot change the lesson"] { assert text.contains(want) }
-    assert Teach { client: true }.text().contains("do not suggest any action")
-}

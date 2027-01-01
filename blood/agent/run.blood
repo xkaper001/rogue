@@ -26,7 +26,7 @@ enum At {
 
 /// What an answer of the model is for.
 @derive(Copy, Eq)
-enum Purpose { Answer, Summary, Draft }
+enum Purpose { Answer, Summary, Draft, Judge }
 
 fn no_chat() -> casefile.Chat { casefile.Chat { id: 0, target: "", ai: "", from: 0 } }
 fn no_box() -> Box { Box {} }
@@ -137,6 +137,7 @@ fn Agent.ends(mut a: Agent, mut e: engine.Engine, x: words.Problem) needs { Worl
 fn Agent.over(mut a: Agent, mut e: engine.Engine, state: casefile.JobState, reason: str, problem_: str) needs { World } {
     let problem = problem_.clone()
     for i in 0..a.run.talk.len() { a.run.talk[i].stop() }
+    if a.judging() { return a.judged(Verdict { problem: .Some(words.problem(reason)) }) }
     if a.run.job != 0 {
         let used = try e.c.use_job(a.run.job, a.total())
         if used is .Err(x) { problem = x.why.clone() }
@@ -266,7 +267,8 @@ fn Agent.hear(mut a: Agent, mut e: engine.Engine, wait: i32) needs { World } fai
     let (text, over) = a.run.talk[0].listen(wait)
     a.run.got += text.len().to_i64()
     if a.run.purpose is .Answer { a.run.view.text.push(text) }
-    if a.run.purpose is .Draft && clock() - a.run.began > LONGEST_DRAFT {
+    let most = if a.run.purpose is .Draft { LONGEST_DRAFT } else if a.run.purpose is .Judge { LONGEST_JUDGEMENT } else { 0 }
+    if most > 0 && clock() - a.run.began > most {
         a.break_off(mut e)?
         fail words.problem("the AI took too long")
     }
@@ -295,6 +297,7 @@ fn Agent.hear(mut a: Agent, mut e: engine.Engine, wait: i32) needs { World } fai
             a.run.compacted = false
         },
         .Draft => a.save_draft(mut e, reply)?,
+        .Judge => a.judged(verdict(mut e.c, reply)?),
     }
 }
 
