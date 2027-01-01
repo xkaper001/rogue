@@ -89,7 +89,11 @@ func (w *work) rightKey(m *Model, k tea.KeyPressMsg) (tea.Cmd, bool) {
 // agentKeys adds the way back to the lesson.
 func (w *work) agentKeys() []hint {
 	if w.learns() {
-		return append(w.rightKeys(), hint{"esc", "back to the coach"})
+		keys := append(w.rightKeys(), hint{"esc", "back to the coach"})
+		if w.result() != "" {
+			keys = append([]hint{{"t", "talk about the result"}}, keys...)
+		}
+		return keys
 	}
 	return w.rightKeys()
 }
@@ -383,6 +387,10 @@ func (w *work) lastAnswer(m *Model, in int) []string {
 	}
 	if w.agent.Busy {
 		return append(out, w.live(m, in)...)
+	}
+	if e := w.result(); e != "" {
+		add("", l.fact(in, "New result", span{e, l.plain}))
+		add(l.hints(in, []hint{{"t", "talk about it"}}, nil))
 	}
 	list := w.suggested()
 	if len(list) > 0 {

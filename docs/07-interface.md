@@ -181,6 +181,7 @@ Connecting to a tools host, starting the part that runs tools and looking at a p
 | `Ctrl+K` | search everything and run any command |
 | `?` | explain the selection; press again for all keys |
 | `p`, `t`, `b` | in Auto: pause or go on, take over, edit the brief. `x` stops everything there |
+| `t` | in Learn, after a result without a lesson: talk about it with the coach |
 | `Ctrl+C` | quit the screens; ask first if work is running, and say what will stop |
 
 In Settings, MCP servers, `u` switches a server on or off in the open workspace, `Space` allows a tool, `l` changes its label, `t` tests the connection, `n` adds a server, `x` removes one and `r` answers the question about Burp's old settings.

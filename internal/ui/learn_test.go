@@ -133,20 +133,52 @@ func TestTheCoachAsksAnAI(t *testing.T) {
 		d.soon()
 		d.sees("step 2 of 7", "Yes, that is what counts.")
 		// Anything else can be explored with the agent.
-		d.world.AI.Says("What would you like to know about it?")
+		d.world.AI.Says("The case holds nothing about this machine yet. What would you do here first, and why?")
 		d.press("esc", "l", "tab")
 		d.sees("Free exploration", "10.0.0.5")
 		d.picture("explore")
 		d.press("enter")
 		d.soon()
-		d.sees("What would you like to know about it?")
+		d.sees("What would you do here first, and why?")
+		d.picture("learn-question")
+		if s := d.world.AI.Sent(); !strings.Contains(s, "ask me what I would do here, and why") {
+			t.Error("the coach was not asked for a question")
+		}
+
+		// A result that arrives meanwhile goes to the AI only if the learner says so.
+		d.hides("talk about")
+		before := d.world.AI.Requests()
+		d.world.Answer("nmap", apptest.NmapXML("10.0.0.5", "22 ssh OpenSSH"))
+		d.press("r")
+		d.sees("without the gateway?")
+		d.press("y", "enter")
+		d.sees("Before you use this for the first time")
+		if d.press("y"); !d.reached("10.0.0.5") {
+			t.Fatal("the learner's scan did not run")
+		}
+		for range 3 {
+			d.soon()
+		}
+		d.sees("New result", "talk about it")
+		if d.world.AI.Requests() != before {
+			t.Error("the result went to the AI by itself")
+		}
+		d.picture("learn-result")
+		d.world.AI.Says("What do you notice in it?")
+		d.press("t")
+		d.soon()
+		d.sees("What do you notice in it?")
+		d.hides("New result")
+		if !strings.Contains(d.world.AI.Sent(), "The result is E-001. Ask me what I notice.") {
+			t.Error("the coach does not know which result")
+		}
 		d.press("tab")
+		if !d.m.work.toRight {
+			d.press("tab")
+		}
 		d.sees("back to the coach")
 		d.press("esc")
 		d.sees("step 2 of 7")
-		if len(d.world.Started()) != 0 {
-			t.Error(d.world.Started())
-		}
 	})
 }
 

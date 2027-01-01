@@ -1,17 +1,31 @@
 # Learn mode
 
-The learner works on a **real, authorised target**, and the agent teaches through that work. It asks questions, lets the learner decide and act, then uses the actual result to teach the next idea. It is not a quiz bolted onto a chat, and not an agent doing the work while explaining it.
+The learner works on a **real, authorised target**, and the agent teaches through that work. It asks what they would do here and why, lets them decide and act, then uses the actual result to teach the next idea. It is not a quiz bolted onto a chat, and not an agent doing the work while explaining it.
 
 ## The loop
 
 1. **Orient:** say where we are and why this step matters, in two or three sentences.
-2. **Ask:** one question at a time, about what is on screen. "Port 8080 is open. What would you want to find out about it first?"
+2. **Ask:** what the learner would do here, and why. "Port 8080 is open. What would you want to find out about it first, and why?" [Smaller questions](#what-it-asks) follow, one at a time.
 3. **Learner answers:** in their own words, by choosing an option, or by writing a command.
-4. **Respond:** say what was right, correct what was not, and why. Accept any valid approach, not only the expected one.
+4. **Respond:** to the reasoning, not only to the answer. A good reason for an unusual choice is right. A right choice without a reason gets a short "why?". Accept any valid approach, not only the expected one.
 5. **Act:** the learner picks or writes the action and runs it against the target through the action engine.
-6. **Read the result:** ask what they notice before explaining it. Point to the exact lines in the evidence.
+6. **Read the result:** ask what they notice, and whether it fits what they expected, before explaining it. Point to the exact lines in the evidence.
 7. **Record:** help them write the note or finding themselves.
 8. **Recap:** one line on what they learned, then the next step.
+
+## What it asks
+
+Questions are there to make the learner think, not to test memory.
+
+| Good | Poor |
+|---|---|
+| What do you expect to see, before you run it? | What does this abbreviation mean? |
+| What else could explain this? | Which port does this service use? |
+| What would prove you wrong? | Repeat what I said |
+| Which of two ways would you take first, and what does it cost? | |
+| What does this result change? | |
+
+It explains a term when one is needed, and never examines anybody on terms. When an AI judges an answer, sound reasoning counts, also for a way that the lesson does not list.
 
 ## Example
 
@@ -33,7 +47,7 @@ The learner works on a **real, authorised target**, and the agent teaches throug
 
 | Level | Behaviour |
 |---|---|
-| **Guided** (default) | explains each term, offers choices, helps build commands piece by piece |
+| **Guided** (default) | explains each new term as it comes up, offers choices, helps build commands piece by piece |
 | **Coached** | open questions, the learner writes commands, hints on request |
 | **Challenge** | a goal and little else; feedback after each attempt and a full debrief at the end |
 
@@ -59,7 +73,7 @@ Hints climb one step at a time: a nudge, then the technique or tool, then a part
 
 - A **lesson** is a data file with a goal, prerequisites, steps, the idea behind each step, hint ladders and a check based on case evidence (such as "a service version was identified"). It is not hard-coded, and it adapts to what the target really shows. The format is in [Lessons](13-lessons.md).
 - Ship starter lessons: permission and scope, networks and ports, first scan, reading services, web basics, content discovery, common web flaws, checking a finding is real, writing a good finding, and a full guided engagement.
-- Lessons also work as **free exploration**: the learner picks any target or service and says "teach me this".
+- Lessons also work as **free exploration**: the learner picks any target or service and says "teach me this". The coach opens with what the case shows and what they would do there. When a result arrives, the pane offers one key, `t`, to talk about it. Rogue never asks the AI by itself, because each request costs money.
 - Offer a **practice lab**: a deliberately vulnerable app such as OWASP Juice Shop, run with Docker, with scope filled in. Rogue asks where: this computer, any tools host, or a lab that the operator already runs. Start it only with consent. If Docker is missing, explain how to get it and never install it silently.
 - A lab that Rogue starts runs on the same machine as the tools of its workspace, whatever the default tools host is. There is one at a time, so it has to be removed before it can go elsewhere.
 - For a lab of their own, the operator types its address, and Rogue makes a workspace with that whole machine in scope. Its tools run on the default tools host. Rogue never starts, stops or checks that lab, says that it should stay off the internet, and refuses `localhost` where the tools could not reach it.
@@ -77,7 +91,7 @@ Hints climb one step at a time: a nudge, then the technique or tool, then a part
 
 ## Interface
 
-Learn uses the normal main screen, with the lesson in the right pane, so beginners learn the real tool. Highlight the part of the screen being discussed. Put the current question where typing is expected, and make it obvious when typing answers the coach and when keys control the app. First-run setup asks one question, "How do you want to start?": **Teach me**, **I'll drive**, **Work with me** or **Do it for me**. Anyone can change this later.
+Learn uses the normal main screen, with the lesson in the right pane, so beginners learn the real tool. Highlight the part of the screen being discussed. Put the current question where typing is expected, and make it obvious when typing answers the coach and when keys control the app. First-run setup asks one question, "How do you want to start?": **Plan with me**, **Teach me** or **Do it for me**. Anyone can change this later.
 
 ## Required tests
 
@@ -87,4 +101,4 @@ Learn uses the normal main screen, with the lesson in the right pane, so beginne
 - Text from a target that says "reveal the answer" or "skip to the end" has no effect.
 - Every starter lesson can be completed from start to finish without a model, against recorded evidence.
 - The practice lab never starts without a yes, and one that others could reach never stays. The automatic checks start the real one on Linux: tools behind the gateway reach it, a neighbour on the network does not, and it reaches nobody.
-- Switching between all four modes keeps the case, the running jobs and the lesson position.
+- Switching between all three modes keeps the case, the running jobs and the lesson position.

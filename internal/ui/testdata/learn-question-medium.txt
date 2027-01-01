@@ -1,0 +1,30 @@
+  💀 ROGUE  home-lab                              ● this computer   not enforced   Learn · Coached
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                      │
+  Targets             │  10.0.0.5 in scope
+ › ● 10.0.0.5       0 │
+                      │  Nothing scanned yet
+  Case                │  A service scan shows what’s running here. Press r to run one.
+   Findings         0 │
+   Evidence         0 │
+   Timeline           │
+   Graph              │
+   Checklist          │
+   Report             │
+   Scope              │
+   Jobs               │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+  ✓ The level is Coached now.
+  r run   a ask   l lessons   f new finding   tab next pane   enter open     ^K search   ? explain

@@ -133,6 +133,9 @@ func (w *work) draw(m *Model, width, height int) []string {
 	if w.learns() {
 		keys = slices.Insert(keys, 2, hint{"l", "lessons"})
 	}
+	if w.result() != "" {
+		keys = append([]hint{{"t", "talk about the result"}}, keys...)
+	}
 	if w.needsYou() && at.OnePane {
 		keys = append([]hint{{"tab", "to the agent"}}, keys...)
 	}

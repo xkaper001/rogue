@@ -1,0 +1,30 @@
+  💀 ROGUE  home-lab                              ● this computer   not enforced   Learn · Coached
+────────────────────────────────────────────────────────────────────────────────────────────────────
+                      │
+  Targets             │  10.0.0.5 in scope                                      Last scan just now
+ › ● 10.0.0.5       1 │
+                      │     Port       Service     Product           State             Evidence
+  Case                │     22/tcp     ssh         OpenSSH           open              E-001
+   Findings         0 │
+   Evidence         1 │  ─────────────────────────────────────────────────────────────────────────
+   Timeline           │  22 OpenSSH
+   Graph              │  First seen    10:24 (E-001)
+   Checklist          │
+   Report             │
+   Scope              │
+   Jobs               │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+                      │
+  ✓ Service scan on 10.0.0.5 is done.
+  t talk about the result   r run   a ask   l lessons   f new finding        ^K search   ? explain

@@ -1,0 +1,45 @@
+  💀 ROGUE  home-lab                                                                                          ● this computer   not enforced   Learn · Coached
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                              │                                                                                        │
+  Targets                     │  10.0.0.5 in scope                                                                     │ Agent
+ › ● 10.0.0.5               0 │                                                                                        │ I want to learn on 10.0.0.5. Tell me
+                              │  Nothing scanned yet                                                                   │ in a sentence what the case shows
+  Case                        │  A service scan shows what’s running here. Press r to run one.                         │ about it, then ask me what I would do
+   Findings                 0 │                                                                                        │ here, and why.
+   Evidence                 0 │                                                                                        │
+   Timeline                   │                                                                                        │ The case holds nothing about this
+   Graph                      │                                                                                        │ machine yet. What would you do here
+   Checklist                  │                                                                                        │ first, and why?
+   Report                     │                                                                                        │
+   Scope                      │                                                                                        │
+   Jobs                       │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+  ✓ The level is Coached now.
+  r run   a ask   l lessons   f new finding   tab next pane   enter open   i import   / filter   m mode                                  ^K search   ? explain

@@ -1,0 +1,20 @@
+  💀 ROGUE  home-lab        not enforced   Learn · Coached
+────────────────────────────────────────────────────────────
+
+  Targets
+ › ● 10.0.0.5                                             0
+
+  Case
+   Findings                                               0
+   Evidence                                               0
+   Timeline
+   Graph
+   Checklist
+   Report
+   Scope
+   Jobs
+
+
+
+  ✓ The level is Coached now.
+  enter open   r run   l lessons     ^K search   ? explain

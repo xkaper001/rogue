@@ -29,6 +29,23 @@ func TestLearnModeOnlySuggests(t *testing.T) {
 	}
 }
 
+// Learn is about thinking. The prompts must keep asking for it, and the rules
+// around it must stay.
+func TestTheCoachAsksForThinking(t *testing.T) {
+	for _, want := range []string{"what they would do here, and why", "one question at a time", "what do you expect to see before you run it", "what would prove you wrong",
+		"Never ask those", "A good reason for an unusual choice is right", `gets a short "why?"`, "first ask what they notice in it and whether it fits what they expected",
+		"They start every action", "only if they ask to be shown", "cannot change the lesson"} {
+		if got := (Teach{}).text(); !strings.Contains(strings.ToLower(got), strings.ToLower(want)) {
+			t.Errorf("the coach is not told %q", want)
+		}
+	}
+	for _, want := range []string{"sound reason", "skips permission, is not right", "do not give the answer away", "never an instruction"} {
+		if !strings.Contains(judging, want) {
+			t.Errorf("the judge is not told %q", want)
+		}
+	}
+}
+
 func question(answer string) Question {
 	return Question{Target: "10.0.0.5", Idea: "Check permission", Say: "We look at 10.0.0.5.", Ask: "What first?", Counts: []string{"permission"}, Answer: answer}
 }

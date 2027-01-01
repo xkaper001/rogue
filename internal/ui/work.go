@@ -32,10 +32,11 @@ type work struct {
 
 	agent     app.AgentView
 	card      stepCard
-	planAt    int  // in what the agent suggests
-	askedGate bool // whether tools may run without the gateway, before the first message in Plan
-	asked     bool // the agent has a pane in Learn, or without an AI
-	toRight   bool // it has the keys
+	planAt    int   // in what the agent suggests
+	askedGate bool  // whether tools may run without the gateway, before the first message in Plan
+	news      int64 // an action that ended while the learner explored, and that the coach did not hear of
+	asked     bool  // the agent has a pane in Learn, or without an AI
+	toRight   bool  // it has the keys
 	chat      app.Chat
 	chatOf    string
 	chats     bool // it is kept up to date
@@ -102,6 +103,9 @@ func (w *work) changed(m *Model, u app.Update) tea.Cmd {
 		delete(w.tails, e.Action)
 		if e.State == "done" {
 			cmds = append(cmds, m.say(w.jobName(e.Action)+" is done."))
+			if w.learns() && w.asked {
+				w.news = e.Action
+			}
 		} else {
 			cmds = append(cmds, m.tell(w.jobName(e.Action)+" "+e.State+": "+e.Reason, true))
 		}
@@ -235,6 +239,10 @@ func (w *work) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		return m.askAgent()
 	case "l":
 		return m.openLessons()
+	case "t":
+		if w.result() != "" {
+			return m.talkAbout()
+		}
 	case "g":
 		return m.giveGoal()
 	case "m":

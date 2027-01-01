@@ -51,10 +51,10 @@ func (s *lessons) topics(m *Model) (out []topic) {
 		if t.State != app.InScope {
 			continue
 		}
-		out = append(out, topic{t.Name, t.Name, t.Kind, "Teach me about " + t.Name + "."})
+		out = append(out, topic{t.Name, t.Name, t.Kind, explore(t.Name)})
 		for _, p := range m.work.snap.Ports {
 			if p.Host == t.Name && p.IsOpen() {
-				out = append(out, topic{t.Name, "  " + p.Name() + " " + p.Service() + " " + p.Product, "port", "Teach me about " + app.Where(p) + ", which runs " + p.Service() + "."})
+				out = append(out, topic{t.Name, "  " + p.Name() + " " + p.Service() + " " + p.Product, "port", explore(app.Where(p) + ", which runs " + p.Service())})
 			}
 		}
 	}
@@ -107,14 +107,44 @@ func (s *lessons) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-// teach lets the agent explain something, in Learn mode.
+// explore asks the coach to begin with a question, not with a lecture.
+func explore(what string) string {
+	return "I want to learn on " + what + ". Tell me in a sentence what the case shows about it, then ask me what I would do here, and why."
+}
+
+// result is the evidence of an action that ended while the learner explored, if
+// nobody talked about it yet.
+func (w *work) result() string {
+	if w.news == 0 || !w.learns() || !w.asked || w.agent.Busy {
+		return ""
+	}
+	for _, j := range w.snap.Jobs {
+		if j.ID == w.news && len(j.Evidence) > 0 {
+			return j.Evidence[len(j.Evidence)-1]
+		}
+	}
+	return ""
+}
+
+// talkAbout tells the coach of a result. Only the learner does that, because each
+// message costs them something.
+func (m *Model) talkAbout() tea.Cmd {
+	w, target := m.work, m.work.chatOf
+	words := "I ran this: " + w.jobName(w.news) + ". The result is " + w.result() + ". Ask me what I notice."
+	return m.toAgent(target, func(ctx context.Context) error { return w.ws.Say(ctx, target, words) }, func(m *Model) tea.Cmd {
+		w.news = 0
+		return w.readChat(m, target)
+	})
+}
+
+// teach lets the agent coach about something, in Learn mode.
 func (m *Model) teach(t topic) tea.Cmd {
 	w := m.work
 	return m.withAI(func(m *Model) tea.Cmd {
 		return m.inLearn(func(m *Model) tea.Cmd {
 			return m.toAgent(t.target, func(ctx context.Context) error { return w.ws.Say(ctx, t.target, t.words) }, func(m *Model) tea.Cmd {
 				m.screen, w.left = w, "target "+t.target
-				w.asked, w.toRight = true, m.w < threePanes
+				w.asked, w.toRight, w.news = true, m.w < threePanes, 0
 				return w.readChat(m, t.target)
 			})
 		})
