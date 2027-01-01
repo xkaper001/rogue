@@ -7,7 +7,6 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 
 	"github.com/xkaper001/rogue/internal/app"
 )
@@ -256,7 +255,7 @@ func (t *timeline) drawList(m *Model, list []app.Event, w, h int) []string {
 	l, now := m.look, m.opts.Now()
 	var foot []string
 	if h > 20 {
-		foot = append([]string{""}, framed(paint(w-4, nil, span{"n", l.key}, span{" write a note", l.dim}), lipgloss.Color("#71717a"))...)
+		foot = append([]string{""}, l.framed(paint(w-4, nil, span{"n", l.key}, span{" write a note", l.dim}), false)...)
 	}
 	head := []string{""}
 	if t.filter.on || t.filter.text() != "" {

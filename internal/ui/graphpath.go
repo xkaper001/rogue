@@ -192,7 +192,7 @@ func (w *way) draw(m *Model, g *graphScreen, width, h int) []string {
 	}
 	half := (width - 3) / 2
 	out := []string{"", paint(width, nil, span{"From" + spaces(half+3-4), l.dim}, span{"To", l.dim})}
-	a, b := framed(paint(half-4, nil, span{name(w.from), l.plain}), l.dim.GetForeground()), framed(paint(half-4, nil, span{name(w.to), l.plain}), l.dim.GetForeground())
+	a, b := l.framed(paint(half-4, nil, span{name(w.from), l.plain}), false), l.framed(paint(half-4, nil, span{name(w.to), l.plain}), false)
 	for i := range a {
 		out = append(out, a[i]+"   "+b[i])
 	}

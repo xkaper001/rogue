@@ -70,7 +70,7 @@ func (*splash) draw(m *Model, w, h int) []string {
 	rows := append(l.brand(w >= 80 && h >= 30 && !m.bare()), "", "")
 	rows = append(rows, l.bold.Render("A workspace for authorised security testing."), "")
 	rows = append(rows, wrap("Learn by doing, work by hand, or hand the job to an agent. Your scope, evidence and findings stay together in one place.", bw, l.plain)...)
-	rows = append(rows, "", l.dim.Render("Setup takes about a minute."), "", l.button.Render(" Enter ")+l.bold.Render(" Begin setup"))
+	rows = append(rows, "", l.dim.Render("Setup takes about a minute."), "", l.stamped.Render(" Enter ")+l.bold.Render(" Begin setup"))
 	at := middle(w, h, bw, len(rows))
 	return block(append(block(nil, w, at.Y), center(rows, w)...), w, h)
 }

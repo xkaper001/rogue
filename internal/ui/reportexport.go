@@ -75,7 +75,7 @@ func (x *exporting) draw(m *Model, w int, active bool) (out []string, cursor int
 	if x.aliases {
 		out = append(out, wrap(app.AliasNote, w, l.dim)...)
 	}
-	return append(out, "", paint(w, nil, span{" ^E ", l.button}, span{" Export", l.plain})), cursor
+	return append(out, "", paint(w, nil, span{" ^E ", l.stamped}, span{" Export", l.plain})), cursor
 }
 
 // export saves what is not saved yet, asks what must be asked, and writes the

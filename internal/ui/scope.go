@@ -19,9 +19,8 @@ type scopeEditor struct {
 	err     string
 }
 
-// tabs is the line under the header of screens with views.
+// tabs are the views of a screen, under its header, with a line under each name.
 func (l look) tabs(w int, title string, names []string, at int, right string) []string {
-	left := []span{{title + "  ", l.bold}}
 	first := 0
 	for size := func() (n int) {
 		for _, s := range names[first : at+1] {
@@ -29,19 +28,25 @@ func (l look) tabs(w int, title string, names []string, at int, right string) []
 		}
 		return n
 	}; first < at && size()+cellWidth(title)+cellWidth(right)+6 > w-4; first++ {
-		left[0].text = title + "‹ "
 	}
-	for i, n := range names {
-		if i < first {
-			continue
-		}
-		st := l.dim
-		if i == at {
-			st = l.active
-		}
-		left = append(left, span{" " + n + " ", st}, span{" ", l.dim})
+	var shown []tab
+	for i := first; i < len(names); i++ {
+		shown = append(shown, tab{names[i], i == at})
 	}
-	return []string{"  " + ends(w-4, nil, left, []span{{right, l.dim}}) + "  ", l.rule(w)}
+	left := []span{{caps(title), l.plain}}
+	if title != "" {
+		left[0].text += "   "
+	}
+	if first > 0 {
+		left = append(left, span{"‹ ", l.dim})
+	}
+	line, under := l.tabRow(shown)
+	room := w - 4
+	if right != "" {
+		room -= cellWidth(right) + 1
+	}
+	under = append([]span{{spaces(width(left)), l.line}}, under...)
+	return []string{"  " + ends(w-4, nil, append(left, line...), []span{{right, l.dim}}) + "  ", "  " + clip(max(0, room), under) + spaces(w-2-max(0, room))}
 }
 
 // split puts a list beside its details, or only one of them in a small window.
@@ -348,7 +353,7 @@ func (s *scopeEditor) drawList(m *Model, lines []scopeLine, w, h int) []string {
 		cols[1].width, cols[2].width = 15, 16
 	}
 	out := []string{"", l.tableHead(w, cols, titles)}
-	add := []string{"", l.dim.Render(" Press n to add. Every change saves a new version.")}
+	add := []string{"", l.help(" Every change saves a new version. Press n to add.", w)[0]}
 	if s.add != nil {
 		add = append([]string{"", l.dim.Render(" Add a target, or start with ! to exclude")}, s.add.box(l, w, true)...)
 		if s.err != "" {
@@ -407,7 +412,7 @@ func (s *scopeEditor) drawDetails(m *Model, lines []scopeLine, w int) []string {
 		}
 		out = append(out, l.fact(w, "Addresses", span{addrs, l.plain}))
 		if len(e.Confirmed) == 0 {
-			out = append(out, wrap("Rogue asks before the first run. Press c to look them up and confirm them.", w, l.dim)...)
+			out = append(out, l.help("Rogue asks before the first run. Press c to look them up and confirm them.", w)...)
 		}
 	default:
 		out = append(out, l.dim.Render(e.Covers))

@@ -55,6 +55,7 @@ type Model struct {
 	touched time.Time // the last key
 	notice  notice
 	spin    int
+	few     bool // the terminal shows at most 16 colours, or none
 	ticking bool
 	busy    string                                          // something the screen waits for
 	trying  *attempt                                        // which may ask for a password
@@ -209,6 +210,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
+	case tea.ColorProfileMsg:
+		m.few = fewColours(msg)
 	case then:
 		return msg(m)
 	case tick:
@@ -458,6 +461,7 @@ func (m *Model) draw() string {
 		rows := wrap("Rogue needs a window of at least 60 by 20. This one is "+itoa(m.w)+" by "+itoa(m.h)+".", max(1, m.w), m.look.plain)
 		return strings.Join(block(rows, max(1, m.w), max(1, m.h)), "\n")
 	}
+	m.look = m.look.on(m.bare(), m.few)
 	rows, last := m.fit(), m.bottom()
 	if m.busy != "" {
 		rows[last] = paint(m.w, nil, span{"  " + m.spinner() + " ", m.look.info}, span{m.busy, m.look.bold}, span{m.stops(), m.look.dim})
@@ -498,6 +502,6 @@ func (m *Model) spinner() string {
 }
 
 // top line of every screen of a workspace.
-func (m *Model) head(w int, left, right []span) []string {
-	return m.look.header(w, !m.bare(), left, right)
+func (m *Model) head(w int, left, right []span, tabs ...tab) []string {
+	return m.look.header(w, !m.bare(), left, right, tabs...)
 }

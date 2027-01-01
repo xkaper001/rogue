@@ -84,7 +84,7 @@ func (f *form) draw(m *Model, w, h int) []string {
 			}
 			break
 		}
-		body = append(body, "", paint(bw, nil, span{" ^S ", l.button}, span{" " + p.finish, l.bold}, span{"   " + p.note, l.dim}))
+		body = append(body, "", paint(bw, nil, span{" ^S ", l.stamped}, span{" " + p.finish, l.bold}, span{"   " + p.note, l.dim}))
 		left = []hint{{"^S", strings.ToLower(p.finish)}, {"enter", "change"}, {"↑↓", "choose"}}
 	default:
 		body = append(body, f.answers.draw(l, p.choices, bw, room)...)

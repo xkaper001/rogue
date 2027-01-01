@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"image/color"
 	"strings"
 
 	"charm.land/bubbles/v2/textarea"
@@ -61,21 +60,14 @@ func (f *field) key(k tea.KeyPressMsg) { f.in.Update(k) }
 
 func (f *field) paste(s string) { f.in.Update(tea.PasteMsg{Content: s}) }
 
-// box draws the input with a border, 3 lines high.
+// box draws the input as a flat box, 3 lines high.
 func (f *field) box(l look, w int, focused bool) []string {
-	c := color.Color(lipgloss.Color("#71717a"))
 	if focused {
-		c = lipgloss.Color(l.Bright)
 		f.in.Focus()
 	} else {
 		f.in.Blur()
 	}
-	return framed(f.line(w-4), c)
-}
-
-// framed draws one line in a box.
-func framed(line string, c color.Color) []string {
-	return strings.Split(lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(c).Render(" "+line+" "), "\n")
+	return l.framed(f.line(w-4), focused)
 }
 
 // line draws only the text.
@@ -99,5 +91,5 @@ func framedArea(a *textarea.Model, l look, w, h int) []string {
 	a.SetWidth(w - 4)
 	a.SetHeight(h - 2)
 	rows := block(strings.Split(a.View(), "\n"), w-4, h-2)
-	return strings.Split(lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color(l.Bright)).Render(strings.Join(inset(rows, 1), "\n")), "\n")
+	return l.flatBox(rows, 2, lipgloss.Color(fieldBack))
 }

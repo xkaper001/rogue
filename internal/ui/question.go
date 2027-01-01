@@ -77,7 +77,7 @@ func (q *question) draw(m *Model, w int) []string {
 	if q.help != "" {
 		rows = append(rows, wrap(q.help, w, l.dim)...)
 	}
-	yes, no := l.plain, l.button
+	yes, no := l.plain, l.stamped
 	if q.onYes {
 		yes, no = no, yes
 	}

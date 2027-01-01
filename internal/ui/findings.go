@@ -402,7 +402,7 @@ func (f *findings) drawDetails(m *Model, x app.Finding, w, h int) []string {
 	}
 	var foot []string
 	if x.State == 0 && !x.Discarded {
-		foot = []string{l.rule(w), l.bold.Render("Does the evidence support this?"), paint(w, nil, span{" Enter ", l.button}, span{" Yes, confirm it", l.plain})}
+		foot = []string{l.rule(w), l.bold.Render("Does the evidence support this?"), paint(w, nil, span{" Enter ", l.stamped}, span{" Yes, confirm it", l.plain})}
 	}
 	room := max(1, h-len(foot))
 	f.scroll = max(0, min(f.scroll, len(out)-room))
