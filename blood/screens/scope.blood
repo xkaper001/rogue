@@ -1,0 +1,255 @@
+namespace screens
+
+/// What may be tested. Every change saves a new version.
+struct ScopeScreen {
+    history: bool = false
+    /// Kept by name, so that new data never moves it.
+    chosen: str = ""
+    top: u64 = 0
+    /// Something is being added.
+    adding: bool = false
+    add: Field = Field {}
+    error: str = ""
+}
+
+struct ScopeLine {
+    id: str
+    entry: Option<app.ScopeEntry> = .None
+    pending: Option<app.Pending> = .None
+}
+
+fn Model.scope_lines(m: Model) -> Vec<ScopeLine> {
+    let out: Vec<ScopeLine> = []
+    for e in m.snap.scope.entries { out.push(ScopeLine { id: entry_id(e), entry: .Some(e.clone()) }) }
+    for p in m.snap.scope.pending { out.push(ScopeLine { id: "? ${p.name}${p.address}", pending: .Some(p.clone()) }) }
+    out
+}
+
+fn entry_id(e: app.ScopeEntry) -> str { if e.excluded { "!${e.value}" } else { e.value.clone() } }
+
+fn ScopeScreen.at(s: ScopeScreen, lines: [ScopeLine]) -> u64 {
+    for i in 0..lines.len() { if lines[i].id == s.chosen { return i } }
+    0
+}
+
+/// Takes in what ended, so that it does not speak over what comes next.
+fn Model.hear(mut m: Model) needs { engine.World } { while m.listen(0) {} }
+
+fn stopped_text(what: str, stopped: i64) -> str { if stopped > 0 { "$what ${app.count(stopped, "action was", "actions were")} stopped, because the scope got smaller." } else { what.clone() } }
+
+/// Shows what a change of the scope stopped, and the scope as it is now.
+fn Model.edited(mut m: Model, r: Result<i64, words.Problem>, said: str) needs { engine.World } {
+    match r {
+        .Ok(stopped) => if m.reload() { m.hear(); m.say(stopped_text(said, stopped)) },
+        .Err(x) => m.problem(x),
+    }
+}
+
+/// One name, without any * or path.
+fn plain_name(e: app.ScopeEntry) -> bool { e.name && !e.excluded && !e.value.starts_with("*") && !e.value.contains("/") }
+
+fn Model.scope_key(mut m: Model, k: Key) needs { engine.World } {
+    if m.scope_.adding {
+        match k.name {
+            "esc" => { m.scope_.adding = false; m.scope_.error = "" },
+            "enter" => m.add_entry(),
+            _ => { m.scope_.error = ""; m.scope_.add.key(k) },
+        }
+        return
+    }
+    if k.name == "esc" { m.show_work(); return }
+    if k.name == "tab" || k.name == "shift+tab" { m.scope_.history = !m.scope_.history; m.scope_.top = 0; return }
+    if m.scope_.history { m.scope_.top = scroll_by(k, m.scope_.top); return }
+    let lines = m.scope_lines()
+    if step(k, m.scope_.at(lines), lines.len()) is .Some(at) { if !lines.is_empty() { m.scope_.chosen = lines[at].id.clone() }; return }
+    if k.name == "n" { m.scope_.adding = true; m.scope_.add = field("", "example.test, *.example.test, 10.0.0.0/24"); return }
+    if lines.is_empty() { return }
+    let x = lines[m.scope_.at(lines)].clone()
+    if x.pending is .Some(p) { m.settle_address(p, k.name); return }
+    let .Some(e) = x.entry else { return }
+    match k.name {
+        "d" => m.ask(question("Remove ${e.value} from the scope?", if e.excluded { "Rogue will no longer refuse commands that touch it." } else { "Actions that need it stop straight away." }, "Remove", "Keep", .RemoveEntry { id: x.id.clone() })),
+        "enter" => if plain_name(e) { m.ask_covers(e.value) },
+        "c" => if plain_name(e) { m.ask_addresses(e.value) },
+        _ => (),
+    }
+}
+
+fn scroll_by(k: Key, top: u64) -> u64 {
+    match k.name {
+        "up" | "k" => less(top, 1),
+        "down" | "j" => top + 1,
+        "pgup" => less(top, 10),
+        "pgdown" => top + 10,
+        "home" => 0,
+        "end" => 1 << 30,
+        _ => top,
+    }
+}
+
+fn Model.remove_entry(mut m: Model, id: str) needs { engine.World } {
+    for e in m.snap.scope.entries.clone() { if entry_id(e) == id { let r = try m.ws[0].remove_from_scope(e); m.edited(r, "${e.value} is removed."); return } }
+}
+
+fn Model.settle_address(mut m: Model, p: app.Pending, key: str) needs { engine.World } {
+    match key {
+        "y" => if p.machine {
+            m.ask(question("Allow the whole machine at ${p.address}?", "A name cannot allow this address on its own, so the address is added to your scope. Every port of it may then be tested.", "Allow it", "No", .Settle { id: p.id, allow: true }))
+        } else { m.settled(p.id, true) },
+        "x" => m.settled(p.id, false),
+        "l" => m.say("It stays here until you decide. Nothing will contact it."),
+        _ => (),
+    }
+}
+
+fn Model.settled(mut m: Model, id: i64, allow: bool) needs { engine.World } {
+    for p in m.snap.scope.pending.clone() { if p.id == id { let r = try m.ws[0].settle(p, allow); m.edited(r, "${p.address} is ${if allow { "allowed" } else { "excluded" }}."); return } }
+}
+
+fn Model.add_entry(mut m: Model) needs { engine.World } {
+    let text = m.scope_.add.value()
+    let (value, stopped) = m.ws[0].add_to_scope(text) catch { x => { m.scope_.error = app.sentence(x.why); return } }
+    m.scope_.adding = false
+    if !m.reload() { return }
+    if text.starts_with("!") {
+        m.scope_.chosen = "!$value"
+        m.hear()
+        m.say(stopped_text("$value is excluded. ${if value.starts_with("*") { "Rogue can only block the names it has seen." } else { "If that machine has other addresses, add them too." }}", stopped))
+        return
+    }
+    m.scope_.chosen = value.clone()
+    let single = m.snap.scope.entries.any(|e| e.value == value && plain_name(e))
+    if single { m.ask_covers(value) } else { m.say("$value is added.") }
+}
+
+fn Model.ask_covers(mut m: Model, name: str) needs { std.sys.Clock } {
+    m.ask(menu("What may you test at $name?", "Other companies’ websites may share the same server.", [
+        MenuItem { label: "Only the website", help: "Rogue won’t scan the rest of the server", then: .Covers { name: name.clone(), whole: false } },
+        MenuItem { label: "The whole server", help: "Choose this only if your permission covers it", then: .Covers { name: name.clone(), whole: true } },
+    ]))
+}
+
+fn Model.set_covers(mut m: Model, name: str, whole: bool) needs { engine.World } {
+    let r = try m.ws[0].set_covers(name, whole)
+    m.edited(r, if whole { "The whole server may be tested." } else { "Only the website may be tested." })
+}
+
+fn Model.ask_addresses(mut m: Model, name: str) needs { engine.World } {
+    let found = app.look_up(name) catch { _ => scope.Lookup {} }
+    if found.addrs.is_empty() { m.tell("$name could not be looked up now. Rogue asks before the first run instead.", true); return }
+    let help = "Rogue keeps to these addresses, and asks if the name leads somewhere new."
+    if !found.alias.is_empty() { help = "$name is another name for ${found.alias}, which may belong to another company. $help" }
+    let addrs = [a.text() for a in found.addrs]
+    m.ask(question("$name is at ${std.text.join(addrs, ", ")}. Is that right?", help, "Yes", "No", .ConfirmAddresses { name: name.clone(), addrs }))
+}
+
+fn Model.confirm_addresses(mut m: Model, name: str, addrs: [str]) needs { engine.World } {
+    let r = try m.ws[0].confirm_addresses(name, addrs)
+    m.edited(r, "The addresses of $name are confirmed.")
+}
+
+// Drawing.
+
+fn Model.draw_scope(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { engine.World } {
+    let l = m.look
+    let right = "Version ${m.snap.scope.version}"
+    if w >= TWO_PANES { right = "$right   ${m.snap.scope.when}" }
+    let rows = m.work_header(w)
+    rows.append_move(l.tabs(w, "Scope", ["Current", "History"], if m.scope_.history { 1 } else { 0 }, right))
+    let body = h - rows.len() - 2
+    if m.scope_.history {
+        rows.append_move(inset(block(m.draw_history(w - 4, body), w - 4, body), 2))
+        rows.append_move(l.footer(w, [hint("↑↓", "scroll"), hint("tab", "current")], [hint("^K", "search"), hint("esc", "back")]))
+        return rows
+    }
+    let (lines, keys) = (m.scope_lines(), Vec.new<Hint>())
+    for (k, does) in [("↑↓", "choose"), ("n", "add")] { keys.push(hint(k, does)) }
+    let waits = false
+    if !lines.is_empty() {
+        let x = lines[m.scope_.at(lines)].clone()
+        if x.pending is .Some(_) { waits = true; for (k, does) in [("y", "allow"), ("x", "exclude"), ("l", "later")] { keys.push(hint(k, does)) } }
+        if x.entry is .Some(e) {
+            if e.name && !e.excluded && !e.value.starts_with("*") { keys.push(hint("enter", "edit")); keys.push(hint("c", "addresses")) }
+            keys.push(hint("d", "remove"))
+        }
+    }
+    keys.push(hint("tab", "history"))
+    if m.scope_.adding { keys = [hint("enter", "add"), hint("esc", "cancel")] }
+    if w < TWO_PANES {
+        // The details go under the list.
+        let half = if lines.is_empty() || m.scope_.adding { body } else if waits { less(body, 10) } else { body - 5 }
+        rows.append_move(inset(block(m.draw_scope_list(lines, w - 2, half), w - 2, half), 1))
+        if half < body {
+            rows.push(l.rule(w))
+            rows.append_move(inset(block(m.scope_details(lines, w - 4), w - 4, body - half - 1), 2))
+        }
+    } else {
+        let s = split(w, std.num.max(38, w * 3 / 10), false)
+        let (left, details) = (m.draw_scope_list(lines, s.left, body), Vec.new<Line>())
+        details.push(blank())
+        details.append_move(m.scope_details(lines, s.right))
+        rows.append_move(l.join(body, s, left, details))
+    }
+    rows.append_move(l.footer(w, keys, [hint("?", "explain"), hint("esc", "back")]))
+    rows
+}
+
+fn Model.draw_scope_list(mut m: Model, lines: [ScopeLine], w: u64, h: u64) -> Vec<Line> needs { std.sys.Clock } {
+    let (l, now) = (m.look, app.now())
+    let cols: Vec<u64> = [0, 16, 22, 12]
+    let titles: Vec<str> = ["Target", "Rule", "Covers", "Added"]
+    if w < 70 { cols = [0, 15, 16]; titles = ["Target", "Rule", "Covers"] }
+    let out: Vec<Line> = [blank(), l.table_head(w, cols, titles)]
+    let add: Vec<Line> = [blank()]
+    if m.scope_.adding {
+        add.push(line(" Add a target, or start with ! to exclude", l.dim))
+        add.append_move(m.scope_.add.boxed(l, w, true))
+        if !m.scope_.error.is_empty() { add.append_move(wrap(m.scope_.error, w, l.danger)) }
+    } else { add.push(line(" Press n to add. Every change saves a new version.", l.dim)) }
+    let (room, at) = (std.num.max(1, less(h, out.len() + add.len())), m.scope_.at(lines))
+    m.scope_.top = window(m.scope_.top, at, lines.len(), room)
+    for i in m.scope_.top..std.num.min(lines.len(), m.scope_.top + room) {
+        let c: Vec<Span> = []
+        if lines[i].entry is .Some(e) { c = [span(e.value, l.plain), if e.excluded { span("× excluded", l.attention) } else { span("● allowed", l.good) }, span(e.covers, l.dim), span(moment(e.added, now), l.dim)] }
+        if lines[i].pending is .Some(p) { c = [span(p.address, l.plain), span("◌ needs review", l.attention), span("from DNS", l.dim), span(moment(p.seen_at, now), l.dim)] }
+        out.push(l.row(w, i == at, cells(w - 5, cols, c), []))
+    }
+    if lines.is_empty() { out.push(line("   Nothing may be tested yet.", l.dim)) }
+    out.append_move(add)
+    out
+}
+
+fn Model.scope_details(m: Model, lines: [ScopeLine], w: u64) -> Vec<Line> {
+    if lines.is_empty() { return [] }
+    let (l, x) = (m.look, lines[m.scope_.at(lines)].clone())
+    if x.pending is .Some(p) {
+        let out: Vec<Line> = [paint(w, NONE, [span(p.address, l.bold)]), line("waiting for your decision", l.dim), blank(), l.fact(w, "Found in", [span(p.evidence, l.plain)]), l.fact(w, "Linked to", [span(p.name, l.plain)]), blank()]
+        out.append_move(wrap(if p.machine { "Allowing it adds the address itself, so the whole machine may be tested. Check that the client owns it first." } else { "Allowing it covers the website at this address, as far as ${p.name} is allowed." }, w, l.plain))
+        out.push(blank())
+        out.append_move(wrap("Is this included in your permission?", w, l.bold))
+        out.push(l.hints(w, [hint("y", "allow"), hint("x", "exclude"), hint("l", "later")], []))
+        return out
+    }
+    let .Some(e) = x.entry else { return [] }
+    let out: Vec<Line> = [paint(w, NONE, [span(e.value, l.bold)])]
+    if e.excluded { out.append_move(wrap("$OFF_LIMITS An exclusion beats everything else.", w, l.dim)); return out }
+    out.push(line(e.covers, l.dim))
+    if !e.name { return out }
+    out.push(blank())
+    out.push(l.fact(w, "Addresses", [span(if e.confirmed.is_empty() { "not confirmed yet" } else { std.text.join(e.confirmed, ", ") }, l.plain)]))
+    if e.confirmed.is_empty() { out.append_move(wrap("Rogue asks before the first run. Press c to look them up and confirm them.", w, l.dim)) }
+    out
+}
+
+fn Model.draw_history(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { std.sys.Clock } {
+    let (l, out) = (m.look, Vec.new<Line>())
+    out.push(blank())
+    for v in m.snap.scope.history {
+        let t = app.wall(v.at)
+        out.push(ends(w, NONE, [span("Version ${v.number}", l.bold)], [span("by ${v.by}, ${app.day_text(t)} ${app.two(t.hour)}:${app.two(t.minute)}", l.dim)]))
+        for c in v.changes { out.push(paint(w, NONE, [span("  $c", l.plain)])) }
+        out.push(blank())
+    }
+    m.scope_.top = std.num.min(m.scope_.top, less(out.len(), h))
+    out[m.scope_.top..].to_vec()
+}

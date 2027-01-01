@@ -1,0 +1,242 @@
+namespace screens
+
+/// The board: needs review, confirmed and fixed.
+struct Board {
+    chosen: i64 = 0
+    /// It shows the discarded ones, as a list.
+    discarded: bool = false
+    /// Of the details.
+    scroll: u64 = 0
+    details: bool = false
+    filter: Filter = Filter {}
+}
+
+fn finding_number(f: app.Finding) -> i64 { f.text.number ?? 0 }
+
+fn severity_rank(f: app.Finding) -> u64 {
+    let all = app.severities()
+    for i in 0..all.len() { if all[i].value == f.text.severity { return i } }
+    all.len()
+}
+
+/// By column, then the most serious first.
+fn Model.finding_list(m: Model) -> Vec<app.Finding> {
+    let (b, out) = (m.board.discarded, Vec.new<app.Finding>())
+    for f in m.snap.findings { if f.discarded == b && m.board.filter.matches("${f.id}\n${f.text.title}\n${f.text.place()}\n${f.text.severity}\n${f.text.summary}") { out.push(f.clone()) } }
+    out.sort_by(|x, y| if x.state != y.state && !b { x.state.cmp(y.state) } else { severity_rank(x).cmp(severity_rank(y)) })
+    out
+}
+
+fn Board.at(b: Board, list: [app.Finding]) -> u64 {
+    for i in 0..list.len() { if finding_number(list[i]) == b.chosen { return i } }
+    0
+}
+
+/// Moves in the board. Up and down stay in a column.
+fn Board.step(mut b: Board, list: [app.Finding], key: str) {
+    if list.is_empty() { return }
+    let now = list[b.at(list)].clone()
+    let mine = [f.clone() for f in list if f.state == now.state]
+    let i = b.at(mine)
+    b.scroll = 0
+    if key == "up" || key == "k" { b.chosen = finding_number(mine[less(i, 1)]); return }
+    if key == "down" || key == "j" { b.chosen = finding_number(mine[std.num.min(mine.len() - 1, i + 1)]); return }
+    let order: Vec<u64> = if key == "right" { [n for n in now.state + 1..3] } else { [now.state - 1 - n for n in 0..now.state] }
+    for n in order {
+        let other = [f.clone() for f in list if f.state == n]
+        if !other.is_empty() { b.chosen = finding_number(other[std.num.min(i, other.len() - 1)]); return }
+    }
+}
+
+fn Model.findings_key(mut m: Model, k: Key) needs { engine.World } {
+    if m.board.filter.on { m.board.filter.key(k); return }
+    let list = m.finding_list()
+    match k.name {
+        "esc" => { if m.board.details { m.board.details = false } else if !m.board.filter.text().is_empty() { m.board.filter.clear() } else if m.board.discarded { m.board.discarded = false } else { m.show_work() }; return },
+        "/" => { m.board.filter.start(); return },
+        "tab" | "shift+tab" => { m.board.discarded = !m.board.discarded; return },
+        "a" => { m.say(NO_AI); return },
+        "f" => { m.new_finding(m.about()); return },
+        "pgdown" => { m.board.scroll += 5; return },
+        "pgup" => { m.board.scroll = less(m.board.scroll, 5); return },
+        "up" | "down" | "left" | "right" | "j" | "k" => {
+            if m.board.details { m.board.scroll = scroll_by(k, m.board.scroll) } else if m.board.discarded {
+                if step(k, m.board.at(list), list.len()) is .Some(at) { if !list.is_empty() { m.board.chosen = finding_number(list[at]); m.board.scroll = 0 } }
+            } else { m.board.step(list, k.name) }
+            return
+        },
+        _ => (),
+    }
+    if list.is_empty() { return }
+    let x = list[m.board.at(list)].clone()
+    let n = finding_number(x)
+    m.board.chosen = n
+    if k.name == "enter" && m.w < TWO_PANES && !m.board.details { m.board.details = true; return }
+    if k.name == "o" { if !x.text.evidence.is_empty() { m.show_evidence(x.text.evidence[x.text.evidence.len() - 1]) }; return }
+    if x.discarded {
+        if k.name == "x" { let r = try m.ws[0].discard_finding(n, false); if m.changed(r) { m.say("${x.id} is back on the board.") } }
+        return
+    }
+    match k.name {
+        "enter" => if x.state == 0 { m.ask_confirm(x) },
+        "]" => if x.state == 0 { m.ask_confirm(x) } else if x.state == 1 { m.ask_fixed(x) },
+        "[" => if x.state > 0 { m.ask(question("Move ${x.id} back to Needs review?", "", "Move it", "No", .MoveFinding { number: n, column: 0, evidence: 0 })) },
+        "e" => { let d = x.text.clone(); d.step = "review"; m.finding_form(d) },
+        "s" => m.ask_severity(x),
+        "x" => m.ask(question("Discard ${x.id}?", "It leaves the board and is kept, so that it is not suggested again. Tab shows discarded findings.", "Discard", "Keep", .DiscardFinding { number: n })),
+        _ => (),
+    }
+}
+
+fn Model.ask_confirm(mut m: Model, x: app.Finding) needs { std.sys.Clock } {
+    let help = "${x.text.title}. Evidence: ${evidence_names(x.text.evidence)}."
+    if !x.text.uncertain.is_empty() { help.push(" Not sure about: ${x.text.uncertain}") }
+    m.ask(question("Does the evidence support this?", help, "Yes, confirm it", "No", .MoveFinding { number: finding_number(x), column: 1, evidence: 0 }))
+}
+
+/// Asks for the new check that shows the problem is gone.
+fn Model.ask_fixed(mut m: Model, x: app.Finding) needs { std.sys.Clock } {
+    let items: Vec<MenuItem> = []
+    for e in m.snap.evidence {
+        if e.deleted || x.text.evidence.contains(e.number) || e.at <= x.changed || items.len() == 8 { continue }
+        items.push(MenuItem { label: "${e.id} ${e.title}", help: "${e.about}, ${moment(e.at, app.now())}", then: .MoveFinding { number: finding_number(x), column: 2, evidence: e.number } })
+    }
+    if items.is_empty() { m.tell("Fixed needs evidence from a new check. Run one on ${x.text.place()} first.", true); return }
+    m.ask(menu("Which new check shows that ${x.id} is gone?", "", items))
+}
+
+fn Model.move_finding(mut m: Model, n: i64, column: u64, evidence: i64) needs { engine.World } {
+    let r = try m.ws[0].move_finding(n, column, evidence)
+    if m.changed(r) && column > 0 { m.say("F-${padded(n)} is ${if column == 1 { "confirmed" } else { "fixed" }}.") }
+}
+
+fn padded(n: i64) -> str { if n < 10 { "00$n" } else if n < 100 { "0$n" } else { "$n" } }
+
+fn Model.ask_severity(mut m: Model, x: app.Finding) needs { std.sys.Clock } {
+    let all = app.severities()
+    let p = menu("How serious is ${x.id}?", "", [MenuItem { label: c.label.clone(), help: c.help.clone(), then: .Severity { number: finding_number(x), value: c.value.clone() } } for c in all])
+    p.at = std.num.min(severity_rank(x), all.len() - 1)
+    m.ask(p)
+}
+
+fn Model.set_severity(mut m: Model, n: i64, value: str) needs { engine.World } {
+    for f in m.snap.findings.clone() {
+        if finding_number(f) != n { continue }
+        let d = f.text.clone()
+        d.severity = value.clone()
+        let r = try m.ws[0].change_finding(d)
+        let _ = m.changed(r)
+        return
+    }
+}
+
+fn evidence_names(numbers: [i64]) -> str { if numbers.is_empty() { "none" } else { std.text.join(["E-${padded(n)}" for n in numbers], ", ") } }
+
+fn Look.severity(l: Look, s: str) -> Span { span(s, if s == "high" { l.danger } else if s == "medium" { l.attention } else if s == "low" { l.info } else { Ink {} }) }
+
+fn Model.draw_findings(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { engine.World } {
+    let (l, list, board) = (m.look, m.finding_list(), m.on_board())
+    let review = [f.id.clone() for f in board if f.state == 0].len()
+    let rows = m.work_header(w)
+    rows.append_move(l.tabs(w, "Findings", ["Board", "Discarded"], if m.board.discarded { 1 } else { 0 }, "${plural(board.len(), "finding", "findings")}, $review to review"))
+    let body = h - rows.len() - 2
+    let keys: Vec<Hint> = []
+    if list.is_empty() {
+        let (title, help) = ("No findings yet", "Press f on any port to write the first one.")
+        if m.board.discarded { title = "Nothing is discarded"; help = "Findings you discard are kept here." }
+        else if !m.board.filter.text().is_empty() { title = "Nothing matches “${m.board.filter.text()}”"; help = "Check the spelling, or press esc to see everything." }
+        rows.append_move(inset(block([blank(), line(title, l.bold), line(help, l.dim)], w - 4, body), 2))
+    } else {
+        let x = list[m.board.at(list)].clone()
+        let s = split(w, if w < THREE_PANES { 40 } else { std.num.max(42, w / 4) }, m.board.details)
+        let right = if s.right > 0 { m.draw_finding(x, s.right, body) } else { [] }
+        rows.append_move(l.join(body, s, if s.left > 0 { m.draw_board(list, finding_number(x), s.left, body) } else { [] }, right))
+        if x.discarded { keys = [hint("x", "take back"), hint("o", "evidence")] } else {
+            keys.push(if w < TWO_PANES && !m.board.details { hint("enter", "open") } else if x.state == 0 { hint("enter", "confirm") } else if x.state == 1 { hint("]", "fixed") } else { hint("[", "back to review") })
+            for (k, does) in [("e", "edit"), ("x", "discard"), ("s", "severity"), ("o", "evidence")] { keys.push(hint(k, does)) }
+        }
+    }
+    if m.board.filter.on || !m.board.filter.text().is_empty() {
+        let f = Line { spans: [span("  ", l.plain)] }
+        f.spans.append_cloned(m.board.filter.draw(l, w - 4, "").spans)
+        rows[4] = block([f], w, 1)[0].clone()
+    }
+    for (k, does) in [("f", "new"), ("tab", "view"), ("/", "filter")] { keys.push(hint(k, does)) }
+    rows.append_move(l.footer(w, keys, [hint("^K", "search"), hint("?", "explain"), hint("esc", "back")]))
+    rows
+}
+
+/// Three columns where they fit, and one list otherwise.
+fn Model.draw_board(m: Model, list: [app.Finding], chosen: i64, w: u64, h: u64) -> Vec<Line> {
+    let l = m.look
+    if m.board.discarded || w < 72 {
+        let out: Vec<Line> = [blank()]
+        out.append_move(cards(l, list, chosen, w, h - 1, false))
+        return out
+    }
+    let each = (w - 2) / 3
+    let columns: Vec<Vec<Line>> = []
+    for i in 0u64..3 {
+        let mine = [f.clone() for f in list if f.state == i]
+        let cw = if i == 2 { w - 2 - 2 * each } else { each }
+        let out: Vec<Line> = [blank(), ends(cw, NONE, [span(" ${app.FINDING_STATES[i]}", l.bold)], [span("${mine.len()} ", l.dim)]), blank()]
+        out.append_move(cards(l, mine, chosen, cw, h - 3, true))
+        columns.push(block(out, cw, h))
+    }
+    beside(l, beside(l, columns[0], columns[1]), columns[2])
+}
+
+fn cards(l: Look, list: [app.Finding], chosen: i64, w: u64, h: u64, tall: bool) -> Vec<Line> {
+    let (out, at) = (Vec.new<Line>(), 0u64)
+    for i in 0..list.len() { if finding_number(list[i]) == chosen { at = i } }
+    let show = std.num.max(1, (h + 1) / (if tall { 4 } else { 2 }))
+    let from = window(0, at, list.len(), show)
+    for i in from..std.num.min(list.len(), from + show) {
+        let x = list[i].clone()
+        let (on, sev) = (finding_number(x) == chosen, l.severity(x.text.severity))
+        if tall {
+            out.push(l.row(w, on, [span(x.id, l.dim), span(if x.by == "you" { "" } else { "  ${x.by}" }, l.dim)], [sev]))
+            out.push(l.under(w, on, x.text.title))
+            out.push(l.under(w, on, x.text.place()))
+            out.push(blank())
+        } else {
+            out.push(l.row(w, on, [span("${x.id} ", l.dim), span(x.text.title, l.plain)], [sev]))
+            out.push(l.under(w, on, "${x.text.place()}  ${std.text.lower(app.FINDING_STATES[x.state])}"))
+        }
+    }
+    if list.len() > show { out.truncate(out.len() - 1); out.push(line("   ${at + 1} of ${list.len()}", l.dim)) }
+    out
+}
+
+fn Model.draw_finding(mut m: Model, x: app.Finding, w: u64, h: u64) -> Vec<Line> needs { std.sys.Clock } {
+    let l = m.look
+    let out: Vec<Line> = [blank(), ends(w, NONE, [span(x.id, l.dim)], [span("written by ${x.by}", l.dim)])]
+    out.append_move(wrap(x.text.title, w, l.bold))
+    out.push(blank())
+    out.push(l.fact(w, "Severity", [l.severity(x.text.severity)]))
+    out.push(l.fact(w, "State", [l.finding_state(x)]))
+    out.push(l.fact(w, "Where", [span(x.text.place(), l.plain)]))
+    out.push(l.fact(w, "Evidence", [span(evidence_names(x.text.evidence), l.plain)]))
+    for (title, text) in [("What it means", x.text.summary.clone()), ("How sure are we?", x.text.uncertain.clone()), ("Suggested fix", x.text.fix.clone())] {
+        if text.is_empty() { continue }
+        out.push(l.rule(w))
+        out.push(line(title, l.bold))
+        out.append_move(wrap(text, w, l.plain))
+    }
+    out.push(l.rule(w))
+    out.push(line("History", l.bold))
+    for c in x.changes { out.append_move(wrap("${moment(c.at, app.now())}  ${c.what}, by ${c.by}", w, l.dim)) }
+    let foot: Vec<Line> = []
+    if x.state == 0 && !x.discarded {
+        foot.push(l.rule(w))
+        foot.push(line("Does the evidence support this?", l.bold))
+        foot.push(paint(w, NONE, [span(" Enter ", l.button), span(" Yes, confirm it", l.plain)]))
+    }
+    let room = std.num.max(1, less(h, foot.len()))
+    m.board.scroll = std.num.min(m.board.scroll, less(out.len(), room))
+    let more = less(out.len(), m.board.scroll + room)
+    let all = block(out[m.board.scroll..].to_vec(), w, room)
+    if more > 0 { all[room - 1] = line("pgdn for more", l.dim) }
+    all.append_move(foot)
+    all
+}

@@ -1,0 +1,34 @@
+namespace screens
+
+/// Narrows a list while the operator types.
+struct Filter {
+    on: bool = false
+    field: Field = Field {}
+}
+
+fn Filter.start(mut f: Filter) { f.field = Field {}; f.on = true }
+fn Filter.clear(mut f: Filter) { f.field = Field {}; f.on = false }
+fn Filter.text(f: Filter) -> str { f.field.value() }
+
+fn Filter.matches(f: Filter, text: str) -> bool {
+    let want = std.text.lower(f.text())
+    want.is_empty() || std.text.lower(text).contains(want)
+}
+
+fn Filter.key(mut f: Filter, k: Key) {
+    match k.name {
+        "esc" => f.clear(),
+        "enter" | "up" | "down" => { f.on = false; if f.text().is_empty() { f.clear() } },
+        _ => f.field.key(k),
+    }
+}
+
+fn Filter.draw(mut f: Filter, l: Look, w: u64, right: str) -> Line {
+    if f.on {
+        let out = Line { spans: [span("/ ", l.key)] }
+        out.spans.append_cloned(f.field.line(l, w - 2, true).spans)
+        return out
+    }
+    if !f.text().is_empty() { return paint(w, NONE, [span("/ ", l.key), span(f.text(), l.plain), span("  esc clears", l.dim)]) }
+    ends(w, NONE, [span("/ ", l.key), span("filter", l.dim)], [span(right, l.dim)])
+}

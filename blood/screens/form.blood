@@ -54,7 +54,7 @@ const BEGINS: str = "begin"
 
 /// What a form is about.
 @derive(Copy, Eq)
-enum FormKind { Setup, Workspace }
+enum FormKind { Setup, Workspace, Finding }
 
 /// It asks one question at a time. Every answer is saved, so closing loses nothing.
 struct Form {
@@ -81,6 +81,9 @@ struct Form {
     // The answers of each kind.
     setup: Setup = Setup {}
     draft: app.Draft = app.Draft {}
+    finding: app.FindingDraft = app.FindingDraft {}
+    /// The screen to go back to.
+    from: Place = .Work
 }
 
 // What differs between the forms.
@@ -89,6 +92,7 @@ fn Model.pages(m: Model) -> Vec<Page> needs { engine.World } {
     match m.form.kind {
         .Setup => m.setup_pages(),
         .Workspace => workspace_pages(m.form.draft),
+        .Finding => m.finding_pages(),
     }
 }
 
@@ -96,6 +100,7 @@ fn Form.steps(f: Form) -> Vec<str> {
     match f.kind {
         .Setup => ["Mode", "Tools host", "AI", "First workspace"],
         .Workspace => ["Name", "Goal", "Permission", "Targets", "Never touch", "VPN", "Review"],
+        .Finding => ["Title", "What you saw", "Severity", "Evidence", "Review"],
     }
 }
 
@@ -104,6 +109,7 @@ fn Model.form_save(mut m: Model, step_: str) needs { engine.World } fails { word
     match m.form.kind {
         .Setup => { app.set_start_mode(m.form.setup.mode)?; app.set_setup(step_)? },
         .Workspace => { let d = m.form.draft.clone(); d.step = step_.clone(); app.save_draft(d)? },
+        .Finding => { let d = m.form.finding.clone(); d.step = step_.clone(); m.ws[0].keep_finding_draft(d)? },
     }
 }
 
@@ -112,6 +118,7 @@ fn Model.form_set(mut m: Model, id: str, text: str) needs { engine.World } fails
     match m.form.kind {
         .Setup => (),
         .Workspace => set_workspace(mut m.form.draft, id, text)?,
+        .Finding => set_finding(mut m.form.finding, id, text)?,
     }
 }
 
@@ -120,20 +127,21 @@ fn Model.form_pick(mut m: Model, id: str, value: str) -> str needs { engine.Worl
     match m.form.kind {
         .Setup => m.pick_setup(id, value)?,
         .Workspace => pick_workspace(mut m.form.draft, id, value)?,
+        .Finding => { m.form.finding.severity = value.clone(); "" },
     }
 }
 
 /// Adds an item to a list. It may name the page to go to.
 fn Model.form_add(mut m: Model, id: str, text: str) -> str needs { engine.World } fails { words.Problem } {
     match m.form.kind {
-        .Setup => "",
+        .Setup | .Finding => "",
         .Workspace => add_workspace(mut m.form.draft, id, text)?,
     }
 }
 
 fn Model.form_remove(mut m: Model, id: str, i: u64) {
     match m.form.kind {
-        .Setup => (),
+        .Setup | .Finding => (),
         .Workspace => if id == "targets" { m.form.draft.targets = without(m.form.draft.targets, i) } else { m.form.draft.excludes = without(m.form.draft.excludes, i) },
     }
 }
@@ -144,6 +152,7 @@ fn Model.form_finish(mut m: Model) needs { engine.World } {
     match m.form.kind {
         .Setup => (),
         .Workspace => m.create_workspace(),
+        .Finding => m.save_finding(),
     }
 }
 
@@ -151,7 +160,7 @@ fn Model.form_finish(mut m: Model) needs { engine.World } {
 fn Model.form_done(mut m: Model) needs { engine.World } {
     match m.form.kind {
         .Setup => m.setup_done(),
-        .Workspace => (),
+        .Workspace | .Finding => (),
     }
 }
 
@@ -159,6 +168,7 @@ fn Model.form_leave(mut m: Model) needs { engine.World } {
     match m.form.kind {
         .Setup => m.place = .Splash,
         .Workspace => m.go_home(),
+        .Finding => m.place = m.form.from,
     }
 }
 
@@ -307,7 +317,10 @@ fn Model.form_key(mut m: Model, k: Key) needs { engine.World } {
     }
 }
 
-fn Model.form_toggle(mut m: Model, id: str, i: u64) { let _ = i; m.form.error = id.clone() }
+/// Turns a line of a list on or off.
+fn Model.form_toggle(mut m: Model, id: str, i: u64) {
+    if m.form.kind is .Finding && id == "evidence" { m.toggle_evidence(i) }
+}
 
 fn Model.answer_text(mut m: Model, p: Page) needs { engine.World } {
     let text = m.form.field.value()

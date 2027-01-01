@@ -13,6 +13,7 @@ struct Home {
 }
 
 fn Model.go_home(mut m: Model) needs { engine.World } {
+    m.close_workspace()
     m.place = .Home
     m.home = Home {}
     m.load_home()
@@ -31,11 +32,9 @@ fn Model.home_key(mut m: Model, k: Key) needs { engine.World } {
     if step(k, m.home.at, n) is .Some(at) { m.home.at = at; return }
     match k.name {
         "n" => m.begin_workspace(),
-        "o" => {
-            let f = field("", "~/clients/acme")
-            f.kind = .Folder
-            m.ask(prompt("Which folder holds the workspace?", "Type its path, or drop the folder on this window.", "open", f, .OpenTyped))
-        },
+        "o" => m.ask_folder(),
+        "s" => m.open_settings(0, 0),
+        "p" => m.say("The practice lab is not in this version yet."),
         "v" => { m.home.archived = !m.home.archived; m.home.at = 0; m.load_home() },
         "esc" => if m.home.archived { m.home.archived = false; m.home.at = 0; m.load_home() },
         "enter" => if n > 0 {
@@ -47,6 +46,12 @@ fn Model.home_key(mut m: Model, k: Key) needs { engine.World } {
         "a" => if n > 0 { m.put_away(m.home.list[m.home.at].clone()) },
         _ => (),
     }
+}
+
+fn Model.ask_folder(mut m: Model) needs { std.sys.Clock } {
+    let f = field("", "~/clients/acme")
+    f.kind = .Folder
+    m.ask(prompt("Which folder holds the workspace?", "Type its path, or drop the folder on this window.", "open", f, .OpenTyped))
 }
 
 fn Model.put_away(mut m: Model, x: app.Listed) needs { engine.World } {

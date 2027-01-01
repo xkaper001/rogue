@@ -1,0 +1,293 @@
+namespace screens
+
+// The lists under "Case".
+const NAV_FINDINGS: str = "Findings"
+const NAV_EVIDENCE: str = "Evidence"
+const NAV_TIMELINE: str = "Timeline"
+const NAV_GRAPH: str = "Graph"
+const NAV_CHECKLIST: str = "Checklist"
+const NAV_REPORT: str = "Report"
+const NAV_SCOPE: str = "Scope"
+const NAV_JOBS: str = "Jobs"
+
+fn navigation() -> Vec<str> { [NAV_FINDINGS, NAV_EVIDENCE, NAV_TIMELINE, NAV_GRAPH, NAV_CHECKLIST, NAV_REPORT, NAV_SCOPE, NAV_JOBS] }
+
+/// The main screen of a workspace. What is chosen is kept by name, so that new data
+/// never moves it.
+struct Work {
+    /// A target, or one of the case lists.
+    left: str = ""
+    /// The chosen row of each of them.
+    row: Vec<(str, str)> = []
+    in_centre: bool = false
+    top_left: u64 = 0
+    top_centre: u64 = 0
+    filter: Filter = Filter {}
+    /// The newest output of each running action.
+    tails: Vec<(i64, Vec<str>)> = []
+    /// Evidence that was read for the details of a port.
+    docs: Vec<(i64, app.Document)> = []
+}
+
+/// A row of the list on the left.
+struct NavLine {
+    id: str
+    label: str
+    right: str = ""
+    mark: Option<Span> = .None
+    target: bool = false
+    /// It is excluded.
+    off: bool = false
+}
+
+/// A row of the table in the middle.
+struct Row {
+    id: str
+    cells: Vec<Span>
+    evidence: str = ""
+    port: app.Port = app.Port {}
+    /// The host this row stands for.
+    target: str = ""
+}
+
+/// What stays the same while a case is open and nothing was chosen yet.
+fn Model.show_work(mut m: Model) {
+    m.place = .Work
+    if m.work.left.is_empty() { m.work.left = if m.snap.targets.is_empty() { NAV_SCOPE.clone() } else { "target ${m.snap.targets[0].name}" } }
+}
+
+/// Reads the case again. It says whether that worked.
+fn Model.reload(mut m: Model) -> bool needs { engine.World } {
+    if m.ws.is_empty() { return false }
+    m.snap = m.ws[0].load() catch { x => { m.problem(x); return false } }
+    m.excerpt()
+    true
+}
+
+/// Shows what went wrong, or the case as it is now. It says whether it went well.
+fn Model.changed(mut m: Model, r: Result<(), words.Problem>) -> bool needs { engine.World } {
+    if r is .Err(x) { m.problem(x); return false }
+    m.reload()
+}
+
+/// Lets the tools go on, and shows what that changed. It says whether anything did.
+pub fn Model.listen(mut m: Model, wait: i32) -> bool needs { engine.World } {
+    if m.ws.is_empty() { return false }
+    let u = m.ws[0].next(wait)
+    if u.is_empty() { return false }
+    for (id, lines) in u.tails { m.work.tails = [x.clone() for x in m.work.tails if x.0 != id]; m.work.tails.push((id, lines.clone())) }
+    for n in u.notes { m.tell(if n.action != 0 { "${m.job_name(n.action)}: ${n.text}" } else { app.sentence(n.text) }, true) }
+    for e in u.ended {
+        m.work.tails = [x.clone() for x in m.work.tails if x.0 != e.action]
+        if e.state == "done" { m.say("${m.job_name(e.action)} is done.") } else { m.tell("${m.job_name(e.action)} ${e.state}: ${e.reason}", true) }
+    }
+    if u.reload || !u.ended.is_empty() { let _ = m.reload() }
+    true
+}
+
+fn Model.job_name(m: Model, id: i64) -> str {
+    for j in m.snap.jobs { if j.id == id { return job_name(j) } }
+    "The action"
+}
+
+fn busy_job(j: app.Job) -> bool { j.running || j.waiting }
+fn Model.running(m: Model) -> bool { m.snap.jobs.any(|j| j.running) }
+fn Model.busy_jobs(m: Model) -> Vec<app.Job> { [j.clone() for j in m.snap.jobs if busy_job(j)] }
+
+fn Model.on_board(m: Model) -> Vec<app.Finding> { [f.clone() for f in m.snap.findings if !f.discarded] }
+
+fn Model.target(m: Model) -> Option<app.Target> {
+    for t in m.snap.targets { if m.work.left == "target ${t.name}" { return .Some(t.clone()) } }
+    .None
+}
+
+fn Model.nav_lines(m: Model) -> Vec<NavLine> {
+    let (l, out) = (m.look, Vec.new<NavLine>())
+    for t in m.snap.targets {
+        if !m.work.filter.matches(t.name) { continue }
+        let x = NavLine { id: "target ${t.name}", label: t.name.clone(), target: true, mark: .Some(span("● ", l.good)) }
+        if t.state == app.EXCLUDED { x.mark = .Some(span("× ", l.attention)); x.right = "excluded"; x.off = true }
+        else if t.state == app.NEEDS_REVIEW { x.mark = .Some(span("◌ ", l.attention)); x.right = "review" }
+        else if t.kind == app.HOST { x.right = "${t.open}" }
+        out.push(x)
+    }
+    for n in navigation() {
+        let x = NavLine { id: n.clone(), label: n.clone() }
+        if n == NAV_FINDINGS { x.right = "${m.on_board().len()}" }
+        else if n == NAV_EVIDENCE { x.right = "${m.snap.evidence.len()}" }
+        else if n == NAV_SCOPE && !m.snap.scope.pending.is_empty() { x.right = "${m.snap.scope.pending.len()} to review" }
+        else if n == NAV_JOBS { let k = m.busy_jobs().len(); if k > 0 { x.right = "$k working" } }
+        out.push(x)
+    }
+    out
+}
+
+fn nav_at(lines: [NavLine], id: str) -> u64 {
+    for i in 0..lines.len() { if lines[i].id == id { return i } }
+    0
+}
+
+/// What the table shows for the chosen target.
+fn Model.rows(m: Model) -> Vec<Row> {
+    let .Some(t) = m.target() else { return [] }
+    let (l, out) = (m.look, Vec.new<Row>())
+    if t.kind == app.HOST {
+        for p in m.snap.ports {
+            if p.host != t.name { continue }
+            let ink = if p.is_open() && p.state != "last seen open" { l.plain } else { l.dim }
+            let state = span(p.state, if p.state == "newly open" { l.attention } else { l.dim })
+            out.push(Row {
+                id: p.name(), port: p.clone(), evidence: p.evidence.clone(),
+                cells: [span(p.name(), ink), span(p.service(), ink), span(if p.product.is_empty() { "not identified" } else { p.product }, ink), state, span(p.evidence, l.dim)],
+            })
+        }
+    } else if t.kind == app.RANGE {
+        for h in m.snap.targets {
+            if h.kind != app.HOST || h.state == app.EXCLUDED || !app.within(h.name, t.name) { continue }
+            out.push(Row { id: h.name.clone(), target: h.name.clone(), cells: [span(h.name, l.plain), span(app.count(h.open, "open port", "open ports"), l.dim), span(if h.last_scan == 0 { "" } else { "scanned" }, l.dim)] })
+        }
+    } else {
+        for p in m.snap.pages {
+            if !app.same_site(p.site, t) || out.any(|r| r.id == p.url) { continue }
+            out.push(Row { id: p.url.clone(), evidence: p.evidence.clone(), cells: [span("${p.status}", l.dim), span(p.url, l.plain), span(p.title, l.dim), span(p.evidence, l.dim)] })
+        }
+    }
+    out
+}
+
+fn Work.chosen_row(w: Work) -> str {
+    for (id, r) in w.row { if id == w.left { return r.clone() } }
+    ""
+}
+
+fn Work.choose_row(mut w: Work, id: str) {
+    w.row = [x.clone() for x in w.row if x.0 != w.left]
+    w.row.push((w.left.clone(), id.clone()))
+}
+
+fn Work.row_at(w: Work, rows: [Row]) -> u64 {
+    let want = w.chosen_row()
+    for i in 0..rows.len() { if rows[i].id == want { return i } }
+    0
+}
+
+/// What a new finding or an action is about.
+struct About { target: Option<app.Target> = .None, port: app.Port = app.Port {}, evidence: str = "" }
+
+fn Model.about(m: Model) -> About {
+    let out = About { target: m.target() }
+    let host = if out.target is .Some(t) { t.kind == app.HOST } else { false }
+    if !m.work.in_centre && !(host && !m.work.chosen_row().is_empty()) { return out }
+    let rows = m.rows()
+    if rows.is_empty() { return out }
+    let r = rows[m.work.row_at(rows)].clone()
+    out.port = r.port.clone()
+    out.evidence = r.evidence.clone()
+    out
+}
+
+/// The number in E-012, or 0.
+fn number_of(id: str) -> i64 {
+    let n: i64 = 0
+    for c in std.bytes.of_str(words.without_start(words.without_start(id, "E-"), "F-")) {
+        if c < '0' || c > '9' { return 0 }
+        n = n * 10 + (c - '0').to_i64()
+    }
+    n
+}
+
+/// Reads the evidence behind the chosen port, once.
+fn Model.excerpt(mut m: Model) needs { engine.World } {
+    if !(m.place is .Work) { return }
+    let n = number_of(m.about().evidence)
+    if n == 0 || m.work.docs.any(|d| d.0 == n) { return }
+    // What went wrong shows when the evidence itself is opened.
+    let doc = m.ws[0].read(n) catch { _ => app.Document { number: n } }
+    m.work.docs.push((n, doc))
+}
+
+fn Model.work_key(mut m: Model, k: Key) needs { engine.World } {
+    let lines = m.nav_lines()
+    if m.work.filter.on {
+        m.work.filter.key(k)
+        let left = m.nav_lines()
+        if !left.is_empty() { m.work.left = left[nav_at(left, m.work.left)].id.clone() }
+        return
+    }
+    let rows = m.rows()
+    match k.name {
+        "tab" | "shift+tab" => { m.work.in_centre = !m.work.in_centre && !rows.is_empty(); return },
+        "a" | "g" | "c" => { m.say(NO_AI); return },
+        "l" => { m.say(NO_LESSONS); return },
+        "m" => { m.choose_mode(); return },
+        "esc" => { m.work.filter.clear(); m.work.in_centre = false; return },
+        "/" => { m.work.in_centre = false; m.work.filter.start(); return },
+        "enter" => { m.enter(rows); return },
+        "r" => { m.run_menu(); return },
+        "f" => { m.new_finding(m.about()); return },
+        "x" => { m.ask_stop(m.busy_jobs()); return },
+        "i" => { m.import_scan(); return },
+        _ => (),
+    }
+    if m.work.in_centre && !rows.is_empty() {
+        if step(k, m.work.row_at(rows), rows.len()) is .Some(at) { m.work.choose_row(rows[at].id) }
+    } else if step(k, nav_at(lines, m.work.left), lines.len()) is .Some(at) {
+        m.work.left = lines[at].id.clone()
+        m.work.top_centre = 0
+    }
+    m.excerpt()
+}
+
+fn Model.enter(mut m: Model, rows: [Row]) needs { engine.World } {
+    if m.work.in_centre {
+        if rows.is_empty() { return }
+        let x = rows[m.work.row_at(rows)].clone()
+        if !x.target.is_empty() { m.work.left = "target ${x.target}"; m.excerpt(); return }
+        let n = number_of(x.evidence)
+        if n != 0 { m.show_evidence(n) }
+        return
+    }
+    if m.target() is .Some(_) { m.work.in_centre = !rows.is_empty() || m.w < TWO_PANES; return }
+    m.go_to(m.work.left.clone())
+}
+
+/// Opens one of the case lists.
+fn Model.go_to(mut m: Model, nav: str) needs { engine.World } {
+    if nav == NAV_FINDINGS { m.board = Board {}; m.place = .Findings }
+    else if nav == NAV_EVIDENCE { m.show_evidence(0) }
+    else if nav == NAV_SCOPE { m.scope_ = ScopeScreen {}; m.place = .Scope }
+    else if nav == NAV_JOBS { m.jobs = Jobs {}; m.place = .Jobs }
+    else { m.say("$nav is not in this version yet.") }
+}
+
+fn Model.ask_stop(mut m: Model, busy: [app.Job]) needs { std.sys.Clock } {
+    if busy.is_empty() { m.say("Nothing is running."); return }
+    if busy.len() > 1 {
+        m.jobs = Jobs {}
+        m.place = .Jobs
+        m.say("Several actions are working. Choose one, then press x.")
+        return
+    }
+    m.ask(question("Stop ${job_name(busy[0])}?", "What arrived so far is kept and marked incomplete.", "Stop", "Keep running", .Stop { id: busy[0].id }))
+}
+
+const NO_AI: str = "This version has no AI yet."
+const NO_LESSONS: str = "This version has no lessons yet."
+
+/// Offers the modes there are.
+fn Model.choose_mode(mut m: Model) needs { std.sys.Clock } {
+    let items: Vec<MenuItem> = []
+    let at: u64 = 0
+    for (mode, help) in [(app.PLAN, "The AI plans each step, and you approve it"), (app.LEARN, "The AI asks what you would do, and why"), (app.AUTO, "Not here: this version has no firewall")] {
+        if mode == m.snap.mode { at = items.len() }
+        items.push(MenuItem { label: mode.clone(), help: help.clone(), then: if mode == m.snap.mode { .Nothing } else { .Mode { mode: mode.clone() } } })
+    }
+    let p = menu("How do you want to work?", "", items)
+    p.at = at
+    m.ask(p)
+}
+
+fn Model.set_mode(mut m: Model, mode: str) needs { engine.World } {
+    if mode == app.AUTO { m.tell(NOT_ALONE, true); return }
+    if m.changed(try m.ws[0].set_mode(mode)) { m.say("This workspace is in $mode mode now.") }
+}

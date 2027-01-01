@@ -1,0 +1,117 @@
+namespace screens
+
+/// Says in plain words what is selected.
+struct Explanation {
+    title: str = ""
+    kind: str = ""
+    text: str = ""
+    matters: str = ""
+    next: str = ""
+    /// It shows every key instead.
+    keys: bool = false
+    top: u64 = 0
+}
+
+fn explanation(title: str, kind: str, text: str, matters: str, next: str) -> Explanation {
+    Explanation { title: title.clone(), kind: kind.clone(), text: text.clone(), matters: matters.clone(), next: next.clone() }
+}
+
+fn Model.explain(mut m: Model) needs { engine.World } {
+    m.explained = match m.place {
+        .Home | .Splash => explanation("Rogue", "home", "A workspace holds one job: what you may test, what you found, and the proof.", "", "Press n to make one. Nothing is contacted until you run something."),
+        .Form => { let p = m.page(); explanation(p.title, "question", p.help, "", "Every answer is saved, so you can leave and finish later. Nothing is contacted while you answer.") },
+        .Work => m.explain_work(),
+        .Findings => explain_nav(NAV_FINDINGS),
+        .Evidence => explain_nav(NAV_EVIDENCE),
+        .Scope => explain_nav(NAV_SCOPE),
+        .Jobs => explain_nav(NAV_JOBS),
+        .Settings => explain_settings(m.set.page),
+    }
+    m.ask(Popup { kind: .Explain, size: 72 })
+}
+
+fn Model.explain_key(mut m: Model, k: Key) {
+    if k.name == "esc" || k.name == "enter" { m.pop() } else if k.name == "?" { m.explained.keys = !m.explained.keys; m.explained.top = 0 } else if m.explained.keys { m.explained.top = scroll_by(k, m.explained.top) }
+}
+
+fn all_keys() -> Vec<Hint> {
+    [hint(k, does) for (k, does) in [
+        ("↑ ↓ j k", "move"), ("tab", "next pane or view"), ("enter", "open"), ("esc", "close or go back"), ("r", "run an action on the selection"),
+        ("a", "ask about the selection"), ("g", "give the agent a goal"), ("c", "chat with the agent"), ("l", "lessons"), ("m", "change mode"),
+        ("f", "new finding from the selection"), ("x", "stop the selected job, after asking"), ("i", "import a scan"), ("/", "filter the list, or find in text"),
+        ("^K", "search everything, or run any command"), ("?", "explain the selection, then these keys"), ("^C", "quit"),
+    ]]
+}
+
+fn Model.draw_explain(mut m: Model, w: u64) -> Vec<Line> {
+    let l = m.look
+    if m.explained.keys {
+        let all = all_keys()
+        let room = std.num.max(3, std.num.min(all.len(), less(m.h, 10)))
+        m.explained.top = std.num.min(m.explained.top, all.len() - room)
+        let out: Vec<Line> = [line("Keys", l.bold), blank()]
+        for k in all[m.explained.top..m.explained.top + room] { out.push(paint(w, NONE, [span("${k.key}${spaces(less(12, cell_width(k.key)))}", l.key), span(k.does, l.plain)])) }
+        out.push(l.rule(w))
+        out.push(l.hints(w, [hint("?", "back"), hint("↑↓", "scroll")], [hint("esc", "close")]))
+        return out
+    }
+    let e = m.explained.clone()
+    let out: Vec<Line> = [ends(w, NONE, [span(e.title, l.bold)], [span(e.kind, l.dim)]), blank()]
+    out.append_move(wrap(e.text, w, l.plain))
+    for (title, text) in [("Why it matters", e.matters.clone()), ("Next step", e.next.clone())] {
+        if text.is_empty() { continue }
+        out.push(blank())
+        out.push(line(title, l.dim))
+        out.append_move(wrap(text, w, l.plain))
+    }
+    out.push(blank())
+    out.push(l.rule(w))
+    out.push(l.hints(w, [hint("?", "all keys")], [hint("esc", "close")]))
+    out
+}
+
+fn Model.explain_work(m: Model) -> Explanation needs { std.sys.Clock } {
+    let a = m.about()
+    if a.port.number != 0 { return explain_port(a.port) }
+    if a.target is .Some(t) { return explain_target(t) }
+    explain_nav(m.work.left)
+}
+
+fn explain_port(p: app.Port) -> Explanation {
+    let (means, matters) = p.meaning()
+    let e = explanation(p.name(), "port", "A port is a numbered door into a computer.", matters, "Run a service scan to find out what answers here.")
+    if !means.is_empty() { e.text = "${e.text} ${p.number}: ${std.text.lower(means[0..1])}${means[1..]}." }
+    if !p.product.is_empty() {
+        e.text = "${e.text} Here, ${p.product} is answering."
+        e.next = "Check whether this version has known problems, then press f if it is worth a finding."
+    }
+    if !p.web().is_empty() { e.next = "Run a web fingerprint, then look for pages that aren’t linked." }
+    if !p.is_open() {
+        e.text = "${e.text} It did not answer as open the last time anyone looked."
+        e.next = "Scan again if you expected it to be open."
+    }
+    e
+}
+
+fn explain_target(t: app.Target) -> Explanation {
+    let (text, matters, next) = if t.state == app.EXCLUDED { ("This is off limits. $OFF_LIMITS", "Touching something the client left out can break the law and your contract", "If this is a mistake, change it in Scope.") }
+        else if t.state == app.NEEDS_REVIEW { ("This turned up in a result, but your scope does not cover it. Nothing contacts it until you decide.", "It may belong to someone else", "Ask the client. If they agree, add it in Scope.") }
+        else if t.kind == app.RANGE { ("A range is a block of neighbouring addresses. You may test all of them, except what is excluded.", "", "Press r to find which addresses answer.") }
+        else if t.kind == app.NAME { ("A name leads to one or more addresses. Rogue looks them up before every run and asks if they changed.", "", "Press r to look it up or check a page.") }
+        else { ("A host is one computer on the network. Each open port on it is a program that answers.", "", "Press r and run a service scan.") }
+    explanation(t.name, t.kind, text, matters, next)
+}
+
+fn explain_nav(nav: str) -> Explanation {
+    let (text, matters, next) = match nav {
+        "Findings" => ("A finding is a problem you can prove. It starts at Needs review and is confirmed once the evidence supports it.", "The report holds only what somebody confirmed", "Read the evidence, then confirm the finding or discard it."),
+        "Evidence" => ("Everything a tool printed is saved as it was. Reader is the easy view, and Original is the untouched text.", "A finding without proof is only a guess", "Mark a line and press f to write a finding from it."),
+        "Timeline" => ("Everything that happened here, by day: scans, findings, notes, and every change to the scope or the mode. Changes lists only the scans that saw something else than the one before.", "A client may ask what you did and when. A port that a newer scan does not name was not seen this time, which doesn’t mean it’s closed", "Press n to write down what no tool can know, such as what the client told you."),
+        "Checklist" => ("What a careful tester checks on a target, for the network and for a web app. Rogue ticks what your case proves. You tick or skip the rest and say why.", "It shows what nobody has looked at yet, and later what was left out on purpose", "Open it and look at the first line without a tick."),
+        "Report" => ("What the client gets. You write the words, and Rogue adds the scope, the dates, the findings that you confirmed, and the list of evidence. Saving makes a new version and never changes an older one.", "It is the only thing most people will ever read of your test", "Write the summary last, and in words that someone without technical knowledge understands."),
+        "Graph" => ("How the names, machines, services and findings of this workspace are connected. Rogue makes it from the case each time. Things that say little are drawn as one, and what is excluded is marked.", "A problem on one machine may be reachable from a name you didn’t think of", "Press tab to see the way from one thing to another."),
+        "Scope" => ("The scope is what you may test. An exclusion beats everything else, and every change is kept as a new version.", "Testing outside your permission can be illegal", "Press n to add a target, or start it with ! to exclude one."),
+        _ => ("A job is one command that Rogue runs for you. Up to three run at once and the others wait.", "", "Press x to stop one. What it found is kept."),
+    }
+    explanation(nav, "case", text, matters, next)
+}

@@ -12,11 +12,17 @@ pub struct Options {
 
 /// Which screen fills the window.
 @derive(Copy, Eq, Show)
-enum Place { Home, Splash, Form }
+enum Place { Home, Splash, Form, Work, Scope, Jobs, Evidence, Findings, Settings }
 
 /// What the loop around the screens has to do, because it needs the terminal.
 @derive(Eq, Show)
-pub enum Outside { Nothing }
+pub enum Outside {
+    Nothing
+    /// sudo may ask for a password.
+    Prepare { typed: str }
+    /// Put this on the clipboard.
+    Copy { text: str }
+}
 
 /// What happens next, once something is chosen, answered or done.
 @derive(Eq, Show)
@@ -27,6 +33,51 @@ enum Do {
     DropDraft { id: str }
     Open { folder: str }
     OpenTyped
+    // In a workspace.
+    Close
+    Stop { id: i64 }
+    Mode { mode: str }
+    AllowRun { what: What }
+    OpenRun { what: What }
+    Look
+    TakeOption { at: u64 }
+    AddToScope { name: str }
+    KeepPassword
+    RunStep { at: u64 }
+    RunTyped
+    Prepare { typed: str }
+    Begin { typed: str }
+    RemoveEntry { id: str }
+    Settle { id: i64, allow: bool }
+    Covers { name: str, whole: bool }
+    ConfirmAddresses { name: str, addrs: Vec<str> }
+    LookAtFile
+    Import { file: str }
+    FinishFinding
+    FreshFinding { host: str, port: i64, protocol: str, evidence: i64 }
+    MoveFinding { number: i64, column: u64, evidence: i64 }
+    DiscardFinding { number: i64 }
+    Severity { number: i64, value: str }
+    // From the search.
+    Show { target: str, port: str }
+    ShowEvidence { number: i64 }
+    ShowFinding { number: i64, discarded: bool }
+    Nav { to: str }
+    RunMenu
+    OwnCommand
+    NewFinding
+    ImportScan
+    ChooseMode
+    NewWorkspace
+    OpenFolder
+    Theme { name: str }
+    Setting { page: u64, at: u64 }
+    AskQuit
+    Tell { text: str }
+    // In the settings.
+    StartMode { mode: str }
+    SaveFolder
+    SaveEditor
 }
 
 /// The whole program.
@@ -43,6 +94,18 @@ pub linear struct Model {
     priv popups: Vec<Popup> = []
     priv home: Home = Home {}
     priv form: Form = Form {}
+    /// The case as it was last read.
+    priv snap: app.Snapshot = app.Snapshot {}
+    priv work: Work = Work {}
+    priv scope_: ScopeScreen = ScopeScreen {}
+    priv jobs: Jobs = Jobs {}
+    priv ev: EvidenceScreen = EvidenceScreen { doc: no_document() }
+    priv board: Board = Board {}
+    priv set: Settings_ = Settings_ {}
+    // What the boxes over the screen hold. Each of them is there only once.
+    priv run: Run = Run {}
+    priv search: Search = Search {}
+    priv explained: Explanation = Explanation {}
 
     /// The last key, in milliseconds since 1970.
     priv touched: i64 = 0
@@ -50,9 +113,10 @@ pub linear struct Model {
     priv notice_bad: bool = false
     priv notice_until: i64 = 0
     priv spin: u64 = 0
-    /// Something the screen waits for, and what starts it once that is on the screen.
+    /// Something the screen waits for.
     priv busy: str = ""
-    priv later: Do = .Nothing
+    /// What starts once the screen has been drawn.
+    priv later: Vec<Do> = []
     pub outside: Outside = .Nothing
     pub quit: bool = false
     /// Why the program ended, if something went wrong.
@@ -86,7 +150,7 @@ fn Model.load_prefs(mut m: Model) needs { std.sys.Env, std.sys.Fs } {
 }
 
 fn Model.bare(m: Model) -> bool { m.o.no_emoji || app.on(m.prefs.no_symbols) }
-fn Model.still(m: Model) -> bool { m.o.no_movement || app.on(m.prefs.no_movement) }
+pub fn Model.still(m: Model) -> bool { m.o.no_movement || app.on(m.prefs.no_movement) }
 
 fn Model.say(mut m: Model, text: str) needs { std.sys.Clock } { m.tell(text, false) }
 fn Model.problem(mut m: Model, x: words.Problem) needs { std.sys.Clock } { m.tell(app.sentence(x.why), true) }
@@ -102,15 +166,18 @@ fn Model.too_early(m: Model, since: i64) -> bool needs { std.sys.Clock } { app.n
 /// Shows what the screen waits for. It starts once that has been drawn.
 fn Model.wait(mut m: Model, text: str, then: Do) {
     m.busy = text.clone()
-    m.later = then.clone()
+    m.soon(then)
 }
+
+/// Does something once the screen has been drawn.
+fn Model.soon(mut m: Model, then: Do) { m.later.push(then.clone()) }
 
 /// Does what had to wait for the screen. It says whether there was anything.
 pub fn Model.go_on(mut m: Model) -> bool needs { engine.World } {
-    if m.later is .Nothing { return false }
-    let then = std.mem.replace(mut m.later, .Nothing)
+    if m.later.is_empty() { return false }
+    let all = std.mem.replace(mut m.later, [])
     m.busy = ""
-    m.act(then)
+    for then in all { m.act(then) }
     true
 }
 
@@ -122,6 +189,48 @@ fn Model.act(mut m: Model, then: Do) needs { engine.World } {
         .DropDraft { id } => m.tried(try app.drop_draft(id)),
         .Open { folder } => m.opened(folder),
         .OpenTyped => m.open_typed(),
+        .Close => m.close_case(),
+        .Stop { id } => { let r = try m.ws[0].stop(id); let _ = m.changed(r) },
+        .Mode { mode } => m.set_mode(mode),
+        .AllowRun { what } => { let r = try m.ws[0].allow_without_gateway(); if m.changed(r) { m.open_run(what) } },
+        .OpenRun { what } => m.open_run(what),
+        .Look => m.look_now(),
+        .TakeOption { at } => m.take_option(at),
+        .AddToScope { name } => m.add_to_scope(name),
+        .KeepPassword => m.keep_password(),
+        .RunStep { at } => m.run_step(at),
+        .RunTyped => m.run_typed(),
+        .Prepare { typed } => m.prepare(typed),
+        .Begin { typed } => m.begin_run(typed),
+        .RemoveEntry { id } => m.remove_entry(id),
+        .Settle { id, allow } => m.settled(id, allow),
+        .Covers { name, whole } => m.set_covers(name, whole),
+        .ConfirmAddresses { name, addrs } => m.confirm_addresses(name, addrs),
+        .LookAtFile => m.look_at_file(),
+        .Import { file } => m.import_now(file),
+        .FinishFinding => m.finish_finding(),
+        .FreshFinding { host, port, protocol, evidence } => m.finding_form(app.FindingDraft { step: "title", host: host.clone(), port, protocol: protocol.clone(), evidence: if evidence == 0 { [] } else { [evidence] } }),
+        .MoveFinding { number, column, evidence } => m.move_finding(number, column, evidence),
+        .DiscardFinding { number } => { let r = try m.ws[0].discard_finding(number, true); let _ = m.changed(r) },
+        .Severity { number, value } => m.set_severity(number, value),
+        .Show { target, port } => m.show_target(target, port),
+        .ShowEvidence { number } => m.show_evidence(number),
+        .ShowFinding { number, discarded } => { m.board = Board { chosen: number, discarded }; m.place = .Findings },
+        .Nav { to } => if to == TARGETS { m.show_work() } else { m.go_to(to) },
+        .RunMenu => m.run_menu(),
+        .OwnCommand => m.before_run(.Own { command: "" }),
+        .NewFinding => m.new_finding(m.about()),
+        .ImportScan => m.import_scan(),
+        .ChooseMode => m.choose_mode(),
+        .NewWorkspace => m.begin_workspace(),
+        .OpenFolder => m.ask_folder(),
+        .Theme { name } => m.set_theme(name),
+        .Setting { page, at } => m.open_settings(page, at),
+        .AskQuit => m.ask_quit(),
+        .Tell { text } => m.say(text),
+        .StartMode { mode } => m.set_start_mode(mode),
+        .SaveFolder => { let r = try app.set_workspaces_folder(m.typed_text()); m.saved_setting(r) },
+        .SaveEditor => { let r = try app.set_editor(m.typed_text()); m.saved_setting(r) },
     }
 }
 
@@ -134,14 +243,28 @@ fn Model.tried(mut m: Model, r: Result<(), words.Problem>) needs { engine.World 
 pub fn Model.size(mut m: Model, w: u64, h: u64) { m.w = w; m.h = h }
 
 fn Model.typing(m: Model) -> bool {
-    if m.popups.len() > 0 { return m.popups[m.popups.len() - 1].typing() }
-    m.place is .Form && m.form_typing()
+    if m.popups.len() > 0 { return m.popup_typing() }
+    match m.place {
+        .Form => m.form_typing(),
+        .Work => m.work.filter.on,
+        .Scope => m.scope_.adding,
+        .Evidence => m.ev.filter.on || m.ev.find.on,
+        .Findings => m.board.filter.on,
+        _ => false,
+    }
 }
 
 pub fn Model.paste(mut m: Model, text: str) needs { engine.World } {
     if !m.busy.is_empty() || !m.typing() { return }
     if m.popups.len() > 0 { m.popup_paste(text); return }
-    if m.place is .Form { m.form_paste(text) }
+    match m.place {
+        .Form => m.form_paste(text),
+        .Work => m.work.filter.field.insert(text),
+        .Scope => m.scope_.add.insert(text),
+        .Evidence => if m.ev.filter.on { m.ev.filter.field.insert(text) } else { m.ev.find.field.insert(text) },
+        .Findings => m.board.filter.field.insert(text),
+        _ => (),
+    }
 }
 
 pub fn Model.press(mut m: Model, k: Key) needs { engine.World } {
@@ -153,10 +276,18 @@ fn Model.key(mut m: Model, k: Key) needs { engine.World } {
     if k.name == "ctrl+c" { m.ask_quit(); return }
     if !m.busy.is_empty() { return }
     if m.popups.len() > 0 { m.popup_key(k); return }
+    if k.name == "ctrl+k" { m.open_search(); return }
+    if k.name == "?" && !m.typing() { m.explain(); return }
     match m.place {
         .Home => m.home_key(k),
         .Splash => m.splash_key(k),
         .Form => m.form_key(k),
+        .Work => m.work_key(k),
+        .Scope => m.scope_key(k),
+        .Jobs => m.jobs_key(k),
+        .Evidence => m.evidence_key(k),
+        .Findings => m.findings_key(k),
+        .Settings => m.settings_key(k),
     }
 }
 
@@ -179,9 +310,31 @@ fn Model.ask_quit(mut m: Model) needs { engine.World } {
     if m.popups.len() > 0 && m.popups[m.popups.len() - 1].quit { m.leave(); return }
     let running = if m.ws.len() > 0 { m.ws[0].busy() } else { 0 }
     if running == 0 { m.leave(); return }
-    let p = question("${app.count(running, "action is", "actions are")} still working. Stop and quit?", "What arrived so far is kept and marked incomplete.", "Stop and quit", "Keep working", .Quit)
+    let p = leaving(running, "quit", .Quit)
     p.quit = true
     m.ask(p)
+}
+
+/// Asks before work is left behind.
+fn leaving(running: i64, does: str, then: Do) -> Popup { question("${app.count(running, "action is", "actions are")} still working. Stop and $does?", "What arrived so far is kept and marked incomplete.", "Stop and $does", "Keep working", then) }
+
+/// Closes the workspace and goes Home, after asking if something runs.
+fn Model.close_case(mut m: Model) needs { engine.World } {
+    let running = if m.ws.len() > 0 && m.popups.is_empty() { m.ws[0].busy() } else { 0 }
+    if running > 0 { m.ask(leaving(running, "close", .ToHome)) } else { m.go_home() }
+}
+
+/// How the terminal should be while the screens are there.
+pub fn Model.wants_mouse(m: Model) -> bool { !app.on(m.prefs.no_mouse) }
+
+/// Turns the wheel one step, over this column.
+pub fn Model.wheel(mut m: Model, up: bool, x: u64) needs { engine.World } {
+    if m.popups.is_empty() && m.busy.is_empty() {
+        let at = lay_out(m.w, m.h, false)
+        if m.place is .Work && !at.one_pane { m.work.in_centre = x >= at.centre.x && !m.rows().is_empty() }
+        if m.place is .Evidence && m.w >= TWO_PANES { m.ev.in_text = x > 38 }
+    }
+    m.press(Key { name: if up { "up" } else { "down" }, text: "" })
 }
 
 fn Model.leave(mut m: Model) needs { engine.World } {
@@ -206,8 +359,13 @@ fn Model.opened(mut m: Model, folder: str) needs { engine.World } {
     let done = try {
         let w = app.open(folder, m.o.own)?
         m.ws.push_linear(move w)
+        m.snap = m.ws[0].load()?
     }
-    if done is .Err(x) { m.go_home(); m.problem(x) } else { m.go_home() }
+    if done is .Err(x) { m.go_home(); m.problem(x) } else {
+        m.work = Work {}
+        m.show_work()
+        m.excerpt()
+    }
 }
 
 /// The time goes on. It says whether the screen has to be drawn again.
@@ -218,7 +376,8 @@ pub fn Model.tick(mut m: Model) -> bool needs { std.sys.Clock } {
     changed
 }
 
-fn Model.working(m: Model) -> bool { !m.busy.is_empty() || m.ws.len() > 0 && m.ws[0].busy() > 0 }
+/// Whether something turns or arrives by itself.
+pub fn Model.working(m: Model) -> bool { !m.busy.is_empty() || m.ws.len() > 0 && m.ws[0].busy() > 0 }
 
 const SPINNER: [str; 4] = ["◐", "◓", "◑", "◒"]
 /// For terminals that cannot draw the other one.
@@ -262,6 +421,12 @@ fn Model.draw_place(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { engine.Wo
         .Home => m.draw_home(w, h),
         .Splash => m.draw_splash(w, h),
         .Form => m.draw_form(w, h),
+        .Work => m.draw_work(w, h),
+        .Scope => m.draw_scope(w, h),
+        .Jobs => m.draw_jobs(w, h),
+        .Evidence => m.draw_evidence(w, h),
+        .Findings => m.draw_findings(w, h),
+        .Settings => m.draw_settings(w, h),
     }
 }
 

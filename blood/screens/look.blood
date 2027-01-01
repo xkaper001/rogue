@@ -16,8 +16,8 @@ const THEMES: [Theme; 8] = [
 ]
 
 // The colours every theme shares.
-const BACKGROUND: u32 = 0x0b0b0e
-const TEXT: u32 = 0xf4f4f5
+pub const BACKGROUND: u32 = 0x0b0b0e
+pub const TEXT: u32 = 0xf4f4f5
 const SECONDARY: u32 = 0xa1a1aa
 const LINES: u32 = 0x2e2e35
 const FRAME: u32 = 0x71717a

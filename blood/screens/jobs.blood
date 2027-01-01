@@ -1,0 +1,153 @@
+namespace screens
+
+/// What runs, waits and has ended.
+struct Jobs {
+    chosen: i64 = 0
+    top: u64 = 0
+    /// In a small window: the details.
+    open: bool = false
+}
+
+fn Model.job_list(m: Model) -> Vec<app.Job> {
+    let out = m.busy_jobs()
+    for j in m.snap.jobs { if !busy_job(j) { out.push(j.clone()) } }
+    out
+}
+
+fn Jobs.at(s: Jobs, list: [app.Job]) -> u64 {
+    for i in 0..list.len() { if list[i].id == s.chosen { return i } }
+    0
+}
+
+fn Model.jobs_key(mut m: Model, k: Key) needs { engine.World } {
+    let list = m.job_list()
+    if step(k, m.jobs.at(list), list.len()) is .Some(at) { if !list.is_empty() { m.jobs.chosen = list[at].id }; return }
+    if k.name == "esc" { if m.jobs.open { m.jobs.open = false } else { m.show_work() }; return }
+    if list.is_empty() { return }
+    let x = list[m.jobs.at(list)].clone()
+    if k.name == "x" && busy_job(x) { m.ask_stop([x]) }
+    else if k.name == "r" && !busy_job(x) { m.before_run(.Own { command: x.command.clone() }) } // checked and shown again before it runs
+    else if k.name == "enter" {
+        if m.w < TWO_PANES && !m.jobs.open { m.jobs.open = true } else if !x.evidence.is_empty() { m.show_evidence(number_of(x.evidence[0])) }
+    }
+}
+
+fn Model.job_mark(m: Model, x: app.Job) -> Span {
+    let l = m.look
+    if x.running { span("${m.spinner()} ", l.info) } else if x.state == "waiting approval" { span("? ", l.attention) } else if x.waiting { span("○ ", l.dim) } else if x.state == "done" { span("✓ ", l.good) } else { span("! ", l.attention) }
+}
+
+fn job_name(x: app.Job) -> str {
+    if x.about.is_empty() || x.title == "Command" { return if x.call { x.title.clone() } else { "${x.title} ${codes(x.command)}" } }
+    "${x.title} on ${x.about}"
+}
+
+fn job_time(x: app.Job) -> str needs { std.sys.Clock } {
+    if x.running { clock(app.now() - x.started) } else if x.started == 0 || x.ended == 0 { "" } else { clock(x.ended - x.started) }
+}
+
+/// The line under the header of screens with views.
+fn Look.tabs(l: Look, w: u64, title: str, names: [str], at: u64, right: str) -> Vec<Line> {
+    let (first, head) = (0u64, "$title  ")
+    while first < at {
+        let n: u64 = 0
+        for i in first..at + 1 { n += cell_width(names[i]) + 3 }
+        if n + cell_width(title) + cell_width(right) + 6 <= w - 4 { break }
+        head = "$title‹ "
+        first += 1
+    }
+    let left: Vec<Span> = [span(head, l.bold)]
+    for i in first..names.len() {
+        left.push(span(" ${names[i]} ", if i == at { l.active } else { l.dim }))
+        left.push(span(" ", l.dim))
+    }
+    let out = inset([ends(w - 4, NONE, left, [span(right, l.dim)])], 2)
+    out.push(l.rule(w))
+    out
+}
+
+/// How wide the two parts of a screen are: a list, and beside it its details. In a
+/// small window only one of them is there.
+struct Split { left: u64 = 0, right: u64 = 0 }
+
+fn split(w: u64, right: u64, only_right: bool) -> Split {
+    if w >= TWO_PANES { return Split { left: w - right - 3, right: right - 4 } }
+    if only_right { Split { right: w - 4 } } else { Split { left: w - 2 } }
+}
+
+fn Look.join(l: Look, h: u64, s: Split, move left: Vec<Line>, move right: Vec<Line>) -> Vec<Line> {
+    if s.left == 0 { return inset(block(right, s.right, h), 2) }
+    let a = inset(block(left, s.left, h), 1)
+    if s.right == 0 { return a }
+    beside(l, a, inset(block(right, s.right, h), 2))
+}
+
+fn Model.draw_jobs(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { engine.World } {
+    let (l, list) = (m.look, m.job_list())
+    let running = [j.id for j in list if j.running].len()
+    let rows = m.work_header(w)
+    rows.append_move(l.tabs(w, "Jobs", [], 0, "$running running, ${m.busy_jobs().len() - running} waiting"))
+    let body = h - rows.len() - 2
+    if list.is_empty() {
+        rows.append_move(inset(block([blank(), line("Nothing has run yet", l.bold), line("Choose a target and press r.", l.dim)], w - 4, body), 2))
+        rows.append_move(l.footer(w, [], [hint("^K", "search"), hint("esc", "back")]))
+        return rows
+    }
+    let x = list[m.jobs.at(list)].clone()
+    let s = split(w, w / 2, m.jobs.open)
+    let left = if s.left > 0 { m.draw_job_list(list, s.left, body) } else { [] }
+    rows.append_move(l.join(body, s, left, if s.right > 0 { m.draw_job(x, s.right, body) } else { [] }))
+    let keys: Vec<Hint> = [hint("↑↓", "choose")]
+    if busy_job(x) { keys.push(hint("x", "stop")) } else {
+        if w < TWO_PANES && !m.jobs.open { keys.push(hint("enter", "details")) } else if !x.evidence.is_empty() { keys.push(hint("enter", "evidence")) }
+        keys.push(hint("r", "run again"))
+    }
+    rows.append_move(l.footer(w, keys, [hint("^K", "search"), hint("?", "explain"), hint("esc", "back")]))
+    rows
+}
+
+fn Model.draw_job_list(mut m: Model, list: [app.Job], w: u64, h: u64) -> Vec<Line> needs { std.sys.Clock } {
+    let (l, at, room) = (m.look, m.jobs.at(list), std.num.max(1, less(h, 3)))
+    let out: Vec<Line> = [blank()]
+    m.jobs.top = window(m.jobs.top, at, list.len(), room)
+    for i in m.jobs.top..std.num.min(list.len(), m.jobs.top + room) {
+        let x = list[i].clone()
+        let right = if x.state != "done" && !x.running { x.state.clone() } else { job_time(x) }
+        out.push(l.row(w, i == at, [m.job_mark(x), span(job_name(x), l.plain)], [span(right, l.dim)]))
+    }
+    let all = block(out, w, h - 1)
+    all.push(line(" 3 can run at once on this computer", l.dim))
+    all
+}
+
+fn few(list: [str]) -> str { if list.len() > 5 { "${std.text.join(list[0..5].to_vec(), ", ")} and ${list.len() - 5} more" } else { std.text.join(list.to_vec(), ", ") } }
+
+fn Model.draw_job(m: Model, x: app.Job, w: u64, h: u64) -> Vec<Line> needs { std.sys.Clock } {
+    let l = m.look
+    let out: Vec<Line> = [blank()]
+    out.append_move(wrap(job_name(x), w, l.bold))
+    out.append_move(wrap_command(x.command, w, l.dim))
+    out.push(blank())
+    for (label, text) in [("Started by", x.by.clone()), ("Runs on", x.host.clone()), ("State", x.state.clone())] { out.push(l.fact(w, label, [span(text, l.plain)])) }
+    if !x.reason.is_empty() { out.append_move(wrap(app.sentence(x.reason), w, l.attention)) }
+    if !x.reaches.is_empty() { out.push(l.fact(w, "Reaches", [span(few(x.reaches), l.plain)])) }
+    let t = job_time(x)
+    if !t.is_empty() { out.push(l.fact(w, "Time", [span("$t of at most ${clock(x.limit)}", l.plain)])) }
+    if !x.blocked.is_empty() {
+        out.push(l.fact(w, "Blocked", [span(few(x.blocked), l.attention)]))
+        out.push(l.fact(w, "", [span("what did not answer there was not tested", l.dim)]))
+    }
+    if !x.evidence.is_empty() { out.push(l.fact(w, "Evidence", [span(std.text.join(x.evidence, ", "), l.plain)])) }
+    for (id, tail) in m.work.tails {
+        if id != x.id || tail.is_empty() || !busy_job(x) { continue }
+        out.push(l.rule(w))
+        out.push(line("Latest output", l.bold))
+        let room = std.num.max(1, less(h, out.len() + 1))
+        for i in less(tail.len(), room)..tail.len() { out.push(paint(w, NONE, [span(tail[i], l.plain)])) }
+    }
+    if x.running {
+        out = block(out, w, h - 1)
+        out.push(paint(w, NONE, [span("Closing Rogue stops it. What it found is kept.", l.dim)]))
+    }
+    out
+}

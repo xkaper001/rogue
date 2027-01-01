@@ -1,0 +1,336 @@
+namespace screens
+
+/// What to run.
+@derive(Eq, Show)
+enum What { Selection, Own { command: str } }
+
+/// Chooses an action, shows the exact command and what it reaches, and starts it once
+/// every question is answered.
+struct Run {
+    title: str = ""
+    about: str = ""
+    actions: Vec<app.Action> = []
+    at: u64 = 0
+    /// The operator writes the command.
+    own: bool = false
+    field: Field = Field {}
+    check: Option<app.Check> = .None
+    error: str = ""
+    /// Of what is shown about the command, and how much of it fits.
+    scroll: u64 = 0
+    page: u64 = 0
+    /// Some of it was not shown yet.
+    more: bool = false
+    since: i64 = 0
+}
+
+const OWN_COMMAND: str = "nmap -sV 10.0.0.5"
+
+fn Model.run_menu(mut m: Model) needs { std.sys.Clock } {
+    let .Some(t) = m.about().target else { m.say("Choose a target first."); return }
+    if t.state == app.EXCLUDED { m.tell("${t.name} is excluded, so nothing may touch it. Exclusions apply to you as well.", true); return }
+    m.before_run(.Selection)
+}
+
+/// Asks, once for each workspace, whether tools may run without the gateway.
+fn Model.before_run(mut m: Model, what: What) needs { std.sys.Clock } {
+    if m.snap.no_gateway { m.soon(.OpenRun { what: what.clone() }); return }
+    m.ask(question("Run tools in this workspace without the gateway?",
+        "The gateway that blocks everything outside your scope is not running: this version has none. Without it Rogue only checks commands before they run, and it can misread one.",
+        "Yes, run them", "No", .AllowRun { what: what.clone() }))
+}
+
+fn Model.open_run(mut m: Model, what: What) needs { engine.World } {
+    let r = Run { since: app.now() }
+    match what {
+        .Selection => {
+            let a = m.about()
+            let .Some(t) = a.target else { return }
+            r.actions = m.ws[0].actions(t, a.port) catch { x => { m.problem(x); return } }
+            r.title = "Run on ${if a.port.number == 0 { t.name.clone() } else { a.port.place() }}"
+            if a.port.number != 0 { r.about = words.trim("${a.port.service()} ${a.port.product}") }
+        },
+        .Own { command } => {
+            r.title = "Run a command"
+            r.actions = [app.Action { kind: action_own(), title: "Write my own command", help: "" }]
+            r.own = true
+            r.field = field(command, OWN_COMMAND)
+        },
+    }
+    m.run = move r
+    m.ask(Popup { kind: .Run, size: 92 })
+    if !m.run.own || !m.run.field.value().is_empty() { m.look_again() }
+}
+
+fn action_own() -> str { app.OWN_COMMAND.clone() }
+
+/// Checks the chosen action once the box says so. Nothing runs.
+fn Model.look_again(mut m: Model) {
+    m.run.forget()
+    let a = m.run.actions[m.run.at].clone()
+    if a.unavailable.is_empty() && (m.run.own || a.kind != app.OWN_COMMAND) { m.soon(.Look) }
+}
+
+fn Run.forget(mut r: Run) { r.check = .None; r.error = ""; r.scroll = 0; r.more = false }
+
+fn Model.look_now(mut m: Model) needs { engine.World } {
+    let a = m.run.actions[m.run.at].clone()
+    let done = if m.run.own { try m.ws[0].check(app.OWN_COMMAND, [], m.run.field.value()) } else { try m.ws[0].check(a.kind, a.fields, "") }
+    match done {
+        .Ok(c) => m.run.check = .Some(c.clone()),
+        .Err(x) => m.run.error = app.sentence(x.why),
+    }
+}
+
+fn Model.run_paste(mut m: Model, text: str) { if m.run.own { m.run.field.insert(text); m.run.forget() } }
+
+fn Model.run_key(mut m: Model, k: Key) needs { engine.World } {
+    let page = std.num.max(1, less(m.run.page, 1))
+    if k.name == "pgdown" { m.run.scroll += page; return }
+    if k.name == "pgup" { m.run.scroll = less(m.run.scroll, page); return }
+    if m.run.own {
+        match k.name {
+            "esc" => if m.run.actions.len() == 1 { m.pop() } else { m.run.own = false; m.look_again() },
+            "enter" => if m.run.check is .None { m.look_again() } else { m.run_it() },
+            "ctrl+o" => m.scope_from_run(),
+            _ => {
+                let before = m.run.field.raw()
+                m.run.field.key(k)
+                // What was checked is no longer what is written.
+                if m.run.field.raw() != before { m.run.forget() }
+            },
+        }
+        return
+    }
+    if step(k, m.run.at, m.run.actions.len()) is .Some(at) { if at != m.run.at { m.run.at = at; m.look_again() }; return }
+    match k.name {
+        "esc" => m.pop(),
+        "e" => if m.run.check is .Some(c) { m.write_own(c.command.clone()) },
+        "o" => m.ask_option(0),
+        "s" => m.scope_from_run(),
+        "enter" => if !m.too_early(m.run.since) {
+            if m.run.actions[m.run.at].kind == app.OWN_COMMAND { m.run.own = true; m.run.field = field("", OWN_COMMAND) } else { m.run_it() }
+        },
+        _ => (),
+    }
+}
+
+/// Puts a command in the field and checks it.
+fn Model.write_own(mut m: Model, command: str) {
+    m.run.field = field(command, "")
+    m.run.own = true
+    m.run.at = m.run.actions.len() - 1
+    m.look_again()
+}
+
+/// Asks for each field of an action that has a default.
+fn Model.ask_option(mut m: Model, i: u64) needs { std.sys.Clock } {
+    let a = m.run.actions[m.run.at].clone()
+    let list = app.options(a.kind)
+    if i >= list.len() { if i > 0 { m.look_again() }; return }
+    let f = list[i].clone()
+    let value = words.value_of(a.fields, f.name)
+    let help = if f.file { "Or the path of your own list on this computer, with a word on each line." } else if !f.choices.is_empty() { "One of: ${std.text.join(f.choices, ", ")}" } else if f.most == 0 { "" } else { "Most: ${f.most}" }
+    let box_ = field(if value.is_empty() { f.default } else { value }, f.default)
+    if f.file { box_.kind = .File }
+    m.ask(prompt(f.label, help, "next", box_, .TakeOption { at: i }))
+}
+
+fn Model.take_option(mut m: Model, i: u64) needs { std.sys.Clock } {
+    let (at, text) = (m.run.at, m.typed_text())
+    let name = app.options(m.run.actions[at].kind)[i].name.clone()
+    m.run.actions[at].fields = [(k.clone(), v.clone()) for (k, v) in m.run.actions[at].fields if k != name]
+    m.run.actions[at].fields.push((name, text))
+    m.pop()
+    m.ask_option(i + 1)
+}
+
+/// Adds a host that is not in the scope, or opens the editor.
+fn Model.scope_from_run(mut m: Model) needs { std.sys.Clock } {
+    let .Some(c) = m.run.check else { return }
+    if c.answer is .Refuse {
+        m.popups = []
+        m.scope_ = ScopeScreen {}
+        m.place = .Scope
+    } else if c.answer is .TypeHost && c.names.len() == 1 {
+        let name = c.names[0].clone()
+        m.ask(question("Add $name to your scope?", "Only if your permission covers it. This saves a new version of the scope.", "Add it", "No", .AddToScope { name }))
+    }
+}
+
+fn Model.add_to_scope(mut m: Model, name: str) needs { engine.World } {
+    let done = try { let _ = m.ws[0].add_to_scope(name)? }
+    if m.changed(done) { m.look_again() }
+}
+
+/// Asks what is left to ask, then starts exactly what was shown.
+fn Model.run_it(mut m: Model) needs { std.sys.Clock } {
+    let .Some(c) = m.run.check else { return }
+    if m.run.more { m.run.scroll += std.num.max(1, less(m.run.page, 1)); return }
+    if c.answer is .Refuse {
+        // It is checked and shown before it can run.
+        if !c.instead.is_empty() { let fields = c.instead.clone(); m.run.actions[m.run.at].fields = fields; m.look_again() }
+        return
+    }
+    if c.passwords > 0 {
+        m.ask(prompt("This command has a password in it. Name it to keep it in your keychain.", "Or leave this empty to run it as it is. Every saved copy then says [hidden].", "go on", field("", "web-admin"), .KeepPassword))
+        return
+    }
+    m.run_step(0)
+}
+
+fn Model.keep_password(mut m: Model) needs { engine.World } {
+    let .Some(c) = m.run.check else { return }
+    let name = m.typed_text()
+    if name.is_empty() { m.pop(); m.run_step(0); return }
+    let command = m.ws[0].keep_password(c, name) catch { x => { m.wrong(x); return } }
+    m.pop()
+    // The new command is shown before it runs.
+    m.write_own(command)
+}
+
+/// Everything about a command that needs its own yes.
+fn questions(c: app.Check) -> Vec<Popup> {
+    let out: Vec<Popup> = []
+    if c.answer is .Ask && (!c.reasons.is_empty() || c.confirm.is_empty()) { out.push(question("Rogue is not sure what this reaches. Run it anyway?", std.text.join(c.reasons, ". "), "Run it", "No", .Nothing)) }
+    if !c.confirm.is_empty() { out.push(question(c.confirm, "Too many wrong passwords can lock people out of their accounts.", "Yes, the client allows it", "No", .Nothing)) }
+    out
+}
+
+/// Asks the next question, or starts it.
+fn Model.run_step(mut m: Model, i: u64) needs { std.sys.Clock } {
+    let .Some(c) = m.run.check else { return }
+    let all = questions(c)
+    if i < all.len() {
+        let q = all[i].clone()
+        q.then = .RunStep { at: i + 1 }
+        m.ask(q)
+    } else if c.answer is .TypeHost {
+        m.ask(prompt("This is outside your scope. Type ${codes(std.text.join(c.names, " "))} to run it once.", c.reason, "run once", field("", ""), .RunTyped))
+    } else { m.get_ready("") }
+}
+
+fn Model.run_typed(mut m: Model) {
+    let .Some(c) = m.run.check else { return }
+    let typed = m.typed_text()
+    if typed != std.text.join(c.names, " ") { m.wrong(words.problem("That is not the same. Nothing was run.")); return }
+    m.pop()
+    m.get_ready(typed)
+}
+
+/// Starts the part that runs tools if nothing did that before.
+fn Model.get_ready(mut m: Model, typed: str) {
+    if m.ws[0].ready() { m.soon(.Begin { typed: typed.clone() }) } else { m.wait("Starting the part that runs tools…", .Prepare { typed: typed.clone() }) }
+}
+
+/// sudo may ask for a password, which only the terminal itself can take. The loop
+/// around the screens then leaves them for a moment.
+fn Model.prepare(mut m: Model, typed: str) needs { engine.World } {
+    if app.asks_password() { m.outside = .Prepare { typed: typed.clone() } } else { m.prepared(typed) }
+}
+
+/// Starts it, while the terminal is free if it has to be.
+pub fn Model.prepared(mut m: Model, typed: str) needs { engine.World } {
+    m.outside = .Nothing
+    let done = try m.ws[0].prepare()
+    if done is .Err(x) { m.tell("Nothing was run. ${app.sentence(x.why)}", true) } else { m.soon(.Begin { typed: typed.clone() }) }
+}
+
+fn Model.begin_run(mut m: Model, typed: str) needs { engine.World } {
+    let .Some(c) = m.run.check else { return }
+    let done = try { let _ = m.ws[0].start(c, typed, !questions(c).is_empty())? }
+    if done is .Err(x) {
+        m.problem(x)
+        if x.code == app.CHANGED { m.look_again() }
+        return
+    }
+    while m.popups.len() > 0 {
+        let was = m.popups[m.popups.len() - 1].kind
+        m.pop()
+        if was is .Run { break }
+    }
+    let _ = m.reload()
+}
+
+// Drawing.
+
+fn Model.draw_run(mut m: Model, w: u64) -> Vec<Line> {
+    let (l, n) = (m.look, m.run.actions.len())
+    let out: Vec<Line> = [ends(w, NONE, [span(m.run.title, l.bold)], [span(m.run.about, l.dim)]), blank()]
+    if m.run.own { out.append_move(m.run.field.boxed(l, w, true)) } else {
+        let room = if m.h < 26 { 1 } else { std.num.max(3, less(m.h, 24)) }
+        let first = window(0, m.run.at, n, room)
+        for i in first..std.num.min(n, first + room) {
+            let a = m.run.actions[i].clone()
+            out.push(l.row(w, i == m.run.at, [span(a.title, if a.unavailable.is_empty() { l.plain } else { l.dim })], [span(a.risk, l.dim)]))
+            if i == m.run.at && room > 1 { out.push(l.under(w, true, a.help)) }
+        }
+        if n > room { out.push(line("   ${m.run.at + 1} of $n", l.dim)) }
+    }
+    out.push(l.rule(w))
+    let a = m.run.actions[m.run.at].clone()
+    let left: Vec<Hint> = [hint("enter", "run"), hint("e", "edit command"), hint("o", "options"), hint("↑↓", "choose")]
+    if m.run.own { left = [hint("enter", if m.run.check is .None { "check" } else { "run" })] }
+    if !a.unavailable.is_empty() {
+        out.append_move(wrap("Not available: ${a.unavailable}.", w, l.attention))
+        left = [hint("↑↓", "choose")]
+    } else if !m.run.error.is_empty() { out.append_move(wrap(m.run.error, w, l.danger)) } else if m.run.check is .Some(c) {
+        out.append_move(m.draw_check(c.clone(), w, less(m.h, 7 + out.len())))
+        let key = if m.run.own { "^O" } else { "s" }
+        if c.answer is .Refuse {
+            left.push(hint(key, "open scope"))
+            if !c.instead.is_empty() { left[0].does = "show this instead" } else if !m.run.more { left = left[1..].to_vec() }
+        } else if c.answer is .TypeHost && c.names.len() == 1 { left.push(hint(key, "add to scope")) }
+        if m.run.more { left[0] = hint("enter", "read on") }
+    } else if a.kind == app.OWN_COMMAND {
+        out.append_move(wrap("Rogue shows what your command reaches before anything runs.", w, l.dim))
+        if !m.run.own { left = [hint("enter", "write it"), hint("↑↓", "choose")] }
+    } else { out.push(line("Checking…", l.dim)) }
+    out.push(l.rule(w))
+    out.push(l.hints(w, left, [hint("esc", "close")]))
+    out
+}
+
+/// The command and everything Rogue knows about it. If it does not fit, it scrolls,
+/// and enter shows the rest before it runs anything.
+fn Model.draw_check(mut m: Model, c: app.Check, w: u64, room: u64) -> Vec<Line> {
+    let out = check_rows(m.look, c, m.snap.mode == app.LEARN, w)
+    m.run.more = false
+    if out.len() <= room { m.run.scroll = 0; m.run.page = room; return out }
+    m.run.page = std.num.max(1, less(room, 1))
+    m.run.scroll = std.num.min(m.run.scroll, out.len() - m.run.page)
+    let end = m.run.scroll + m.run.page
+    m.run.more = end < out.len()
+    let part = out[m.run.scroll..end].to_vec()
+    part.push(line("lines ${m.run.scroll + 1}–$end of ${out.len()}, pgup and pgdn scroll", m.look.attention))
+    part
+}
+
+fn check_rows(l: Look, c: app.Check, learns: bool, w: u64) -> Vec<Line> {
+    let out = wrap_command(c.command, w, l.bold)
+    out.push(blank())
+    if c.answer is .Refuse {
+        out.append_move(wrap("Blocked: ${c.reason}. Nothing was sent.", w, l.danger))
+        if !c.instead.is_empty() {
+            out.push(blank())
+            out.push(line("Run this instead", l.bold))
+            out.append_move(wrap_command(c.safer, w, l.plain))
+            out.push(line("The same scan without the excluded part", l.dim))
+            out.push(blank())
+        } else if !learns { out.append_move(wrap("Exclusions apply to you as well as the agent.", w, l.dim)) }
+        if learns && c.reaches.any(|x| !x.in_scope) {
+            out.append_move(wrap("Why this matters: you may only test what somebody with the right to decide has allowed, and never what is excluded. Testing anything else can be a crime, even by mistake. Read the address again. If your permission does cover it, change your scope first.", w, l.plain))
+        }
+    } else { for s in c.reasons { out.append_move(wrap("! ${app.sentence(s)}", w, l.attention)) } }
+    for i in 0..c.reaches.len() {
+        let x = c.reaches[i].clone()
+        out.push(l.fact(w, if i == 0 { "Reaches" } else { "" }, [span("${x.name} ", l.plain), span(x.verdict, if x.in_scope { l.good } else { l.attention })]))
+    }
+    if c.reaches.is_empty() { out.push(l.fact(w, "Reaches", [span("nothing that Rogue can see", l.attention)])) }
+    out.push(l.fact(w, "Runs on", [span("this computer, ", l.plain), l.firewall()]))
+    let limit = "stopped after ${clock(c.limit)}"
+    out.push(l.fact(w, "Time", [span(if c.estimate > 0 { "about ${clock(c.estimate)}, $limit" } else { limit }, l.plain)]))
+    if !c.not_tested.is_empty() { out.push(l.fact(w, "Not tested", [span(few(c.not_tested), l.plain)])) }
+    for s in c.warnings { out.append_move(wrap(app.sentence(s), w, l.dim)) }
+    out
+}

@@ -1,0 +1,132 @@
+namespace screens
+
+const TARGETS: str = "Targets"
+
+/// Finds anything in the case, and every command.
+struct Search {
+    field: Field = Field {}
+    at: u64 = 0
+    top: u64 = 0
+    /// Evidence whose content holds the words.
+    found: Vec<str> = []
+}
+
+struct Hit { group: str = "Case", label: str, kind: str, then: Do }
+
+fn Model.open_search(mut m: Model) needs { std.sys.Clock } {
+    m.search = Search { field: field("", "a host, a port, a finding or something to do") }
+    m.ask(Popup { kind: .Search, size: 90 })
+}
+
+/// Searches the saved results too.
+fn Model.search_now(mut m: Model) needs { engine.World } {
+    m.search.at = 0
+    m.search.top = 0
+    m.search.found = []
+    let text = m.search.field.value()
+    if m.ws.is_empty() || text.len() < 2 { return }
+    m.search.found = m.ws[0].search(text) catch { x => { m.problem(x); [] } }
+}
+
+fn Model.search_key(mut m: Model, k: Key) needs { engine.World } {
+    let hits = m.hits()
+    match k.name {
+        "esc" | "ctrl+k" => m.pop(),
+        "up" | "down" | "pgup" | "pgdown" => m.search.at = step(k, m.search.at, hits.len()) ?? 0,
+        "enter" => if m.search.at < hits.len() { m.pop(); m.act(hits[m.search.at].then) },
+        _ => {
+            let before = m.search.field.value()
+            m.search.field.key(k)
+            if m.search.field.value() != before { m.search_now() }
+        },
+    }
+}
+
+/// Whether all words are somewhere in the text.
+fn has_words(wanted: [str], text: str) -> bool {
+    let all = std.text.lower(text)
+    wanted.all(|w| all.contains(w))
+}
+
+fn Model.hits(m: Model) -> Vec<Hit> {
+    let wanted = words.fields(std.text.lower(m.search.field.value()))
+    let out = if m.ws.len() > 0 && !wanted.is_empty() { m.find(wanted) } else { [] }
+    // Report comes before Report answers.
+    let (exact, others) = (Vec.new<Hit>(), Vec.new<Hit>())
+    for c in m.commands() { if std.text.lower(c.label) == std.text.join(wanted, " ") { exact.push(c.clone()) } else if has_words(wanted, "${c.label} ${c.kind}") { others.push(c.clone()) } }
+    out.append_move(exact)
+    out.append_move(others)
+    out
+}
+
+fn Model.find(m: Model, wanted: [str]) -> Vec<Hit> {
+    let out: Vec<Hit> = []
+    for t in m.snap.targets { if has_words(wanted, t.name) { out.push(Hit { label: t.name.clone(), kind: t.state.clone(), then: .Show { target: t.name.clone(), port: "" } }) } }
+    for p in m.snap.ports { if has_words(wanted, "${p.name()} ${p.service()} ${p.product} ${p.host}") { out.push(Hit { label: words.trim("${p.name()} ${p.service()} ${p.product}"), kind: p.host.clone(), then: .Show { target: p.host.clone(), port: p.name() } }) } }
+    for f in m.snap.findings { if has_words(wanted, "${f.id} ${f.text.title} ${f.text.summary} ${f.text.place()}") { out.push(Hit { label: "${f.id} ${f.text.title}", kind: "finding", then: .ShowFinding { number: finding_number(f), discarded: f.discarded } }) } }
+    let listed: Vec<str> = []
+    for e in m.snap.evidence { if has_words(wanted, "${e.id} ${e.title} ${e.about} ${e.command}") { listed.push(e.id.clone()); out.push(Hit { label: "${e.id} ${e.title}", kind: "evidence", then: .ShowEvidence { number: e.number } }) } }
+    for id in m.search.found {
+        for e in m.snap.evidence { if e.id == id && !listed.contains(id) { out.push(Hit { label: "${e.id} ${e.title}", kind: "in the evidence", then: .ShowEvidence { number: e.number } }) } }
+    }
+    out
+}
+
+fn Model.show_target(mut m: Model, target: str, port: str) needs { engine.World } {
+    m.work.filter.clear()
+    m.work.left = "target $target"
+    m.work.in_centre = !port.is_empty()
+    if !port.is_empty() { m.work.choose_row(port) }
+    m.place = .Work
+    m.excerpt()
+}
+
+fn add(mut list: Vec<Hit>, label: str, kind: str, then: Do) { list.push(Hit { group: "Do", label: label.clone(), kind: kind.clone(), then: then.clone() }) }
+
+/// Everything that can be done from here.
+fn Model.commands(m: Model) -> Vec<Hit> {
+    let out: Vec<Hit> = []
+    if m.ws.len() > 0 {
+        add(mut out, "Run an action on the selection", "action", .RunMenu)
+        add(mut out, "Write my own command", "action", .OwnCommand)
+        add(mut out, "New finding", "action", .NewFinding)
+        if m.place is .Work { add(mut out, "Ask about the selection", "agent", .Tell { text: NO_AI }) }
+        add(mut out, "Give the agent a goal", "agent", .Tell { text: NO_AI })
+        add(mut out, "Lessons", "learn", .Tell { text: NO_LESSONS })
+        add(mut out, "Change mode", m.snap.mode, .ChooseMode)
+        add(mut out, "Import a scan", "action", .ImportScan)
+        add(mut out, TARGETS, "screen", .Nav { to: TARGETS })
+        for n in navigation() { add(mut out, n, "screen", .Nav { to: n.clone() }) }
+        add(mut out, "Close this workspace", "home", .Close)
+    } else if m.place is .Home {
+        add(mut out, "New workspace", "action", .NewWorkspace)
+        add(mut out, "Open a folder", "action", .OpenFolder)
+    }
+    for t in THEMES { add(mut out, "Theme ${t.name}", "appearance", .Theme { name: t.name.clone() }) }
+    for i in 0..SETTING_PAGES.len() { if i < 2 { add(mut out, SETTING_PAGES[i], "settings", .Setting { page: i, at: 0 }) } }
+    for (page, at, label) in [(0u64, 0u64, "Open to"), (0, 1, "New workspaces start in"), (0, 2, "Workspaces folder"), (0, 3, "Mouse"), (0, 4, "Key hints"), (0, 5, "Editor for long text"), (1, 0, "Movement"), (1, 1, "Skull and other symbols"), (1, 2, "Spacing")] { add(mut out, label, "setting", .Setting { page, at }) }
+    for i in 2..SETTING_PAGES.len() { add(mut out, SETTING_PAGES[i], "settings", .Setting { page: i, at: 0 }) }
+    add(mut out, "Quit", "rogue", .AskQuit)
+    out
+}
+
+fn Model.draw_search(mut m: Model, w: u64) -> Vec<Line> {
+    let (l, hits) = (m.look, m.hits())
+    m.search.at = std.num.min(m.search.at, less(hits.len(), 1))
+    let out: Vec<Line> = [line("Search or run a command", l.key)]
+    out.append_move(m.search.field.boxed(l, w, true))
+    let room = std.num.max(4, std.num.min(14, less(m.h, 16)))
+    m.search.top = window(m.search.top, m.search.at, hits.len(), room)
+    let group = ""
+    for i in m.search.top..std.num.min(hits.len(), m.search.top + room) {
+        if hits[i].group != group { group = hits[i].group.clone(); out.push(line(group, l.dim)) }
+        out.push(l.row(w, i == m.search.at, [span(hits[i].label, l.plain)], [span(hits[i].kind, l.dim)]))
+    }
+    if hits.is_empty() {
+        out.push(line("Nothing matches", l.bold))
+        out.push(line("Check the spelling, or try a shorter word.", l.dim))
+    } else if hits.len() > room { out.push(line("   ${m.search.at + 1} of ${hits.len()}", l.dim)) }
+    out.push(l.rule(w))
+    out.push(l.hints(w, [hint("enter", "open"), hint("↑↓", "choose")], [hint("esc", "close")]))
+    out
+}

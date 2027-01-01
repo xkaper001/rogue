@@ -1,0 +1,248 @@
+namespace screens
+
+const EVIDENCE_VIEWS: [str; 3] = ["Reader", "Original", "What the AI sees"]
+
+/// Saved results: a readable view, and the original.
+struct EvidenceScreen {
+    chosen: i64 = 0
+    /// Of the list.
+    top: u64 = 0
+    in_text: bool = false
+    /// One of EVIDENCE_VIEWS.
+    view: u64 = 0
+    /// The marked line.
+    line: u64 = 0
+    scroll: u64 = 0
+    doc: app.Document
+    error: str = ""
+    filter: Filter = Filter {}
+    find: Filter = Filter {}
+}
+
+fn no_document() -> app.Document { app.Document { number: 0 } }
+
+/// Opens one piece of evidence, or the newest.
+fn Model.show_evidence(mut m: Model, n: i64) needs { engine.World } {
+    m.ev = EvidenceScreen { chosen: if n == 0 && !m.snap.evidence.is_empty() { m.snap.evidence[0].number } else { n }, in_text: n != 0, doc: no_document() }
+    m.place = .Evidence
+    m.load_evidence()
+}
+
+fn Model.load_evidence(mut m: Model) needs { engine.World } {
+    m.ev.doc = no_document()
+    m.ev.error = ""
+    m.ev.line = 0
+    m.ev.scroll = 0
+    if m.ev.chosen == 0 { return }
+    match try m.ws[0].read(m.ev.chosen) {
+        .Ok(d) => m.ev.doc = d.clone(),
+        .Err(x) => m.ev.error = app.sentence(x.why),
+    }
+}
+
+fn Model.evidence_list(m: Model) -> Vec<app.Evidence> { [e.clone() for e in m.snap.evidence if m.ev.filter.matches("${e.id}\n${e.title}\n${e.about}\n${e.command}")] }
+
+fn EvidenceScreen.at(s: EvidenceScreen, list: [app.Evidence]) -> u64 {
+    for i in 0..list.len() { if list[i].number == s.chosen { return i } }
+    0
+}
+
+fn EvidenceScreen.text(s: EvidenceScreen) -> [str] from { s } { if s.view == 1 { s.doc.original[..] } else if s.view == 0 { s.doc.reader[..] } else { s.doc.reader[0..0] } }
+
+fn EvidenceScreen.found(s: EvidenceScreen) -> Vec<u64> {
+    let (want, text) = (std.text.lower(s.find.text()), s.text())
+    if want.is_empty() { return [] }
+    [i for i in 0..text.len() if std.text.lower(text[i]).contains(want)]
+}
+
+/// Goes to the next match, or the one before.
+fn EvidenceScreen.jump(mut s: EvidenceScreen, back: bool) {
+    let found = s.found()
+    if found.is_empty() { return }
+    let next = if back { found[found.len() - 1] } else { found[0] }
+    for f in found {
+        if back && f < s.line { next = f }
+        if !back && f > s.line { next = f; break }
+    }
+    s.line = next
+}
+
+fn Model.evidence_key(mut m: Model, k: Key) needs { engine.World } {
+    if m.ev.filter.on {
+        m.ev.filter.key(k)
+        let list = m.evidence_list()
+        if !list.is_empty() { m.choose_evidence(list[m.ev.at(list)].number) }
+        return
+    }
+    if m.ev.find.on {
+        m.ev.find.key(k)
+        let found = m.ev.found()
+        if !found.is_empty() { m.ev.line = found[0] }
+        return
+    }
+    let list = m.evidence_list()
+    match k.name {
+        "esc" => { if !m.ev.find.text().is_empty() { m.ev.find.clear() } else if m.ev.in_text { m.ev.in_text = false } else if !m.ev.filter.text().is_empty() { m.ev.filter.clear() } else { m.show_work() }; return },
+        "tab" | "shift+tab" => { m.ev.view = (m.ev.view + (if k.name == "tab" { 1 } else { 2 })) % 3; m.ev.line = 0; m.ev.scroll = 0; return },
+        "enter" | "right" => { m.ev.in_text = m.ev.chosen != 0; return },
+        "left" => { m.ev.in_text = false; return },
+        "/" => { if m.ev.in_text { m.ev.find.start() } else { m.ev.filter.start() }; return },
+        "i" => { m.import_scan(); return },
+        "a" => { m.say(NO_AI); return },
+        "f" => { m.finding_from_evidence(list); return },
+        "c" => if m.ev.in_text && m.ev.line < m.ev.text().len() { m.outside = .Copy { text: m.ev.text()[m.ev.line].clone() }; m.say("The line was sent to your clipboard."); return },
+        "n" | "N" => { if m.ev.in_text { m.ev.jump(k.name == "N") }; return },
+        _ => (),
+    }
+    if m.ev.in_text { if step(k, m.ev.line, m.ev.text().len()) is .Some(at) { m.ev.line = at } } else if step(k, m.ev.at(list), list.len()) is .Some(at) { if !list.is_empty() { m.choose_evidence(list[at].number) } }
+}
+
+fn Model.choose_evidence(mut m: Model, n: i64) needs { engine.World } { if n != m.ev.chosen { m.ev.chosen = n; m.load_evidence() } }
+
+/// Starts a finding with this evidence, about the port on the marked line if there
+/// is one.
+fn Model.finding_from_evidence(mut m: Model, list: [app.Evidence]) needs { engine.World } {
+    if list.is_empty() { return }
+    let x = list[m.ev.at(list)].clone()
+    if x.deleted { m.tell("The content of ${x.id} was deleted, so it proves nothing.", true); return }
+    let about = About { evidence: x.id.clone() }
+    for t in m.snap.targets { if t.name == x.about { about.target = .Some(t.clone()) } }
+    if m.ev.in_text && m.ev.view == 0 && m.ev.line < m.ev.doc.reader.len() {
+        let host = if about.target is .Some(t) { t.name.clone() } else { "" }
+        for i in 0..m.ev.line { for t in m.snap.targets { if t.name == m.ev.doc.reader[i] { host = t.name.clone(); about.target = .Some(t.clone()) } } }
+        let word = words.before(m.ev.doc.reader[m.ev.line], " ")
+        for p in m.snap.ports { if p.host == host && p.name() == word { about.port = p.clone() } }
+    }
+    m.new_finding(about)
+}
+
+fn Model.draw_evidence(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { engine.World } {
+    let (l, list) = (m.look, m.evidence_list())
+    let rows = m.work_header(w)
+    rows.append_move(l.tabs(w, "Evidence", EVIDENCE_VIEWS, m.ev.view, plural(m.snap.evidence.len(), "item", "items")))
+    let body = h - rows.len() - 2
+    let s = if w < TWO_PANES { split(w, 0, m.ev.in_text) } else { split(w, w - 38, true) }
+    let left = if s.left > 0 { m.draw_evidence_list(list, s.left, body) } else { [] }
+    rows.append_move(l.join(body, s, left, if s.right > 0 { m.draw_evidence_text(list, s.right, body) } else { [] }))
+    let keys: Vec<Hint> = [hint("↑↓", "choose"), hint("enter", "read"), hint("tab", "view"), hint("f", "finding"), hint("i", "import"), hint("/", "filter")]
+    if m.ev.in_text {
+        keys = []
+        if !m.ev.find.text().is_empty() { keys.push(hint("n", "next")); keys.push(hint("N", "previous")) }
+        for (k, does) in [("↑↓", "line"), ("/", "find"), ("tab", "view"), ("a", "ask"), ("f", "finding from this"), ("c", "copy")] { keys.push(hint(k, does)) }
+    }
+    rows.append_move(l.footer(w, keys, [hint("^K", "search"), hint("?", "explain"), hint("esc", "back")]))
+    rows
+}
+
+fn Model.draw_evidence_list(mut m: Model, list: [app.Evidence], w: u64, h: u64) -> Vec<Line> needs { std.sys.Clock } {
+    let l = m.look
+    let out: Vec<Line> = [blank(), m.ev.filter.draw(l, w, "newest first"), blank()]
+    if m.snap.evidence.is_empty() {
+        out.push(line("No evidence yet", l.bold))
+        out.append_move(wrap("Scan results appear here. Press i to import a scan.", w, l.dim))
+        return out
+    }
+    let (at, room) = (m.ev.at(list), std.num.max(1, less(h + 1, out.len()) / 3))
+    m.ev.top = window(m.ev.top, at, list.len(), room)
+    for i in m.ev.top..std.num.min(list.len(), m.ev.top + room) {
+        let x = list[i].clone()
+        out.push(l.row(w, i == at, [span(x.title, l.plain)], [span(x.id, l.dim)]))
+        let about = if x.deleted { "deleted" } else if x.incomplete { "${x.about} incomplete" } else { x.about.clone() }
+        out.push(l.under(w, i == at, ends(w - 4, NONE, [span(about, l.dim)], [span(moment(x.at, app.now()), l.dim)]).text()))
+        out.push(blank())
+    }
+    out
+}
+
+fn Model.draw_evidence_text(mut m: Model, list: [app.Evidence], w: u64, h: u64) -> Vec<Line> needs { std.sys.Clock } {
+    if list.is_empty() { return [] }
+    let (l, x) = (m.look, list[m.ev.at(list)].clone())
+    let out: Vec<Line> = [blank(), ends(w, NONE, [span("${x.id} ${x.title}", l.bold)], [span(moment(x.at, app.now()), l.dim)])]
+    if x.command.is_empty() { out.push(l.fact(w, "Added by", [span("${x.by}, from a file", l.plain)])) } else {
+        out.push(l.fact(w, "Command", [span(codes(x.command), l.plain)]))
+        out.push(l.fact(w, "Run by", [span("${x.by}, on ${x.host}", l.plain)]))
+    }
+    if !x.findings.is_empty() { out.push(l.fact(w, "Used by", [span(std.text.join(x.findings, ", "), l.plain)])) }
+    out.push(l.rule(w))
+    if x.deleted { out.append_move(wrap("The content was deleted on ${x.deleted_on} by ${x.deleted_by}. The record stays.", w, l.attention)); return out }
+    if !m.ev.error.is_empty() { out.append_move(wrap(m.ev.error, w, l.danger)); return out }
+    if m.ev.find.on || !m.ev.find.text().is_empty() {
+        let (found, nth) = (m.ev.found(), 0u64)
+        for i in 0..found.len() { if found[i] == m.ev.line { nth = i + 1 } }
+        let row = block([m.ev.find.draw(l, w - 20, "")], w - 20, 1)[0].clone()
+        row.spans.append_cloned(ends(20, NONE, [], [span(if found.is_empty() { "no match" } else { "match $nth of ${found.len()}" }, l.dim)]).spans)
+        out.push(row)
+    }
+    let (n, room) = (m.ev.text().len(), std.num.max(1, less(h, out.len() + 2)))
+    m.ev.scroll = window(m.ev.scroll, m.ev.line, n, room)
+    let (digits, want) = ("$n".len(), std.text.lower(m.ev.find.text()))
+    for i in m.ev.scroll..std.num.min(n, m.ev.scroll + room) {
+        let number = "${i + 1}"
+        out.push(l.text_line(w, "${spaces(digits - number.len())}$number ", m.ev.text()[i], want, m.ev.in_text && i == m.ev.line))
+    }
+    out = block(out, w, h - 2)
+    let state: Vec<Span> = if m.ev.view == 2 { [span(NO_AI, l.dim)] }
+        else if m.ev.doc.cut { [span("! Only the first part is shown. The saved file has all of it", l.attention)] }
+        else if m.ev.doc.hidden { [span("! A password is hidden here. The saved original has it", l.attention)] }
+        else if x.incomplete { [span("! Incomplete: this action was stopped or cut off", l.attention)] }
+        else { [span("✓ ", l.good), span("Original saved and unchanged", l.dim)] }
+    out.push(l.rule(w))
+    out.push(ends(w, NONE, state, [span("lines ${std.num.min(n, m.ev.scroll + 1)}–${std.num.min(n, m.ev.scroll + room)} of $n", l.dim)]))
+    out
+}
+
+/// A numbered line, with what was searched for marked.
+fn Look.text_line(l: Look, w: u64, number: str, text: str, want: str, marked: bool) -> Line {
+    let spans: Vec<Span> = [if marked { span("›$number", l.key) } else { span(" $number", l.dim) }]
+    let hit = l.plain
+    hit.bg = l.attention.fg
+    hit.fg = l.line.fg
+    let at: u64 = 0
+    while !want.is_empty() {
+        let .Ok(i) = (try std.text.find(std.text.lower(text[at..]), want)) else { break }
+        let (from, end) = (at + i, at + i + want.len())
+        // A small letter may be longer than the capital it stands for.
+        if end > text.len() || !std.text.is_char_boundary(text, from) || !std.text.is_char_boundary(text, end) { break }
+        spans.push(span(text[at..from].clone(), l.plain))
+        spans.push(span(text[from..end].clone(), hit))
+        at = end
+    }
+    spans.push(span(text[at..].clone(), l.plain))
+    paint(w, NONE, spans)
+}
+
+/// Asks for a file, shows what it holds, and adds it after a yes.
+fn Model.import_scan(mut m: Model) needs { std.sys.Clock } {
+    let f = field("", "~/Downloads/monday-scan.xml")
+    f.kind = .File
+    let p = prompt("Which scan do you want to import?", "Type its path, or drop the file on this window. nmap XML, ffuf and nuclei JSON, and gobuster text.", "look at it", f, .LookAtFile)
+    p.size = 80
+    m.ask(p)
+}
+
+fn Model.look_at_file(mut m: Model) needs { engine.World } {
+    let file = m.typed_text()
+    let got = m.ws[0].look_at(file) catch { x => { m.wrong(x); return } }
+    m.pop()
+    if got.before {
+        m.show_evidence(number_of(got.evidence))
+        m.say("This file is already here as ${got.evidence}. Nothing changed.")
+        return
+    }
+    let help: Vec<str> = ["Nothing is added until you say so."]
+    if got.scanned is .Some(s) { let t = app.wall(s * SECOND); help.push("Scanned ${t.day} ${app.month(t)} ${t.year}, ${app.two(t.hour)}:${app.two(t.minute)}.") }
+    help.push("Hosts: ${got.hosts}. Open ports: ${got.open}, of which ${got.new_} are new.")
+    if got.pages + got.leads > 0 { help.push("Pages: ${got.pages}. Possible issues: ${got.leads}.") }
+    if !got.review.is_empty() { help.push("${few(got.review)}: not in scope. Added as needs review, and nothing will contact it.") }
+    if !got.excluded.is_empty() { help.push("${few(got.excluded)}: excluded. Kept in the original only.") }
+    m.ask(question("This looks like ${article(got.format)} scan. Import it?", std.text.join(help, "\n"), "Import", "No", .Import { file }))
+}
+
+fn Model.import_now(mut m: Model, file: str) needs { engine.World } {
+    let got = m.ws[0].import_file(file) catch { x => { m.problem(x); return } }
+    if !m.reload() { return }
+    m.show_evidence(number_of(got.evidence))
+    m.say("Imported as ${got.evidence}.")
+}
+
+fn article(s: str) -> str { if !s.is_empty() && "aeiofnm".contains(s[0..1]) { "an $s" } else { "a $s" } }

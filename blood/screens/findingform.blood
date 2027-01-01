@@ -1,0 +1,82 @@
+namespace screens
+
+/// Asks for a finding about something, or goes on with one that was not finished.
+fn Model.new_finding(mut m: Model, a: About) needs { engine.World } {
+    let old = m.ws[0].unfinished_finding() catch { x => { m.problem(x); return } }
+    let fresh: Do = .FreshFinding { host: "", port: 0, protocol: "", evidence: number_of(a.evidence) }
+    if a.target is .Some(t) {
+        // A finding can point only to something that was seen.
+        if t.kind != app.RANGE && (m.snap.known.contains(t.name) || m.snap.ports.any(|p| p.host == t.name)) { fresh = .FreshFinding { host: t.name.clone(), port: a.port.number, protocol: a.port.protocol.clone(), evidence: number_of(a.evidence) } }
+    }
+    let .Some(d) = old else { m.act(fresh); return }
+    m.ask(menu("You started a finding: ${d.title}", "", [
+        MenuItem { label: "Finish it", help: "It opens at the same question", then: .FinishFinding },
+        MenuItem { label: "Start a new one", help: "The unfinished one is dropped", then: fresh },
+    ]))
+}
+
+fn Model.finish_finding(mut m: Model) needs { engine.World } {
+    let old = m.ws[0].unfinished_finding() catch { x => { m.problem(x); return } }
+    if old is .Some(d) { m.finding_form(d) }
+}
+
+fn Model.finding_form(mut m: Model, d: app.FindingDraft) needs { engine.World } {
+    if m.snap.evidence.is_empty() { m.tell("A finding needs evidence. Run an action or import a scan first.", true); return }
+    let from = if m.place is .Form { Place.Work } else { m.place }
+    m.form = Form { kind: .Finding, finding: d.clone(), from, saved: !d.title.is_empty() }
+    m.place = .Form
+    m.show_page(d.step)
+}
+
+/// The evidence that a finding can use.
+fn Model.usable(m: Model) -> Vec<app.Evidence> { [e.clone() for e in m.snap.evidence if !e.deleted] }
+
+fn Model.finding_pages(m: Model) -> Vec<Page> needs { std.sys.Clock } {
+    let d = m.form.finding.clone()
+    let first = Page { id: "title", step: "Title", title: "What’s the problem?", help: "One short line. You can change it later.", tip: if d.host.is_empty() { "" } else { "About ${d.place()}" }, placeholder: "Admin page can be reached", value: d.title.clone() }
+    let review = Page {
+        id: "review", step: "Review", title: "Ready to save", help: "Choose any line to change it.", kind: .Review, finish: "Save finding",
+        note: if d.number is .None { "It goes to Needs review." } else { "Other evidence sends it back to Needs review." },
+        options: [
+            Item { value: "title", label: "Title", right: d.title.clone() }, Item { value: "summary", label: "What you saw", right: or_none(d.summary) },
+            Item { value: "severity", label: "Severity", right: d.severity.clone() }, Item { value: "evidence", label: "Evidence", right: evidence_names(d.evidence) },
+            Item { value: "uncertain", label: "Not sure about", right: or_none(d.uncertain) }, Item { value: "fix", label: "How to fix it", right: or_none(d.fix) },
+        ],
+    }
+    [
+        first,
+        Page { id: "summary", step: "What you saw", title: "What did you see?", help: "A sentence or two, in plain words.", placeholder: "The admin login page opens from outside.", value: d.summary.clone(), optional: true },
+        Page { id: "severity", step: "Severity", title: "How serious is it?", help: "Your best guess is fine. You can change it at review.", kind: .Choices, value: if d.severity.is_empty() { "medium" } else { d.severity.clone() }, options: [Item { value: c.value.clone(), label: c.label.clone(), help: c.help.clone() } for c in app.severities()] },
+        Page { id: "evidence", step: "Evidence", title: "What shows it?", help: "Choose at least one saved result.", kind: .Marks, options: [Item { label: "${e.id} ${e.title}", help: e.about.clone(), right: moment(e.at, app.now()), marked: .Some(d.evidence.contains(e.number)) } for e in m.usable()] },
+        Page { id: "uncertain", step: "Review", hidden: true, next: "review", title: "What are you not sure about?", help: "Say what nobody has checked yet.", placeholder: "Nobody tried to sign in", value: d.uncertain.clone(), optional: true },
+        Page { id: "fix", step: "Review", hidden: true, next: "review", title: "How could it be fixed?", help: "One or two sentences for the report.", placeholder: "Limit the page to the office network", value: d.fix.clone(), optional: true },
+        review,
+    ]
+}
+
+fn or_none(s: str) -> str { if s.is_empty() { "none" } else { s.clone() } }
+
+fn set_finding(mut d: app.FindingDraft, id: str, text: str) fails { words.Problem } {
+    match id {
+        "title" => { if text.is_empty() { fail words.problem("write a few words first") }; d.title = text.clone() },
+        "summary" => d.summary = text.clone(),
+        "uncertain" => d.uncertain = text.clone(),
+        "fix" => d.fix = text.clone(),
+        _ => if d.evidence.is_empty() { fail words.problem("choose at least one. Space turns a line on or off") },
+    }
+}
+
+fn Model.toggle_evidence(mut m: Model, i: u64) {
+    let n = m.usable()[i].number
+    let was = m.form.finding.evidence.contains(n)
+    m.form.finding.evidence = [e for e in m.form.finding.evidence if e != n]
+    if !was { m.form.finding.evidence.push(n) }
+}
+
+fn Model.save_finding(mut m: Model) needs { engine.World } {
+    let old = m.form.finding.number is .Some(_)
+    let id = m.ws[0].save_finding(m.form.finding) catch { x => { m.form.error = app.sentence(x.why); return } }
+    m.board = Board { chosen: number_of(id) }
+    m.place = .Findings
+    if m.reload() { m.say(if old { "$id is changed." } else { "$id is saved. Confirm it when you’re sure." }) }
+}

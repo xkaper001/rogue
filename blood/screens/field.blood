@@ -4,8 +4,8 @@ const MOST: u64 = 4000 // letters in one field
 const PATH_LINES: u64 = 5 // under the field, so that nothing jumps while typing
 
 /// A key, by the name the screens use for it. `text` is what it types, if anything.
-@derive(Show)
-struct Key { name: str, text: str = "" }
+@derive(Show, Eq)
+pub struct Key { pub name: str, pub text: str = "" }
 
 /// One line of input in a box.
 struct Field {

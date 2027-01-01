@@ -1,0 +1,190 @@
+namespace screens
+
+const SETTING_PAGES: [str; 9] = ["General", "Appearance", "AI providers", "Tools hosts", "While I’m away", "Privacy", "Skills", "MCP servers", "Learning"]
+const GENERAL: u64 = 0
+const APPEARANCE: u64 = 1
+
+/// What applies everywhere. Every change is saved by itself.
+struct Settings_ {
+    page: u64 = 0
+    at: u64 = 0
+    /// The screen to go back to.
+    from: Place = .Home
+    mode: str = ""
+    folder: str = ""
+    /// The environment names the folder.
+    fixed: bool = false
+    editor: str = ""
+}
+
+/// A line of a settings page that can be changed.
+struct Setting { part: str, label: str, value: str, help: str }
+
+fn Model.open_settings(mut m: Model, page: u64, at: u64) needs { engine.World } {
+    m.set = Settings_ { page, at, from: if m.place is .Settings { m.set.from } else { m.place } }
+    m.place = .Settings
+    m.load_settings()
+}
+
+fn Model.load_settings(mut m: Model) needs { engine.World } {
+    m.set.mode = app.start_mode()
+    m.set.editor = app.editor_command().0
+    let (folder, fixed) = app.workspaces_folder() catch { x => { m.problem(x); return } }
+    m.set.folder = folder
+    m.set.fixed = fixed
+}
+
+fn on_off(on: bool) -> str { if on { "on" } else { "off" } }
+
+fn Model.setting_lines(m: Model) -> Vec<Setting> {
+    let p = m.prefs.clone()
+    let all = if m.set.page == GENERAL { [
+        ("Starting up", "Open to", if app.on(p.open_last) { "your last workspace" } else { "Home" }, "Home lists your workspaces. Or go straight to the last one"),
+        ("", "New workspaces start in", m.set.mode.clone(), "You can switch modes at any time"),
+        ("", "Workspaces folder", m.set.folder.clone(), if m.set.fixed { "ROGUE_WORKSPACES says so, for as long as it is set" } else { "Only for new ones. Nothing moves" }),
+        ("Getting around", "Mouse", on_off(!app.on(p.no_mouse)), "The wheel scrolls. When off, your terminal selects text as usual"),
+        ("", "Key hints along the bottom", on_off(!app.on(p.no_key_hints)), "Press ? twice to see every key"),
+        ("", "Editor for long text", if m.set.editor.is_empty() { "none" } else { m.set.editor.clone() }, "Opens a section of a report, with ^O"),
+    ][..].to_vec() } else if m.set.page == APPEARANCE { [
+        ("Comfort", "Movement", on_off(!m.still()), if m.o.no_movement { "ROGUE_NO_ANIM switches it off for this start" } else { "The mark that turns while something works" }),
+        ("", "Skull and other symbols", on_off(!m.bare()), if m.o.no_emoji { "ROGUE_NO_EMOJI switches it off for this start" } else { "Turn off if they look broken in your terminal" }),
+        ("", "Spacing", if app.on(p.less_spacing) { "compact" } else { "comfortable" }, "Compact leaves out lines, so that more fits"),
+    ][..].to_vec() } else { [] }
+    [Setting { part: part.clone(), label: label.clone(), value: value.clone(), help: help.clone() } for (part, label, value, help) in all]
+}
+
+fn Model.settings_key(mut m: Model, k: Key) needs { engine.World } {
+    let n = m.setting_lines().len()
+    if step(k, m.set.at, n) is .Some(at) { m.set.at = at; return }
+    let count = SETTING_PAGES.len()
+    match k.name {
+        // Every page and setting has a line there.
+        "/" => m.open_search(),
+        "esc" => m.place = m.set.from,
+        "tab" => { m.set.page = (m.set.page + 1) % count; m.set.at = 0 },
+        "shift+tab" => { m.set.page = (m.set.page + count - 1) % count; m.set.at = 0 },
+        "enter" | "space" => if n > 0 { m.change_setting() },
+        _ => (),
+    }
+}
+
+/// Saves a change, and shows it at once.
+fn Model.prefer(mut m: Model, change: (mut app.Settings) -> ()) needs { engine.World } {
+    let r = try app.change_settings(change)
+    if r is .Err(x) { m.problem(x) }
+    m.load_prefs()
+}
+
+fn flip(x: Option<bool>) -> Option<bool> { app.flag(!app.on(x)) }
+
+fn Model.change_setting(mut m: Model) needs { engine.World } {
+    let at = m.set.at
+    if m.set.page == APPEARANCE {
+        if at == 0 { m.prefer(|mut p| { p.no_movement = flip(p.no_movement) }) } else if at == 1 { m.prefer(|mut p| { p.no_symbols = flip(p.no_symbols) }) } else { m.prefer(|mut p| { p.less_spacing = flip(p.less_spacing) }) }
+        return
+    }
+    if at == 0 { m.prefer(|mut p| { p.open_last = flip(p.open_last) }) }
+    else if at == 1 { m.ask_start_mode() }
+    else if at == 2 { m.ask_workspaces_folder() }
+    else if at == 3 { m.prefer(|mut p| { p.no_mouse = flip(p.no_mouse) }) }
+    else if at == 4 { m.prefer(|mut p| { p.no_key_hints = flip(p.no_key_hints) }) }
+    else {
+        let f = field(m.prefs.editor, "nano")
+        f.kind = .Command
+        m.ask(prompt("Which editor should open long text?", "Type how you start it, such as nano or code --wait. Leave it empty to use what VISUAL or EDITOR says.", "save", f, .SaveEditor))
+    }
+}
+
+fn Model.ask_start_mode(mut m: Model) needs { std.sys.Clock } {
+    let (items, at) = (Vec.new<MenuItem>(), 0u64)
+    for (mode, help) in [(app.PLAN, "The AI plans each step, and you approve it"), (app.LEARN, "The AI asks what you would do, and why"), (app.AUTO, "It works alone, inside limits you set first")] {
+        if mode == m.set.mode { at = items.len() }
+        items.push(MenuItem { label: mode.clone(), help: help.clone(), then: .StartMode { mode: mode.clone() } })
+    }
+    let p = menu("New workspaces start in", "The ones you have keep their mode.", items)
+    p.at = at
+    m.ask(p)
+}
+
+fn Model.set_start_mode(mut m: Model, mode: str) needs { engine.World } {
+    if mode == app.AUTO { m.tell(app.sentence(NOT_ALONE), true); return }
+    let r = try app.set_start_mode(mode)
+    if r is .Err(x) { m.problem(x) }
+    m.load_settings()
+}
+
+fn Model.ask_workspaces_folder(mut m: Model) needs { std.sys.Clock } {
+    if m.set.fixed { m.say("ROGUE_WORKSPACES names the folder. Unset it to choose one here."); return }
+    let f = field(m.set.folder, "~/Rogue/Workspaces")
+    f.kind = .Folder
+    m.ask(prompt("Where should new workspaces go?", "Rogue makes the folder if it is not there. Leave it empty for the usual one.", "save", f, .SaveFolder))
+}
+
+/// Keeps asking until the text can be saved.
+fn Model.saved_setting(mut m: Model, r: Result<(), words.Problem>) needs { engine.World } {
+    if r is .Err(x) { m.wrong(x); return }
+    m.pop()
+    m.load_prefs()
+    m.load_settings()
+    m.say("Saved.")
+}
+
+fn Model.set_theme(mut m: Model, name: str) needs { engine.World } { m.prefer(|mut p| { p.theme = name.clone() }) }
+
+fn Model.draw_settings(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { engine.World } {
+    let (l, page) = (m.look, m.set.page)
+    let rows = m.head(w, [span("Settings", l.bold)], [span("applies everywhere", l.dim)])
+    rows.append_move(l.tabs(w, "", SETTING_PAGES, page, ""))
+    let body = h - rows.len() - 2
+    let keys: Vec<Hint> = [hint("enter", "change"), hint("↑↓", "choose")]
+    if page == GENERAL { rows.append_move(inset(block(l.draw_settings(m.setting_lines(), m.set.at, std.num.min(80, w - 4), body), w - 4, body), 2)) }
+    else if page == APPEARANCE {
+        let s = split(w, w / 2, false)
+        rows.append_move(l.join(body, s, l.draw_settings(m.setting_lines(), m.set.at, s.left, body), if s.right > 0 { m.draw_preview(s.right) } else { [] }))
+    } else {
+        keys = []
+        rows.append_move(inset(block([blank(), line(SETTING_PAGES[page], l.bold), line("This is not in this version yet.", l.dim)], w - 4, body), 2))
+    }
+    keys.push(hint("tab", "next page"))
+    keys.push(hint("/", "find a setting"))
+    rows.append_move(l.footer(w, keys, [hint("esc", "close")]))
+    rows
+}
+
+/// Draws them in at most `room` lines. A small window explains only the chosen one.
+fn Look.draw_settings(l: Look, list: [Setting], at: u64, w: u64, room: u64) -> Vec<Line> {
+    let parts = [1u64 for c in list if !c.part.is_empty()].len()
+    let (all, out) = (2 * (list.len() + parts) <= room, Vec.new<Line>())
+    for i in 0..list.len() {
+        let c = list[i].clone()
+        if !c.part.is_empty() {
+            if all { out.push(blank()) }
+            out.push(line(c.part, l.bold))
+        }
+        // The mark, both edges and a gap.
+        out.push(l.row(w, i == at, [span(c.label, l.plain)], [span(cut_front(c.value, less(w, cell_width(c.label) + 6)), l.good)]))
+        if all || i == at { out.push(l.under(w, i == at, c.help)) }
+    }
+    out
+}
+
+fn Model.draw_preview(m: Model, w: u64) -> Vec<Line> {
+    let l = m.look
+    let out: Vec<Line> = [blank(), line("Preview", l.bold), blank()]
+    let head = l.header(w, !m.bare(), [span("acme-external", l.bold)], [span("Plan", l.plain)])
+    out.push(head[0].clone())
+    if !app.on(m.prefs.less_spacing) { out.push(head[1].clone()) }
+    out.push(l.row(w, true, [span("● ", l.good), span("10.0.0.5", l.plain)], [span("in scope", l.good)]))
+    out.push(l.row(w, false, [span("◌ ", l.attention), span("10.0.0.8", l.plain)], [span("needs review", l.attention)]))
+    out.push(Line { spans: [span(" ${m.spinner()}", l.info), span(" Service scan on 10.0.0.5", Ink {})] })
+    out.push(blank())
+    out.append_move(wrap("Colours never carry meaning alone. Every status also has a symbol or a word.", w, l.dim))
+    out
+}
+
+fn explain_settings(page: u64) -> Explanation {
+    let (text, next) = if page == GENERAL { ("How Rogue starts and how you get around in it.", "Choose a line, then press enter to change it.") }
+        else if page == APPEARANCE { ("How much moves, which symbols are drawn and how close the lines are. A change shows at once.", "Choose a line, then press enter to change it.") }
+        else { ("This page is not in this version of Rogue yet.", "Use the other Rogue for it.") }
+    explanation(SETTING_PAGES[page], "settings", text, "", next)
+}

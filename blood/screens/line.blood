@@ -2,19 +2,19 @@
 namespace screens
 
 /// No colour of its own.
-const NONE: u32 = 0x1000000
+pub const NONE: u32 = 0x1000000
 
 /// How a piece of text looks. Colours are 0xRRGGBB.
 @derive(Copy, Eq, Show)
-struct Ink { fg: u32 = NONE, bg: u32 = NONE, bold: bool = false }
+pub struct Ink { pub fg: u32 = NONE, pub bg: u32 = NONE, pub bold: bool = false }
 
 /// A piece of text in one look.
 @derive(Eq, Show)
-struct Span { text: str, ink: Ink = Ink {} }
+pub struct Span { pub text: str, pub ink: Ink = Ink {} }
 
 /// One row of the screen. Its text is safe to show.
 @derive(Eq, Show)
-struct Line { spans: Vec<Span> = [] }
+pub struct Line { pub spans: Vec<Span> = [] }
 
 fn span(text: str, ink: Ink) -> Span { Span { text: text.clone(), ink } }
 
