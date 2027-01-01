@@ -208,6 +208,7 @@ pub fn add_server(s: servers.Server) needs { World } fails { words.Problem } {
     let list = server_list()?
     if list.any(|o| o.id == s.id || o.name.lower() == s.name.lower()) { fail name_taken(s.name) }
     list.push(s.clone())
+    files.make_dirs(home()?)?
     servers.save(servers_file()?, list)?
     save_server_draft(new_server()?)?
 }
