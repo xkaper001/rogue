@@ -27,7 +27,7 @@ pub fn Context.finder(c: Context) -> Finder {
         else if !e.host.is_empty() { f.names.push(e.host.clone()) }
     }
     // A name that leads to an excluded machine names that machine.
-    for name in c.lookups.keys_view() {
+    for name in c.lookups.keys_cloned() {
         let .Some(l) = c.lookups.get_view(name) else { continue }
         let bad = false
         for a in l.addrs { if f.bad(a) { bad = true } }

@@ -42,7 +42,7 @@ pub struct Context {
     pub entries: Vec<Entry> = []
     /// A result for each name, in lower case. It must include every excluded name,
     /// and every name seen under an excluded wildcard.
-    pub lookups: Map<str, Lookup> = Map.new()
+    pub lookups: std.BTreeMap<str, Lookup> = std.BTreeMap.new()
     /// The tools host's own addresses.
     pub tools_host: Vec<Addr> = []
 }
@@ -124,7 +124,7 @@ pub fn Context.exclusions(c: Context) -> Vec<Exclusion> {
             out.push(Exclusion { range: e.addrs, name: e.value.clone(), why: "${e.value} is excluded" })
             continue
         }
-        for name in c.lookups.keys_view() {
+        for name in c.lookups.keys_cloned() {
             if !e.matches(name) { continue }
             let .Some(l) = c.lookups.get_view(name) else { continue }
             for a in l.addrs {
@@ -229,7 +229,7 @@ fn check_outside(c: Context, t: Target, a: Addr) -> Decision {
     for e in c.entries {
         if e.rule is .Include && e.kind is .App && e.addrs.is_valid() && e.addrs.contains(a) && allows_web(e, t) { return Decision {} }
     }
-    for name in c.lookups.keys_view() {
+    for name in c.lookups.keys_cloned() {
         let .Some(l) = c.lookups.get_view(name) else { continue }
         if !l.addrs.contains(a) { continue }
         for e in c.entries {

@@ -18,8 +18,8 @@ fn lookup(addrs: str, stale: bool = false) -> scope.Lookup {
     scope.Lookup { addrs: [plain(a) for a in words.fields(addrs)], stale }
 }
 
-fn lookups(list: [(str, str)]) -> Map<str, scope.Lookup> {
-    let m: Map<str, scope.Lookup> = Map.new()
+fn lookups(list: [(str, str)]) -> std.BTreeMap<str, scope.Lookup> {
+    let m: std.BTreeMap<str, scope.Lookup> = std.BTreeMap.new()
     for l in list { m.insert(l.0.clone(), lookup(l.1)) }
     m
 }
