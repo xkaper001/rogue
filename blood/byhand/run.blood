@@ -125,6 +125,7 @@ fn keep_passwords(mut e: engine.Engine, command: str, passwords: [str]) -> str n
     let out = command.clone()
     if !terminal() { return out } // it runs, and the saved copy says [hidden]
     say("This command has a password written in it. Your shell may have saved it in its history.")
+    if !vault.Keys.works() { say("This version of Rogue has no keychain to keep it in. Every saved copy says [hidden]."); return out }
     for p in passwords {
         if !out.contains(p) { continue } // propose refuses this and says what to do
         loop {

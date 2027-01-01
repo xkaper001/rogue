@@ -246,6 +246,10 @@ fn Model.run_it(mut m: Model) needs { app.World } {
 fn Model.ask_run(mut m: Model) needs { app.World } {
     let .Some(c) = m.run.check else { return }
     if c.passwords > 0 {
+        if !app.keychain() {
+            m.ask(question("This command has a password in it. Run it as it is?", "This version of Rogue has no keychain to keep it in. Every saved copy says [hidden].", "Run it", "Not yet", .RunStep { at: 0 }))
+            return
+        }
         m.ask(prompt("This command has a password in it. Name it to keep it in your keychain.", "Or leave this empty to run it as it is. Every saved copy then says [hidden].", "go on", field("", "web-admin"), .KeepPassword))
         return
     }

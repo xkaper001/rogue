@@ -149,6 +149,25 @@ test "passwords go to the keychain" {
     }
 }
 
+test "without a keychain a password is not asked a name" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        fake.KeysControl.take_away()
+        m.create()
+        m.keys("ctrl+k")
+        m.write("own com")
+        m.keys("enter y")
+        m.answer("curl -u admin:${"made-up"}-pass http://10.0.0.5/")
+        m.keys("enter")
+        assert m.sees(["This command has a password in it.", "no keychain"]) && started().is_empty()
+        m.keys("y")
+        assert started().len() == 1 && m.snap.jobs.all(|j| !j.command.contains("made-up"))
+        m.stop()
+    }
+}
+
 test "when the runner cannot start" {
     provide { World } {
         let t = std.r#test.TempDir.new()?

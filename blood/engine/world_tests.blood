@@ -173,14 +173,18 @@ pub fn look(addrs: [str], alias: str = "", stale: bool = false) -> scope.Lookup 
     scope.Lookup { addrs: [scope.parse_addr(a) ?? scope.Addr {} for a in addrs], alias: alias.clone(), stale }
 }
 
-struct Chain { locked: bool = false, values: std.BTreeMap<str, str> = std.BTreeMap.new() }
+struct Chain { locked: bool = false, missing: bool = false, values: std.BTreeMap<str, str> = std.BTreeMap.new() }
 fn new_chain() -> std.sync.Shared<std.sync.Mutex<Chain>> { std.sync.Shared.new_mutex<Chain>(Chain {}) }
 
-pub shareable service KeysControl { fn lock(on: bool) }
+pub shareable service KeysControl {
+    fn lock(on: bool)
+    /// As in the real app, which has no keychain.
+    fn take_away()
+}
 
 pub layer Keys(): vault.Keys, KeysControl {
     let st: std.sync.Shared<std.sync.Mutex<Chain>> = new_chain()
-    fn works() -> bool { true }
+    fn works() -> bool { std.sync.Shared.with_mutex<Chain, bool>(st, |mut s: Chain| !s.missing) }
     fn get(reference: str) -> Option<str> fails { words.Problem } {
         let (locked, value) = std.sync.Shared.with_mutex<Chain, (bool, Option<str>)>(st, |mut s: Chain| (s.locked, s.values.get_cloned(reference)))
         if locked { fail words.problem("locked") }
@@ -191,6 +195,7 @@ pub layer Keys(): vault.Keys, KeysControl {
     }
     fn forget(reference: str) fails { words.Problem } { std.sync.Shared.with_mutex<Chain, ()>(st, |mut s: Chain| { let _ = s.values.remove(reference) }) }
     fn lock(on: bool) { std.sync.Shared.with_mutex<Chain, ()>(st, |mut s: Chain| { s.locked = on }) }
+    fn take_away() { std.sync.Shared.with_mutex<Chain, ()>(st, |mut s: Chain| { s.missing = true }) }
 }
 
 /// Made-up output of a scan of one host with these open ports, such as "22 ssh OpenSSH".

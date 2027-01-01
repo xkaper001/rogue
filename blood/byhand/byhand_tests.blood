@@ -151,6 +151,9 @@ test "a typed password is kept elsewhere or hidden" {
         let again = rogue(["run", "acme", "command", command.clone()], [""], true)
         assert again.ok && has(again.errs, ["admin:[hidden]"])
         assert !r.errs.contains(password) && !again.errs.contains(password)
+        fake.KeysControl.take_away()
+        let without = rogue(["run", "acme", "command", command.clone()], [], true)
+        assert without.ok && has(without.errs, ["no keychain", "admin:[hidden]"]) && !without.errs.contains(password)
     }
 }
 
