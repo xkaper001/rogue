@@ -1,0 +1,207 @@
+/// Finds the addresses of names, and whether a name points to another one. The
+/// system's own call cannot tell the second, and the scope depends on it. Like Go's
+/// resolver, this reads /etc/hosts and then asks the servers in /etc/resolv.conf.
+namespace dns
+
+/// One name may take this long.
+const PATIENCE_MS: u64 = 5000
+const AGAIN_MS: u64 = 1700 // until the next server is asked as well
+
+const A: u16 = 1
+const CNAME: u16 = 5
+const AAAA: u16 = 28
+
+pub shareable service Names {
+    /// None for a name that cannot be looked up.
+    fn lookup(names: Vec<str>) -> Vec<Option<scope.Lookup>>
+}
+
+/// Asks the name servers this computer is set up with.
+pub layer System(): Names needs { std.sys.Fs, std.sys.Net, std.sys.Random, std.sys.Clock } {
+    fn lookup(names: Vec<str>) -> Vec<Option<scope.Lookup>> { ask_all(names) }
+}
+
+struct Question { name: str, kind: u16, id: u16, answer: Option<Answer> = .None, over: bool = false }
+
+struct Answer { addrs: Vec<scope.Addr> = [], real: str = "" }
+
+fn ask_all(names: [str]) -> Vec<Option<scope.Lookup>> needs { std.sys.Fs, std.sys.Net, std.sys.Random, std.sys.Clock } {
+    let hosts = try { std.sys.Fs.read_text("/etc/hosts")? } catch { _ => "" }
+    let setup = try { std.sys.Fs.read_text("/etc/resolv.conf")? } catch { _ => "" }
+    let known = [in_hosts(hosts, n) for n in names]
+    let open: Vec<Question> = []
+    let ids = std.sys.Random.bytes(names.len() * 4) ?? []
+    if ids.len() < names.len() * 4 { return known }
+    for i in 0..names.len() {
+        if known[i] is .Some(_) { continue }
+        for (k, kind) in [(0u64, A), (2u64, AAAA)] {
+            open.push(Question { name: names[i].clone(), kind, id: (ids[i * 4 + k].to_u16() << 8) | ids[i * 4 + k + 1].to_u16() })
+        }
+    }
+    if !open.is_empty() { ask(mut open, servers(setup)) }
+    let out: Vec<Option<scope.Lookup>> = []
+    for i in 0..names.len() { out.push(if known[i] is .Some(l) { .Some(l.clone()) } else { joined(open, names[i]) }) }
+    out
+}
+
+/// What both answers about a name say. Without an address it leads nowhere.
+fn joined(all: [Question], name: str) -> Option<scope.Lookup> {
+    let l = scope.Lookup {}
+    for q in all {
+        if q.name != name { continue }
+        if q.answer is .Some(a) {
+            for x in a.addrs { if !l.addrs.contains(x) { l.addrs.push(x) } }
+            if a.real != plain(name) { l.alias = a.real.clone() }
+        }
+    }
+    if l.addrs.is_empty() { return .None }
+    l.addrs.sort_by(|a, b| a.cmp(b))
+    .Some(l)
+}
+
+fn ask(mut all: Vec<Question>, servers: [str]) needs { std.sys.Net, std.sys.Clock } {
+    let begin = std.sys.Clock.now()
+    let sent: u64 = 0
+    let fds: Vec<std.os.Fd> = []
+    defer { for fd in move fds { std.sys.Net.close_quiet(move fd) } }
+    let into = std.bytes.Bytes.new()
+    loop {
+        let passed = (std.sys.Clock.now() - begin) / 1_000_000
+        if passed >= PATIENCE_MS || !all.any(|q| !q.over) { return }
+        if passed >= sent * AGAIN_MS && !servers.is_empty() {
+            let server = servers[sent % servers.len()]
+            sent += 1
+            if open(server) is .Some(fd) {
+                for q in all { if !q.over { try { std.sys.Net.send(fd, question(q))? } catch { _ => () } } }
+                fds.push(move fd)
+            }
+        }
+        let got = false
+        for i in 0..fds.len() {
+            into.clear()
+            let n = std.sys.Net.recv_upto(fds[i], mut into, 4096) ?? 0
+            if n == 0 { continue }
+            got = true
+            for k in 0..all.len() {
+                if all[k].over { continue }
+                if read(into.view_of(), all[k]) is .Some(r) { all[k].over = true; all[k].answer = r }
+            }
+        }
+        if !got { std.sys.Clock.sleep(std.time.millis(2)) }
+    }
+}
+
+/// The servers of resolv.conf, or this computer if it names none.
+fn servers(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in std.text.split(text, "\n") {
+        let f = words.fields(line)
+        if f.len() > 1 && f[0] == "nameserver" && out.len() < 3 { out.push(f[1].clone()) }
+    }
+    if out.is_empty() { out.push("127.0.0.1") }
+    out
+}
+
+/// A name that /etc/hosts holds. Its first name in the line is the real one.
+fn in_hosts(text: str, name: str) -> Option<scope.Lookup> {
+    let l = scope.Lookup {}
+    let want = plain(name)
+    for line in std.text.split(text, "\n") {
+        let f = words.fields(words.before(line, "#"))
+        if f.len() < 2 || !f.view_of()[1..].any(|n| plain(n) == want) { continue }
+        let .Ok(a) = (try scope.parse_plain(words.before(f[0], "%"))) else { continue }
+        if !l.addrs.contains(a.unmap()) { l.addrs.push(a.unmap()) }
+        if l.alias.is_empty() && plain(f[1]) != want { l.alias = plain(f[1]) }
+    }
+    if l.addrs.is_empty() { .None } else { .Some(l) }
+}
+
+/// In small letters, without the dot at the end.
+fn plain(name: str) -> str { std.text.ascii_lower_str(words.without_end(name, ".")) }
+
+fn question(q: Question) -> Vec<u8> {
+    let out: Vec<u8> = [(q.id >> 8).to_u8(), (q.id & 255).to_u8(), 1, 0, 0, 1, 0, 0, 0, 0, 0, 0] // one question, and the server may ask others
+    for label in std.text.split(plain(q.name), ".") {
+        out.push(std.num.min(label.len(), 63).to_u8())
+        for i in 0..std.num.min(label.len(), 63) { out.push(label.byte(i)) }
+    }
+    for b in [0u8, 0, q.kind.to_u8(), 0, 1] { out.push(b) }
+    out
+}
+
+fn half(b: [u8], from: u64) -> u64 { (u16_at(b, from).to_u64() << 48) | (u16_at(b, from + 2).to_u64() << 32) | (u16_at(b, from + 4).to_u64() << 16) | u16_at(b, from + 6).to_u64() }
+
+struct Reader { at: u64, bad: bool = false }
+
+fn u16_at(b: [u8], i: u64) -> u16 { if i + 1 < b.len() { (b[i].to_u16() << 8) | b[i + 1].to_u16() } else { 0 } }
+
+fn Reader.number(mut r: Reader, b: [u8]) -> u16 {
+    if r.at + 2 > b.len() { r.bad = true; return 0 }
+    r.at += 2
+    u16_at(b, r.at - 2)
+}
+
+/// A name, which may go on elsewhere in the packet.
+fn Reader.name(mut r: Reader, b: [u8]) -> str {
+    let out: Vec<u8> = []
+    let (at, jumps, jumped) = (r.at, 0u64, false)
+    loop {
+        if at >= b.len() || out.len() > 255 || jumps > 20 { r.bad = true; return "" }
+        let n = b[at].to_u64()
+        if n == 0 { if !jumped { r.at = at + 1 }; break }
+        if n >= 192 {
+            if !jumped { r.at = at + 2 }
+            at = (u16_at(b, at) & 0x3FFF).to_u64()
+            jumped = true
+            jumps += 1
+            continue
+        }
+        if n > 63 || at + 1 + n > b.len() { r.bad = true; return "" }
+        if !out.is_empty() { out.push('.') }
+        for i in 0..n { out.push(b[at + 1 + i]) }
+        at += 1 + n
+    }
+    std.text.ascii_lower_str(words.lossy(out))
+}
+
+/// What a packet says about a question. None if it is no answer to it. The answer is
+/// None if the server could not say, or if only part of it fit in the packet.
+fn read(b: [u8], q: Question) -> Option<Option<Answer>> {
+    if b.len() < 12 || u16_at(b, 0) != q.id || b[2] & 0x80 == 0 || u16_at(b, 4) != 1 { return .None }
+    let r = Reader { at: 12 }
+    let asked = r.name(b)
+    let kind = r.number(b)
+    let class = r.number(b)
+    if r.bad || asked != plain(q.name) || kind != q.kind || class != 1 { return .None }
+    if b[3] & 15 != 0 || b[2] & 2 != 0 { return .Some(.None) }
+    let out = Answer { real: asked }
+    for _ in 0..u16_at(b, 6) {
+        let owner = r.name(b)
+        let kind = r.number(b)
+        let _ = r.number(b)
+        r.at += 4 // how long it may be kept
+        let size = r.number(b).to_u64()
+        if r.bad || r.at + size > b.len() { return .Some(.None) }
+        let data = r.at
+        r.at += size
+        if owner != out.real { continue }
+        if kind == CNAME {
+            let inner = Reader { at: data }
+            let to = inner.name(b)
+            if inner.bad || to.is_empty() { return .Some(.None) }
+            out.real = to
+        }
+        if kind == A && size == 4 { out.addrs.push(scope.Addr.v4((u16_at(b, data).to_u32() << 16) | u16_at(b, data + 2).to_u32())) }
+        if kind == AAAA && size == 16 {
+            out.addrs.push(scope.Addr { kind: 6, hi: half(b, data), lo: half(b, data + 8) }.unmap())
+        }
+    }
+    .Some(.Some(out))
+}
+
+fn open(server: str) -> Option<std.os.Fd> needs { std.sys.Net } {
+    let .Ok(list) = (try std.sys.SocketAddr.from_dns([server.clone()], 53)) else { return .None }
+    let .Ok(fd) = (try std.sys.dial_udp(list[0])) else { return .None }
+    try { std.sys.Net.set_nonblocking(fd, true)? } catch { _ => () }
+    .Some(move fd)
+}

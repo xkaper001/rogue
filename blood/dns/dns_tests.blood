@@ -1,0 +1,78 @@
+namespace dns_tests
+
+fn q(name: str, kind: u16) -> dns.Question { dns.Question { name: name.clone(), kind, id: 0x1234 } }
+
+/// An answer to a question, made by hand: each record has a name, a kind and data.
+fn packet(x: dns.Question, flags: [u8; 2], records: [(str, u16, Vec<u8>)]) -> Vec<u8> {
+    let out = dns.question(x)
+    out[2] = flags[0]
+    out[3] = flags[1]
+    out[7] = records.len().to_u8()
+    for (name, kind, data) in records {
+        out.append_copy(wire(name))
+        for b in [0u8, kind.to_u8(), 0, 1, 0, 0, 0, 60, 0, data.len().to_u8()] { out.push(b) }
+        out.append_copy(data.clone())
+    }
+    out
+}
+
+/// A name that starts with a star goes on at the question's own.
+fn wire(name: str) -> Vec<u8> {
+    if name == "*" { return [0xC0, 12] }
+    let b = dns.question(q(name, 1)).view_of()
+    b[12..b.len() - 4].to_vec()
+}
+
+fn shown(a: Option<Option<dns.Answer>>) -> str {
+    let .Some(r) = a else { return "not for us" }
+    let .Some(x) = r else { return "no answer" }
+    "${x.real} ${std.text.join([y.text() for y in x.addrs], ",")}"
+}
+
+test "answers" {
+    let ok: [u8; 2] = [0x81, 0x80]
+    let a = q("App.acme.test", 1)
+    assert shown(dns.read(packet(a, ok, [("*", 1, [10, 0, 0, 5]), ("*", 1, [10, 0, 0, 6])]), a)) == "app.acme.test 10.0.0.5,10.0.0.6"
+    assert shown(dns.read(packet(a, ok, [("*", 5, wire("cdn.test")), ("cdn.test", 5, wire("edge.cdn.test")), ("edge.cdn.test", 1, [203, 0, 113, 9])]), a)) == "edge.cdn.test 203.0.113.9"
+    // An address that belongs to another name is not an answer.
+    assert shown(dns.read(packet(a, ok, [("evil.test", 1, [6, 6, 6, 6])]), a)) == "app.acme.test "
+    let six = q("v6.test", 28)
+    assert shown(dns.read(packet(six, ok, [("*", 28, [0x20, 1, 0xd, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7])]), six)) == "v6.test 2001:db8::7"
+    // No such name, a server that fails, and an answer that did not fit.
+    for flags in [[0x81u8, 0x83u8], [0x81, 0x82], [0x83, 0x80]] { assert shown(dns.read(packet(a, flags, [("*", 1, [10, 0, 0, 5])]), a)) == "no answer" }
+    // Another question, another number, and a question instead of an answer.
+    assert shown(dns.read(packet(q("other.test", 1), ok, []), a)) == "not for us"
+    assert shown(dns.read(packet(q("App.acme.test", 28), ok, []), a)) == "not for us"
+    assert shown(dns.read(packet(dns.Question { name: "app.acme.test", kind: 1, id: 7 }, ok, []), a)) == "not for us"
+    assert shown(dns.read(dns.question(a), a)) == "not for us"
+}
+
+test "broken packets" {
+    let a = q("app.acme.test", 1)
+    let good = packet(a, [0x81, 0x80], [("*", 5, wire("cdn.test")), ("cdn.test", 1, [10, 0, 0, 5])])
+    for n in 0..good.len() {
+        let got = shown(dns.read(good.view_of()[0..n], a))
+        assert got == "not for us" || got == "no answer"
+    }
+    // A name that points at itself ends.
+    let loops = packet(a, [0x81, 0x80], [("*", 5, [0xC0, 41])])
+    for i in 0..loops.len() {
+        for v in [0u8, 12, 63, 64, 192, 255] {
+            let b = loops.clone()
+            b[i] = v
+            let _ = dns.read(b, a)
+        }
+    }
+}
+
+test "hosts and servers" {
+    let hosts = "127.0.0.1 localhost\n# 10.0.0.1 no.test\n10.0.0.9\tserver.test app.test App2.Test # comment\n::1 localhost\n10.0.0.10 app.test\nx app.test\n"
+    let l = dns.in_hosts(hosts, "app.test") ?? scope.Lookup {}
+    assert [a.text() for a in l.addrs] == ["10.0.0.9", "10.0.0.10"] && l.alias == "server.test"
+    let l = dns.in_hosts(hosts, "localhost.") ?? scope.Lookup {}
+    assert [a.text() for a in l.addrs] == ["127.0.0.1", "::1"] && l.alias == ""
+    assert dns.in_hosts(hosts, "app2.test") is .Some(_)
+    assert dns.in_hosts(hosts, "no.test") is .None && dns.in_hosts(hosts, "comment") is .None
+    assert dns.servers("# nameserver 1.1.1.1\nsearch x\nnameserver 10.0.0.2\nnameserver fe80::1\n") == ["10.0.0.2", "fe80::1"]
+    assert dns.servers("") == ["127.0.0.1"]
+}
