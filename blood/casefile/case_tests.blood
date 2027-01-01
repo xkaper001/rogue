@@ -43,6 +43,32 @@ test "create and open" {
     }
 }
 
+// Every foreign key needs an index, as docs/11-database.md says.
+test "foreign keys have an index, and a file is replaced whole" {
+    provide { System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = new_case(t)?
+        defer c.close_quiet()
+        let (keys, bare) = (0u64, Vec.new<str>())
+        for t in c.rows("SELECT name FROM sqlite_schema WHERE type = 'table'")? {
+            let first = Vec.new<str>()
+            for i in c.rows("PRAGMA index_list(${t.text(0)})")? {
+                if c.row("PRAGMA index_info(${i.text(1)})")? is .Some(k) { first.push(k.text(2)) }
+            }
+            for f in c.rows("PRAGMA foreign_key_list(${t.text(0)})")? {
+                keys += 1
+                if !first.any(|x| x == f.text(3)) { bare.push("${t.text(0)}.${f.text(3)}") }
+            }
+        }
+        assert keys > 10 && std.text.join(bare, " ") == ""
+        let dir = "${t.path()}/files"
+        files.make_dirs(dir)?
+        for v in ["one", "two"] { files.replace("$dir/a.json", words.to_bytes(v))? }
+        assert words.lossy(files.read("$dir/a.json")?) == "two" && std.sys.Fs.list(dir)?.len() == 1
+    }
+}
+
 test "only one copy may open" {
     provide { System } {
         let t = std.r#test.TempDir.new()?
