@@ -1,0 +1,150 @@
+/// Web addresses, read with the same rules as Go's `net/url`, which is what the
+/// scope of a saved case was written with.
+namespace weburl
+
+pub struct Url {
+    pub scheme: str
+    /// Whether a name or a password stands before the host.
+    pub user: bool = false
+    /// The host with its port and brackets.
+    pub host: str = ""
+    /// The path as it was written, with odd characters escaped.
+    pub path: str = ""
+    pub query: str = ""
+    /// It ends in "?" without a query.
+    pub bare_query: bool = false
+    pub fragment: str = ""
+}
+
+fn hex_value(c: u8) -> u8 {
+    if c <= '9' { c - '0' } else { std.text.ascii_lower(c) - 'a' + 10 }
+}
+
+/// Turns %41 into A, or fails if a percent sign is not followed by two digits.
+pub fn unescape(b: [u8]) -> Vec<u8> fails { words.Problem } {
+    let out = Vec.with_capacity<u8>(b.len())
+    let i: u64 = 0
+    while i < b.len() {
+        if b[i] == '%' {
+            if i + 2 >= b.len() || !std.text.is_ascii_hexdigit(b[i + 1]) || !std.text.is_ascii_hexdigit(b[i + 2]) {
+                fail words.problem("that page address is not valid")
+            }
+            out.push(hex_value(b[i + 1]) * 16 + hex_value(b[i + 2]))
+            i += 3
+        } else {
+            out.push(b[i])
+            i += 1
+        }
+    }
+    out
+}
+
+fn plain(c: u8) -> bool { std.text.is_ascii_alnum(c) || words.has("-_.~", c) }
+
+/// Keeps an escaped part if it is written properly, and escapes it again if not.
+fn tidy(s: str, extra: str) -> str fails { words.Problem } {
+    let b: [u8] = s
+    let raw = unescape(b)?
+    let good = true
+    for c in b { if !plain(c) && !words.has("!$$&'()*+,;=:@[]%/", c) && !words.has(extra, c) { good = false } }
+    if good { return s.clone() }
+    escape(raw, "$$&+,/:;=@", extra)
+}
+
+pub fn escape(b: [u8], keep: str, extra: str) -> str {
+    let digits: [u8] = "0123456789ABCDEF"
+    let out = ""
+    for c in b {
+        if plain(c) || words.has(keep, c) || words.has(extra, c) { out.push_byte(c); continue }
+        out.push("%")
+        out.push_byte(digits[(c >> 4).to_u64()])
+        out.push_byte(digits[(c & 15).to_u64()])
+    }
+    out
+}
+
+fn good_port(s: str) -> bool { s.is_empty() || s.starts_with(":") && words.only(s[1..s.len()], "0123456789") }
+
+fn check_host(h: str) fails { words.Problem } {
+    let bad = words.problem("that is not an address or a name")
+    if h.starts_with("[") {
+        let end = h.rfind("]") catch { NotFound { .. } => fail bad }
+        if !good_port(h[end + 1..h.len()]) { fail bad }
+        let inner: str = h[1..end].clone()
+        if inner.contains("%") {
+            let .Some((_, zone)) = words.cut(inner, "%25") else { fail bad }
+            if zone.is_empty() || zone.contains("%") { fail bad }
+        }
+        return
+    }
+    if h.contains("[") || h.contains("]") { fail bad }
+    if words.last(h, ":") is .Some(at) {
+        if !good_port(h[at..h.len()]) || h[0..at].contains(":") { fail bad }
+    }
+    // An escaped letter in a name can only hide something.
+    if words.has_any(h, "% \\^`{|}") { fail bad }
+}
+
+/// Reads an address that has a scheme and a host.
+pub fn parse(text: str) -> Url fails { words.Problem } {
+    let bad = words.problem("that is not a web address")
+    let all: [u8] = text
+    for c in all { if c < 32 || c == 127 { fail bad } }
+    let .Some((head, frag)) = words.cut("$text#", "#") else { fail bad }
+    let fragment = words.without_end(frag, "#")
+    let .Some((scheme, rest)) = words.cut(head, "://") else { fail bad }
+    let sb: [u8] = scheme
+    if sb.is_empty() || !std.text.is_ascii_alpha(sb[0]) { fail bad }
+    for c in sb { if !std.text.is_ascii_alnum(c) && !words.has("+-.", c) { fail bad } }
+    let u = Url { scheme: std.text.ascii_lower_str(scheme) }
+    u.fragment = tidy(fragment, "?")?
+    let body = rest.clone()
+    if words.cut(rest, "?") is .Some((before, query)) {
+        u.bare_query = query.is_empty()
+        u.query = query.clone()
+        body = before.clone()
+    }
+    let slash = body.find("/") ?? body.len()
+    let host = body[0..slash].clone()
+    if words.last(host, "@") is .Some(at) {
+        u.user = true
+        host = host[at + 1..host.len()].clone()
+    }
+    check_host(host)?
+    u.path = tidy(body[slash..body.len()].clone(), "")?
+    u.host = host
+    u
+}
+
+/// Where the port starts, or the end if there is none.
+fn port_at(h: str) -> u64 {
+    let colon = h.rfind(":") ?? h.len()
+    let bracket = h.rfind("]") ?? 0
+    if colon > bracket || !h.starts_with("[") { colon } else { h.len() }
+}
+
+/// The host without its port and brackets.
+pub fn Url.name(u: Url) -> str {
+    let h = u.host[0..port_at(u.host)].clone()
+    if h.starts_with("[") && h.ends_with("]") { h[1..h.len() - 1].clone().replace("%25", "%") } else { h }
+}
+
+/// The port as it was written, or "".
+pub fn Url.port(u: Url) -> str {
+    let at = port_at(u.host)
+    if at < u.host.len() { u.host[at + 1..u.host.len()].clone() } else { "" }
+}
+
+/// The whole address, without a name or a password.
+pub fn Url.text(u: Url) -> str {
+    let out = "${u.scheme}://${u.host}${u.path}"
+    if u.bare_query || !u.query.is_empty() {
+        out.push("?")
+        out.push(u.query)
+    }
+    if !u.fragment.is_empty() {
+        out.push("#")
+        out.push(u.fragment)
+    }
+    out
+}

@@ -1,0 +1,10 @@
+Package {
+    name: "rogue"
+    version: "0.1.0"
+    toolchain: "0.0.30"
+    entry: "rogue.main"
+    deps: [
+        Dep { name: "regex", source: .Blood }
+        Dep { name: "time", source: .Blood, caps: [.Fs] }
+    ]
+}

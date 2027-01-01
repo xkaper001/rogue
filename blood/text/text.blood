@@ -1,0 +1,153 @@
+/// Small helpers for text that `std` does not have.
+namespace words
+
+/// Something went wrong, in words for a person.
+@derive(Eq, Show)
+pub struct Problem { pub why: str }
+
+pub fn problem(why: str) -> Problem { Problem { why: why.clone() } }
+
+pub fn has(b: [u8], c: u8) -> bool {
+    for x in b { if x == c { return true } }
+    false
+}
+
+/// The parts before and after the first `sep`, or `.None` if it is not there.
+pub fn cut(s: str, sep: str) -> Option<(str, str)> {
+    let at = s.find(sep) catch { NotFound { .. } => return .None }
+    .Some((s[0..at].clone(), s[at + sep.len()..s.len()].clone()))
+}
+
+/// Where the last `part` starts.
+pub fn last(s: str, part: str) -> Option<u64> {
+    try { .Some(s.rfind(part)?) } catch { NotFound { .. } => .None }
+}
+
+/// The part before the first `sep`, or all of it.
+pub fn before(s: str, sep: str) -> str {
+    let at = s.find(sep) ?? s.len()
+    s[0..at].clone()
+}
+
+pub fn without_start(s: str, start: str) -> str {
+    if s.starts_with(start) { s[start.len()..s.len()].clone() } else { s.clone() }
+}
+
+pub fn without_end(s: str, end: str) -> str {
+    if s.ends_with(end) { s[0..s.len() - end.len()].clone() } else { s.clone() }
+}
+
+/// Whether every byte is one of `set`.
+pub fn only(s: str, set: str) -> bool {
+    let b: [u8] = s
+    let allowed: [u8] = set
+    for c in b { if !has(allowed, c) { return false } }
+    true
+}
+
+pub fn has_any(s: str, set: str) -> bool {
+    let b: [u8] = s
+    let wanted: [u8] = set
+    for c in b { if has(wanted, c) { return true } }
+    false
+}
+
+/// The words between white space.
+pub fn fields(s: str) -> Vec<str> {
+    let b: [u8] = s
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < b.len() {
+        while i < b.len() && std.text.is_ascii_space(b[i]) { i += 1 }
+        let from = i
+        while i < b.len() && !std.text.is_ascii_space(b[i]) { i += 1 }
+        if i > from { out.push(s[from..i].clone()) }
+    }
+    out
+}
+
+/// Lower case for A to Z only, so every byte stays in its place.
+pub fn lower_bytes(b: [u8]) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(b.len())
+    for c in b { out.push(std.text.ascii_lower(c)) }
+    out
+}
+
+/// Where `part` starts in `b` at or after `from`.
+pub fn index(b: [u8], part: [u8], from: u64) -> Option<u64> {
+    if part.is_empty() || b.len() < part.len() { return .None }
+    let first = part[0]
+    let i = from
+    let last = b.len() - part.len()
+    while i <= last {
+        if b[i] == first {
+            let n: u64 = 1
+            while n < part.len() && b[i + n] == part[n] { n += 1 }
+            if n == part.len() { return .Some(i) }
+        }
+        i += 1
+    }
+    .None
+}
+
+pub fn starts_at(b: [u8], part: [u8], at: u64) -> bool {
+    if at + part.len() > b.len() { return false }
+    for i in 0..part.len() { if b[at + i] != part[i] { return false } }
+    true
+}
+
+/// Text from bytes. Each byte that is not UTF-8 becomes one U+FFFD, as in Go.
+pub fn lossy(b: [u8]) -> str {
+    let out = std.bytes.Bytes.with_capacity(b.len())
+    let i: u64 = 0
+    while i < b.len() {
+        if b[i] < 128 {
+            out.push_byte(b[i])
+            i += 1
+            continue
+        }
+        let n = rune_len(b, i)
+        if n == 0 {
+            out.push_str("\u{fffd}")
+            i += 1
+        } else {
+            out.push_bytes(b[i..i + n])
+            i += n
+        }
+    }
+    out.to_str() ?? ""
+}
+
+/// How many bytes the character at `i` has, or 0 if it is not valid UTF-8.
+pub fn rune_len(b: [u8], i: u64) -> u64 {
+    let c = b[i]
+    if c < 0x80 { return 1 }
+    let n: u64 = if c >= 0xc2 && c <= 0xdf { 2 } else if c >= 0xe0 && c <= 0xef { 3 } else if c >= 0xf0 && c <= 0xf4 { 4 } else { 0 }
+    if n == 0 || i + n > b.len() { return 0 }
+    for k in 1..n { if b[i + k] & 0xc0 != 0x80 { return 0 } }
+    let d = b[i + 1]
+    if c == 0xe0 && d < 0xa0 || c == 0xed && d > 0x9f || c == 0xf0 && d < 0x90 || c == 0xf4 && d > 0x8f { return 0 }
+    n
+}
+
+/// The text in quotes with everything unusual written out, as Go's `%q` does for
+/// plain text. Characters beyond ASCII are written out too.
+pub fn quote(s: str) -> str {
+    let hex: [u8] = "0123456789abcdef"
+    let out = "\""
+    for c in s.chars() {
+        let n: u32 = c
+        if n == '"' || n == '\\' { out.push("\\"); out.push_char(c) }
+        else if n == '\n' { out.push("\\n") }
+        else if n == '\r' { out.push("\\r") }
+        else if n == '\t' { out.push("\\t") }
+        else if n >= 32 && n < 127 { out.push_char(c) }
+        else {
+            let wide: u64 = if n < 128 { 2 } else if n < 0x10000 { 4 } else { 8 }
+            out.push(if wide == 2 { "\\x" } else if wide == 4 { "\\u" } else { "\\U" })
+            for i in 0..wide { out.push_byte(hex[((n >> (4 * (wide - 1 - i)).to_u32()) & 15).to_u64()]) }
+        }
+    }
+    out.push("\"")
+    out
+}
