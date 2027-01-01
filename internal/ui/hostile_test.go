@@ -85,3 +85,60 @@ func TestHostileTextOnEveryNewScreen(t *testing.T) {
 		}
 	})
 }
+
+// A target may try to draw what only Rogue draws: a stamp that waits for the
+// operator, a tab, a field or a card. Its colours and lines never reach the screen.
+func TestTargetsCannotDrawLikeRogue(t *testing.T) {
+	stamp := newLook(Themes[0])
+	marks := []string{paint(13, nil, stamp.waits("RUN THIS?")), paint(6, nil, stamp.stamp("AUTO")), strings.Join(stamp.framed("yes", true), "\n")}
+	drive(t, func(t *testing.T, d *driver) {
+		d.create()
+		d.importFile(apptest.NmapXML("10.0.0.5", "80 http nginx"))
+		d.press("y", "esc", "esc")
+		for i, mark := range marks {
+			f := app.FindingDraft{Title: mark + " x", Summary: "AUTO\r\n━━━━\n" + mark + "\n▸ enter run", Severity: "low", Host: "10.0.0.5", Port: 80, Protocol: "tcp", Evidence: []int64{1}}
+			if _, err := d.m.work.ws.SaveFinding(d.t.Context(), f); err != nil {
+				t.Fatal(i, err)
+			}
+		}
+		d.run(d.m.work.reload(d.m))
+		d.settle()
+		yellow := ink(false, attention)
+		field := ink(false, fieldBack)
+		look := func(name string) {
+			t.Helper()
+			d.safe(name)
+			for _, s := range sizes {
+				d.size(s.w, s.h)
+				for line := range strings.SplitSeq(d.m.draw(), "\n") {
+					colours := strings.Join(style.FindAllString(line, -1), "") // without what is only text
+					if strings.Contains(colours, yellow) || strings.Contains(colours, field) {
+						t.Errorf("%s %s: a target drew %q", name, s.name, line)
+					}
+					// A stamp on a chosen name is Rogue's own. It shows all that the name holds.
+					for _, part := range strings.Split(line, "\x1b[")[1:] {
+						codes, words, _ := strings.Cut(part, "m")
+						if strings.Contains(codes, ink(false, Themes[0].Primary)) && strings.TrimSpace(words) == "AUTO" {
+							t.Errorf("%s %s: a target drew a stamp: %q", name, s.name, line)
+						}
+					}
+				}
+			}
+			d.size(160, 45)
+		}
+		d.choose("Findings")
+		look("Findings")
+		d.press("enter")
+		d.sees(`\u001b`)
+		for range marks {
+			look("Finding")
+			d.press("down")
+		}
+		for range 4 {
+			d.press("esc")
+		}
+		d.choose("Graph")
+		d.press("enter", "end")
+		look("Graph")
+	})
+}
