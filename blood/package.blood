@@ -4,8 +4,14 @@ Package {
     toolchain: "0.0.30"
     entry: "rogue.main"
     deps: [
+        Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] }
+        Dep { name: "crypto", source: .Blood }
+        Dep { name: "crypto.awslc", source: .Blood, caps: [.Random], allow_ffi: true }
         Dep { name: "regex", source: .Blood }
         Dep { name: "time", source: .Blood, caps: [.Fs] }
         Dep { name: "xml", source: .Blood }
     ]
+    ffi: Ffi {
+        symbols: ["anomaly_awslc_SHA256_Init", "anomaly_awslc_SHA256_Update", "anomaly_awslc_SHA256_Final"]
+    }
 }

@@ -1,0 +1,27 @@
+namespace digest
+
+// The examples of FIPS 180-4, and the length of every kind of last block.
+test "the known answers" {
+    provide { digest.Sys } {
+        assert of("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        assert of("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        assert of("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") == "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+    }
+}
+
+test "in pieces it is the same" {
+    provide { digest.Sys } {
+        let all: Vec<u8> = []
+        for i in 0..300u64 { all.push((i * 7 % 251).to_u8()) }
+        for size in 1..130u64 {
+            let s = start()
+            let at: u64 = 0
+            while at < all.len() {
+                let to = std.num.min(at + size, all.len())
+                s.add(all.view_of()[at..to])
+                at = to
+            }
+            assert s.hex() == of(all)
+        }
+    }
+}

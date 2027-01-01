@@ -1,0 +1,47 @@
+/// SHA-256 from AWS-LC. Blood's own one is not audited, and the package
+/// crypto.awslc links the library but does not offer a plain hash.
+namespace digest
+
+@repr(C)
+pub struct State {
+    priv h: [u32; 8]
+    priv low: u32
+    priv high: u32
+    priv block: [u32; 16]
+    priv used: u32
+    priv size: u32
+}
+
+pub shareable extern service Sys {
+    priv fn init(mut c: State) -> i32 = "anomaly_awslc_SHA256_Init"
+    priv fn update(mut c: State, data: [u8]) -> i32 = "anomaly_awslc_SHA256_Update"
+    priv fn finish(@ptr mut out: [u8], mut c: State) -> i32 = "anomaly_awslc_SHA256_Final"
+}
+
+pub fn start() -> State needs { Sys } {
+    let s = State { h: [0; 8], low: 0, high: 0, block: [0; 16], used: 0, size: 0 }
+    let ok = Sys.init(mut s)
+    assert ok == 1
+    s
+}
+
+pub fn State.add(mut s: State, data: [u8]) needs { Sys } {
+    let ok = Sys.update(mut s, data)
+    assert ok == 1
+}
+
+/// The hash in hexadecimal.
+pub fn State.hex(mut s: State) -> str needs { Sys } {
+    let out: [u8; 32] = [0; 32]
+    let ok = Sys.finish(mut out, mut s)
+    assert ok == 1
+    let text = ""
+    for b in out { words.add_hex(mut text, b, "0123456789abcdef") }
+    text
+}
+
+pub fn of(data: [u8]) -> str needs { Sys } {
+    let s = start()
+    s.add(data)
+    s.hex()
+}
