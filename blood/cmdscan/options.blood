@@ -1,0 +1,169 @@
+namespace cmdscan
+
+/// How a tool reads its options.
+@derive(Copy, Eq)
+enum Style {
+    /// -abc is three options, --name=value
+    Gnu
+    /// As Gnu, but --name=value is not accepted (curl).
+    GnuGap
+    /// -name and --name are the same, and options stop at the first other word.
+    GoFlag
+    /// Each option is one whole word (nmap, masscan, nikto, netexec).
+    Exact
+}
+
+/// What Rogue understands about a tool. Anything else is unclear.
+struct Options {
+    style: Style = .Gnu
+    /// Options without a value.
+    flags: str
+    /// Options with a value.
+    values: str
+    /// Options that may have their value attached, such as -p80, for the exact
+    /// style. A "?" at the end means it may also have no value, and then the next
+    /// word is never its value.
+    joined: str = ""
+}
+
+struct Opt { name: str, value: str = "" }
+
+/// Splits a tool's words into options and the rest.
+fn Scanner.read(mut s: Scanner, tool: str, o: Options, args: [str]) -> (Vec<Opt>, Vec<str>) {
+    let (opts, rest) = s.split(tool, o, args)
+    s.note_passwords(tool, opts)
+    (opts, rest)
+}
+
+fn Scanner.split(mut s: Scanner, tool: str, o: Options, args: [str]) -> (Vec<Opt>, Vec<str>) {
+    let opts: Vec<Opt> = []
+    let rest: Vec<str> = []
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        i += 1
+        if a == "--" {
+            rest.append_move(args[i..args.len()].to_vec())
+            return (opts, rest)
+        }
+        if a == "-" || !a.starts_with("-") {
+            rest.push(a)
+            if o.style == .GoFlag {
+                rest.append_move(args[i..args.len()].to_vec())
+                return (opts, rest)
+            }
+            continue
+        }
+        if o.style == .GoFlag {
+            let name = words.without_start(a[1..a.len()].clone(), "-")
+            let value: Option<str> = .None
+            if words.cut(name, "=") is .Some((n, v)) { value = .Some(v.clone()); name = n.clone() }
+            name = "-$name"
+            if words.has_word(o.values, name) {
+                if value is .Some(v) { opts.push(Opt { name, value: v }) } else { let v = s.value(tool, a, args, mut i); opts.push(Opt { name, value: v }) }
+            } else if words.has_word(o.flags, name) && value is .None { opts.push(Opt { name }) }
+            else { s.bad(tool, a) }
+            continue
+        }
+        if words.has_word(o.flags, a) { opts.push(Opt { name: a }); continue }
+        if words.has_word(o.values, a) { let v = s.value(tool, a, args, mut i); opts.push(Opt { name: a, value: v }); continue }
+        if a.starts_with("--") {
+            if words.cut(a, "=") is .Some((name, v)) && words.has_word(o.values, name) && o.style != .GnuGap { opts.push(Opt { name: name.clone(), value: v.clone() }) }
+            else { s.bad(tool, a) }
+            continue
+        }
+        if o.style == .Exact {
+            if joined(o.joined, a) is .Some(x) { opts.push(x) } else { s.bad(tool, a) }
+            continue
+        }
+        // Several letters in one word.
+        let b: [u8] = a
+        let j: u64 = 1
+        while j < b.len() {
+            let name = "-"
+            words.add_byte(mut name, b[j])
+            j += 1
+            if words.has_word(o.flags, name) { opts.push(Opt { name }); continue }
+            if !words.has_word(o.values, name) { s.bad(tool, a); break }
+            let v = if j < b.len() { a[j..a.len()].clone() } else { s.value(tool, name, args, mut i) }
+            opts.push(Opt { name, value: v })
+            break
+        }
+    }
+    (opts, rest)
+}
+
+fn Scanner.bad(mut s: Scanner, tool: str, a: str) { s.unclear("Rogue does not know what $tool does with ${shown(a)}") }
+
+fn Scanner.value(mut s: Scanner, tool: str, name: str, args: [str], mut i: u64) -> str {
+    if i >= args.len() { s.unclear("$tool needs a value after $name"); return "" }
+    i += 1
+    args[i - 1].clone()
+}
+
+/// The longest option name that starts the word.
+fn joined(names: str, word: str) -> Option<Opt> {
+    let best = ""
+    let found = false
+    for n in words.fields(names) {
+        let bare = n.ends_with("?")
+        let name = words.without_end(n, "?")
+        if word.starts_with(name) && (bare || word != name) && name.len() > best.len() { best = name; found = true }
+    }
+    if !found { return .None }
+    let value = word[best.len()..word.len()].clone()
+    .Some(Opt { name: best, value })
+}
+
+// ---- Passwords
+
+/// Options that carry a password, and what comes before it in the value.
+fn password_option(tool: str, name: str) -> Option<str> {
+    let list: [(str, str, str)] = [
+        ("curl", "-u", ":"), ("curl", "--user", ":"), ("curl", "--oauth2-bearer", ""), ("curl", "-b", "="), ("curl", "--cookie", "="),
+        ("wget", "--password", ""), ("hydra", "-p", ""), ("netexec", "-p", ""), ("netexec", "-H", ""),
+        ("smbclient", "-U", "%"), ("smbclient", "--user", "%"), ("sqlmap", "--auth-cred", ":"), ("sqlmap", "--cookie", "="),
+    ]
+    for x in list { if x.0 == tool && x.1 == name { return .Some(x.2.clone()) } }
+    .None
+}
+
+/// The secret part of a request header.
+fn secret_header(text: str) -> Option<str> {
+    let .Some((name, rest)) = words.cut(text, ":") else { return .None }
+    let plain = folded(words.trim(name))
+    if !words.has_word("authorization proxy-authorization cookie x-api-key x-auth-token api-key", plain) { return .None }
+    let value = words.trim(rest)
+    if words.has_any(value, "\r\n") { return .None }
+    for kind in ["basic", "bearer", "digest", "token"] {
+        if folded(value).starts_with(kind) && value.len() > kind.len() && words.has(" \t\u{c}", value.byte(kind.len())) {
+            value = words.trim(value[kind.len()..value.len()].clone())
+            break
+        }
+    }
+    if value.is_empty() { .None } else { .Some(value) }
+}
+
+/// Notes every password that is written out, so that Rogue can offer to keep it
+/// elsewhere, and never saves it.
+fn Scanner.note_passwords(mut s: Scanner, tool: str, opts: [Opt]) {
+    for o in opts {
+        let value = o.value.clone()
+        if password_option(tool, o.name) is .Some(before) {
+            if !before.is_empty() {
+                let .Some((_, after)) = words.cut(value, before) else { continue }
+                value = after
+            }
+        } else {
+            if !words.has_word("-H --header --headers", o.name) { continue }
+            let .Some(v) = secret_header(value) else { continue }
+            value = v
+        }
+        let plain = ""
+        let last: u64 = 0
+        for p in redact.placeholders(value) { plain.push(value[last..p.at.from]); last = p.at.to }
+        plain.push(value[last..value.len()])
+        plain = words.trim(plain)
+        if !plain.is_empty() && plain != UNKNOWN { add(mut s.out.passwords, value) }
+    }
+}

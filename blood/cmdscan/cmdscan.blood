@@ -1,0 +1,365 @@
+/// Works out what a shell command may reach, before it runs.
+///
+/// It lists what it understands and calls everything else unclear. It never
+/// looks for dangerous options, because such a list is never complete. The one
+/// thing it searches for everywhere is an excluded address or name: a command
+/// that shows one is refused, however unclear the rest is.
+namespace cmdscan
+
+const MAX_COMMAND: u64 = 65536
+const MAX_FILE: u64 = 1048576
+const MAX_TARGETS: u64 = 4096
+const MAX_REASONS: u64 = 20
+
+/// What the scanner needs to know about the world.
+pub struct Env {
+    pub scope: scope.Context = scope.Context {}
+    /// Target files on the tools host that were read already, or nothing for one
+    /// that is not there. The scan checks these bytes, so the run must use exactly
+    /// them: see `Result.files`. A file that is missing here is in `Result.wanted`.
+    pub files: std.BTreeMap<str, Option<Vec<u8>>> = std.BTreeMap.new()
+    /// Nothing can read files, so nothing is wanted.
+    pub no_files: bool = false
+    /// Something enforces the scope on the network. It would stop redirects that
+    /// leave scope, which the scanner cannot see. This app never has it.
+    pub gateway: bool = false
+}
+
+/// What a command does, apart from where it goes.
+@derive(Copy, Eq)
+pub struct Effects {
+    pub guesses_passwords: bool = false
+    pub exploits: bool = false
+    /// A web address with a word such as delete or logout.
+    pub changes_things: bool = false
+    /// It may try more than one login, or one login on many machines, which can
+    /// lock accounts. It always comes with `guesses_passwords`.
+    pub many_passwords: bool = false
+}
+
+/// One target and the decision about it.
+pub struct Reached { pub target: scope.Target, pub decision: scope.Decision }
+
+/// A target file as it was when it was checked.
+pub struct File { pub name: str, pub content: Vec<u8> }
+
+/// What the scanner found. A command with no targets reaches nothing.
+pub struct Result {
+    pub verdict: scope.Verdict = .InScope
+    pub reasons: Vec<str> = []
+    pub warnings: Vec<str> = []
+    pub targets: Vec<Reached> = []
+    pub not_tested: Vec<scope.Addr> = []
+    pub effects: Effects = Effects {}
+    pub files: Vec<File> = []
+    /// Names of the credential placeholders used.
+    pub credentials: Vec<str> = []
+    /// Passwords, keys and cookies written out in the command.
+    pub passwords: Vec<str> = []
+    /// What the command starts, apart from harmless local tools.
+    pub programs: Vec<str> = []
+    /// Words that name addresses a tool stays away from.
+    pub left_out: Vec<str> = []
+    /// Files to read before this answer can get better.
+    pub wanted: Vec<str> = []
+}
+
+struct Scanner {
+    out: Result = Result {}
+    /// How many programs the line starts.
+    commands: u64 = 0
+    left_out: std.BTreeSet<str> = std.BTreeSet.new()
+}
+
+fn add(mut list: Vec<str>, s: str) { if !list.contains(s) { list.push(s.clone()) } }
+
+/// A word of which the text is not known. It keeps its place, so that the
+/// options around it still line up.
+const UNKNOWN: str = "\u{0}"
+
+fn shown(s: str) -> str { s.replace(UNKNOWN, "?") }
+
+/// Makes the verdict worse if this one is worse. The reason for the worst verdict
+/// comes first.
+fn Scanner.raise(mut s: Scanner, v: scope.Verdict, why: str) {
+    if s.out.reasons.contains(why) {}
+    else if v > s.out.verdict {
+        let all: Vec<str> = [why.clone()]
+        all.append_move(move s.out.reasons)
+        s.out.reasons = all
+    }
+    else if s.out.reasons.len() < MAX_REASONS { s.out.reasons.push(why.clone()) }
+    if v > s.out.verdict { s.out.verdict = v }
+}
+
+fn Scanner.unclear(mut s: Scanner, why: str) { s.raise(.Unclear, why) }
+
+fn Scanner.reach(mut s: Scanner, e: Env, move t: scope.Target) {
+    if s.out.targets.len() >= MAX_TARGETS {
+        // The sweep still finds an exclusion among the rest.
+        s.unclear("there are more than $MAX_TARGETS targets")
+        return
+    }
+    let d = e.scope.check(t)
+    for w in d.warnings { add(mut s.out.warnings, w) }
+    for a in d.not_tested { if !s.out.not_tested.contains(a) { s.out.not_tested.push(a) } }
+    if d.verdict != .InScope { s.raise(d.verdict, d.reason) }
+    s.out.targets.push(Reached { target: move t, decision: d })
+}
+
+/// Reads a bash command and decides whether it may run.
+pub fn scan(command: str, e: Env) -> Result {
+    let s = Scanner {}
+    if command.len() > MAX_COMMAND {
+        s.unclear("the command is too long to check")
+        s.sweep(e, command)
+        return s.out
+    }
+    // Bash sees a \r as a part of the word before it.
+    if words.has_any(command, "\u{0}\r") { s.unclear("the command holds a hidden character") }
+    let script = match try shell.read(command.replace(UNKNOWN, "")) {
+        .Ok(x) => x.clone(),
+        .Err(p) => {
+            s.unclear("bash could not read this command: ${p.why}")
+            s.sweep(e, command)
+            return s.out
+        }
+    }
+    s.commands = script.calls.len()
+    if s.commands == 0 { s.unclear("there is no command here") }
+    for st in script.statements { s.statement(e, script, st, false) }
+    let seen: std.BTreeSet<str> = std.BTreeSet.new()
+    for w in script.words {
+        if s.commands > 1 && hidden_file(w) {
+            // Tools read hidden files such as .curlrc as settings, and another
+            // command on the line could have written them.
+            s.unclear("$w may be a settings file that changes what the next command does")
+        }
+        let _ = seen.insert(w.clone())
+    }
+    for w in seen.to_vec_cloned() { if !s.left_out.contains(w) { s.sweep(e, w) } }
+    if s.out.verdict == .Unclear { s.sweep(e, command) }
+    for w in s.left_out.to_vec_cloned() { s.out.left_out.push(w.clone()) }
+    s.out
+}
+
+fn Scanner.statement(mut s: Scanner, e: Env, script: shell.Script, st: shell.Statement, piped: bool) {
+    let input = piped
+    for r in st.redirects { input = s.redirect(e, r) || input }
+    match st.cmd {
+        .None => {}
+        .Call(at) => s.call(e, script.calls[at], input),
+        .Chain(items, pipes) => for i in 0..items.len() { s.statement(e, script, items[i], input || pipes[i]) },
+        .Group(items) => for x in items { s.statement(e, script, x, input) },
+        .Other(from, to) => {
+            s.unclear("Rogue cannot follow loops, conditions or functions")
+            if s.tries_inside(e, script, from, to, false) { s.many() }
+        }
+    }
+}
+
+fn Scanner.many(mut s: Scanner) { s.out.effects.guesses_passwords = true; s.out.effects.many_passwords = true }
+
+fn letter(c: u8) -> bool { std.text.is_ascii_alpha(c) }
+
+/// Whether a word can name a file that starts with a dot.
+fn hidden_file(w: str) -> bool {
+    let b: [u8] = w
+    for i in 0..b.len() {
+        if b[i] != '.' || i + 1 >= b.len() || !(letter(b[i + 1]) || b[i + 1] == '_' || b[i + 1] == '#') { continue }
+        if i == 0 || !std.text.is_ascii_alnum(b[i - 1]) && b[i - 1] != '.' { return true }
+        // An option with the name right behind it, such as -o.curlrc.
+        let all = b[0] == '-' && i > 1
+        for k in 1..i { if !letter(b[k]) { all = false } }
+        if all { return true }
+    }
+    false
+}
+
+/// Checks a redirection, and tells whether it feeds a program input.
+fn Scanner.redirect(mut s: Scanner, e: Env, r: shell.Redirect) -> bool {
+    if !words.only(r.from, "0123456789") { s.unclear("Rogue cannot follow this redirection") }
+    if !s.word(r.word) { return true }
+    let text = r.word.text
+    if text.starts_with("/dev/tcp") || text.starts_with("/dev/udp") {
+        let parts = std.text.split(text, "/")
+        if parts.len() != 5 || parts[2].len() != 3 || parts[3].is_empty() || parts[4].is_empty() {
+            s.unclear("$text is not a full network path")
+        } else if s.host(parts[3]) is .Some(t) { s.reach(e, t) }
+        return false
+    }
+    match r.op {
+        .Out | .Append | .Clobber | .AllOut | .AllAppend => {
+            let name = if words.last(text, "/") is .Some(at) { text[at + 1..text.len()].clone() } else { text.clone() }
+            if name.starts_with(".") { s.unclear("$text may be a settings file that changes what a tool does") }
+            false
+        }
+        .DupOut => {
+            if !words.only(text, "0123456789-") { s.unclear("Rogue cannot follow this redirection") }
+            false
+        }
+        .In | .InOut | .DupIn | .Here | .HereTabs | .HereWord => true,
+    }
+}
+
+/// The last part of a path.
+fn base(full: str) -> str {
+    let end = full.len()
+    while end > 1 && full.byte(end - 1) == '/' { end -= 1 }
+    let path = full[0..end].clone()
+    if path == "/" { return path }
+    if words.last(path, "/") is .Some(at) { path[at + 1..path.len()].clone() } else { path }
+}
+
+/// Whether the shell will pass exactly the text of a word.
+fn Scanner.word(mut s: Scanner, w: shell.Word) -> bool {
+    if !w.known() { s.unclear(w.why); return false }
+    if w.glob { s.unclear("the shell may replace ${w.text} with file names. Put it in quotes") }
+    true
+}
+
+fn Scanner.call(mut s: Scanner, e: Env, c: shell.Call, input: bool) {
+    if c.assigns { s.unclear("setting a variable can change what a tool does") }
+    if c.words.is_empty() { return }
+    let args: Vec<str> = []
+    let known = true
+    for w in c.words {
+        let text = w.text.clone()
+        if !s.word(w) { known = false; text = UNKNOWN }
+        let rest = ""
+        let last: u64 = 0
+        for p in redact.placeholders(text) {
+            add(mut s.out.credentials, p.name)
+            rest.push(text[last..p.at.from])
+            last = p.at.to
+        }
+        rest.push(text[last..text.len()])
+        if rest.contains("{{") && text.contains("cred") { s.unclear("a credential is written {{cred:name}}") }
+        args.push(text)
+    }
+    let name = args[0].clone()
+    args = args[1..args.len()].to_vec()
+    if words.has_word(LOCAL_TOOLS, name) {
+        if known { s.local(name, args) }
+        return
+    }
+    add(mut s.out.programs, name)
+    if s.tries(e, name, args) { s.many() }
+    if !words.has_word(NETWORK_TOOLS, name) {
+        s.unclear("Rogue does not know what ${words.quote(shown(name))} would reach")
+        return
+    }
+    if input { s.unclear("$name could read targets from the input it is given") }
+    let before = s.out.targets.len()
+    s.tool(e, name, args)
+    if s.out.targets.len() == before && s.out.verdict < .Unclear { s.unclear("$name has no target") }
+}
+
+// ---- Looking for exclusions
+
+/// Whether it is up to three numbers with dots between them.
+fn short_dots(w: str) -> bool {
+    if w.len() >= 8 || !words.only(w, "0123456789.") { return false }
+    let parts = std.text.split(w, ".")
+    for p in parts { if p.is_empty() { return false } }
+    parts.len() <= 3
+}
+
+fn trim(s: str, signs: str) -> str {
+    let b: [u8] = s
+    let from: u64 = 0
+    let to = b.len()
+    while from < to && words.has(signs, b[from]) { from += 1 }
+    while to > from && words.has(signs, b[to - 1]) { to -= 1 }
+    s[from..to].clone()
+}
+
+fn Scanner.try_word(mut s: Scanner, e: Env, w: str) {
+    // 10.5 may be a time or a version. It only counts as an address when Rogue
+    // cannot tell what the command does.
+    if w.is_empty() || short_dots(w) && (s.out.verdict < .Unclear || !w.contains(".")) { return }
+    if e.scope.mentions(w) is .Some(why) { s.raise(.Refused, why) }
+}
+
+/// Every longest run of these bytes, from the left.
+fn runs(text: str, good: u8 -> bool) -> Vec<str> {
+    let b: [u8] = text
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < b.len() {
+        let from = i
+        while i < b.len() && good(b[i]) { i += 1 }
+        if i > from { out.push(text[from..i].clone()) } else { i += 1 }
+    }
+    out
+}
+
+/// Refuses text that names something excluded, wherever it appears.
+fn Scanner.sweep(mut s: Scanner, e: Env, text: str) {
+    for run in runs(text, { c => std.text.is_ascii_alnum(c) || words.has("_.:-", c) }) {
+        let w = trim(run, ".-")
+        s.try_word(e, w)
+        if w.contains(":") {
+            s.try_word(e, trim(w, ":"))
+            if words.last(w, ":") is .Some(at) { if at > 0 { s.try_word(e, trim(w[0..at].clone(), ":")) } } // address:port
+            for part in std.text.split(w, ":") { s.try_word(e, part) }
+        }
+        for part in std.text.split(w, "-") { if part.contains(".") { s.try_word(e, part) } }
+    }
+    for run in runs(text, { c => std.text.is_ascii_digit(c) || words.has(".,*-", c) }) {
+        // It starts at a number or a *, and holds more than one sign.
+        let b: [u8] = run
+        let from: u64 = 0
+        while from < b.len() && !std.text.is_ascii_digit(b[from]) && b[from] != '*' { from += 1 }
+        if from + 1 < b.len() { s.try_word(e, trim(run[from..run.len()].clone(), ",-")) }
+    }
+    for c in ranges(text) { s.try_word(e, c) }
+}
+
+/// Every address range such as 10.0.0.0/24 that stands by itself.
+fn ranges(text: str) -> Vec<str> {
+    let b: [u8] = text
+    let out: Vec<str> = []
+    let at: u64 = 0
+    while words.index(b, "/", at) is .Some(slash) {
+        at = slash + 1
+        let from = slash
+        while from > 0 && (std.text.is_ascii_hexdigit(b[from - 1]) || words.has("xX.:", b[from - 1])) { from -= 1 }
+        let to = slash + 1
+        while to < b.len() && std.text.is_ascii_digit(b[to]) { to += 1 }
+        if from == slash || to == slash + 1 || to > slash + 4 { continue }
+        if to < b.len() && (letter(b[to]) || b[to] == '_') { continue }
+        if from > 0 && (b[from - 1] == '/' || letter(b[from - 1]) || b[from - 1] == '_') { continue }
+        out.push(text[from..to].clone())
+    }
+    out
+}
+
+// ---- For others
+
+/// Reads one web address as strictly as a command is read.
+pub fn web_address(text: str) -> (scope.Target, Effects) fails { words.Problem } {
+    let s = Scanner {}
+    let found = s.web(text)
+    if found is .Some(t) { if s.out.verdict == .InScope { return (t.clone(), s.out.effects) } }
+    fail words.problem(if s.out.reasons.is_empty() { "this is not a web address" } else { s.out.reasons[0].clone() })
+}
+
+/// What a request with this method does.
+pub fn method(m: str) -> Effects {
+    let s = Scanner {}
+    s.method(m)
+    s.out.effects
+}
+
+/// Whether a text names something excluded, in any spelling. It is for what no
+/// scanner can read, so it finds too much rather than too little.
+pub fn excluded(text: str, sc: scope.Context) -> Option<str> {
+    let e = Env { scope: sc.clone() }
+    let s = Scanner {}
+    s.out.verdict = .Unclear
+    s.sweep(e, text)
+    if s.out.verdict == .Refused { return .Some(s.out.reasons[0].clone()) }
+    let at = sc.finder().find(text)
+    if at.is_empty() { .None } else { .Some("${text[at[0].from..at[0].to]} is excluded") }
+}

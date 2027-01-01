@@ -1,0 +1,235 @@
+/// This file tells one login from many: many passwords, or one login sent to many
+/// machines that may share accounts. Many can lock accounts, so the operator is
+/// asked first. When Rogue cannot tell, it counts as many.
+namespace cmdscan
+
+/// Tools that try a list of passwords, which Rogue does not otherwise know.
+const LOGIN_TOOLS: str = "ncrack patator crowbar brutespray legba kerbrute medusa wpscan"
+
+fn starts(args: [str], names: str) -> bool {
+    for a in args { for n in words.fields(names) { if a.starts_with(n) { return true } } }
+    false
+}
+
+/// Whether these words make one of `LOGIN_TOOLS` try a list.
+fn tries_list(name: str, args: [str]) -> bool {
+    if name == "kerbrute" { return !args.to_vec().contains("userenum") }
+    if name == "medusa" { return starts(args, "-P -U -C -e -H") }
+    if name == "wpscan" { return starts(args, "-P --passwords") }
+    true
+}
+
+/// These run another command once for each line they read.
+fn repeats(name: str) -> bool { is(name, "xargs parallel watch") }
+
+fn known_login_tool(name: str) -> bool { is(name, NETWORK_TOOLS) || is(name, LOGIN_TOOLS) || name == "crackmapexec" || name == "cme" }
+
+/// Whether a command may lock accounts.
+fn Scanner.tries(mut s: Scanner, e: Env, name: str, args: [str]) -> bool { s.spreads(e, name, args) || s.guesses(e, name, args) }
+
+/// Reads a command again, and keeps nothing but the files it needs.
+fn Scanner.quietly(mut s: Scanner, e: Env, name: str, args: [str]) -> Result {
+    let quiet = Scanner {}
+    quiet.tool(e, name, args)
+    for w in quiet.out.wanted { add(mut s.out.wanted, w) }
+    quiet.out
+}
+
+/// Whether a command sends one login to more than one machine.
+fn Scanner.spreads(mut s: Scanner, e: Env, path: str, args: [str]) -> bool {
+    let name = base(path)
+    if name == "crackmapexec" || name == "cme" { name = "netexec" }
+    if !is(name, "curl wget ssh smbclient hydra netexec nxc") { return false }
+    let found = s.quietly(e, name, args)
+    if !found.effects.guesses_passwords { return false }
+    let names: std.BTreeSet<str> = std.BTreeSet.new()
+    let sets: std.BTreeSet<str> = std.BTreeSet.new()
+    let machines: u64 = 0
+    for t in found.targets {
+        if !t.target.host.is_empty() { if names.insert(t.target.host.clone()) { machines = machines.saturating_add(1) } }
+        else if !t.target.addrs.is_none() && sets.insert(t.target.addrs.text()) { machines = machines.saturating_add(scope.size(t.target.addrs)) }
+    }
+    let placed = false
+    for a in args { if a.starts_with("--resolve") || a == "-I" || a == "--ip-address" { placed = true } }
+    if placed { if !names.is_empty() { machines -= 1 } } // these say where a name is
+    else if machines == 0 { return name == "netexec" || name == "nxc" } // its targets may be a range or a file
+    machines > 1
+}
+
+/// Whether a command may try many passwords.
+fn Scanner.guesses(mut s: Scanner, e: Env, path: str, args: [str]) -> bool {
+    let quiet = Scanner {} // reads the options again, and keeps nothing
+    let name = base(path)
+    if name == "hydra" {
+        if starts(args, "-M") { return true } // a list of machines
+        let one = false
+        for o in quiet.read(name, HYDRA, args).0 {
+            if is(o.name, "-L -P -C -x -e") { return true }
+            if o.name == "-p" { one = true }
+        }
+        return !one
+    }
+    if is(name, "netexec nxc crackmapexec cme") { return s.netexec_list(e, args) }
+    if name == "nmap" {
+        for o in quiet.read(name, NMAP, args).0 { if o.name == "--script" && tries_script(o.value) { return true } }
+        return false
+    }
+    if name == "ffuf" { return tries_ffuf(quiet.read(name, FFUF, args).0) }
+    if name == "nuclei" { return tries_nuclei(quiet.read(name, NUCLEI, args).0) }
+    if is(name, LOGIN_TOOLS) { return tries_list(name, args) }
+    if is(name, NETWORK_TOOLS) { return false }
+    // An unknown program may start one of the others, as sudo does.
+    for i in 0..args.len() {
+        let inner = base(args[i])
+        let rest = args[i + 1..args.len()].to_vec()
+        if known_login_tool(inner) { return s.tries(e, inner, rest) || repeats(name) && s.logs_in(e, inner, rest) }
+        if words.has_any(args[i], " \t\n") && args[i].len() < 10000 { // bash -c "..."
+            if (try shell.read(args[i])) is .Ok(script) && s.tries_inside(e, script, 0, script.calls.len(), repeats(name)) { return true }
+        }
+    }
+    false
+}
+
+/// Whether a command tries any login at all.
+fn Scanner.logs_in(mut s: Scanner, e: Env, path: str, args: [str]) -> bool {
+    let name = base(path)
+    is(name, NETWORK_TOOLS) && s.quietly(e, name, args).effects.guesses_passwords
+}
+
+/// Looks at the commands inside a loop or a condition. In a loop, one login
+/// becomes many.
+fn Scanner.tries_inside(mut s: Scanner, e: Env, script: shell.Script, from: u64, to: u64, repeat: bool) -> bool {
+    for i in from..to {
+        let c = script.calls[i]
+        if c.words.is_empty() { continue }
+        let all: Vec<str> = []
+        for w in c.words { all.push(if w.known() { w.text.clone() } else { UNKNOWN.clone() }) }
+        let rest = all[1..all.len()].to_vec()
+        if is(all[0], LOCAL_TOOLS) { continue }
+        if s.tries(e, all[0], rest) || (repeat || c.looped) && s.logs_in(e, all[0], rest) { return true }
+    }
+    false
+}
+
+/// Whether netexec gets a list. Its options take several values, and each may be
+/// a file.
+fn Scanner.netexec_list(mut s: Scanner, e: Env, args: [str]) -> bool {
+    let i: u64 = 0
+    while i < args.len() {
+        let cut = words.cut(args[i], "=")
+        let name = if cut is .Some(x) { x.0.clone() } else { args[i].clone() }
+        i += 1
+        if !is(name, "-u -p -H --username --password --hash") { continue }
+        let values: Vec<str> = []
+        if cut is .Some(x) { values.push(x.1.clone()) }
+        while i < args.len() && !args[i].starts_with("-") { values.push(args[i].clone()); i += 1 }
+        if values.len() > 1 { return true }
+        for v in values {
+            let low = folded(v)
+            if v == UNKNOWN || v.contains("/") || s.file_exists(e, v) { return true }
+            for end in [".txt", ".lst", ".list", ".dic", ".dict", ".csv"] { if low.ends_with(end) { return true } }
+        }
+    }
+    false
+}
+
+/// These have an nmap script that ends in -brute.
+const GUESSED: str = r#"afp ajp cassandra cics citrix cvs drda ftp http http-form http-proxy
+        http-wordpress http-joomla iax2 imap informix ipmi irc iscsi ldap membase metasploit mikrotik mongodb
+        ms-sql mysql nessus netbus nexpose nje oracle pcanywhere pgsql pop3 redis rexec rlogin rpcap rsync
+        rtsp sip smb smtp snmp socks ssh svn telnet tso vmauthd vnc vtam xmpp"#
+
+/// Reads what comes after --script: names, groups and patterns.
+fn tries_script(list: str) -> bool {
+    for w in words.fields(list.lower().replace(",", " ").replace("(", " ").replace(")", " ")) {
+        let name = words.without_end(base(words.without_start(w, "+")), ".nse")
+        if name == "dns-brute" { continue }
+        if is(name, "all intrusive http-default-accounts") || name.contains("brute") || name.contains(UNKNOWN) { return true }
+        if words.has_any(name, "*?[") {
+            // A pattern with [ ] or a \ is not worth reading.
+            if words.has_any(name, "[\\") { return true }
+            for service in words.fields(GUESSED) { if like(name, 0, "$service-brute", 0) { return true } }
+        }
+    }
+    false
+}
+
+/// Whether a pattern with * and ? fits a text.
+fn like(p: str, i: u64, s: str, j: u64) -> bool {
+    let (pi, sj, star, back) = (i, j, p.len(), j)
+    while sj < s.len() {
+        if pi < p.len() && p.byte(pi) == '*' { star = pi; back = sj; pi += 1 }
+        else if pi < p.len() && (p.byte(pi) == '?' || p.byte(pi) == s.byte(sj)) { pi += 1; sj += 1 }
+        else if star < p.len() { back += 1; sj = back; pi = star + 1 }
+        else { return false }
+    }
+    while pi < p.len() && p.byte(pi) == '*' { pi += 1 }
+    pi == p.len()
+}
+
+/// The words that ffuf replaces.
+fn ffuf_keywords(opts: [Opt]) -> Vec<str> {
+    let out: Vec<str> = ["FUZZ"]
+    for o in opts {
+        if o.name != "-w" { continue }
+        for list in std.text.split(o.value, ",") { if words.last(list, ":") is .Some(at) { out.push(list[at + 1..list.len()].clone()) } }
+    }
+    out
+}
+
+/// Whether a field with this name can be part of a login.
+fn login_field(name: str) -> bool {
+    let n = folded(name)
+    for w in words.fields("pass pwd otp code secret user login mail auth") { if n.contains(w) { return true } }
+    n.ends_with("pw") || n.ends_with("pin")
+}
+
+/// The name of the field that holds a keyword, and whether it has one.
+fn field(keywords: [str], text: str) -> Option<(str, bool)> {
+    let out: Option<(str, bool)> = .None
+    for k in keywords {
+        if k.is_empty() { continue }
+        let .Some((before, _)) = words.cut(text, k) else { continue }
+        let b: [u8] = before
+        let from: u64 = 0
+        for i in 0..b.len() { if words.has("&?;,{", b[i]) { from = i + 1 } }
+        let part = before[from..before.len()].clone()
+        let sign = first_of(part, ":=")
+        let named = sign < part.len()
+        let name = trim(part[0..sign].clone(), "\"' \t")
+        out = .Some((name.clone(), named))
+        if !named || login_field(name) { break }
+    }
+    out
+}
+
+fn tries_ffuf(opts: [Opt]) -> bool {
+    let keywords = ffuf_keywords(opts)
+    for o in opts {
+        if o.name == "-d" {
+            if field(keywords, o.value) is .Some((name, named)) { if !named || login_field(name) || words.trim(o.value).starts_with("<") { return true } }
+        } else if o.name == "-u" {
+            if words.cut(o.value, "?") is .Some((_, query)) {
+                if field(keywords, query) is .Some((name, named)) { if named && login_field(name) { return true } }
+            }
+        } else if o.name == "-H" {
+            let (name, value) = words.cut(o.value, ":") ?? (o.value.clone(), "")
+            if !name.lower().contains("authorization") { continue }
+            for k in keywords { if value.contains(k) { return true } }
+        }
+    }
+    false
+}
+
+/// Unless told otherwise, nuclei also tries default logins.
+fn tries_nuclei(opts: [Opt]) -> bool {
+    let all = true
+    for o in opts {
+        let tags = o.value.lower()
+        if o.name == "-tags" {
+            if tags.contains("default-login") || tags.contains("brute") { return true }
+            all = false
+        } else if is(o.name, "-etags -exclude-tags") && tags.contains("default-login") { all = false }
+    }
+    all
+}

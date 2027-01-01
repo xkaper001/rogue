@@ -1,0 +1,466 @@
+namespace cmdscan
+
+/// These only touch text and files on the tools host.
+const LOCAL_TOOLS: str = "echo true false : sleep date grep egrep fgrep head tail uniq wc cut tr cat jq ls printf sort"
+
+/// These reach something. Each has a part below that lists what it understands.
+const NETWORK_TOOLS: str = "nmap masscan nuclei httpx ffuf gobuster feroxbuster curl wget nikto whatweb sqlmap hydra netexec nxc smbclient ssh nc"
+
+fn Scanner.local(mut s: Scanner, name: str, args: [str]) {
+    if name == "printf" && !args.is_empty() && args[0].starts_with("-v") { s.unclear("setting a variable can change what a tool does") }
+    if name != "sort" { return }
+    for a in args {
+        // --compress-program runs a program.
+        let known = words.only(a, "-bdfghnrRsuVz") && !words.has_any(a[1..std.num.max(a.len(), 1)], "-") || a.starts_with("-k") || a.starts_with("-t")
+        if a.starts_with("-") && !known { s.unclear("Rogue does not know what sort does with $a") }
+    }
+}
+
+fn Scanner.tool(mut s: Scanner, e: Env, name: str, args: [str]) {
+    if name == "nmap" { s.nmap(e, args) }
+    else if name == "masscan" { s.masscan(e, args) }
+    else if name == "nuclei" { s.nuclei(e, args) }
+    else if name == "httpx" { s.httpx(e, args) }
+    else if name == "ffuf" { s.ffuf(e, args) }
+    else if name == "gobuster" { s.gobuster(e, args) }
+    else if name == "feroxbuster" { let (opts, rest) = s.read(name, FEROXBUSTER, args); s.web_options(e, opts); s.extra(name, rest) }
+    else if name == "curl" { s.curl(e, args) }
+    else if name == "wget" { s.wget(e, args) }
+    else if name == "nikto" { s.nikto(e, args) }
+    else if name == "whatweb" { s.whatweb(e, args) }
+    else if name == "sqlmap" { s.sqlmap(e, args) }
+    else if name == "hydra" { s.hydra(e, args) }
+    else if name == "netexec" || name == "nxc" { s.netexec(e, args) }
+    else if name == "smbclient" { s.smbclient(e, args) }
+    else if name == "ssh" { s.ssh(e, args) }
+    else if name == "nc" { s.nc(e, args) }
+}
+
+/// Makes words the tool would ignore, or read in its own way, unclear.
+fn Scanner.extra(mut s: Scanner, tool: str, rest: [str]) { if !rest.is_empty() { s.bad(tool, rest[0]) } }
+
+fn is(name: str, list: str) -> bool { words.has_word(list, name) }
+
+// ---- Scanners
+
+/// Scripts that reach only the host being scanned.
+const SCRIPTS: str = r#"default banner http-title http-headers http-server-header http-methods http-robots.txt http-favicon
+        http-enum http-security-headers http-auth http-generator ssl-cert ssl-enum-ciphers ssl-date ssh-hostkey
+        ssh2-enum-algos ssh-auth-methods smb-os-discovery smb-security-mode smb2-security-mode smb2-time
+        smb-protocols smb-enum-shares ftp-anon ftp-syst smtp-commands mysql-info ms-sql-info rdp-ntlm-info
+        rdp-enum-encryption nbstat ldap-rootdse vnc-info redis-info mongodb-info snmp-info"#
+
+fn Scanner.nmap(mut s: Scanner, e: Env, args: [str]) {
+    let (opts, targets) = s.read("nmap", NMAP, args)
+    let except = s.exclusions(opts, "--exclude", true)
+    for o in opts {
+        let v = o.value
+        if o.name == "-iL" {
+            for line in s.target_file(e, v) { targets.append_move(words.fields((words.cut(line, "#") ?? (line.clone(), "")).0)) }
+        } else if o.name == "-iR" { s.raise(.Refused, "nmap would pick random addresses") }
+        else if o.name == "-D" {
+            for d in std.text.split(v, ",") {
+                if d == "ME" { continue }
+                if d.starts_with("RND") { s.unclear("nmap would pick random decoys, and targets would answer them") } else { s.reach_host(e, d) }
+            }
+        } else if o.name == "--dns-servers" { for d in std.text.split(v, ",") { s.reach_host(e, d) } }
+        else if o.name == "--script" { s.nmap_script(v) }
+        else if o.name == "-s" && (v.is_empty() || !words.only(v, "STAWMUNFXnPVCOLYZ")) ||
+            is(o.name, "-v -d") && !words.only(v, "v") && !words.only(v, "d") && !words.only(v, "0123456789") ||
+            is(o.name, "-PS -PA -PU -PY -PO") && !words.only(v, "0123456789,-") { s.bad("nmap", "${o.name}$v") }
+    }
+    for t in targets { s.reach_set(e, t, true, except) }
+    if targets.len() > MAX_TARGETS { s.sweep(e, std.text.join(targets, "\n")) }
+}
+
+fn Scanner.nmap_script(mut s: Scanner, list: str) {
+    for name in std.text.split(list, ",") {
+        if name == "brute" || name.ends_with("-brute") && !name.contains("/") {
+            // dns-brute asks outside servers about names it makes up.
+            if name == "dns-brute" { s.unclear("dns-brute looks up names that may be out of scope") }
+            s.out.effects.guesses_passwords = true
+        } else if !words.has_word(SCRIPTS, name) {
+            s.out.effects.exploits = true
+            s.unclear("Rogue does not know what the nmap script $name does")
+        }
+    }
+}
+
+/// Reads addresses the tool will leave out by itself. This is the one place where
+/// a mistake would let an exclusion through, so it only accepts what the tools are
+/// known to honour.
+fn Scanner.exclusions(mut s: Scanner, opts: [Opt], name: str, patterns: bool) -> Vec<scope.Range> {
+    let out: Vec<scope.Range> = []
+    let seen = false
+    for o in opts {
+        if o.name != name { continue }
+        if seen { s.unclear("only the last $name counts. Put every address in one"); return [] }
+        seen = true
+        for item in std.text.split(o.value, ",") {
+            let .Some(r) = plain_range(item, patterns) else { s.unclear("Rogue cannot tell what $name $item leaves out"); return [] }
+            out.push(r)
+        }
+        let _ = s.left_out.insert(o.value.clone())
+        let _ = s.left_out.insert("$name=${o.value}")
+    }
+    out
+}
+
+/// Reads an address, a range such as 10.0.0.0/28, or a pattern such as
+/// 10.0.0.8-15, in the usual spelling only. Nmap ignores others, such as 10.10.
+fn plain_range(text: str, patterns: bool) -> Option<scope.Range> {
+    if words.cut(text, "/") is .Some((addr, size)) {
+        // The size is read strictly by parse_cidr.
+        let .Ok(a) = try scope.parse_plain(addr) else { return .None }
+        if a.unmap() != a || addr.contains("%") || size.is_empty() { return .None }
+        return try scope.parse_cidr(text)
+    }
+    if (try scope.parse_plain(text)) is .Ok(a) { return if a.unmap() != a || text.contains("%") { .None } else { .Some(scope.single(a)) } }
+    if !patterns { return .None }
+    let dot = words.last(text, ".") ?? return .None
+    let front = text[0..dot + 1].clone()
+    let .Some((lo, hi)) = words.cut(text[dot + 1..text.len()].clone(), "-") else { return .None }
+    let .Ok(a) = try scope.parse_plain("$front$lo") else { return .None }
+    let .Ok(b) = try scope.parse_plain("$front$hi") else { return .None }
+    if !a.is4() || !b.is4() || b < a { return .None }
+    .Some(scope.Range { first: a, last: b })
+}
+
+fn Scanner.masscan(mut s: Scanner, e: Env, args: [str]) {
+    let (opts, targets) = s.read("masscan", MASSCAN, args)
+    let except = s.exclusions(opts, "--exclude", false)
+    for o in opts { if o.name == "--range" { targets.push(o.value.clone()) } }
+    for t in targets {
+        for item in std.text.split(t, ",") {
+            let .Some((lo, hi)) = words.cut(item, "-") else { s.reach_set(e, item, false, except); continue }
+            let found: Option<scope.Range> = .None
+            if (try scope.parse_addr(lo)) is .Ok(a) && (try scope.parse_addr(hi)) is .Ok(b) {
+                if a.kind == b.kind && !(b < a) && std.text.split(hi, ".").len() == 4 { found = .Some(scope.Range { first: a, last: b }) }
+            }
+            if found is .Some(r) { s.reach(e, scope.Target { addrs: .Range(r), except: except.clone() }) } else { s.unclear("Rogue cannot read the range $item") }
+        }
+    }
+}
+
+// ---- Web tools
+
+fn Scanner.curl(mut s: Scanner, e: Env, args: [str]) {
+    let (opts, urls) = s.read("curl", CURL, args)
+    let glob = true
+    for o in opts {
+        let n = o.name
+        if n == "--url" { urls.push(o.value.clone()) }
+        else if is(n, "-g --globoff") { glob = false }
+        else if is(n, "-H --header") { s.header(e, o.value) }
+        else if is(n, "-L --location --location-trusted") { s.follows(e) }
+        else if is(n, "-X --request") { s.method(o.value) }
+        else if is(n, "-d --data --data-raw --data-binary --data-ascii --data-urlencode --json -F --form --form-string -T --upload-file") { s.out.effects.exploits = true }
+        else if is(n, "-u --user") { s.out.effects.guesses_passwords = true }
+        else if n == "--resolve" { s.curl_resolve(e, o.value) }
+    }
+    for u in urls {
+        if s.out.targets.len() >= MAX_TARGETS { s.unclear("there are more than $MAX_TARGETS targets"); break }
+        if !glob { s.reach_web(e, u); continue }
+        let .Some(list) = expand_site(u) else { s.unclear("Rogue cannot follow the { } or [ ] in ${words.quote_ascii(u)}"); continue }
+        for one in list { s.reach_web(e, one) }
+    }
+}
+
+/// Reads host:port:address[,address].
+fn Scanner.curl_resolve(mut s: Scanner, e: Env, v: str) {
+    if words.cut(words.without_start(v, "+"), ":") is .Some((name, rest)) && name != "*" {
+        if words.cut(rest, ":") is .Some((_, list)) {
+            for a in std.text.split(list, ",") { s.reach_host(e, a) }
+            return
+        }
+    }
+    s.unclear("Rogue cannot read --resolve $v")
+}
+
+const MAX_SITES: u64 = 1024
+
+/// Where the first of these signs is, or the end.
+fn first_of(s: str, signs: str) -> u64 {
+    let b: [u8] = s
+    for i in 0..b.len() { if words.has(signs, b[i]) { return i } }
+    b.len()
+}
+
+/// Applies curl's own { } and [ ] to the site part of an address. Those in the
+/// page part cannot change where curl connects.
+fn expand_site(u: str) -> Option<Vec<str>> {
+    let (scheme, body) = words.cut(u, "://") ?? ("", u.clone())
+    let front = if u.contains("://") { "$scheme://" } else { "" }
+    let end = first_of(body, "/?#")
+    let rest = body[0..end].clone()
+    let page = body[end..body.len()].clone()
+    let sites: Vec<str> = [front]
+    while !rest.is_empty() {
+        let i = first_of(rest, "{}[]\\")
+        let before = rest[0..i].clone()
+        let items: Vec<str> = [before.clone()]
+        rest = rest[i..rest.len()].clone()
+        if !rest.is_empty() {
+            let kind = rest.byte(0)
+            if kind != '{' && kind != '[' { return .None }
+            let .Some((inner, after)) = words.cut(rest[1..rest.len()].clone(), if kind == '{' { "}" } else { "]" }) else { return .None }
+            let .Some(group) = expand_group(kind, inner) else { return .None }
+            items = ["$before$x" for x in group]
+            rest = after.clone()
+        }
+        if sites.len() * items.len() > MAX_SITES { return .None }
+        let joined: Vec<str> = []
+        for a in sites { for b in items { joined.push("$a$b") } }
+        sites = joined
+    }
+    .Some(["$x$page" for x in sites])
+}
+
+/// A number written in the usual way.
+fn plain_number(s: str) -> Option<u64> {
+    let n = std.num.parse_u64(s) catch { _ => return .None }
+    if "$n" == s { .Some(n) } else { .None }
+}
+
+fn expand_group(kind: u8, inner: str) -> Option<Vec<str>> {
+    if words.has_any(inner, "{}[]\\") { return .None }
+    if kind == '{' { return .Some(std.text.split(inner, ",")) }
+    if inner.contains(":") && (try scope.parse_addr(inner)) is .Ok(_) { return .Some(["[$inner]"]) }
+    let .Some((lo, hi)) = words.cut(inner, "-") else { return .None }
+    let out: Vec<str> = []
+    if plain_number(lo) is .Some(a) && plain_number(hi) is .Some(b) {
+        if a > b || b - a >= MAX_SITES { return .None }
+        for n in a..b + 1 { out.push("$n") }
+        return .Some(out)
+    }
+    if lo.len() != 1 || hi.len() != 1 { return .None }
+    let (a, b) = (lo.byte(0), hi.byte(0))
+    if a < 'a' || b > 'z' || a > b { return .None }
+    for c in a..b + 1 { let x = ""; words.add_byte(mut x, c); out.push(x) }
+    .Some(out)
+}
+
+fn Scanner.wget(mut s: Scanner, e: Env, args: [str]) {
+    let (opts, urls) = s.read("wget", WGET, args)
+    let follows = true
+    for o in opts {
+        let n = o.name
+        if n == "--max-redirect" { follows = o.value != "0" }
+        else if n == "--header" { s.header(e, o.value) }
+        else if is(n, "--post-data --post-file --body-data") { s.out.effects.exploits = true }
+        else if n == "--method" { s.method(o.value) }
+        else if is(n, "--user --password") { s.out.effects.guesses_passwords = true }
+    }
+    if follows { s.follows(e) }
+    for u in urls { s.reach_web(e, u) }
+}
+
+fn Scanner.nuclei(mut s: Scanner, e: Env, args: [str]) {
+    let (opts, rest) = s.read("nuclei", NUCLEI, args)
+    s.out.effects.exploits = true
+    let outside = true
+    let updates = true
+    let follows = true
+    for o in opts {
+        let n = o.name
+        if is(n, "-ni -no-interactsh") { outside = false }
+        else if is(n, "-duc -disable-update-check") { updates = false }
+        else if is(n, "-dr -disable-redirects") { follows = false }
+        else if is(n, "-u -target") { for u in std.text.split(o.value, ",") { s.reach_web(e, u) } }
+        else if is(n, "-l -list") { for u in s.target_file(e, o.value) { s.reach_web(e, u) } }
+        else if is(n, "-H -header") { s.header(e, o.value) }
+    }
+    if outside { s.unclear("nuclei makes targets contact an outside server unless -ni is used") }
+    if updates { s.unclear("nuclei may contact its makers and change its templates unless -duc is used") }
+    if follows { s.follows(e) }
+    s.extra("nuclei", rest)
+}
+
+/// Without a scheme, httpx tries both ports.
+fn Scanner.reach_both(mut s: Scanner, e: Env, u: str) {
+    s.reach_web(e, u)
+    if !u.contains("://") { s.reach_web(e, "https://$u") }
+}
+
+fn Scanner.httpx(mut s: Scanner, e: Env, args: [str]) {
+    let (opts, rest) = s.read("httpx", HTTPX, args)
+    for o in opts {
+        if is(o.name, "-u -target") { for u in std.text.split(o.value, ",") { s.reach_both(e, u) } }
+        else if is(o.name, "-l -list") { for u in s.target_file(e, o.value) { s.reach_both(e, u) } }
+        else if is(o.name, "-H -header") { s.header(e, o.value) }
+    }
+    s.extra("httpx", rest)
+}
+
+/// Whether a text holds none of the words that a word list replaces. The list
+/// must never choose the machine or the site.
+fn Scanner.fixed(mut s: Scanner, keywords: [str], text: str) -> bool {
+    for k in keywords { if text.contains(k) { s.unclear("the word list would choose the target"); return false } }
+    true
+}
+
+fn Scanner.ffuf(mut s: Scanner, e: Env, args: [str]) {
+    let (opts, rest) = s.read("ffuf", FFUF, args)
+    let keywords = ffuf_keywords(opts)
+    for o in opts {
+        let v = o.value
+        if o.name == "-u" {
+            let at = (words.cut(v, "://") ?? ("", v.clone())).1
+            if s.fixed(keywords, at[0..first_of(at, "/?#")].clone()) { s.reach_web(e, v) }
+        } else if o.name == "-H" {
+            let name = (words.cut(v, ":") ?? (v.clone(), "")).0
+            if s.fixed(keywords, name) && (folded(words.trim(name)) != "host" || s.fixed(keywords, v)) { s.header(e, v) }
+        } else if o.name == "-sni" { if s.fixed(keywords, v) { s.site_name(e, v) } }
+        else if o.name == "-r" { s.follows(e) }
+        else if o.name == "-X" { s.method(v) }
+        else if o.name == "-d" { s.out.effects.exploits = true }
+    }
+    s.extra("ffuf", rest)
+}
+
+fn Scanner.gobuster(mut s: Scanner, e: Env, args: [str]) {
+    if args.is_empty() || args[0] != "dir" { s.unclear("Rogue only knows gobuster dir"); return }
+    let (opts, rest) = s.read("gobuster", GOBUSTER, args[1..args.len()])
+    s.web_options(e, opts)
+    s.extra("gobuster", rest)
+}
+
+fn Scanner.web_options(mut s: Scanner, e: Env, opts: [Opt]) {
+    for o in opts {
+        if is(o.name, "-u --url") { s.reach_web(e, o.value) }
+        else if is(o.name, "-H --headers") { s.header(e, o.value) }
+        else if is(o.name, "-r --follow-redirect --redirects") { s.follows(e) }
+    }
+}
+
+fn Scanner.nikto(mut s: Scanner, e: Env, args: [str]) {
+    let (opts, rest) = s.read("nikto", NIKTO, args)
+    s.out.effects.exploits = true
+    let ports: Vec<u16> = []
+    for o in opts {
+        if !is(o.name, "-p -port") { continue }
+        for p in std.text.split(o.value, ",") {
+            let n = if words.only(p, "0123456789") { std.num.parse_u64(p) ?? 0 } else { 0 }
+            if n == 0 || n > 65535 { s.unclear("Rogue cannot read the port list ${o.value}") } else { ports.push(n.to_u16()) }
+        }
+    }
+    for o in opts {
+        if !is(o.name, "-h -host") { continue }
+        if s.file_exists(e, o.value) { s.unclear("nikto would read targets from the file ${o.value}"); continue }
+        let .Some(t) = s.web(o.value) else { continue }
+        t.ports.append_copy(ports.clone())
+        s.reach(e, t)
+    }
+    s.extra("nikto", rest)
+}
+
+fn Scanner.whatweb(mut s: Scanner, e: Env, args: [str]) {
+    let (opts, targets) = s.read("whatweb", WHATWEB, args)
+    let follows = true
+    for o in opts {
+        if o.name == "--follow-redirect" { follows = o.value != "never" }
+        else if is(o.name, "-H --header") { s.header(e, o.value) }
+    }
+    if follows { s.follows(e) }
+    for t in targets {
+        if s.addrs(t, true) is .Some(set) { s.reach(e, scope.Target { addrs: set, web: true, ports: [80] }) } else { s.reach_web(e, t) }
+    }
+}
+
+fn Scanner.sqlmap(mut s: Scanner, e: Env, args: [str]) {
+    let (opts, rest) = s.read("sqlmap", SQLMAP, args)
+    s.out.effects.exploits = true
+    let follows = true
+    for o in opts {
+        if is(o.name, "-u --url") { s.reach_web(e, o.value) }
+        else if is(o.name, "-H --header") { s.header(e, o.value) }
+        else if o.name == "--headers" { for h in std.text.split(o.value.replace("\\n", "\n"), "\n") { s.header(e, h) } }
+        else if o.name == "--host" { s.site_name(e, o.value) }
+        else if o.name == "--ignore-redirects" { follows = false }
+    }
+    if follows { s.follows(e) }
+    s.extra("sqlmap", rest)
+}
+
+// ---- Logins
+
+/// Reads `service://host:port/`.
+fn hydra_host(text: str) -> Option<str> {
+    let .Some((service, rest)) = words.cut(text, "://") else { return .None }
+    if service.is_empty() || !words.only(service, "abcdefghijklmnopqrstuvwxyz0123456789-") { return .None }
+    let .Some(x) = site(rest) else { return .None }
+    if !x.scheme.is_empty() || !x.page.is_empty() && x.page != "/" { return .None }
+    .Some(x.host.clone())
+}
+
+fn Scanner.hydra(mut s: Scanner, e: Env, args: [str]) {
+    let (_, rest) = s.read("hydra", HYDRA, args)
+    s.out.effects.guesses_passwords = true
+    if rest.len() == 1 {
+        if hydra_host(rest[0]) is .Some(h) { s.reach_host(e, h) } else { s.unclear("Rogue cannot read the hydra target ${shown(rest[0])}") }
+    } else if rest.len() == 2 { s.reach_set(e, rest[0], false, []) }
+    else { s.unclear("Rogue only knows hydra with a server and a service") }
+}
+
+fn Scanner.netexec(mut s: Scanner, e: Env, args: [str]) {
+    if args.is_empty() || !is(args[0], "smb ssh ldap winrm mssql ftp rdp vnc wmi nfs") { s.unclear("Rogue does not know this netexec protocol"); return }
+    let (opts, targets) = s.read("netexec", NETEXEC, args[1..args.len()])
+    for o in opts { if is(o.name, "-u -p -H") { s.out.effects.guesses_passwords = true } }
+    for t in targets {
+        if s.file_exists(e, t) { s.unclear("netexec would read targets from the file $t") } else { s.reach_set(e, t, true, []) }
+    }
+}
+
+/// Reaches `//server/share` or a server by itself.
+fn Scanner.smb_server(mut s: Scanner, e: Env, text: str) {
+    let t = text.replace("\\", "/")
+    let parts = std.text.split(t, "/")
+    let n = parts.len()
+    // //server, //server/share, and either with a slash behind it.
+    if n >= 3 && parts[0].is_empty() && parts[1].is_empty() && !parts[2].is_empty() && (n <= 4 || n == 5 && parts[4].is_empty()) { t = parts[2].clone() }
+    s.reach_host(e, t)
+}
+
+fn Scanner.smbclient(mut s: Scanner, e: Env, args: [str]) {
+    let (opts, rest) = s.read("smbclient", SMBCLIENT, args)
+    for o in opts {
+        if is(o.name, "-L --list") { s.smb_server(e, o.value) }
+        else if is(o.name, "-I --ip-address") { s.reach_host(e, o.value) }
+        else if is(o.name, "-U --user") { s.out.effects.guesses_passwords = true }
+    }
+    if rest.is_empty() { return }
+    s.smb_server(e, rest[0])
+    s.extra("smbclient", rest[1..rest.len()])
+}
+
+/// These cannot change where ssh connects or run anything.
+const SSH_SETTINGS: str = r#"stricthostkeychecking userknownhostsfile batchmode connecttimeout connectionattempts
+        preferredauthentications pubkeyauthentication passwordauthentication kbdinteractiveauthentication
+        kexalgorithms hostkeyalgorithms ciphers macs port user identitiesonly loglevel numberofpasswordprompts
+        serveraliveinterval serveralivecountmax"#
+
+fn Scanner.ssh(mut s: Scanner, e: Env, args: [str]) {
+    let (opts, rest) = s.read("ssh", SSH, args)
+    s.out.effects.guesses_passwords = true
+    for o in opts {
+        if o.name != "-o" { continue }
+        let name = o.value[0..first_of(o.value, "= \t")].clone()
+        if !is(std.text.ascii_lower_str(name), SSH_SETTINGS) || words.has_any(o.value, "\n`$$%|") { s.unclear("Rogue does not know what the ssh setting ${shown(name)} does") }
+    }
+    if rest.is_empty() { return }
+    let to = rest[0].clone()
+    if words.last(to, "@") is .Some(at) { to = to[at + 1..to.len()].clone() }
+    s.reach_host(e, to)
+    if rest.len() > 1 { s.unclear("Rogue cannot tell what a command on the other machine would reach") }
+}
+
+fn Scanner.nc(mut s: Scanner, e: Env, args: [str]) {
+    let (_, rest) = s.read("nc", NC, args)
+    if rest.is_empty() { return }
+    s.reach_host(e, rest[0])
+    if rest.len() == 1 { s.unclear("nc needs a port") }
+    for p in rest[1..rest.len()] {
+        let (lo, hi) = words.cut(p, "-") ?? (p.clone(), "0")
+        if lo.is_empty() || hi.is_empty() || !words.only(lo, "0123456789") || !words.only(hi, "0123456789") { s.unclear("Rogue cannot read the port ${shown(p)}") }
+    }
+}

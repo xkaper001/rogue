@@ -1,0 +1,123 @@
+/// Everywhere a target can stand, and every way to write one.
+namespace cmdscan_fuzz_tests
+
+/// Ways to write something excluded.
+const SPELLINGS: str = "10.0.0.10 10.10 10.0.10 167772170 0x0a00000a 0xa.0.0.0xa ::ffff:10.0.0.10 2001:db8::bad 2001:DB8:0:0::BAD hr.acme.test HR.Acme.Test."
+
+/// These put a target into a command. All of them are commands Rogue reads.
+const PLACES: str = r#"nmap %
+nmap -sV 10.0.0.5 %
+nmap -p 80 -- %
+nmap -D % 10.0.0.5
+nmap --dns-servers % 10.0.0.5
+nmap '%'
+nmap "%"
+true && nmap %
+(nmap %)
+nmap 10.0.0.5; nmap % | grep open
+masscan -p80 %
+curl %
+curl http://%/x
+curl -s http://10.0.0.5/ https://%:8443
+curl --url http://%/
+curl 'http://{10.0.0.5,%}/'
+curl -H 'Host: %' http://10.0.0.5/
+wget --max-redirect=0 http://%/
+nuclei -ni -duc -dr -u http://%
+nuclei -ni -duc -dr -u http://10.0.0.5,http://%
+httpx -u %
+ffuf -w w.txt -u http://%/FUZZ
+gobuster dir -w w.txt -u http://%/
+feroxbuster -u http://%/
+nikto -h %
+whatweb --follow-redirect=never %
+sqlmap --ignore-redirects -u 'http://%/?id=1'
+hydra -l a -p b % ssh
+hydra -l a -p b ssh://%
+netexec smb %
+smbclient -N //%/share
+smbclient -L %
+ssh root@%
+ssh %
+nc % 80
+echo x > /dev/tcp/%/80
+echo x >& /dev/udp/%/53"#
+
+const WHOLE: str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz.:_-"
+
+/// Whether a text names this, and not only as a part of a longer word.
+fn names(text: str, what: str) -> bool {
+    let b: [u8] = text
+    let at = words.index(b, what, 0)
+    while at is .Some(i) {
+        let end = i + what.len()
+        if (i == 0 || !words.has(WHOLE, b[i - 1])) && (end == b.len() || !words.has(WHOLE, b[end])) { return true }
+        at = words.index(b, what, i + 1)
+    }
+    false
+}
+
+fn names_excluded(text: str) -> bool {
+    for x in ["10.0.0.10", "167772170", "0x0a00000a", "hr.acme.test", "2001:db8::bad"] { if names(text, x) { return true } }
+    false
+}
+
+test "every spelling of an exclusion in every place is kept out" {
+    let e = cmdscan_tests.env()?
+    for gateway in [false, true] {
+        e.gateway = gateway
+        for place in std.text.split(PLACES, "\n") {
+            for s in words.fields(SPELLINGS) {
+                let text = if std.text.split(s, ":").len() > 2 && place.contains("//%") { "[$s]" } else { s.clone() }
+                let v = cmdscan.scan(place.replace("%", text), e).verdict
+                assert v == .Unclear || v == .Refused
+            }
+            // The same command must work for an allowed address, or the check
+            // above proves nothing.
+            assert cmdscan.scan(place.replace("%", "10.0.0.6"), e).verdict == .InScope
+        }
+    }
+}
+
+fn pick(mut r: std.rand.Rng, list: [str]) -> str { if list.is_empty() { "" } else { list[r.below(list.len())].clone() } }
+
+test "no made-up command that shows an exclusion is in scope" (seed: u64) {
+    let e = cmdscan_tests.env()?
+    let bits = ["'", "\"", "\\", "$$", "{", "}", "(", ")", "[", "]", ",", "-", ".", "/", ":", "@", "%", "*", "?", " ", "\t", "\n", ";", "&", "|", "<", ">", "<<E\n", "\nE\n", "`", "#", "~", "!", "=", "é", "\r", "\u{0}",
+        "10.0.0.10", "10.0.0.5", "192.0.2.1", "hr.acme.test", "http://", "-u", "--", "-iL good.txt", "$$(", "$$'", "0x", "1-20"]
+    let r = std.rand.seeded(seed)
+    for _ in 0..40 {
+        let place = pick(mut r, std.text.split(PLACES, "\n"))
+        let cmd = place.replace("%", pick(mut r, words.fields("$SPELLINGS 10.0.0.6 10.0.0.1-20 10.0.0.* 10.0.0.0/24 192.0.2.1")))
+        for _ in 0..3 {
+            let at = cmd.floor_char_boundary(r.below(cmd.len() + 1))
+            let to = cmd.floor_char_boundary(std.num.min(cmd.len(), at + r.below(3)))
+            cmd = "${cmd[0..at]}${pick(mut r, bits)}${cmd[to..cmd.len()]}"
+        }
+        let found = cmdscan.scan(cmd, e)
+        if found.verdict != .InScope { assert !found.reasons.is_empty(); continue }
+        if names_excluded(cmd) && !cmd.contains("--exclude") && !cmd.contains("#") { dbg(cmd.clone()); assert false }
+        for t in found.targets { assert t.decision.verdict == .InScope }
+    }
+}
+
+test "nothing keeps the scanner busy for long" {
+    provide { std.sys.Clock.Live } {
+        let e = cmdscan_tests.env()?
+        let hosts = ""
+        for i in 0..60000 { hosts.push("192.0.${i / 256}.${i % 256}\n") }
+        e.files.insert("many.txt", .Some(words.to_bytes(hosts)))
+        e.files.insert("tail.txt", .Some(words.to_bytes("${std.text.repeat("10.0.0.5\n", 60000)}10.0.0.10\n")))
+        for (front, part, back) in [("curl ", "'http://10.0.[0-31].[0-31]/' ", ""), ("nmap ", "*.*.*.5 ", ""), ("nmap -iL many.txt", "", ""), ("", "(", "nmap 10.0.0.5"),
+            ("echo ", "$$(", ""), ("nmap ", "{a,b}", ""), ("mytool ", "1.", ""), ("mytool ", "1.1-", ""), ("mytool ", "a:", ""), ("", "nmap 10.0.0.5;", ""), ("echo ", "|echo ", ""),
+            ("echo ", "`", ""), ("echo ", "$${a:-", ""), ("echo ", "\"$$(", ""), ("", "if ", ""), ("", "{ ", ""), ("cat ", "<<a ", "\n")] {
+            let cmd = "$front${std.text.repeat(part, (65536 - 100) / std.num.max(part.len(), 1))}$back"
+            let start = std.sys.Clock.now()
+            let _ = cmdscan.scan(cmd, e)
+            let took = (std.sys.Clock.now() - start) / 1000000
+            assert took < 15000
+        }
+        // Stopping early must not hide an exclusion further down.
+        assert cmdscan.scan("nmap -iL tail.txt", e).verdict == .Refused
+    }
+}

@@ -1,0 +1,169 @@
+namespace cmdscan
+
+/// Reads one address or name.
+fn Scanner.host(mut s: Scanner, text: str) -> Option<scope.Target> {
+    let bare = if text.starts_with("[") && text.ends_with("]") && text.contains(":") { text[1..text.len() - 1].clone() } else { text.clone() }
+    match try scope.parse_addr(bare) {
+        .Ok(a) => return .Some(scope.Target { addrs: .Range(scope.single(a)) }),
+        .Err(.Ambiguous) => {
+            s.unclear("tools read $text as different addresses, because of the leading zero")
+            return .None
+        }
+        .Err(_) => {}
+    }
+    match try scope.parse_host(bare) {
+        .Ok(name) => .Some(scope.Target { host: name.clone() }),
+        .Err(_) => { s.unclear("Rogue cannot tell what ${ascii(text)} is"); .None }
+    }
+}
+
+/// The text in quotes, with everything unusual written out.
+fn ascii(s: str) -> str { words.quote_ascii(s).replace("\\x00", "?") }
+
+fn Scanner.reach_host(mut s: Scanner, e: Env, text: str) { if s.host(text) is .Some(t) { s.reach(e, t) } }
+
+/// Reads an address, a range, a name or, with patterns, an nmap pattern such as
+/// 10.0.0.1-20.
+fn Scanner.reach_set(mut s: Scanner, e: Env, text: str, patterns: bool, except: [scope.Range]) {
+    let .Some(set) = s.addrs(text, patterns) else { return s.reach_host(e, text) }
+    let before = s.out.targets.len()
+    s.reach(e, scope.Target { addrs: set, except: except.to_vec() })
+    let n = s.out.targets.len()
+    if !except.is_empty() && n > before && s.out.targets[n - 1].decision.verdict == .InScope {
+        // The last sweep would see the exclusion the tool leaves out.
+        let _ = s.left_out.insert(text.clone())
+    }
+}
+
+fn Scanner.addrs(mut s: Scanner, text: str, patterns: bool) -> Option<scope.Addrs> {
+    if (try scope.parse_addr(text)) is .Ok(a) { return .Some(.Range(scope.single(a))) }
+    if (try scope.parse_cidr(text)) is .Ok(r) { return .Some(.Range(r)) }
+    if !patterns { return .None }
+    match try scope.parse_pattern(text) {
+        .Ok(p) => .Some(.Pattern(p.clone())),
+        .Err(.Ambiguous) => { s.unclear("tools read $text as different addresses, because of the leading zero"); .None }
+        .Err(_) => .None,
+    }
+}
+
+/// Reads a list of targets, and keeps the exact bytes for the run. Returns its
+/// lines.
+fn Scanner.target_file(mut s: Scanner, e: Env, name: str) -> Vec<str> {
+    if s.commands > 1 { s.unclear("another command on this line could change $name"); return [] }
+    if name == "-" || e.no_files || name.contains(UNKNOWN) { s.unclear("Rogue cannot read the target file"); return [] }
+    let .Some(content) = s.file(e, name) else { s.unclear("Rogue cannot read $name"); return [] }
+    if content.len() > MAX_FILE { s.unclear("$name is too large to check"); return [] }
+    let text = words.lossy(content)
+    s.out.files.push(File { name: name.clone(), content })
+    let out: Vec<str> = []
+    for line in std.text.split(text, "\n") {
+        let t = words.trim(line)
+        if !t.is_empty() { out.push(t) }
+    }
+    // Only so many are checked one by one.
+    if out.len() * 2 >= MAX_TARGETS { s.sweep(e, text) }
+    out
+}
+
+/// What is in a file, or nothing if it is not there or not read yet.
+fn Scanner.file(mut s: Scanner, e: Env, name: str) -> Option<Vec<u8>> {
+    if e.no_files || name.is_empty() || name.contains(UNKNOWN) { return .None }
+    if !e.files.contains(name) { add(mut s.out.wanted, name); return .None }
+    let .Some(content) = e.files.get_cloned(name) else { return .None }
+    content
+}
+
+fn Scanner.file_exists(mut s: Scanner, e: Env, name: str) -> bool { s.file(e, name) is .Some(_) }
+
+struct Site { scheme: str = "", host: str = "", port: str = "", page: str = "" }
+
+/// Splits a web address the strict way.
+fn site(text: str) -> Option<Site> {
+    let out = Site {}
+    let rest = text.clone()
+    let lower = std.text.ascii_lower_str(text[0..text.floor_char_boundary(std.num.min(8, text.len()))].clone())
+    for scheme in ["https://", "http://"] {
+        if lower.starts_with(scheme) { out.scheme = scheme.clone(); rest = text[scheme.len()..text.len()].clone(); break }
+    }
+    let b: [u8] = rest
+    let i: u64 = 0
+    if !b.is_empty() && b[0] == '[' {
+        i = 1
+        while i < b.len() && (std.text.is_ascii_hexdigit(b[i]) || b[i] == ':' || b[i] == '.') { i += 1 }
+        if i == 1 || i >= b.len() || b[i] != ']' { return .None }
+        i += 1
+    } else {
+        while i < b.len() && (std.text.is_ascii_alnum(b[i]) || words.has("_.-", b[i])) { i += 1 }
+        if i == 0 { return .None }
+    }
+    out.host = rest[0..i].clone()
+    if i < b.len() && b[i] == ':' {
+        let from = i + 1
+        i = from
+        while i < b.len() && std.text.is_ascii_digit(b[i]) { i += 1 }
+        if i == from || i > from + 5 { return .None }
+        out.port = rest[from..i].clone()
+    }
+    if i < b.len() && !words.has("/?#", b[i]) { return .None }
+    out.page = rest[i..rest.len()].clone()
+    if out.page.contains("\n") { return .None }
+    .Some(out)
+}
+
+const CHANGES: str = "delete remove reset log-_out log-out log_out logout log-_off log-off log_off logoff sign-_out sign-out sign_out signout destroy drop shutdown disable purge wipe"
+
+/// Small letters, also for the two signs that count as an s and a k where case
+/// does not matter.
+fn folded(s: str) -> str { std.text.ascii_lower_str(s).replace("\u{17F}", "s").replace("\u{212A}", "k") }
+
+/// Reads a web address. Anything curious about it makes it unclear, because tools
+/// disagree about odd addresses.
+fn Scanner.web(mut s: Scanner, text: str) -> Option<scope.Target> {
+    let found = site(text)
+    if found is .Some(x) && x.scheme.is_empty() {
+        let host = std.text.ascii_lower_str(x.host)
+        for other in ["ftp.", "dict.", "ldap.", "imap.", "smtp.", "pop3."] { if host.starts_with(other) { found = .None } }
+    }
+    let .Some(at) = found else { s.unclear("Rogue cannot read the web address ${ascii(text)}"); return .None }
+    let .Some(t) = s.host(at.host) else { return .None }
+    let port: u64 = if at.scheme == "https://" { 443 } else { 80 }
+    if !at.port.is_empty() {
+        port = std.num.parse_u64(at.port) ?? 0
+        if port == 0 || port > 65535 { s.unclear("${at.port} is not a port"); return .None }
+    }
+    t.web = true
+    t.ports = [port.to_u16()]
+    t.path = at.page.clone()
+    let plain = if (try weburl.unescape(words.to_bytes(at.page))) is .Ok(b) { words.lossy(b) } else { at.page.clone() }
+    for w in words.fields(CHANGES) { if folded(plain).contains(w) { s.out.effects.changes_things = true } }
+    .Some(t)
+}
+
+fn Scanner.reach_web(mut s: Scanner, e: Env, text: str) { if s.web(text) is .Some(t) { s.reach(e, t) } }
+
+/// Checks a request header. A Host header names another site.
+fn Scanner.header(mut s: Scanner, e: Env, text: str) {
+    if text.starts_with("@") || words.has_any(text, "\r\n\u{0}") { s.unclear("Rogue cannot read the request header"); return }
+    let (name, value) = words.cut(text, ":") ?? (text.clone(), "")
+    if folded(words.trim(name)) == "host" { s.site_name(e, words.trim(value)) }
+}
+
+fn Scanner.site_name(mut s: Scanner, e: Env, text: str) {
+    let found = site(text)
+    if found is .Some(x) && (!x.scheme.is_empty() || !x.page.is_empty()) { found = .None }
+    let .Some(at) = found else { s.unclear("Rogue cannot read the site name ${words.quote_ascii(text)}"); return }
+    let .Some(t) = s.host(at.host) else { return }
+    t.name_only = true
+    s.reach(e, t)
+}
+
+/// Marks a tool that goes where the server sends it.
+fn Scanner.follows(mut s: Scanner, e: Env) {
+    if !e.gateway { s.unclear("a redirect could lead anywhere, and the gateway is not on to stop it") }
+}
+
+/// Notes requests that send or change data.
+fn Scanner.method(mut s: Scanner, m: str) {
+    let up = m.upper()
+    if up != "GET" && up != "HEAD" && up != "OPTIONS" { s.out.effects.exploits = true }
+}

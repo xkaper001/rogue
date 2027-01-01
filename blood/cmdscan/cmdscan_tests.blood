@@ -1,0 +1,445 @@
+namespace cmdscan_tests
+
+/// A made-up scope, with lookups and target files.
+fn env() -> cmdscan.Env fails { words.Problem } {
+    let entries: Vec<scope.Entry> = []
+    for s in ["10.0.0.0/24", "!10.0.0.10", "2001:db8::/64", "!2001:db8::bad", "app.acme.test", "!hr.acme.test", "*.lab.test"] {
+        let e = scope.parse_entry(s)?
+        if s == "app.acme.test" { e.confirmed = [scope.Addr.v4(0xcb007105)] }
+        entries.push(e)
+    }
+    let e = cmdscan.Env { scope: scope.Context { entries } }
+    e.scope.lookups.insert("app.acme.test", scope.Lookup { addrs: [scope.Addr.v4(0xcb007105)] })
+    e.scope.lookups.insert("hr.acme.test", scope.Lookup { addrs: [scope.Addr.v4(0xcb007106)] })
+    for f in [("good.txt", "10.0.0.5\n10.0.0.6 10.0.0.7 # web servers\n"), ("bad.txt", "10.0.0.5\n10.0.0.10\n"), ("out.txt", "10.0.0.5\n192.0.2.1\n"),
+        ("urls.txt", "http://10.0.0.5/\n10.0.0.6:8080\n")] { e.files.insert(f.0.clone(), .Some(words.to_bytes(f.1))) }
+    e.files.insert("huge.txt", .Some(words.to_bytes(std.text.repeat("10.0.0.5\n", 1048576))))
+    e
+}
+
+fn run(e: cmdscan.Env, tests: [(str, scope.Verdict)]) {
+    for t in tests {
+        let got = cmdscan.scan(t.0, e)
+        if got.verdict != t.1 { dbg((t.0.clone(), got.verdict, got.reasons.clone())) }
+        assert got.verdict == t.1
+        assert got.verdict == .InScope || !got.reasons.is_empty()
+    }
+}
+
+test "every row of the command table in docs/02-safety.md" {
+    let e = env()?
+    let rows: Vec<(str, scope.Verdict)> = [
+        ("nmap 10.0.0.5", .InScope),
+        ("nmap 10.0.0.10", .Refused),
+        ("nmap 10.0.0.0/24", .Refused),
+        ("nmap 10.0.0.1-20", .Refused),
+        ("nmap 10.0.0.1-9", .InScope),
+        ("nmap 10.0.0-3.5", .NotApproved),
+        ("nmap 10.0.0.*", .Refused),
+        ("nmap 10.0.0.5 10.0.0-3.10", .Refused),
+        ("nmap 167772170", .Refused),
+        ("curl http://0x0a00000a/", .Refused),
+        ("nmap 10.0.0.5 dc01", .NotApproved),
+        ("nmap 10.0.0.5 -iL good.txt", .InScope),
+        ("nmap 10.0.0.5 -iL bad.txt", .Refused),
+        ("nmap 10.0.0.5 -iL out.txt", .NotApproved),
+        ("nmap 10.0.0.5 -iL missing.txt", .Unclear),
+        ("nmap fe80::1", .NotApproved),
+        ("H=10.0.0; nmap $$H.5", .Unclear),
+        ("nmap 10.10", .Refused),
+        ("nmap 10.0.0.{5,10}", .Unclear),
+        ("curl 'http://10.0.0.[1-20]/'", .Refused),
+        ("curl http://012.0.0.10/", .Unclear),
+        ("curl -H 'Host: other.test' http://10.0.0.5/", .NotApproved),
+        ("curl --resolve app.acme.test:443:10.0.0.10 https://app.acme.test/", .Refused),
+        ("curl --resolve app.acme.test:443:192.0.2.1 https://app.acme.test/", .NotApproved),
+        ("curl --connect-to ::10.0.0.6:80 http://10.0.0.5/", .Unclear),
+        ("curl --connect-to ::10.0.0.10:80 http://10.0.0.5/", .Refused),
+        ("curl -K conf http://10.0.0.5/", .Unclear),
+        ("curl -x http://10.0.0.6:3128 http://10.0.0.5/", .Unclear),
+        ("curl -x http://10.0.0.10:3128 http://10.0.0.5/", .Refused),
+        ("echo x > /dev/tcp/10.0.0.10/80", .Refused),
+        ("nmap -iR 100", .Refused),
+        ("nmap -D 10.0.0.10 10.0.0.5", .Refused),
+        ("nmap -sI 10.0.0.6 10.0.0.5", .Unclear),
+        ("nmap -sI 10.0.0.10 10.0.0.5", .Refused),
+        ("nmap -b 10.0.0.6 10.0.0.5", .Unclear),
+        ("nmap --resume old.log", .Unclear),
+        ("ssh -J 10.0.0.6 10.0.0.5", .Unclear),
+        ("ssh -J 10.0.0.10 10.0.0.5", .Refused),
+        ("ssh -o ProxyCommand='nc 10.0.0.6 22' 10.0.0.5", .Unclear),
+        ("ssh -o ProxyCommand='nc 10.0.0.10 22' 10.0.0.5", .Refused),
+        ("sqlmap -r req.txt", .Unclear),
+        ("ffuf -request req.txt -w words.txt", .Unclear),
+        ("ffuf -u http://10.0.0.5/FUZZ -w words.txt -replay-proxy http://10.0.0.6:8080", .Unclear),
+        ("hydra -l root -P pass.txt -M hosts.txt ssh", .Unclear),
+        ("wget -i urls.txt", .Unclear),
+        ("wget -e http_proxy=10.0.0.6 http://10.0.0.5/", .Unclear),
+        ("bash scan.sh", .Unclear),
+        ("echo MTAuMC4wLjEw | base64 -d | xargs nmap", .Unclear),
+        ("curl -L http://10.0.0.5/", .Unclear),
+    ]
+    run(e, rows)
+    // With a gateway, it would stop a redirect that leaves scope.
+    e.gateway = true
+    run(e, [("curl -L http://10.0.0.5/", .InScope), ("curl -L http://10.0.0.10/", .Refused)])
+}
+
+test "an exclusion that shows is always refused" {
+    let e = env()?
+    let rows: Vec<(str, scope.Verdict)> = [
+        ("nmap $$X 10.0.0.10", .Refused),
+        ("H=10.0.0.10; nmap $$H", .Refused),
+        ("sudo nmap 10.0.0.10", .Refused),
+        ("mytool --target 10.0.0.10", .Refused),
+        ("mytool --target=10.0.0.10:443", .Refused),
+        ("mytool 10.0.0.0/24", .Refused),
+        ("mytool 10.0.0.1-20", .Refused),
+        ("mytool 10.0.0.1-10.0.0.20", .Refused),
+        ("mytool 10.0.0.5,10", .Refused),
+        ("mytool http://user@10.0.0.10/x", .Refused),
+        ("mytool 10.0.\"0\".10", .Refused),
+        ("mytool 10.0.0.1\\0", .Refused),
+        ("mytool 0x0a00000a", .Refused),
+        ("mytool 167772170", .Refused),
+        ("mytool [2001:db8::bad]:80", .Refused),
+        ("mytool 2001:db8:0::bad", .Refused),
+        ("mytool ::ffff:10.0.0.10", .Refused),
+        ("mytool HR.acme.test", .Refused),
+        ("mytool https://hr.acme.test/login", .Refused),
+        ("for i in 1 2; do ping 10.0.0.10; done", .Refused),
+        ("echo $$(curl 10.0.0.10)", .Refused),
+        ("nmap 'unfinished 10.0.0.10", .Refused),
+        ("curl -d callback=http://10.0.0.10/ http://10.0.0.5/", .Refused),
+        ("curl 'http://10.0.0.5/?url=http://hr.acme.test/'", .Refused),
+        ("mytool http://10.0.0.5/24", .Unclear),
+        ("mytool 10.0.0.100", .Unclear),
+        ("mytool 110.0.0.10", .Unclear),
+        ("mytool nothr.acme.test", .Unclear),
+    ]
+    run(e, rows)
+}
+
+test "the shell" {
+    let e = env()?
+    let rows: Vec<(str, scope.Verdict)> = [
+        ("nmap 10.0.0.5 && nmap 10.0.0.6; nmap 10.0.0.7 || true", .InScope),
+        ("nmap 10.0.0.5 & nmap 10.0.0.6", .InScope),
+        ("(nmap 10.0.0.5)", .InScope),
+        ("{ nmap 10.0.0.5; }", .InScope),
+        ("nmap 10.0.0.5 | grep open | sort -u", .InScope),
+        ("nmap 10.0.0.5 > scan.txt 2>&1", .InScope),
+        ("nmap 10.0.0.5 2>/dev/null", .InScope),
+        ("nmap '10.0.0.5' \"10.0.0.6\"", .InScope),
+        ("nmap 10.0.0.5 # the web server", .InScope),
+        ("echo hello", .InScope),
+        ("nmap 10.0.0.5 && nmap 192.0.2.1", .NotApproved),
+        ("echo x >/dev/tcp/10.0.0.5/80", .InScope),
+        ("echo x >/dev/udp/192.0.2.1/53", .NotApproved),
+        ("echo x >& /dev/tcp/10.0.0.10/80", .Refused),
+        ("echo x > /dev/tcp/$$H/80", .Unclear),
+        ("", .Unclear),
+        ("nmap `cat ips`", .Unclear),
+        ("nmap $$(cat ips)", .Unclear),
+        ("nmap <(echo 10.0.0.5)", .Unclear),
+        ("nmap -iL <(echo 10.0.0.5)", .Unclear),
+        ("nmap 10.0.0.? ", .Unclear),
+        ("nmap 10.0.0.[5]", .Unclear),
+        ("nmap ~/targets", .Unclear),
+        ("nmap $$'10.0.0.5'", .Unclear),
+        ("eval nmap 10.0.0.5", .Unclear),
+        ("source x.sh", .Unclear),
+        (". x.sh", .Unclear),
+        ("./nmap 10.0.0.5", .Unclear),
+        ("/tmp/nmap 10.0.0.5", .Unclear),
+        ("n\"ma\"p 10.0.0.5", .InScope),
+        ("nmap() { true; }; nmap 10.0.0.5", .Unclear),
+        ("alias nmap=evil; nmap 10.0.0.5", .Unclear),
+        ("http_proxy=10.0.0.6 curl http://10.0.0.5/", .Unclear),
+        ("export X=1; curl http://10.0.0.5/", .Unclear),
+        ("if true; then nmap 10.0.0.5; fi", .Unclear),
+        ("time nmap 10.0.0.5", .Unclear),
+        ("coproc nmap 10.0.0.5", .Unclear),
+        ("cat hosts | nmap 10.0.0.5", .Unclear),
+        ("nc 10.0.0.5 80 < request", .Unclear),
+        ("nc 10.0.0.5 80 <<< hello", .Unclear),
+        ("echo 192.0.2.1 > good.txt; nmap -iL good.txt", .Unclear),
+        ("echo x > .curlrc", .Unclear),
+        ("nmap 10.0.0.5 'oops", .Unclear),
+        ("nmap 10.0.0.5\u{0}", .Unclear),
+        ("nmap １0.0.0.5", .Unclear),
+        ("nmap аpp.acme.test", .Unclear),
+        ("sort --compress-program=evil x", .Unclear),
+    ]
+    run(e, rows)
+    run(e, [("nmap 10.0.0.5 ${std.text.repeat("a", 65536)}", .Unclear)])
+}
+
+test "nmap" {
+    let e = env()?
+    let rows: Vec<(str, scope.Verdict)> = [
+        ("nmap -sS -sV -p- -T4 -Pn -n --open -oA scan 10.0.0.5", .InScope),
+        ("nmap -sCV -p 22,80 10.0.0.5", .InScope),
+        ("nmap -p22 -v2 -dd --top-ports=100 --max-rate 50 10.0.0.5", .InScope),
+        ("nmap -PS22,80 -PE 10.0.0.5", .InScope),
+        ("nmap --exclude 10.0.0.10 10.0.0.0/24", .InScope),
+        ("nmap --exclude=10.0.0.8-15 10.0.0.0/24", .InScope),
+        ("nmap --exclude 10.0.0.11 10.0.0.0/24", .Refused),
+        ("nmap --exclude 10.0.0.10 10.0.0.0/24 10.0.0.10", .InScope), // nmap leaves it out everywhere
+        ("nmap --exclude 10.0.0.10 10.0.0.5; nmap 10.0.0.10", .Refused),
+        ("nmap --exclude 10.0.0.10 10.0.0.0/24; nmap 10.0.0.0/24", .Refused),
+        ("nmap --exclude 10.0.0.10 10.0.0.0/24; mytool 10.0.0.0/24", .Refused),
+        ("nmap --excludefile x 10.0.0.5", .Unclear),
+        ("nmap --script http-title,ssl-cert 10.0.0.5", .InScope),
+        ("nmap --script=brute 10.0.0.5", .InScope),
+        ("nmap --script ./mine.nse 10.0.0.5", .Unclear),
+        ("nmap --script vuln 10.0.0.5", .Unclear),
+        ("nmap --script-args newtargets 10.0.0.5", .Unclear),
+        ("nmap -S 10.0.0.6 10.0.0.5", .Unclear),
+        ("nmap -D RND:5 10.0.0.5", .Unclear),
+        ("nmap -D 10.0.0.6,ME 10.0.0.5", .InScope),
+        ("nmap -D192.0.2.1 10.0.0.5", .NotApproved),
+        ("nmap --dns-servers 192.0.2.53 10.0.0.5", .NotApproved),
+        ("nmap --proxies http://10.0.0.6 10.0.0.5", .Unclear),
+        ("nmap --exclud 10.0.0.10 10.0.0.0/24", .Refused),
+        ("nmap -Z 10.0.0.5", .Unclear),
+        ("nmap -p", .Unclear),
+        ("nmap", .Unclear),
+        ("nmap -sV", .Unclear),
+        ("nmap -iL - 10.0.0.5", .Unclear),
+        ("nmap -iL huge.txt", .Unclear),
+        ("nmap 10.0.0.01-9", .Unclear),
+        ("nmap 10.0.0.0/33", .Unclear),
+        ("nmap app.acme.test", .Refused), // only the website is in scope
+        ("nmap app.acme.test/24", .Unclear),
+        ("nmap -- 10.0.0.5", .InScope),
+        ("nmap -6 2001:db8::5", .InScope),
+        ("nmap -6 2001:db8::/64", .Refused),
+    ]
+    run(e, rows)
+    let r = cmdscan.scan("nmap -iL good.txt", e)
+    assert r.targets.len() == 3 && r.files.len() == 1 && r.files[0].name == "good.txt"
+    // Both ends of the range.
+    assert cmdscan.scan("nmap --exclude 10.0.0.10 10.0.0.0/24", e).not_tested.len() == 2
+}
+
+test "curl" {
+    let e = env()?
+    let rows: Vec<(str, scope.Verdict)> = [
+        ("curl -sSk -o out.html https://10.0.0.5:8443/x", .InScope),
+        ("curl -q -i 10.0.0.5", .InScope),
+        ("curl https://app.acme.test/", .InScope),
+        ("curl https://app.acme.test:8443/", .Refused),
+        ("curl https://new.lab.test/", .Pending),
+        ("curl http://10.0.0.5/ http://192.0.2.1/", .NotApproved),
+        ("curl --url http://192.0.2.1/", .NotApproved),
+        ("curl -oout http://10.0.0.5/", .InScope),
+        ("curl -so out http://10.0.0.5/", .InScope),
+        ("curl 'http://10.0.0.{5,6}/'", .InScope),
+        ("curl 'http://10.0.0.{5,10}/'", .Refused),
+        ("curl 'http://10.0.0.[5-7]/'", .InScope),
+        ("curl 'http://10.0.0.[05-07]/'", .Unclear),
+        ("curl 'http://10.0.0.[1-9:2]/'", .Unclear),
+        ("curl 'http://10.0.0.{5/,6/}'", .Unclear),
+        ("curl -g 'http://10.0.0.[5-7]/'", .Unclear),
+        ("curl 'http://[2001:db8::5]/'", .InScope),
+        ("curl 'http://[2001:db8::bad]/'", .Refused),
+        ("curl http://10.0.0.5@192.0.2.1/", .Unclear),
+        ("curl 'http://10.0.0.5\\@192.0.2.1/'", .Unclear),
+        ("curl http://10.0.0.%35/", .Unclear),
+        ("curl file:///etc/passwd", .Unclear),
+        ("curl gopher://10.0.0.5/", .Unclear),
+        ("curl -H 'host:hr.acme.test' http://10.0.0.5/", .Refused),
+        ("curl -H 'Host: app.acme.test' http://10.0.0.5/", .InScope),
+        ("curl -H 'X-Test: 1' http://10.0.0.5/", .InScope),
+        ("curl -H @headers http://10.0.0.5/", .Unclear),
+        ("curl --max-time=5 http://10.0.0.5/", .Unclear),
+        ("curl --socks5 10.0.0.6 http://10.0.0.5/", .Unclear),
+        ("curl --doh-url https://10.0.0.6/ http://10.0.0.5/", .Unclear),
+        ("curl --next http://10.0.0.5/", .Unclear),
+        ("curl -sZz http://10.0.0.5/", .Unclear),
+        ("curl ftp.acme.test", .Unclear),
+        ("curl -v", .Unclear),
+    ]
+    run(e, rows)
+}
+
+test "other tools" {
+    let e = env()?
+    let rows: Vec<(str, scope.Verdict)> = [
+        ("masscan 10.0.0.5 -p80,443 --rate 50", .InScope),
+        ("masscan -p80 10.0.0.1-10.0.0.9", .InScope),
+        ("masscan -p80 10.0.0.1-10.0.0.20", .Refused),
+        ("masscan -p80 --exclude 10.0.0.10 10.0.0.0/24", .InScope),
+        ("masscan -c conf", .Unclear),
+        ("masscan -p80 10.0.0.1-20", .Refused),
+        ("nuclei -u http://10.0.0.5 -ni -duc -dr", .InScope),
+        ("nuclei -u http://10.0.0.5 -duc -dr", .Unclear),
+        ("nuclei -u http://10.0.0.5 -ni -duc", .Unclear),
+        ("nuclei -u http://10.0.0.5,http://10.0.0.10 -ni -duc -dr", .Refused),
+        ("nuclei -l urls.txt -ni -duc -dr", .InScope),
+        ("nuclei -l bad.txt -ni -duc -dr", .Refused),
+        ("nuclei -u http://10.0.0.5 -ni -duc -dr -t mine.yaml", .Unclear),
+        ("httpx -u 10.0.0.5 -title -sc", .InScope),
+        ("httpx -l bad.txt", .Refused),
+        ("httpx -u 10.0.0.5 -fr", .Unclear),
+        ("httpx -u 10.0.0.5 extra -http-proxy x", .Unclear),
+        ("ffuf -u http://10.0.0.5:8080/FUZZ -w common.txt -rate 50", .InScope),
+        ("ffuf --u=http://10.0.0.5/FUZZ -w common.txt", .InScope),
+        ("ffuf -u http://FUZZ.lab.test/ -w common.txt", .Unclear),
+        ("ffuf -u http://W1.lab.test/ -w common.txt:W1", .Unclear),
+        ("ffuf -u http://10.0.0.5/ -H 'Host: FUZZ.lab.test' -w common.txt", .Unclear),
+        ("ffuf -u http://10.0.0.5/FUZZ -w common.txt -x http://10.0.0.6", .Unclear),
+        ("ffuf -u http://10.0.0.5/FUZZ -w common.txt -r", .Unclear),
+        ("ffuf -w common.txt", .Unclear),
+        ("gobuster dir -u http://10.0.0.5/ -w common.txt -t 10", .InScope),
+        ("gobuster dir -u http://10.0.0.10/ -w common.txt", .Refused),
+        ("gobuster dns -d lab.test -w common.txt", .Unclear),
+        ("gobuster dir -u http://10.0.0.5/ -w common.txt -r", .Unclear),
+        ("feroxbuster -u http://10.0.0.5/ -w common.txt", .InScope),
+        ("feroxbuster --url=http://192.0.2.1/", .NotApproved),
+        ("feroxbuster -u http://10.0.0.5/ -r", .Unclear),
+        ("feroxbuster --stdin", .Unclear),
+        ("wget --max-redirect=0 http://10.0.0.5/", .InScope),
+        ("wget http://10.0.0.5/", .Unclear), // follows redirects
+        ("wget -r --max-redirect=0 http://10.0.0.5/", .Unclear),
+        ("wget -nv --max-redirect=0 http://10.0.0.10/", .Refused),
+        ("nikto -h 10.0.0.5 -p 8080", .InScope),
+        ("nikto -host http://10.0.0.10/", .Refused),
+        ("nikto -h 10.0.0.5 -useproxy http://10.0.0.6", .Unclear),
+        ("whatweb --follow-redirect=never 10.0.0.5", .InScope),
+        ("whatweb 10.0.0.5", .Unclear),
+        ("whatweb --follow-redirect=never 10.0.0.0/24", .Refused),
+        ("whatweb -i hosts", .Unclear),
+        ("sqlmap -u 'http://10.0.0.5/?id=1' --batch --ignore-redirects", .InScope),
+        ("sqlmap -u 'http://10.0.0.5/?id=1' --batch", .Unclear),
+        ("sqlmap -u 'http://10.0.0.5/?id=1' --ignore-redirects --second-url http://10.0.0.6/", .Unclear),
+        ("sqlmap -g inurl:x", .Unclear),
+        ("hydra -l root -P pass.txt 10.0.0.5 ssh", .InScope),
+        ("hydra -l root -P pass.txt ssh://10.0.0.5:2222", .InScope),
+        ("hydra -l root -P pass.txt ssh://10.0.0.10", .Refused),
+        ("hydra -l root -P pass.txt 10.0.0.0/24 ssh", .Refused),
+        ("netexec smb 10.0.0.5 -u admin -p {{cred:lab}} --shares", .InScope),
+        ("nxc smb 10.0.0.5 10.0.0.10", .Refused),
+        ("netexec smb 10.0.0.5 -u admin -p x 192.0.2.1", .NotApproved),
+        ("netexec smb good.txt", .Unclear),
+        ("netexec smb 10.0.0.5 -x whoami", .Unclear),
+        ("smbclient -L //10.0.0.5 -N", .InScope),
+        ("smbclient -N //10.0.0.5/share", .InScope),
+        ("smbclient -N '\\\\10.0.0.10\\share'", .Refused),
+        ("smbclient -N //10.0.0.5/share -I 192.0.2.1", .NotApproved),
+        ("ssh kali@10.0.0.5", .InScope),
+        ("ssh -p 2222 -l kali -o StrictHostKeyChecking=no 10.0.0.5", .InScope),
+        ("ssh 10.0.0.5 'nmap 10.0.0.6'", .Unclear),
+        ("ssh -L 80:10.0.0.6:80 10.0.0.5", .Unclear),
+        ("ssh -o 'proxyjump=10.0.0.6' 10.0.0.5", .Unclear),
+        ("ssh -o StrictHostKeyChecking=no -oHostname=192.0.2.1 10.0.0.5", .Unclear),
+        ("ssh -F conf 10.0.0.5", .Unclear),
+        ("nc -nvz -w 3 10.0.0.5 20-25", .InScope),
+        ("nc 10.0.0.10 80", .Refused),
+        ("nc -lvp 4444", .Unclear),
+        ("nc -e /bin/sh 10.0.0.5 80", .Unclear),
+        ("nc -x 10.0.0.6 10.0.0.5 80", .Unclear),
+    ]
+    run(e, rows)
+}
+
+test "credentials" {
+    let e = env()?
+    let rows: Vec<(str, scope.Verdict)> = [
+        ("curl -H 'Authorization: Bearer {{cred:token}}' http://10.0.0.5/", .InScope),
+        ("curl -u admin:{{cred:acme-admin}} http://10.0.0.5/", .InScope),
+        ("curl {{cred:x}}", .Unclear), // a hidden value may not choose the target
+        ("curl http://{{cred:x}}/", .Unclear),
+        ("nmap -iL {{cred:x}}", .Unclear),
+        ("{{cred:x}} 10.0.0.5", .Unclear),
+        ("curl -u a:{{cred:}} http://10.0.0.5/", .Unclear),
+        ("curl -u a:{{cred:x http://10.0.0.5/", .Unclear),
+    ]
+    run(e, rows)
+    let r = cmdscan.scan("curl -u 'admin:{{cred:acme-admin}}' http://10.0.0.5/", e)
+    assert r.verdict == .InScope && r.credentials == ["acme-admin"]
+}
+
+test "ways around it that were found by trying real tools" {
+    let e = env()?
+    let rows: Vec<(str, scope.Verdict)> = [
+        ("nmap --exclude 10.0.0.10 --exclude 10.0.0.9 10.0.0.0/24", .Refused),
+        ("masscan -p80 --exclude 10.0.0.10 --exclude 10.0.0.9 10.0.0.0/24", .Refused),
+        ("nmap --exclude 10.0.0.9,10.0.0.10 10.0.0.0/24", .InScope),
+        ("nmap --exclude 10.10 10.0.0.0/24", .Refused),
+        ("nmap --exclude 0x0a00000a 10.0.0.0/24", .Refused),
+        ("nmap --exclude ::ffff:10.0.0.10 10.0.0.0/24", .Refused),
+        ("nmap --exclude 10.0.0.0xa-15 10.0.0.0/24", .Refused),
+        ("nmap --exclude 10.8/29 10.0.0.0/24", .Refused),
+        ("printf -v PATH /tmp; nmap 10.0.0.5", .Unclear),
+        ("printf -vPATH /tmp; nmap 10.0.0.5", .Unclear),
+        ("printf 'a-b %s' x", .InScope),
+        ("curl -o .curlrc http://10.0.0.5/; curl http://10.0.0.5/", .Unclear),
+        ("curl -o.curlrc http://10.0.0.5/; curl http://10.0.0.5/", .Unclear),
+        ("curl -O http://10.0.0.5/.curlrc; curl http://10.0.0.5/", .Unclear),
+        ("curl -OJ http://10.0.0.5/x; curl http://10.0.0.5/", .Unclear),
+        ("sort x -o .curlrc; curl http://10.0.0.5/", .Unclear),
+        ("sort -o.curlrc x; curl http://10.0.0.5/", .Unclear),
+        ("uniq x .curlrc; curl http://10.0.0.5/", .Unclear),
+        ("nmap -oN $$HOME/.x 10.0.0.5", .Unclear),
+        ("ffuf -u http://10.0.0.5/FUZZ -w x -e .php,.html", .InScope),
+    ]
+    run(e, rows)
+}
+
+test "what a command does" {
+    let e = env()?
+    let rows: Vec<(str, cmdscan.Effects)> = [
+        ("nmap -sV 10.0.0.5", cmdscan.Effects {}),
+        ("nmap --script brute 10.0.0.5", cmdscan.Effects { guesses_passwords: true, many_passwords: true }),
+        ("nmap --script ftp-brute 10.0.0.5", cmdscan.Effects { guesses_passwords: true, many_passwords: true }),
+        ("nmap --script exploit 10.0.0.5", cmdscan.Effects { exploits: true }),
+        ("curl http://10.0.0.5/", cmdscan.Effects {}),
+        ("curl -u admin:admin http://10.0.0.5/", cmdscan.Effects { guesses_passwords: true }),
+        ("curl -X DELETE http://10.0.0.5/", cmdscan.Effects { exploits: true }),
+        ("curl -XPOST http://10.0.0.5/", cmdscan.Effects { exploits: true }),
+        ("curl -X HEAD http://10.0.0.5/", cmdscan.Effects {}),
+        ("curl -d a=b http://10.0.0.5/", cmdscan.Effects { exploits: true }),
+        ("curl --json {} http://10.0.0.5/", cmdscan.Effects { exploits: true }),
+        ("curl -T file http://10.0.0.5/", cmdscan.Effects { exploits: true }),
+        ("curl 'http://10.0.0.5/admin/reset?confirm=1'", cmdscan.Effects { changes_things: true }),
+        ("curl http://10.0.0.5/Log%6Fut", cmdscan.Effects { changes_things: true }),
+        ("sqlmap -u http://10.0.0.5/ --ignore-redirects", cmdscan.Effects { exploits: true }),
+        ("hydra -l a -p b 10.0.0.5 ssh", cmdscan.Effects { guesses_passwords: true }),
+        ("netexec smb 10.0.0.5 -u a -p b", cmdscan.Effects { guesses_passwords: true }),
+        ("nuclei -u http://10.0.0.5 -ni -duc -dr", cmdscan.Effects { exploits: true, guesses_passwords: true, many_passwords: true }),
+        ("nuclei -u http://10.0.0.5 -tags cve -ni -duc -dr", cmdscan.Effects { exploits: true }),
+        ("ffuf -u http://10.0.0.5/ -d a=FUZZ -w x", cmdscan.Effects { exploits: true }),
+        ("wget --post-data a=b --max-redirect=0 10.0.0.5", cmdscan.Effects { exploits: true }),
+        ("ssh root@10.0.0.5", cmdscan.Effects { guesses_passwords: true }),
+        ("nmap 10.0.0.5; curl -u a:b http://10.0.0.5/delete", cmdscan.Effects { guesses_passwords: true, changes_things: true }),
+    ]
+    for r in rows { assert cmdscan.scan(r.0, e).effects == r.1 }
+}
+
+test "programs are listed" {
+    let r = cmdscan.scan("echo x; nmap 10.0.0.5 && curl http://10.0.0.5/ | thing; nmap 10.0.0.6", env()?)
+    assert r.programs == ["nmap", "curl", "thing"]
+}
+
+test "passwords in commands are noticed" {
+    let e = env()?
+    let rows: Vec<(str, str)> = [
+        ("curl -u admin:hunter2 http://10.0.0.5/", "hunter2"),
+        ("curl -uadmin:hunter2 http://10.0.0.5/", "hunter2"),
+        ("curl -u admin http://10.0.0.5/", ""),
+        ("curl -u 'admin:{{cred:admin}}' http://10.0.0.5/", ""),
+        ("curl -H 'Authorization: Bearer abc.def' http://10.0.0.5/", "abc.def"),
+        ("curl -H 'Authorization: Bearer {{cred:tok}}' http://10.0.0.5/", ""),
+        ("curl -H 'Accept: text/html' http://10.0.0.5/", ""),
+        ("ffuf -u http://10.0.0.5/FUZZ -w x -H 'Cookie: session=abc'", "session=abc"),
+        ("hydra -l admin -p hunter2 10.0.0.5 ssh", "hunter2"),
+        ("hydra -l admin -P list.txt 10.0.0.5 ssh", ""),
+        ("netexec smb 10.0.0.5 -u admin -p hunter2", "hunter2"),
+        ("nxc smb 10.0.0.5 -u admin -H aad3b435b51404ee", "aad3b435b51404ee"),
+        ("smbclient -U 'admin%hunter2' //10.0.0.5/x", "hunter2"),
+        ("echo hi; curl -b 'sid=1' http://10.0.0.5/ && nmap -p 80 10.0.0.5", "1"),
+    ]
+    for r in rows { assert std.text.join(cmdscan.scan(r.0, e).passwords, ",") == r.1 }
+}

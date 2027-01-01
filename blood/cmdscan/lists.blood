@@ -1,0 +1,137 @@
+namespace cmdscan
+
+const NMAP: Options = Options {
+    style: .Exact
+    flags: r#"-O -A -Pn -n -R -F -r -6 -f -PE -PP -PM -PR --open --reason --packet-trace --append-output
+        --no-stylesheet --webxml --system-dns --traceroute --osscan-limit --osscan-guess --fuzzy --version-light
+        --version-all --version-trace --badsum --privileged --unprivileged --send-eth --send-ip
+        --disable-arp-ping --noninteractive"#
+    values: r#"-p -e -g -oN -oX -oG -oA -T -iL -iR -D --source-port --top-ports --port-ratio --exclude-ports
+        --max-retries --min-rate --max-rate --host-timeout --scan-delay --max-scan-delay --min-rtt-timeout
+        --max-rtt-timeout --initial-rtt-timeout --min-hostgroup --max-hostgroup --min-parallelism
+        --max-parallelism --version-intensity --mtu --data-length --ttl --stats-every --max-os-tries
+        --script-timeout --dns-servers --script --exclude"#
+    joined: "-p -T -e -g -iL -iR -D -oN -oX -oG -oA -s -v? -d? -PS? -PA? -PU? -PY? -PO?"
+}
+
+const MASSCAN: Options = Options {
+    style: .Exact
+    flags: "--banners --open --open-only -Pn -n -sS -v"
+    values: r#"-p --ports --rate --max-rate --range --exclude --wait --retries --seed --shard -oX -oJ -oL -oG -oB -e
+        --interface --adapter --source-port"#
+    joined: "-p"
+}
+
+const CURL: Options = Options {
+    style: .GnuGap
+    flags: r#"-s -S -v -i -I -k -f -g -q -4 -6 -N -O -j -G -L -# -0 -1 -a -R --silent --show-error --verbose --include
+        --show-headers --head --insecure --fail --fail-with-body --globoff --disable --ipv4 --ipv6 --no-buffer
+        --remote-name --get --location --location-trusted --compressed --http1.0 --http1.1 --http2 --path-as-is
+        --no-progress-meter --progress-bar --raw --tlsv1 --tlsv1.0 --tlsv1.1 --tlsv1.2 --tlsv1.3 --basic --digest
+        --ntlm --anyauth --create-dirs --retry-connrefused --retry-all-errors --no-keepalive"#
+    values: r#"-o -A -e -m -w -b -c -r -H -X -d -F -T -u -D --output --user-agent --referer --max-time --connect-timeout
+        --write-out --cookie --cookie-jar --range --header --request --data --data-raw --data-binary --data-ascii
+        --data-urlencode --json --form --form-string --upload-file --user --url --retry --retry-delay
+        --retry-max-time --resolve --dump-header --max-redirs --max-filesize --limit-rate --output-dir --tls-max
+        --ciphers --cacert --cert --key --oauth2-bearer"#
+}
+
+const WGET: Options = Options {
+    style: .Gnu
+    flags: r#"-q -v -nv -S -c -N -nc -nd -4 -6 --quiet --verbose --no-verbose --server-response --spider --continue
+        --timestamping --no-clobber --no-check-certificate --content-on-error"#
+    values: r#"-O -o -a -P -T -t -w -U --output-document --output-file --append-output --directory-prefix --timeout
+        --tries --wait --user-agent --header --max-redirect --post-data --post-file --method --body-data --user
+        --password --limit-rate"#
+}
+
+const NUCLEI: Options = Options {
+    style: .GoFlag
+    flags: r#"-ni -no-interactsh -duc -disable-update-check -silent -nc -no-color -v -verbose -j -jsonl -as -stats -dr
+        -disable-redirects"#
+    values: r#"-u -target -l -list -s -severity -es -exclude-severity -tags -etags -exclude-tags -o -output -rl
+        -rate-limit -c -concurrency -bs -bulk-size -timeout -retries -H -header"#
+}
+
+const HTTPX: Options = Options {
+    style: .GoFlag
+    flags: r#"-sc -status-code -title -td -tech-detect -cl -content-length -ct -content-type -location -server
+        -web-server -ip -silent -nc -no-color -json -j -duc -disable-update-check -v -verbose"#
+    values: r#"-u -target -l -list -o -output -t -threads -rl -rate-limit -timeout -retries -H -header -mc -match-code
+        -fc -filter-code"#
+}
+
+const FFUF: Options = Options {
+    style: .GoFlag
+    flags: "-s -c -v -ac -ach -ic -json -sa -se -sf -k -D -or -raw -http2 -ignore-body -recursion -noninteractive -r"
+    values: r#"-u -w -mc -ml -mr -ms -mt -mw -mmode -fc -fl -fr -fs -ft -fw -fmode -t -p -rate -e -o -of -od -H -X -b -d
+        -sni -timeout -maxtime -maxtime-job -recursion-depth -recursion-strategy -mode -acc"#
+}
+
+const GOBUSTER: Options = Options {
+    style: .Gnu
+    flags: r#"-k -q -e -f -n -z --no-tls-validation --quiet --expanded --add-slash --no-status --no-progress --no-error
+        -r --follow-redirect"#
+    values: r#"-u --url -w --wordlist -x --extensions -s --status-codes -b --status-codes-blacklist -t --threads -o
+        --output -H --headers -a --useragent --delay --timeout --exclude-length"#
+}
+
+const FEROXBUSTER: Options = Options {
+    style: .Gnu
+    flags: "-k --insecure -q --quiet --silent -n --no-recursion -f --add-slash --dont-extract-links -r --redirects"
+    values: r#"-u --url -w --wordlist -x --extensions -t --threads -d --depth -o --output -H --headers -s --status-codes
+        -C --filter-status --rate-limit -T --timeout -L --scan-limit --time-limit -a --user-agent"#
+}
+
+const NIKTO: Options = Options {
+    style: .Exact
+    flags: "-ssl -nossl -nointeractive -nolookup"
+    values: "-h -host -p -port -o -output -Format -maxtime -timeout -Pause"
+}
+
+const WHATWEB: Options = Options {
+    style: .Gnu
+    flags: "-v -q --verbose --quiet --no-errors"
+    values: r#"-a --aggression -t --max-threads -U --user-agent -H --header --color --follow-redirect --max-redirects
+        --log-brief --log-verbose --log-json --log-xml --open-timeout --read-timeout --wait"#
+}
+
+const SQLMAP: Options = Options {
+    style: .Gnu
+    flags: r#"--batch --random-agent --flush-session --ignore-redirects --dbs --tables --columns --dump --banner
+        --current-user --current-db --is-dba --users --force-ssl --fresh-queries -b -o"#
+    values: r#"-u --url -p --data --cookie --level --risk --dbms --threads --technique -D -T -C -v -H --header --headers
+        --user-agent -A --referer --timeout --retries --delay --method --host --output-dir"#
+}
+
+const HYDRA: Options = Options {
+    style: .Gnu
+    flags: "-f -F -v -V -d -I -q -4 -6 -S -u -K"
+    values: "-l -L -p -P -C -t -T -w -W -s -o -b -e -x"
+}
+
+const NETEXEC: Options = Options {
+    style: .Exact
+    flags: r#"--shares --users --groups --pass-pol --sessions --disks --loggedon-users --local-auth
+        --continue-on-success --no-bruteforce --rid-brute"#
+    values: "-u -p -H -d -t --port --timeout"
+}
+
+const SMBCLIENT: Options = Options {
+    style: .Gnu
+    flags: "-N -g --no-pass --grepable"
+    values: "-L -U -p -I -W -m -t --list --user --port --ip-address --workgroup --max-protocol --timeout"
+}
+
+const SSH: Options = Options {
+    style: .Gnu
+    flags: "-4 -6 -v -q -N -T -t -n -x -C -a -k"
+    values: "-p -l -i -c -m -E -o"
+}
+
+const NC: Options = Options {
+    style: .Gnu
+    flags: "-4 -6 -n -v -z -u -N -t"
+    values: "-w -p -i -q"
+}
+
