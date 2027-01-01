@@ -1,0 +1,9 @@
+namespace window
+
+test "keys have the names the screens know" {
+    for (code, mods, name, text) in [
+        (terminal.KEY_ENTER, 0u8, "enter", ""), (terminal.KEY_TAB, terminal.MOD_SHIFT, "shift+tab", ""), (32u32, 0, "space", " "), (97, 0, "a", "a"), (65, terminal.MOD_SHIFT, "A", "A"),
+        (107, terminal.MOD_CTRL, "ctrl+k", ""), (98, terminal.MOD_ALT, "alt+b", ""), (233, 0, "é", "é"), (63, terminal.MOD_SHIFT, "?", "?"),
+    ] { assert key(code, mods) == .Some(screens.Key { name: name.clone(), text: text.clone() }) }
+    for code in [0u32, 27, 0x202e, 0x9b, 0xd800] { assert key(code, 0).is_none() || code == terminal.KEY_ESCAPE }
+}

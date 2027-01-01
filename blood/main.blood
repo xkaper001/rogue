@@ -5,8 +5,13 @@ pub fn main() {
         let args: Vec<str> = []
         while std.sys.Env.arg(args.len()) is .Some(a) { args.push(a) }
         if args.len() > 0 && args[0] == "runner" { runner_part(if args.len() > 1 { args[1] } else { "" }); return }
-        provide { std.sys.Net.Live, byhand.World } {
+        provide { std.sys.Net.Live, byhand.World, std.os.ExitCleanup, terminal.HostSys } {
             let own = engine.own_addresses()
+            if byhand.for_screens(args) is .Some(workspace) {
+                let done = try window.run(workspace, own)
+                if done is .Err(x) { byhand.failed(x); std.sys.Process.exit(1) }
+                return
+            }
             let code = byhand.run(args, own)
             if code != 0 { std.sys.Process.exit(code) }
         }

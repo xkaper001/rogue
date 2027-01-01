@@ -1,0 +1,137 @@
+/// The terminal around the screens: it draws them, hands them the keys and lets sudo
+/// ask for its password.
+namespace window
+
+/// What the screens need of the computer.
+pub layer World = { engine.World, std.os.Libc, std.os.ExitCleanup, terminal.HostSys }
+
+const MS: u64 = 1_000_000
+/// How often the mark that turns is drawn again.
+const FRAME: u64 = 120
+
+/// Draws the screens until somebody quits. A workspace may be named to start in.
+pub fn run(open: str, own: [scope.Addr]) needs { World } fails { words.Problem } {
+    let m = screens.start(screens.Options { open: open.clone(), own: own.to_vec(), no_emoji: std.sys.Env.var_non_empty("ROGUE_NO_EMOJI").is_some(), no_movement: std.sys.Env.var_non_empty("ROGUE_NO_ANIM").is_some() })
+    let gone = false
+    while !gone && !m.quit { gone = visit(mut m) }
+    let why = m.end()
+    if !why.is_empty() { fail words.problem(why) }
+}
+
+/// Takes the terminal until the screens are done or need it to themselves. It says
+/// whether the terminal went away.
+fn visit(mut m: screens.Model) -> bool needs { World } {
+    let mouse = m.wants_mouse()
+    // Without kitty's keys every terminal says the same for the same key.
+    let h = terminal.Host.open_options(terminal.HostOptions { mouse, kitty: false })
+    let size = h.size()
+    let s = terminal.Screen.from_caps(terminal.caps_from_env(), .Dark, size.ws_col, size.ws_row)
+    m.size(s.cols.to_u64(), s.rows.to_u64())
+    let (gone, turn) = (!h.is_tty(), 0u64)
+    let input: [u8; 4096] = [0; 4096]
+    while !gone && !m.quit && m.wants_mouse() == mouse {
+        match m.outside {
+            .Nothing => (),
+            .Prepare { .. } => break,
+            .Copy { text } => {
+                let out = std.bytes.Bytes.new()
+                if terminal.write_clipboard_target(mut out, .Clipboard, words.to_bytes(text), s.caps.mux) { let _ = h.write(out.view_of()) }
+                m.outside = .Nothing
+            },
+        }
+        draw(mut s.grid, m.draw())
+        s.dirty = true
+        let n = s.present(turn)
+        turn += 1
+        if !h.show(mut s, n) { gone = true; break }
+        if m.go_on() || m.listen(0) { continue }
+        let wait = if m.working() { if m.still() { 200 } else { FRAME } } else { 1000 }
+        let due = std.perf.now_ns() + wait * MS
+        // What tools say comes in between the keys.
+        loop {
+            let now = std.perf.now_ns()
+            if now >= due { let _ = m.tick(); break }
+            let step = if m.working() { std.num.min(due, now + 40 * MS) } else { due }
+            let got = h.read(s.wait_deadline(step), mut input[..])
+            if got < 0 { gone = true; break }
+            s.keys_from_host(h)
+            if take(mut m, mut s, input[0..got.to_u64()]) { break }
+            if m.working() && m.listen(0) { break }
+        }
+    }
+    let _ = h.close()
+    let waiting: Option<str> = if m.outside is .Prepare { typed } { .Some(typed.clone()) } else { .None }
+    if waiting is .Some(typed) {
+        std.os.write_raw_all(1, words.to_bytes("${app.why_sudo(false)}\n")) catch { _ => () }
+        m.prepared(typed)
+    }
+    gone
+}
+
+/// Hands everything that was typed to the screens, and says whether there was anything.
+fn take(mut m: screens.Model, mut s: terminal.Screen, input: [u8]) -> bool needs { World } {
+    let any = false
+    loop {
+        let ev = s.read_event_at(input, std.perf.now_ns())
+        match ev {
+            .None => break,
+            .Key { code, mods, kind, .. } => if kind != terminal.KEY_RELEASE { if key(code, mods) is .Some(k) { m.press(k) } },
+            .Mouse { kind, col, .. } => if kind == terminal.MOUSE_SCROLL_UP || kind == terminal.MOUSE_SCROLL_DOWN { m.wheel(kind == terminal.MOUSE_SCROLL_UP, col.to_u64()) },
+            .Paste { span } => m.paste(words.lossy(s.rx.view_of()[span.off.to_u64()..(span.off + span.len).to_u64()])),
+            _ => m.size(s.cols.to_u64(), s.rows.to_u64()),
+        }
+        any = true
+        // What it started comes before the next key.
+        while m.go_on() {}
+    }
+    any
+}
+
+/// The name that the screens have for a key.
+pub fn key(code: u32, mods: u8) -> Option<screens.Key> {
+    let name = match code {
+        x if x == terminal.KEY_ENTER => "enter",
+        x if x == terminal.KEY_ESCAPE => "esc",
+        x if x == terminal.KEY_TAB => "tab",
+        x if x == terminal.KEY_BACKSPACE => "backspace",
+        x if x == terminal.KEY_DELETE => "delete",
+        x if x == terminal.KEY_LEFT => "left",
+        x if x == terminal.KEY_RIGHT => "right",
+        x if x == terminal.KEY_UP => "up",
+        x if x == terminal.KEY_DOWN => "down",
+        x if x == terminal.KEY_PAGE_UP => "pgup",
+        x if x == terminal.KEY_PAGE_DOWN => "pgdown",
+        x if x == terminal.KEY_HOME => "home",
+        x if x == terminal.KEY_END => "end",
+        32 => "space",
+        _ => "",
+    }
+    let plain = name.is_empty() || name == "space"
+    let text = ""
+    if plain {
+        if code < 32 || terminal.is_term_hazard(code) { return .None }
+        let .Some(c) = std.text.Char.check(code) else { return .None }
+        text.push_char(c)
+        if name.is_empty() { name = text.clone() }
+    }
+    let held = ""
+    if mods & terminal.MOD_CTRL != 0 { held.push("ctrl+") }
+    if mods & terminal.MOD_ALT != 0 { held.push("alt+") }
+    if !plain && mods & terminal.MOD_SHIFT != 0 { held.push("shift+") }
+    .Some(screens.Key { name: "$held$name", text: if held.is_empty() { text } else { "" } })
+}
+
+fn color(c: u32, usual: u32) -> terminal.Color {
+    let x = if c == screens.NONE { usual } else { c }
+    .Rgb { r: (x >> 16 & 255).to_u8(), g: (x >> 8 & 255).to_u8(), b: (x & 255).to_u8() }
+}
+
+fn draw(mut g: terminal.Grid, rows: [screens.Line]) {
+    for y in 0..std.num.min(rows.len(), g.rows) {
+        let x: u64 = 0
+        for p in rows[y].spans {
+            let style = terminal.style_full(color(p.ink.fg, screens.TEXT), color(p.ink.bg, screens.BACKGROUND), if p.ink.bold { terminal.ATTR_BOLD } else { terminal.ATTR_NONE })
+            x = terminal.put_str(mut g, x, y, p.text, style)
+        }
+    }
+}

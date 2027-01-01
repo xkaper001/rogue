@@ -139,6 +139,21 @@ fn read_line(args: [str]) -> Line fails { words.Problem } {
 pub fn run(args: [str], own: [scope.Addr] = []) -> u8 needs { World } {
     let done = try act(args, own)
     let .Err(x) = done else { return 0 }
+    failed(x)
+    1
+}
+
+/// The workspace to open in the screens, or "" for Home, if that is what the line asks
+/// for and there is a terminal to draw in.
+pub fn for_screens(args: [str]) -> Option<str> needs { std.sys.Stdio } {
+    if !std.sys.Stdio.is_tty(0) || !std.sys.Stdio.is_tty(1) { return .None }
+    let .Ok(l) = (try read_line(args)) else { return .None }
+    if l.json || l.help || l.command != "" && l.command != "open" { return .None }
+    .Some(if l.words.is_empty() { "" } else { l.words[0].clone() })
+}
+
+/// Writes what went wrong, as every command does.
+pub fn failed(x: words.Problem) needs { World } {
     let text = app.escape(x.why) // it may hold text from a target
     let tip = if x.code == MISUSE { "Try --help to see how it is used." } else { "" }
     if std.sys.Stdio.is_tty(2) && std.sys.Env.var_non_empty("NO_COLOR") is .None && (std.sys.Env.var_non_empty("TERM") ?? "") != "dumb" {
@@ -147,7 +162,6 @@ pub fn run(args: [str], own: [scope.Addr] = []) -> u8 needs { World } {
         say("rogue: $text")
         if !tip.is_empty() { say(tip) }
     }
-    1
 }
 
 fn act(args: [str], own: [scope.Addr]) needs { World } fails { words.Problem } {
