@@ -27,6 +27,22 @@ struct Work {
     tails: Vec<(i64, Vec<str>)> = []
     /// Evidence that was read for the details of a port.
     docs: Vec<(i64, app.Document)> = []
+
+    agent: app.AgentView = app.AgentView {}
+    /// The step the agent waits with.
+    card: Card = Card {}
+    /// The agent's pane has the keys.
+    to_right: bool = false
+    /// The pane shows an answer, not the goal.
+    asked: bool = false
+    /// The chosen suggestion.
+    plan_at: u64 = 0
+    /// The question about the gateway was asked for the agent.
+    asked_gate: bool = false
+    /// The chat that is shown, and whether one is.
+    chat: app.Chat = app.Chat {}
+    chat_of: str = ""
+    chats: bool = false
 }
 
 /// A row of the list on the left.
@@ -61,6 +77,7 @@ fn Model.reload(mut m: Model) -> bool needs { app.World } {
     if m.ws.is_empty() { return false }
     m.snap = m.ws[0].load() catch { x => { m.problem(x); return false } }
     m.excerpt()
+    if m.work.chats { m.read_chat(m.work.chat_of.clone()) }
     true
 }
 
@@ -72,9 +89,11 @@ fn Model.changed(mut m: Model, r: Result<(), words.Problem>) -> bool needs { app
 
 /// Lets the tools go on, and shows what that changed. It says whether anything did.
 pub fn Model.listen(mut m: Model, wait: i32) -> bool needs { app.World } {
-    if m.ws.is_empty() { return false }
+    let any = m.take_answers(if m.ws.is_empty() { wait } else { 0 })
+    if m.ws.is_empty() { return any }
     let u = m.ws[0].next(wait)
-    if u.is_empty() { return false }
+    if u.agent { m.agent_says(m.ws[0].agent()) }
+    if u.is_empty() { return any || u.agent }
     for (id, lines) in u.tails { m.work.tails = [x.clone() for x in m.work.tails if x.0 != id]; m.work.tails.push((id, lines.clone())) }
     for n in u.notes { m.tell(if n.action != 0 { "${m.job_name(n.action)}: ${n.text}" } else { app.sentence(n.text) }, true) }
     for e in u.ended {
@@ -216,10 +235,20 @@ fn Model.work_key(mut m: Model, k: Key) needs { app.World } {
     }
     let rows = m.rows()
     match k.name {
-        "tab" | "shift+tab" => { m.work.in_centre = !m.work.in_centre && !rows.is_empty(); return },
-        "a" | "g" | "c" => { m.say(NO_AI); return },
+        "tab" | "shift+tab" => { m.next_pane(!rows.is_empty(), k.name == "tab"); return },
+        "a" => { m.ask_agent(); return },
+        "g" => { m.give_goal(); return },
+        "c" => {
+            let t = if m.about().target is .Some(t) && t.state != app.EXCLUDED && !(m.work.to_right && m.work.chat_of.is_empty()) { t.name.clone() } else { "" }
+            m.open_chat(t)
+            return
+        },
         "l" => { m.say(NO_LESSONS); return },
         "m" => { m.choose_mode(); return },
+        _ => (),
+    }
+    if m.work.to_right && m.right_key(k) { return }
+    match k.name {
         "esc" => { m.work.filter.clear(); m.work.in_centre = false; return },
         "/" => { m.work.in_centre = false; m.work.filter.start(); return },
         "enter" => { m.enter(rows); return },
@@ -236,6 +265,18 @@ fn Model.work_key(mut m: Model, k: Key) needs { app.World } {
         m.work.top_centre = 0
     }
     m.excerpt()
+}
+
+/// Goes round: the list, the middle, the agent.
+fn Model.next_pane(mut m: Model, centre: bool, forward: bool) needs { std.sys.Clock } {
+    let panes: Vec<u64> = [0]
+    if centre { panes.push(1) }
+    if m.has_right() { panes.push(2) }
+    let (now, at) = (if m.work.to_right { 2u64 } else if m.work.in_centre { 1u64 } else { 0u64 }, 0u64)
+    for i in 0..panes.len() { if panes[i] == now { at = i } }
+    now = panes[(at + (if forward { 1 } else { panes.len() - 1 })) % panes.len()]
+    m.work.to_right = now == 2
+    if now == 2 { m.work.card.since = app.now() } else { m.work.in_centre = now == 1 }
 }
 
 fn Model.enter(mut m: Model, rows: [Row]) needs { app.World } {
@@ -271,23 +312,4 @@ fn Model.ask_stop(mut m: Model, busy: [app.Job]) needs { std.sys.Clock } {
     m.ask(question("Stop ${job_name(busy[0])}?", "What arrived so far is kept and marked incomplete.", "Stop", "Keep running", .Stop { id: busy[0].id }))
 }
 
-const NO_AI: str = "This version has no AI yet."
 const NO_LESSONS: str = "This version has no lessons yet."
-
-/// Offers the modes there are.
-fn Model.choose_mode(mut m: Model) needs { std.sys.Clock } {
-    let items: Vec<MenuItem> = []
-    let at: u64 = 0
-    for (mode, help) in [(app.PLAN, "The AI plans each step, and you approve it"), (app.LEARN, "The AI asks what you would do, and why"), (app.AUTO, "Not here: this version has no firewall")] {
-        if mode == m.snap.mode { at = items.len() }
-        items.push(MenuItem { label: mode.clone(), help: help.clone(), then: if mode == m.snap.mode { .Nothing } else { .Mode { mode: mode.clone() } } })
-    }
-    let p = menu("How do you want to work?", "", items)
-    p.at = at
-    m.ask(p)
-}
-
-fn Model.set_mode(mut m: Model, mode: str) needs { app.World } {
-    if mode == app.AUTO { m.tell(NOT_ALONE, true); return }
-    if m.changed(try m.ws[0].set_mode(mode)) { m.say("This workspace is in $mode mode now.") }
-}

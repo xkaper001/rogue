@@ -1,0 +1,140 @@
+namespace screens
+
+/// Shows the action the agent asked for. Enter runs it only once all of it was shown,
+/// and no key counts in the first moment.
+struct Card {
+    /// The step it is about.
+    id: i64 = 0
+    since: i64 = 0
+    scroll: u64 = 0
+    page: u64 = 0
+    /// Some of it was not shown yet.
+    more: bool = false
+}
+
+/// Takes a key on a card. It says whether the card used it.
+fn Model.card_key(mut m: Model, mut c: Card, s: app.AgentStep, k: Key) -> bool needs { app.World } {
+    match k.name {
+        "up" | "down" | "j" | "k" | "pgup" | "pgdown" => { c.scroll = scroll_by(k, c.scroll); return true }, // drawing keeps it inside
+        "enter" | "e" | "d" | "A" => (),
+        _ => return false,
+    }
+    if m.too_early(c.since) || c.id != s.id || !s.waits { return true }
+    match k.name {
+        "enter" => if c.more { c.scroll += std.num.max(1, less(c.page, 1)) } else { m.card_step(s.id, 0) },
+        "e" => m.before_run(.Instead { id: s.id, command: s.check.command.clone() }),
+        "d" => { let r = try m.ws[0].deny_step(s.id); if m.changed(r) { m.say("Denied. The agent may not try the same thing again.") } },
+        _ => if s.always {
+            m.ask(question("Allow exactly this for 24 hours without asking?", "The same action on the same target, no stronger than now. A smaller scope or an exclusion still stops it.", "Always allow it", "No", .AlwaysAsk { id: s.id }))
+        } else { m.say("This one needs your answer every time.") },
+    }
+    true
+}
+
+/// The step with this number, if the agent still waits for an answer to it.
+fn Model.waiting_step(m: Model, id: i64) -> Option<app.AgentStep> {
+    if m.work.agent.step is .Some(s) && s.id == id && s.waits { .Some(s.clone()) } else { .None }
+}
+
+/// Asks what is left to ask about a step, then lets it run.
+fn Model.card_step(mut m: Model, id: i64, at: u64) needs { std.sys.Clock } {
+    let .Some(s) = m.waiting_step(id) else { return }
+    let (c, all) = (s.check.clone(), questions(s.check, false))
+    if at < all.len() {
+        let q = all[at].clone()
+        q.then = .CardStep { id, at: at + 1 }
+        m.ask(q)
+    } else if c.answer is .TypeHost {
+        m.ask(prompt("This is outside your scope. Type ${codes(std.text.join(c.names, " "))} to run it once.", c.reason, "run once", field("", ""), .CardTyped { id }))
+    } else { m.before_run(.Step { id, typed: "", agreed: !all.is_empty() }) }
+}
+
+fn Model.card_typed(mut m: Model, id: i64) needs { std.sys.Clock } {
+    let .Some(s) = m.waiting_step(id) else { m.pop(); return }
+    let typed = m.typed_text()
+    if typed != std.text.join(s.check.names, " ") { m.wrong(words.problem("That is not the same. Nothing was run.")); return }
+    m.pop()
+    m.before_run(.Step { id, typed, agreed: !questions(s.check, false).is_empty() })
+}
+
+fn Card.keys(c: Card, s: app.AgentStep) -> Vec<Hint> {
+    let out: Vec<Hint> = [hint("enter", if c.more { "read on" } else { "run" }), hint("e", "edit"), hint("d", "deny")]
+    if s.always { out.push(hint("A", "always allow")) }
+    out
+}
+
+/// Draws the card on at most `room` lines, the keys included.
+fn Card.draw(mut c: Card, l: Look, s: app.AgentStep, w: u64, room: u64) -> Vec<Line> {
+    let k = s.check.clone()
+    let out = wrap_command(k.command, w, l.bold)
+    if k.answer is .TypeHost { out.append_move(wrap("! ${app.sentence(k.reason)}", w, l.attention)) }
+    for r in k.reasons { out.append_move(wrap("! ${app.sentence(r)}", w, l.attention)) }
+    for i in 0..k.reaches.len() {
+        let x = k.reaches[i].clone()
+        out.append_move(l.fact_wrap(w, if i == 0 { "Reaches" } else { "" }, "${x.name} ${x.verdict}", if x.in_scope { l.good } else { l.attention }))
+    }
+    if k.reaches.is_empty() { out.append_move(l.fact_wrap(w, "Reaches", "nothing that Rogue can see", l.attention)) }
+    out.push(paint(w, NONE, [span("Runs on     ", l.dim), span("this computer, ", l.plain), l.firewall()]))
+    let limit = "at most ${clock(k.limit)}"
+    out.append_move(l.fact_wrap(w, "Time", if k.estimate > 0 { "about ${clock(k.estimate)}, $limit" } else { limit }, l.plain))
+    for x in k.warnings { out.append_move(wrap(app.sentence(x), w, l.dim)) }
+    out.push(line("Why, the agent says", l.dim))
+    out.append_move(wrap(s.why, w, l.plain))
+    if !s.evidence.is_empty() { out.append_move(l.fact_wrap(w, "Because of", std.text.join(s.evidence, ", "), l.plain)) }
+
+    let body = std.num.max(2, less(room, 2))
+    c.more = false
+    if out.len() <= body { c.scroll = 0; c.page = body } else {
+        c.page = std.num.max(1, body - 1)
+        c.scroll = std.num.min(c.scroll, out.len() - c.page)
+        let end = c.scroll + c.page
+        c.more = end < out.len()
+        let all = out.len()
+        out = out[c.scroll..end].to_vec()
+        out.push(line("lines ${c.scroll + 1}–$end of $all", l.attention))
+    }
+    let rows: Vec<Line> = [ends(w, NONE, [span("Approve this step?", l.bold)], [span(s.risk, l.attention)])]
+    rows.append_move(out)
+    rows.push(l.hints(w, c.keys(s), []))
+    rows
+}
+
+/// A fact whose value continues under itself.
+fn Look.fact_wrap(l: Look, w: u64, label: str, value: str, ink: Ink) -> Vec<Line> {
+    let (out, at) = (Vec.new<Line>(), 12u64)
+    for x in wrap(value, less(w, at), ink) {
+        let n = if out.is_empty() { cell_width(label) } else { 0 }
+        let spans: Vec<Span> = [span("${if n > 0 { label } else { "" }}${spaces(less(at, n))}", l.dim)]
+        spans.append_cloned(x.spans)
+        out.push(Line { spans })
+    }
+    out
+}
+
+// The same card over a screen.
+
+fn Model.open_step(mut m: Model) needs { std.sys.Clock } {
+    let .Some(s) = m.work.agent.step else { return }
+    m.step_ = Card { id: s.id, since: app.now() }
+    m.ask(Popup { kind: .Step, size: 92 })
+}
+
+fn Model.step_box_key(mut m: Model, k: Key) needs { app.World } {
+    if k.name == "esc" { m.pop(); return }
+    let .Some(s) = m.waiting_step(m.step_.id) else { return }
+    let c = m.step_.clone()
+    let answered = k.name == "e" || k.name == "d" || k.name == "A" || k.name == "enter" && !c.more
+    if answered && !m.too_early(c.since) { m.pop() }
+    let _ = m.card_key(mut c, s, k)
+    m.step_ = c
+}
+
+fn Model.draw_step_box(mut m: Model, w: u64) -> Vec<Line> {
+    let (l, out) = (m.look, Vec.new<Line>())
+    if m.waiting_step(m.step_.id) is .Some(s) { out = m.step_.draw(l, s, w, less(m.h, 6)) } else {
+        out = wrap("The agent no longer waits for this.", w, l.bold)
+        out.push(blank())
+    }
+    out.push(l.hints(w, [], [hint("esc", "close")]))
+    out
+}

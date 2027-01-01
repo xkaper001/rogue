@@ -32,7 +32,7 @@ fn visit(mut m: screens.Model) -> bool needs { World } {
     while !gone && !m.quit && m.wants_mouse() == mouse {
         match m.outside {
             .Nothing => (),
-            .Prepare { .. } => break,
+            .Prepare => break,
             .Copy { text } => {
                 let out = std.bytes.Bytes.new()
                 if terminal.write_clipboard_target(mut out, .Clipboard, words.to_bytes(text), s.caps.mux) { let _ = h.write(out.view_of()) }
@@ -60,10 +60,9 @@ fn visit(mut m: screens.Model) -> bool needs { World } {
         }
     }
     let _ = h.close()
-    let waiting: Option<str> = if m.outside is .Prepare { typed } { .Some(typed.clone()) } else { .None }
-    if waiting is .Some(typed) {
+    if m.outside is .Prepare {
         std.os.write_raw_all(1, words.to_bytes("${app.why_sudo(false)}\n")) catch { _ => () }
-        m.prepared(typed)
+        m.prepared()
     }
     gone
 }

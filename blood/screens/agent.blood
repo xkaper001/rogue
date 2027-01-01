@@ -1,0 +1,247 @@
+namespace screens
+
+/// What the operator tells the agent.
+@derive(Eq, Show)
+enum Order {
+    /// Words in the chat about a target. They come from the chat itself, from the box
+    /// that asks about a selection, or they answer a question of the agent.
+    Say { target: str, text: str, from: From }
+    Goal { goal: str }
+    /// Goes on with the goal, with as much again if it used all it may.
+    GoOn { more: bool }
+}
+
+@derive(Copy, Eq, Show)
+enum From { Chat, Ask, Answer }
+
+/// The chat it is for.
+fn Order.target(o: Order) -> str { if o is .Say { target, .. } { target.clone() } else { "" } }
+
+/// Keeps up with what the agent does.
+fn Model.agent_says(mut m: Model, v: app.AgentView) needs { std.sys.Clock } {
+    let id = if v.step is .Some(s) { s.id } else { 0 }
+    if id != m.work.card.id { m.work.card = Card { id, since: app.now() } }
+    m.work.agent = v.clone()
+}
+
+/// Whether the agent works on goals here. In Plan without an AI the operator works by
+/// hand, and nothing on the screen waits for an agent.
+fn Model.assists(m: Model) -> bool {
+    let open = if m.snap.work is .Some(g) { !g.state.ended() } else { false }
+    m.ws.len() > 0 && m.snap.mode == app.PLAN && (m.snap.has_ai || open)
+}
+
+/// What the agent works on, unless it is over. In Learn it stands still and stays out
+/// of the way.
+fn Model.goal(m: Model) -> Option<casefile.GoalJob> {
+    if m.assists() && m.snap.work is .Some(g) && !g.state.ended() { .Some(g.clone()) } else { .None }
+}
+
+fn Work.step_waits(w: Work) -> bool { if w.agent.step is .Some(s) { s.waits } else { false } }
+fn Work.needs_you(w: Work) -> bool { w.step_waits() || w.agent.asks is .Some(_) }
+
+/// Whether there is a service to talk to. If not, it offers to add one.
+fn Model.with_ai(mut m: Model) -> bool needs { app.World } {
+    let list = app.ais() catch { x => { m.problem(x); return false } }
+    if list.is_empty() { m.no_ai() }
+    !list.is_empty()
+}
+
+fn Model.no_ai(mut m: Model) needs { std.sys.Clock } {
+    m.ask(question("There is no AI yet. Add one now?", "It answers questions and can plan with you. Everything else in Rogue works without one.", "Add one", "Not now", .AddAi))
+}
+
+/// Gives the agent something to do, and helps if it cannot.
+fn Model.send(mut m: Model, o: Order) needs { app.World } {
+    let done = match o {
+        .Say { target, text, .. } => try m.ws[0].say(target, text),
+        .Goal { goal } => try m.ws[0].set_goal("", goal),
+        .GoOn { more } => try m.ws[0].go_on(more),
+    }
+    if done is .Err(x) {
+        if x.code == app.NO_AI { m.no_ai() } else if x.code == app.OTHER_AI {
+            m.ask(menu("Another AI has read this chat until now", "What may the new one read?", [
+                MenuItem { label: "Only what comes next", help: "It knows nothing of the earlier messages", then: .ShareChat { o: o.clone(), earlier: false } },
+                MenuItem { label: "The whole chat", help: "Everything that was said here goes to the new service", then: .ShareChat { o: o.clone(), earlier: true } },
+            ]))
+        } else { m.problem(x) }
+        return
+    }
+    m.agent_says(m.ws[0].agent())
+    match o {
+        .Say { target, text, from } => {
+            if from is .Chat {
+                m.talk.up = 0
+                if m.talk.field.value() == text { m.talk.field = new_message() }
+                m.read_chat(target)
+            } else {
+                m.pop()
+                if m.place is .Work {
+                    m.work.asked = !(from is .Answer) // an answer belongs to the goal
+                    m.work.to_right = m.w < THREE_PANES
+                    m.read_chat(target)
+                } else { m.open_chat(target) }
+            }
+        },
+        .Goal { .. } => {
+            m.pop()
+            m.place = .Work
+            m.work.to_right = true
+            m.work.plan_at = 0
+            m.read_chat("")
+        },
+        .GoOn { .. } => (),
+    }
+    let _ = m.reload()
+    // Settings shows why this fails, and the agent works without them.
+    if m.fresh.is_empty() { if (m.ws[0].fresh_skills() catch { _ => .None }) is .Some(a) { m.fresh = [a.clone()] } }
+}
+
+/// What a question is about: the chat for it, its name in a message, and whether it
+/// is excluded.
+fn Model.selection(m: Model) -> (str, str, bool) {
+    match m.place {
+        .Evidence => {
+            let list = m.evidence_list()
+            if list.is_empty() { return ("", "", false) }
+            let x = list[m.ev.at(list)].clone()
+            let known = m.snap.targets.any(|t| t.name == x.about && t.state != app.EXCLUDED)
+            (if known { x.about.clone() } else { "" }, x.id.clone(), false)
+        },
+        .Findings => {
+            let list = m.finding_list()
+            if list.is_empty() { return ("", "", false) }
+            let x = list[m.board.at(list)].clone()
+            (x.text.host.clone(), x.id.clone(), false)
+        },
+        .Work => {
+            let a = m.about()
+            let .Some(t) = a.target else { return ("", "", false) }
+            (t.name.clone(), if a.port.number != 0 { a.port.place() } else { "" }, t.state == app.EXCLUDED)
+        },
+        _ => ("", "", false),
+    }
+}
+
+/// Whether the goal waits for an answer in words.
+fn Model.asks_back(m: Model) -> bool { if m.goal() is .Some(g) { !m.work.agent.busy && app.asked(g) } else { false } }
+
+/// Asks about whatever is chosen.
+fn Model.ask_agent(mut m: Model) needs { app.World } {
+    let (target, name, excluded) = m.selection()
+    if excluded { m.tell("$target is excluded, so the AI never hears of it.", true); return }
+    let (title, help) = ("Ask about $target", "The AI sees what the case knows, without passwords and excluded systems.")
+    let answers = m.asks_back()
+    if answers {
+        target = ""
+        name = ""
+        title = "Answer the agent"
+        help = "It goes on with the goal after that."
+    }
+        else if !name.is_empty() { title = "Ask about $name" }
+        else if target.is_empty() { title = "Ask about the whole engagement" }
+    if !m.with_ai() { return }
+    let p = prompt(title, help, "ask", field("", "What should I look at first?"), .AskTyped { target, name, answers })
+    p.size = 80
+    m.ask(p)
+}
+
+fn Model.ask_typed(mut m: Model, target: str, name: str, answers: bool) needs { app.World } {
+    let text = m.typed_text()
+    if text.is_empty() { m.wrong(words.problem("Type a question first.")); return }
+    if !name.is_empty() { text = "About $name: $text" }
+    m.told_plan(.Say { target: target.clone(), text, from: if answers { .Answer } else { .Ask } })
+}
+
+/// Sends the agent a message. Before the first one in Plan it asks once whether tools
+/// may run without the gateway, because each step may need that.
+fn Model.told_plan(mut m: Model, o: Order) needs { app.World } {
+    if m.snap.mode != app.PLAN || m.work.asked_gate { m.send(o); return }
+    if !m.with_ai() { return }
+    m.work.asked_gate = true
+    m.before_run(.Order { o: o.clone() })
+}
+
+/// Lets the agent work on something, one step at a time.
+fn Model.give_goal(mut m: Model) needs { app.World } {
+    if m.snap.mode != app.PLAN {
+        m.ask(question("Switch to Plan mode?", "The agent plans one step at a time there. You approve each one that reaches a target.", "Switch", "Stay in ${m.snap.mode}", .PlanFirst))
+        return
+    }
+    if !m.with_ai() { return }
+    let help = if m.goal() is .Some(_) { "This ends the goal there is now. What was found stays." } else { "It plans one step at a time. Nothing is sent to a target before you say yes to that step." }
+    let p = prompt("What should the agent do?", help, "start", field("", "Find out which web services 10.0.0.5 runs"), .GoalTyped)
+    p.size = 80
+    m.ask(p)
+}
+
+fn Model.goal_typed(mut m: Model) needs { app.World } {
+    let goal = m.typed_text()
+    if goal.is_empty() { m.wrong(words.problem("Type a goal first.")); return }
+    m.before_run(.Order { o: .Goal { goal } })
+}
+
+/// Offers the modes there are.
+fn Model.choose_mode(mut m: Model) needs { std.sys.Clock } {
+    let items: Vec<MenuItem> = []
+    let at: u64 = 0
+    for (mode, help) in [(app.PLAN, "The AI plans each step, and you approve it"), (app.LEARN, "The AI asks what you would do, and why"), (app.AUTO, "Not here: this version has no firewall")] {
+        if mode == m.snap.mode { at = items.len() }
+        items.push(MenuItem { label: mode.clone(), help: help.clone(), then: if mode == m.snap.mode { .Nothing } else { .Mode { mode: mode.clone() } } })
+    }
+    let p = menu("How do you want to work?", if m.work.agent.busy { "Switching stops what the agent does now." } else { "" }, items)
+    p.at = at
+    m.ask(p)
+}
+
+/// It says whether the mode changed.
+fn Model.switch_mode(mut m: Model, mode: str) -> bool needs { app.World } {
+    if mode == app.AUTO { m.tell(NOT_ALONE, true); return false }
+    if !m.changed(try m.ws[0].set_mode(mode)) { return false }
+    m.agent_says(m.ws[0].agent())
+    m.work.to_right = false
+    m.work.asked = false
+    if m.assists() { m.read_chat("") }
+    true
+}
+
+fn Model.set_mode(mut m: Model, mode: str) needs { app.World } {
+    if !m.switch_mode(mode) { return }
+    m.say("This workspace is in $mode mode now.")
+    if !m.assists() { return }
+    // A no still leaves an agent that reads and answers.
+    m.work.asked_gate = true
+    m.before_run(.Nothing)
+}
+
+/// Asks before the agent stops, or before its goal ends.
+fn Model.stop_agent(mut m: Model) needs { std.sys.Clock } {
+    let has_goal = m.goal() is .Some(_)
+    if m.work.agent.busy {
+        let help = if has_goal { "Its goal then stands still, and you can go on later. A tool it started stops too." } else { "It stops what it does now." }
+        m.ask(question("Stop the agent?", help, "Stop", "Keep working", .PauseAgent))
+    } else if has_goal { m.ask(question("End this goal?", "The agent drops it. What was found stays.", "End it", "Keep it", .EndGoal)) } else { m.say("The agent is not working.") }
+}
+
+/// Lets a goal that stands still continue.
+fn Model.continue_goal(mut m: Model) needs { app.World } {
+    let .Some(g) = m.goal() else { return }
+    if m.work.agent.busy { return }
+    if app.asked(g) { m.ask_agent(); return }
+    if !app.at_limit(g) { m.before_run(.Order { o: .GoOn { more: false } }); return }
+    m.ask(question("Let it use as much again?", "${app.sentence(g.reason)}. The limit for the whole month stays.", "Give it more", "No", .MoreForGoal))
+}
+
+/// Shows the exact text the agent wants to read.
+fn Model.open_share(mut m: Model) needs { std.sys.Clock } {
+    let .Some(s) = m.work.agent.asks else { return }
+    m.read(Reader { title: "May the AI read ${s.what}?", help: "This is the exact text that would be sent. Look for anything that should stay here.", text: s.text.clone(), share: s.id })
+}
+
+/// Shown while the AI works.
+const THINKING: [str; 4] = ["Sifting the dunes…", "Reading the tracks…", "Following the wind…", "Counting the grains…"]
+
+fn Work.waiting_line(w: Work) -> str needs { std.sys.Clock } {
+    if !w.agent.doing.is_empty() { return "${app.sentence(w.agent.doing.replace("_", " "))}…" }
+    THINKING[(std.num.max(0i64, app.now() - w.agent.since) / 8000 % 4).to_u64()].clone()
+}

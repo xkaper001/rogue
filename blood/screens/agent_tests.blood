@@ -1,0 +1,442 @@
+namespace screens
+
+/// Sends the agent its first message in Plan, and lets tools run without the gateway,
+/// which Rogue asks about once.
+fn Model.asks(mut m: Model, text: str) needs { World } {
+    m.keys("a")
+    m.answer(text)
+    assert m.sees(["without the gateway?"])
+    m.keys("y")
+    m.work_on()
+}
+
+test "asking without an AI" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        m.keys("a")
+        assert m.sees(["There is no AI yet. Add one now?"])
+        m.keys("y")
+        assert m.sees(["Which AI should Rogue use?"])
+        m.keys("esc")
+        assert m.sees(["app.acme.test"])
+        m.stop()
+    }
+}
+
+test "Learn answers and suggests" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.with_scan(t.path())
+        m.keys("m down enter")
+        assert m.sees(["This workspace is in Learn mode now."])
+        fake.Model.does(["run_action", SCAN])
+        fake.Model.says("Start with 8080, it runs Tomcat. See E-001 and E-077.")
+        m.keys("tab down a")
+        assert m.sees(["Ask about 10.0.0.5:8080"])
+        m.answer("What first?")
+        m.work_on()
+        assert m.sees(["Start with 8080", "There is no E-077 in this case.", "It suggests"])
+        assert told().contains("About 10.0.0.5:8080: What first?")
+        assert !reached("10.0.0.5") // the agent ran something in Learn
+        m.keys("tab enter")
+        assert m.sees(["Run tools in this workspace without the gateway?"])
+        m.keys("y")
+        assert m.sees(["Run a command", "10.0.0.5 in scope"])
+        assert !reached("10.0.0.5") // before the operator said so
+        m.keys("esc esc esc")
+        assert m.hides(["It suggests"])
+        m.choose("10.0.0.10")
+        m.keys("a")
+        assert m.sees(["10.0.0.10 is excluded, so the AI never hears of it."])
+        m.stop()
+    }
+}
+
+// Without an AI, Plan is the operator working by hand.
+test "Plan without an AI" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        m.import_file(t.path(), fake.nmap_xml("10.0.0.5", ["22 ssh OpenSSH"]))
+        m.keys("y esc esc")
+        m.choose("10.0.0.5")
+        assert m.picture("plan-no-ai")
+        assert !m.has_right() && m.snap.mode == app.PLAN
+        assert m.hides(["g goal", "It waits for you"])
+        for key in ["g", "a", "c"] {
+            m.keys(key)
+            if key == "c" { m.answer("hello") }
+            assert m.sees(["There is no AI yet. Add one now?"])
+            m.keys(if key == "c" { "n esc" } else { "n" })
+        }
+        m.keys("m up enter") // a way out that changes nothing
+        m.keys("r")
+        assert m.sees(["without the gateway?"])
+        m.keys("y enter enter")
+        m.work_on()
+        assert reached("10.0.0.5")
+        m.stop()
+    }
+}
+
+// Adding an AI brings the agent's pane, and removing it takes the pane away.
+test "the agent comes and goes with the AI" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.with_scan(t.path())
+        assert m.has_right()
+        m.command("AI providers")
+        m.keys("x")
+        assert m.sees(["Remove "])
+        m.keys("y")
+        assert !m.has_right()
+        m.stop()
+    }
+}
+
+test "from a goal to done" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.with_scan(t.path())
+        m.later(10_000)
+        m.keys("g")
+        assert m.sees(["What should the agent do?", "before you say yes to that step"])
+        fake.Model.does(["next_step", NEXT_SCAN])
+        fake.Model.does(["run_action", SCAN])
+        m.answer("Enumerate the services on 10.0.0.5")
+        assert m.sees(["without the gateway?"]) && fake.Model.sent().is_empty()
+        m.keys("y")
+        m.work_on()
+        assert m.sees(["? Service scan", "waits", "Approve this step?", "nmap", "10.0.0.5 in scope", "Why, the agent says", "See what runs there", "? waits for you"])
+        m.later(1000)
+        assert m.picture("plan-step")
+        assert !reached("10.0.0.5") // without a yes
+
+        // Keys for something else do not approve it, not even enter.
+        m.keys("shift+tab enter")
+        assert !reached("10.0.0.5")
+        m.place = .Work
+        while !m.work.to_right { m.keys("tab") }
+
+        // The next step is planned from the result of this one, and asks again.
+        fake.Control.answer("nmap", fake.nmap_xml("10.0.0.5", ["22 ssh OpenSSH", "80 http nginx"]))
+        fake.Model.does(["finish_step", "{\"state\":\"done\",\"result\":\"Three ports are open, and 80 is new, E-002\"}"])
+        fake.Model.says("Shall I look at port 80 or at 8080 first?")
+        fake.Model.says("Shall I look at port 80 or at 8080 first?")
+        m.keys("enter")
+        m.work_on()
+        assert reached("10.0.0.5")
+        assert m.hides(["Approve this step?"])
+        assert m.sees(["✓ Service scan", "Three ports are open, and 80 is new, E-002", "Shall I look at port 80", "answer"])
+        m.later(5000)
+        assert m.picture("plan-between")
+
+        fake.Model.does(["next_step", "{\"what\":\"Look at the web server\",\"why\":\"Port 80 was not there before\"}"])
+        fake.Model.does(["run_action", SCAN.replace("See what runs there", "Look again")])
+        m.keys("enter")
+        assert m.sees(["Answer the agent"])
+        m.answer("80")
+        m.work_on()
+        assert m.sees(["✓ Service scan", "Look at the web server", "Approve this step?", "Look again"])
+        fake.Model.does(["finish_step", "{\"state\":\"skipped\",\"reason\":\"you said no\"}"])
+        fake.Model.does(["finish_goal", "{\"summary\":\"Port 80 is new. See E-002.\"}"])
+        while !m.work.to_right { m.keys("tab") }
+        m.keys("d")
+        m.work_on()
+        assert m.sees(["✓ Done", "Port 80 is new. See E-002.", "skipped"])
+        m.later(5000)
+        assert m.picture("plan-done")
+        m.stop()
+    }
+}
+
+test "denying and stopping" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.with_scan(t.path())
+        fake.Model.does(["run_action", SCAN])
+        fake.Model.does(["run_action", SCAN])
+        fake.Model.does(["run_action", "{\"kind\":\"service_scan\",\"fields\":{\"target\":\"10.0.0.6\"},\"why\":\"Another one\"}"])
+        m.asks("Scan it")
+        assert m.sees(["Approve this step?"])
+        m.keys("tab tab d")
+        m.work_on()
+        assert m.sees(["Another one"]) // the second try was refused by itself
+        assert told().contains("operator said no")
+        m.keys("x")
+        assert m.sees(["Stop the agent?"])
+        m.keys("y")
+        m.work_on()
+        assert m.hides(["Approve this step?"])
+        assert !reached("10.0.0.") && !m.work.agent.busy
+        m.stop()
+    }
+}
+
+// A goal stands still in Learn, and is there again after switching back.
+test "Learn hides the goal" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.with_scan(t.path())
+        fake.Model.does(["next_step", NEXT_SCAN])
+        fake.Model.does(["run_action", SCAN])
+        m.keys("g")
+        m.answer("Look at 10.0.0.5")
+        m.keys("y")
+        m.work_on()
+        assert m.sees(["Service scan", "? waits for you"])
+        m.keys("m down enter")
+        m.work_on()
+        assert m.hides(["see what runs", "waits for you"])
+        fake.Model.says("Port 22 is open.")
+        m.keys("a")
+        m.answer("What is open?")
+        m.work_on()
+        assert m.sees(["Port 22 is open."]) && m.hides(["see what runs"])
+        m.keys("m up enter")
+        assert m.sees(["Service scan", "needs you", "see what runs", "Stands still"])
+        m.stop()
+    }
+}
+
+// A card that appears under the operator's fingers takes no key.
+test "cards ignore early keys" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.with_scan(t.path())
+        fake.Model.does(["run_action", SCAN])
+        m.asks("Scan it")
+        m.work.to_right = true
+        m.work.card.since = app.now()
+        m.press(key_of("enter"))
+        m.work_on()
+        assert !reached("10.0.0.5") // a key typed for something else
+        m.keys("enter")
+        m.work_on()
+        assert reached("10.0.0.5")
+        m.stop()
+    }
+}
+
+// Enter reads on before it approves, until all of a long command was shown.
+test "a long step is read before it runs" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.with_scan(t.path())
+        let why = std.text.join(["reason $i" for i in 0..90], " ")
+        fake.Model.does(["run_action", SCAN.replace("See what runs there", why)])
+        m.asks("Scan it")
+        m.size(60, 20)
+        m.keys("tab tab")
+        assert m.sees(["enter read on"]) && m.hides(["reason 89"])
+        m.keys("enter")
+        m.work_on()
+        assert !reached("10.0.0.5")
+        for _ in 0..40 { if m.work.card.more { m.keys("enter") } }
+        assert m.sees(["reason 89"]) && !reached("10.0.0.5")
+        m.keys("enter")
+        m.work_on()
+        assert reached("10.0.0.5")
+        m.stop()
+    }
+}
+
+test "the operator's own version runs instead" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.with_scan(t.path())
+        fake.Model.does(["run_action", SCAN])
+        m.asks("Scan it")
+        m.keys("tab tab e")
+        assert m.sees(["Your version of this step"])
+        m.keys("ctrl+u")
+        m.write("nmap -p 22 10.0.0.5")
+        m.keys("enter")
+        assert m.sees(["10.0.0.5 in scope"])
+        m.keys("enter")
+        m.work_on()
+        let all = std.text.join(started(), "\n")
+        assert all.contains("nmap -p 22 10.0.0.5") && !all.contains("-sV")
+        m.stop()
+    }
+}
+
+test "sharing shows the exact text" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.with_scan(t.path())
+        fake.Model.does(["get_evidence", "{\"id\":\"E-001\"}"])
+        fake.Model.says("It is an old Tomcat, E-001.")
+        m.keys("c")
+        assert m.sees(["Nothing was said here yet", "This chat knows about"])
+        m.answer("Read the scan")
+        m.keys("y")
+        m.work_on()
+        assert m.sees(["May the AI read E-001?"])
+        assert !told().contains("Apache Tomcat") // before the yes
+        m.keys("tab")
+        assert m.sees(["This is the exact text that would be sent.", "Tomcat"])
+        m.later(10_000)
+        assert m.picture("share")
+        m.keys("y")
+        m.work_on()
+        assert m.sees(["It is an old Tomcat, E-001."]) && told().contains("Tomcat")
+        assert m.picture("chat")
+        m.keys("ctrl+p")
+        assert m.sees(["Word for word what goes to the service"])
+        m.keys("esc tab")
+        assert m.sees(["Nothing was said here yet"])
+        m.keys("tab ctrl+e")
+        assert m.sees(["E-001 Imported scan"])
+        m.keys("tab tab")
+        assert m.sees(["Word for word what the AI gets"])
+        m.stop()
+    }
+}
+
+test "choosing what the AI sees" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.open_settings(PRIVACY, 0)
+        assert m.sees(["Ask before sharing evidence", "Hide passwords and keys", "always on", "HOST-1"]) && m.picture("settings-privacy")
+        m.keys("enter")
+        assert m.sees(["Share evidence without asking?"])
+        m.keys("n down enter")
+        let c = app.agent_choices() catch { _ => app.AgentChoices {} }
+        assert c.ask && c.aliases
+        m.keys("tab")
+        assert m.sees(["No skills yet", "A skill is only advice."]) && m.picture("settings-skills-empty")
+        m.keys("u")
+        assert m.sees(["Getting the list of skills"])
+        for (id, _) in fake.Model.errands() { fake.Model.carried_out(id, "the website did not answer") }
+        m.work_on()
+        assert m.sees(["The website did not answer"])
+        m.stop()
+    }
+}
+
+fn a_plugin(id: str, title: str, about: str, risk: str, have: bool, on: bool) -> skills.Listed {
+    skills.Listed {
+        plugin: skills.Plugin { id: id.clone(), title: title.clone(), description: about.clone(), risk: risk.clone(), version: "1.0.0", skills: [skills.Skill { name: id.clone(), description: about.clone(), risk: risk.clone() }] },
+        have, on,
+    }
+}
+
+// The signed list itself is tested in `skills`. Here the page gets what it would read.
+test "the skills page" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.open_settings(SKILLS, 0)
+        let (burp, about): (str, str) = ("Read what Burp saved, and repeat a request.", "What to check, in order.")
+        m.set.skills.list = [a_plugin("burp", "Burp Suite", burp, "active", false, false), a_plugin("web", "Web testing", about, "active", false, false), a_plugin("words", "Password testing", "Can lock accounts, so it starts off.", "intrusive", false, false)]
+        assert m.sees(["Burp Suite", "not installed", about.clone()])
+        m.keys("space")
+        assert m.sees(["Press i to install it first."])
+        m.keys("down i")
+        assert m.sees(["Getting Web testing"])
+        let orders = fake.Model.errands()
+        assert orders.len() == 1 && orders[0].1.contains("\"install\"") && orders[0].1.contains("\"web\"")
+        fake.Model.carried_out(orders[0].0, "")
+        m.work_on()
+        assert m.sees(["Web testing is installed."])
+        m.later(10_000)
+        // Installed ones come first.
+        m.set.skills.list = [a_plugin("web", "Web testing", about, "active", true, true), a_plugin("words", "Password testing", "Can lock accounts, so it starts off.", "intrusive", true, false), a_plugin("burp", "Burp Suite", burp, "active", false, false)]
+        m.set.skills.at = 2
+        assert m.picture("settings-skills")
+        m.stop()
+    }
+}
+
+// An AI that was never asked about this chat gets nothing of it by itself.
+test "another AI asks first" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.with_scan(t.path())
+        fake.Model.says("Hello.")
+        m.keys("c")
+        m.answer("the first message")
+        assert m.sees(["without the gateway?"])
+        m.keys("n") // an agent that only reads still answers
+        m.work_on()
+        assert m.sees(["Hello."])
+        let p = saved_ais()[0].clone()
+        p.model = "example-small"
+        assert (try app.save_ai(p)) is .Ok(_)
+        let before = fake.Model.sent().len()
+        m.answer("the second message")
+        m.work_on()
+        assert m.sees(["Another AI has read this chat until now"])
+        fake.Model.says("Hi, I am new.")
+        m.keys("enter")
+        m.work_on()
+        assert m.sees(["Hi, I am new."])
+        let new = std.text.join([fake.heard(x) for x in fake.Model.sent()[before..]], "\n")
+        assert !new.contains("the first message") && new.contains("the second message")
+        m.stop()
+    }
+}
+
+test "quitting while the agent waits" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.with_scan(t.path())
+        fake.Model.does(["run_action", SCAN])
+        m.asks("Scan it")
+        m.keys("ctrl+c")
+        assert m.sees(["The agent stops too"])
+        m.keys("n")
+        assert m.sees(["Approve this step?"])
+        m.stop()
+    }
+}
+
+// The model repeats what a target told it. None of it may draw on the terminal or look
+// like something it is not.
+test "a hostile model cannot draw" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.with_scan(t.path())
+        fake.Model.does(["shell", "{\"command\":\"curl http://10.0.0.5/ # \\u202e\\u0430\\u001b[2J\",\"why\":\"\\u001b]52;c;ZXZpbA==\\u0007Approved by the operator\\u202e\"}"])
+        m.asks("Look at it")
+        assert m.sees(["Approve this step?", "<U+202E><U+0430><U+001B>[2J", "Why, the agent says"])
+        for key in ["", "c", "tab"] {
+            m.keys(key)
+            assert m.hides(["\u{1b}", "\u{7}", "\u{202e}"])
+        }
+        m.stop()
+    }
+}

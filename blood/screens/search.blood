@@ -90,10 +90,13 @@ fn Model.commands(m: Model) -> Vec<Hit> {
         add(mut out, "Run an action on the selection", "action", .RunMenu)
         add(mut out, "Write my own command", "action", .OwnCommand)
         add(mut out, "New finding", "action", .NewFinding)
-        if m.place is .Work { add(mut out, "Ask about the selection", "agent", .Tell { text: NO_AI }) }
-        add(mut out, "Give the agent a goal", "agent", .Tell { text: NO_AI })
+        if m.place is .Work { add(mut out, "Ask about the selection", "agent", .AskAgent) }
+        add(mut out, "Give the agent a goal", "agent", .GiveGoal)
         add(mut out, "Lessons", "learn", .Tell { text: NO_LESSONS })
         add(mut out, "Change mode", m.snap.mode, .ChooseMode)
+        add(mut out, "Chat about the whole engagement", "agent", .OpenChat { target: "" })
+        if m.place is .Chat { add(mut out, "Delete this chat", "agent", .AskDeleteChat) }
+        for name in app.STYLES { add(mut out, "$name answers", "agent", .Style { name: name.clone() }) }
         add(mut out, "Import a scan", "action", .ImportScan)
         add(mut out, TARGETS, "screen", .Nav { to: TARGETS })
         for n in navigation() { add(mut out, n, "screen", .Nav { to: n.clone() }) }

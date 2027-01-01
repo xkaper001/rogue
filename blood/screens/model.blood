@@ -12,14 +12,14 @@ pub struct Options {
 
 /// Which screen fills the window.
 @derive(Copy, Eq, Show)
-enum Place { Home, Splash, Form, Work, Scope, Jobs, Evidence, Findings, Settings }
+enum Place { Home, Splash, Form, Work, Scope, Jobs, Evidence, Findings, Settings, AiCheck, Chat }
 
 /// What the loop around the screens has to do, because it needs the terminal.
 @derive(Eq, Show)
 pub enum Outside {
     Nothing
     /// sudo may ask for a password.
-    Prepare { typed: str }
+    Prepare
     /// Put this on the clipboard.
     Copy { text: str }
 }
@@ -37,15 +37,16 @@ enum Do {
     Close
     Stop { id: i64 }
     Mode { mode: str }
-    AllowRun { what: What }
-    OpenRun { what: What }
+    /// Lets tools run without the gateway, then goes on.
+    Allow { what: What }
+    Follow { what: What }
     Look
     TakeOption { at: u64 }
     AddToScope { name: str }
     KeepPassword
     RunStep { at: u64 }
     RunTyped
-    Prepare { typed: str }
+    Prepare
     Begin { typed: str }
     RemoveEntry { id: str }
     Settle { id: i64, allow: bool }
@@ -78,6 +79,32 @@ enum Do {
     StartMode { mode: str }
     SaveFolder
     SaveEditor
+    // With an AI.
+    AddAi
+    RemoveAi { id: str }
+    ShareFreely
+    ReadSkill { name: str, about: str }
+    Style { name: str }
+    AskAgent
+    AskTyped { target: str, name: str, answers: bool }
+    GiveGoal
+    PlanFirst
+    GoalTyped
+    /// Gives the agent something to do.
+    Send { o: Order }
+    ShareChat { o: Order, earlier: bool }
+    CardStep { id: i64, at: u64 }
+    CardTyped { id: i64 }
+    ApproveStep { id: i64, typed: str, agreed: bool }
+    AlwaysAsk { id: i64 }
+    AlwaysAllow { id: i64 }
+    PauseAgent
+    EndGoal
+    OpenChat { target: str }
+    AskDeleteChat
+    DeleteChat
+    /// Gives a goal that used all it may as much again.
+    MoreForGoal
 }
 
 /// The whole program.
@@ -102,10 +129,15 @@ pub linear struct Model {
     priv ev: EvidenceScreen = EvidenceScreen { doc: no_document() }
     priv board: Board = Board {}
     priv set: Settings_ = Settings_ {}
+    priv check_: AiCheck = AiCheck {}
+    priv talk: Talk = Talk {}
     // What the boxes over the screen hold. Each of them is there only once.
     priv run: Run = Run {}
     priv search: Search = Search {}
     priv explained: Explanation = Explanation {}
+    priv reader: Reader = Reader {}
+    /// The step of the agent that a box shows.
+    priv step_: Card = Card {}
 
     /// The last key, in milliseconds since 1970.
     priv touched: i64 = 0
@@ -117,6 +149,14 @@ pub linear struct Model {
     priv busy: str = ""
     /// What starts once the screen has been drawn.
     priv later: Vec<Do> = []
+    /// What follows once the tools are ready, and what to say if they never are.
+    priv pending: Do = .Nothing
+    priv sorry: str = ""
+    /// What a service was asked, and what its answer is for.
+    priv asking: Vec<app.Asking> = []
+    priv awaits: Awaits = .Nothing
+    /// Newer guides, which nobody waits for.
+    priv fresh: Vec<app.Asking> = []
     pub outside: Outside = .Nothing
     pub quit: bool = false
     /// Why the program ended, if something went wrong.
@@ -137,6 +177,8 @@ pub fn start(move o: Options) -> Model needs { app.World } {
 
 /// Ends the program, and says what went wrong.
 pub fn Model.end(move m: Model) -> str needs { app.World } {
+    for i in 0..m.asking.len() { m.asking[i].stop() }
+    for i in 0..m.fresh.len() { m.fresh[i].stop() }
     m.close_workspace()
     let why = m.trouble.clone()
     let Model { ws, .. } = move m
@@ -176,7 +218,7 @@ fn Model.soon(mut m: Model, then: Do) { m.later.push(then.clone()) }
 pub fn Model.go_on(mut m: Model) -> bool needs { app.World } {
     if m.later.is_empty() { return false }
     let all = std.mem.replace(mut m.later, [])
-    m.busy = ""
+    if m.asking.is_empty() { m.busy = "" }
     for then in all { m.act(then) }
     true
 }
@@ -192,15 +234,15 @@ fn Model.act(mut m: Model, then: Do) needs { app.World } {
         .Close => m.close_case(),
         .Stop { id } => { let r = try m.ws[0].stop(id); let _ = m.changed(r) },
         .Mode { mode } => m.set_mode(mode),
-        .AllowRun { what } => { let r = try m.ws[0].allow_without_gateway(); if m.changed(r) { m.open_run(what) } },
-        .OpenRun { what } => m.open_run(what),
+        .Allow { what } => { let r = try m.ws[0].allow_without_gateway(); if m.changed(r) { m.follow(what) } },
+        .Follow { what } => m.follow(what),
         .Look => m.look_now(),
         .TakeOption { at } => m.take_option(at),
         .AddToScope { name } => m.add_to_scope(name),
         .KeepPassword => m.keep_password(),
         .RunStep { at } => m.run_step(at),
         .RunTyped => m.run_typed(),
-        .Prepare { typed } => m.prepare(typed),
+        .Prepare => m.prepare(),
         .Begin { typed } => m.begin_run(typed),
         .RemoveEntry { id } => m.remove_entry(id),
         .Settle { id, allow } => m.settled(id, allow),
@@ -230,6 +272,29 @@ fn Model.act(mut m: Model, then: Do) needs { app.World } {
         .Tell { text } => m.say(text),
         .StartMode { mode } => m.set_start_mode(mode),
         .SaveFolder => { let r = try app.set_workspaces_folder(m.typed_text()); m.saved_setting(r) },
+        .AddAi => m.add_ai(false),
+        .RemoveAi { id } => { let r = try app.remove_ai(id); m.load_ais(); m.same_case(); if r is .Err(x) { m.problem(x) } },
+        .ShareFreely => m.keep_choices(app.AgentChoices { style: m.set.choices.style.clone(), aliases: m.set.choices.aliases, ask: false }),
+        .ReadSkill { name, about } => m.read_skill(name, about),
+        .Style { name } => m.set_style(name),
+        .AskAgent => m.ask_agent(),
+        .AskTyped { target, name, answers } => m.ask_typed(target, name, answers),
+        .GiveGoal => m.give_goal(),
+        .PlanFirst => { m.set_mode(app.PLAN); m.give_goal() },
+        .GoalTyped => m.goal_typed(),
+        .Send { o } => m.send(o),
+        .ShareChat { o, earlier } => { let r = try m.ws[0].share_chat(o.target(), earlier); if r is .Err(x) { m.problem(x) } else { m.send(o) } },
+        .CardStep { id, at } => m.card_step(id, at),
+        .CardTyped { id } => m.card_typed(id),
+        .ApproveStep { id, typed, agreed } => { let r = try m.ws[0].approve_step(id, typed, agreed); let _ = m.changed(r) },
+        .AlwaysAsk { id } => m.before_run(.Always { id }),
+        .AlwaysAllow { id } => { let r = try m.ws[0].always_allow(id); let _ = m.changed(r) },
+        .PauseAgent => { let r = try m.ws[0].pause_agent(); let _ = m.changed(r) },
+        .EndGoal => { let r = try m.ws[0].end_goal(); let _ = m.changed(r) },
+        .OpenChat { target } => m.open_chat(target),
+        .AskDeleteChat => m.ask_delete_chat(),
+        .MoreForGoal => m.before_run(.Order { o: .GoOn { more: true } }),
+        .DeleteChat => { let r = try m.ws[0].delete_chat(m.talk.about()); if m.changed(r) { m.read_chat(m.talk.about()) } },
         .SaveEditor => { let r = try app.set_editor(m.typed_text()); m.saved_setting(r) },
     }
 }
@@ -250,6 +315,7 @@ fn Model.typing(m: Model) -> bool {
         .Scope => m.scope_.adding,
         .Evidence => m.ev.filter.on || m.ev.find.on,
         .Findings => m.board.filter.on,
+        .Chat => true,
         _ => false,
     }
 }
@@ -263,6 +329,7 @@ pub fn Model.paste(mut m: Model, text: str) needs { app.World } {
         .Scope => m.scope_.add.insert(text),
         .Evidence => if m.ev.filter.on { m.ev.filter.field.insert(text) } else { m.ev.find.field.insert(text) },
         .Findings => m.board.filter.field.insert(text),
+        .Chat => m.talk.field.insert(text),
         _ => (),
     }
 }
@@ -288,6 +355,8 @@ fn Model.key(mut m: Model, k: Key) needs { app.World } {
         .Evidence => m.evidence_key(k),
         .Findings => m.findings_key(k),
         .Settings => m.settings_key(k),
+        .AiCheck => m.ai_check_key(k),
+        .Chat => m.chat_key(k),
     }
 }
 
@@ -309,19 +378,25 @@ fn step(k: Key, at: u64, count: u64) -> Option<u64> {
 fn Model.ask_quit(mut m: Model) needs { app.World } {
     if m.popups.len() > 0 && m.popups[m.popups.len() - 1].quit { m.leave(); return }
     let running = if m.ws.len() > 0 { m.ws[0].busy() } else { 0 }
-    if running == 0 { m.leave(); return }
-    let p = leaving(running, "quit", .Quit)
+    if running == 0 && !m.work.agent.busy { m.leave(); return }
+    let p = leaving(running, m.work.agent.busy, "quit", .Quit)
     p.quit = true
     m.ask(p)
 }
 
 /// Asks before work is left behind.
-fn leaving(running: i64, does: str, then: Do) -> Popup { question("${app.count(running, "action is", "actions are")} still working. Stop and $does?", "What arrived so far is kept and marked incomplete.", "Stop and $does", "Keep working", then) }
+fn leaving(running: i64, agent_: bool, does: str, then: Do) -> Popup {
+    let (title, help) = ("${app.count(running, "action is", "actions are")} still working. Stop and $does?", "What arrived so far is kept and marked incomplete.")
+    if agent_ { help = "$help The agent stops too, and its goal waits for you." }
+    if agent_ && running == 0 { title = "The agent is still working. Stop and $does?"; help = "Its goal waits, and you can go on later." }
+    question(title, help, "Stop and $does", "Keep working", then)
+}
 
 /// Closes the workspace and goes Home, after asking if something runs.
 fn Model.close_case(mut m: Model) needs { app.World } {
     let running = if m.ws.len() > 0 && m.popups.is_empty() { m.ws[0].busy() } else { 0 }
-    if running > 0 { m.ask(leaving(running, "close", .ToHome)) } else { m.go_home() }
+    let agent_ = m.ws.len() > 0 && m.popups.is_empty() && m.work.agent.busy
+    if running > 0 || agent_ { m.ask(leaving(running, agent_, "close", .ToHome)) } else { m.go_home() }
 }
 
 /// How the terminal should be while the screens are there.
@@ -330,8 +405,11 @@ pub fn Model.wants_mouse(m: Model) -> bool { !app.on(m.prefs.no_mouse) }
 /// Turns the wheel one step, over this column.
 pub fn Model.wheel(mut m: Model, up: bool, x: u64) needs { app.World } {
     if m.popups.is_empty() && m.busy.is_empty() {
-        let at = lay_out(m.w, m.h, false)
-        if m.place is .Work && !at.one_pane { m.work.in_centre = x >= at.centre.x && !m.rows().is_empty() }
+        let at = m.layout(m.w, m.h)
+        if m.place is .Work {
+            m.work.to_right = at.right.w > 0 && x >= at.right.x
+            if !at.one_pane && !m.work.to_right { m.work.in_centre = x >= at.centre.x && !m.rows().is_empty() }
+        }
         if m.place is .Evidence && m.w >= TWO_PANES { m.ev.in_text = x > 38 }
     }
     m.press(Key { name: if up { "up" } else { "down" }, text: "" })
@@ -345,6 +423,7 @@ fn Model.leave(mut m: Model) needs { app.World } {
 /// Closes the workspace, which stops everything that runs.
 fn Model.close_workspace(mut m: Model) needs { app.World } {
     m.popups = []
+    m.work = Work {}
     while m.ws.len() > 0 {
         let w = m.ws.pop_linear() catch { _ => return }
         w.close() catch { x => m.trouble = x.why.clone() }
@@ -362,7 +441,8 @@ fn Model.opened(mut m: Model, folder: str) needs { app.World } {
         m.snap = m.ws[0].load()?
     }
     if done is .Err(x) { m.go_home(); m.problem(x) } else {
-        m.work = Work {}
+        m.work = Work { agent: m.ws[0].agent() }
+        if m.assists() { m.read_chat("") }
         m.show_work()
         m.excerpt()
     }
@@ -377,7 +457,7 @@ pub fn Model.tick(mut m: Model) -> bool needs { std.sys.Clock } {
 }
 
 /// Whether something turns or arrives by itself.
-pub fn Model.working(m: Model) -> bool { !m.busy.is_empty() || m.ws.len() > 0 && m.ws[0].busy() > 0 }
+pub fn Model.working(m: Model) -> bool { !m.busy.is_empty() || !m.fresh.is_empty() || m.work.agent.busy || m.ws.len() > 0 && m.ws[0].busy() > 0 }
 
 const SPINNER: [str; 4] = ["◐", "◓", "◑", "◒"]
 /// For terminals that cannot draw the other one.
@@ -427,6 +507,8 @@ fn Model.draw_place(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World
         .Evidence => m.draw_evidence(w, h),
         .Findings => m.draw_findings(w, h),
         .Settings => m.draw_settings(w, h),
+        .AiCheck => m.draw_ai_check(w, h),
+        .Chat => m.draw_chat(w, h),
     }
 }
 

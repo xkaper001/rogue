@@ -18,7 +18,7 @@ fn explanation(title: str, kind: str, text: str, matters: str, next: str) -> Exp
 
 fn Model.explain(mut m: Model) needs { app.World } {
     m.explained = match m.place {
-        .Home | .Splash => explanation("Rogue", "home", "A workspace holds one job: what you may test, what you found, and the proof.", "", "Press n to make one. Nothing is contacted until you run something."),
+        .Home | .Splash | .Chat => explanation("Rogue", "home", "A workspace holds one job: what you may test, what you found, and the proof.", "", "Press n to make one. Nothing is contacted until you run something."),
         .Form => { let p = m.page(); explanation(p.title, "question", p.help, "", "Every answer is saved, so you can leave and finish later. Nothing is contacted while you answer.") },
         .Work => m.explain_work(),
         .Findings => explain_nav(NAV_FINDINGS),
@@ -26,6 +26,7 @@ fn Model.explain(mut m: Model) needs { app.World } {
         .Scope => explain_nav(NAV_SCOPE),
         .Jobs => explain_nav(NAV_JOBS),
         .Settings => explain_settings(m.set.page),
+        .AiCheck => explanation("AI service", "question", "The test shows that the address, the key and the model fit together, and that the model can use Rogue’s tools.", "Whatever the agent reads goes to this service. Rogue takes out passwords and excluded systems first, but it can miss unusual ones", "Check whether the service keeps what you send, and whether your client allows it."),
     }
     m.ask(Popup { kind: .Explain, size: 72 })
 }
@@ -71,6 +72,12 @@ fn Model.draw_explain(mut m: Model, w: u64) -> Vec<Line> {
 }
 
 fn Model.explain_work(m: Model) -> Explanation {
+    if m.work.to_right {
+        let text = if m.snap.mode == app.PLAN { "The AI plans one step at a time, from what the last one brought. It asks before each step that would reach a target, and your yes covers only the command you see." }
+            else if m.snap.mode == app.LEARN { "The AI asks what you would do and why, and answers your reasoning. It never starts anything that reaches a target. You do that." }
+            else { "The AI answers questions from what Rogue lets it read." }
+        return explanation("The agent", "${m.snap.mode} mode", text, "It may have read text that somebody wrote to mislead it, so look at the command and not only at its reason", "Press d to say no. It may not try the same thing again.")
+    }
     let a = m.about()
     if a.port.number != 0 { return explain_port(a.port) }
     if a.target is .Some(t) { return explain_target(t) }

@@ -1,0 +1,202 @@
+namespace screens
+
+const MADE_UP_KEY: str = "made-up-key-1234"
+const SCAN: str = "{\"kind\":\"service_scan\",\"fields\":{\"target\":\"10.0.0.5\"},\"why\":\"See what runs there\"}"
+const NEXT_SCAN: str = "{\"what\":\"Service scan\",\"why\":\"see what runs\"}"
+
+/// A service that lists its models and passes the connection test.
+fn good_service() needs { fake.Model } { fake.Model.be(fake.Service { lists: true, answers: true }) }
+
+/// Lets everything happen that the made-up service and the tools do by themselves.
+fn Model.work_on(mut m: Model) needs { World } {
+    for _ in 0..60 { m.settle(); let _ = m.listen(0) }
+    m.settle()
+}
+
+/// Answers every question about a service.
+fn Model.fill_in_ai(mut m: Model) needs { World } {
+    good_service()
+    m.open_settings(AIS, 0)
+    m.keys("n enter")
+    m.answer("https://api.example.com/v1")
+    m.answer(MADE_UP_KEY)
+    m.work_on()
+    m.keys("enter")
+    m.work_on()
+    assert m.sees(["Your AI is ready"])
+}
+
+/// A workspace with an AI and a scanned host.
+fn Model.with_scan(mut m: Model, dir: str) needs { World } {
+    m.fill_in_ai()
+    m.keys("enter esc")
+    m.create()
+    m.import_file(dir, fake.nmap_xml("10.0.0.5", ["22 ssh OpenSSH", "8080 http Apache Tomcat"]))
+    m.keys("y esc esc")
+    m.choose("10.0.0.5")
+}
+
+/// Everything the service was told, as plain text.
+fn told() -> str needs { World } { std.text.join([fake.heard(x) for x in fake.Model.sent()], "\n") }
+
+fn reached(target: str) -> bool needs { World } { started().any(|c| c.contains(target)) }
+
+/// The saved services.
+fn saved_ais() -> Vec<providers.Provider> needs { World } { app.ais() catch { x => { let _ = dbg(x.why); [] } } }
+fn key_of_ai(p: providers.Provider) -> str needs { World } { p.key() catch { _ => "no key" } }
+
+/// Whether the made-up key is in a file of Rogue.
+fn key_in_file(dir: str) -> bool needs { World } {
+    for name in ["home/providers.json", "home/settings.json", "home/draft-ai.json"] {
+        if (try files.read("$dir/$name")) is .Ok(b) && words.lossy(b).contains(MADE_UP_KEY) { return true }
+    }
+    false
+}
+
+test "adding an AI" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        good_service()
+        m.open_settings(AIS, 0)
+        assert m.sees(["No AI yet", "Rogue works without one"]) && m.picture("settings-ai-empty")
+        m.keys("n")
+        assert m.sees(["Which AI should Rogue use?", "An AI on this computer"]) && m.picture("ai-choice")
+        m.keys("enter")
+        m.answer("http://api.example.com/v1")
+        assert m.sees(["Use https"])
+        m.keys("ctrl+u")
+        m.answer("https://api.example.com/v1")
+        assert m.sees(["What’s your key?", "only ever sent to api.example.com"])
+        m.write(MADE_UP_KEY)
+        assert m.hides([MADE_UP_KEY]) && m.picture("ai-key")
+        assert fake.Model.tests() == 0 && fake.Model.sent().is_empty() // it was contacted too early
+        m.keys("enter")
+        m.work_on()
+        assert m.sees(["Which model?", "reads 200,000 tokens", "Type a name"]) && m.picture("ai-model")
+        m.keys("enter")
+        m.work_on()
+        assert m.sees(["Your AI is ready", "nothing about your work", "200,000 tokens", "saved in your system keychain", "not known", "1,000,000 tokens"]) && m.picture("ai-ready")
+        assert fake.Model.tests() == 1 && fake.Model.sent().is_empty()
+        m.keys("p")
+        m.answer("cheap")
+        assert m.sees(["Type an amount"])
+        m.keys("ctrl+u")
+        m.answer("3")
+        m.answer("15")
+        assert m.sees(["Is this right?", "$$3.00 in, $$15.00 out", "$$5.00", "$$40.00"]) && m.picture("ai-review")
+        m.keys("ctrl+s")
+        m.work_on()
+        m.keys("enter")
+        assert m.sees(["AI providers", "example-large", "in use", "used this month"])
+        m.later(10_000)
+        assert m.picture("settings-ai")
+        let list = saved_ais()
+        assert list.len() == 1 && list[0].priced && !list[0].tested.is_empty() && app.on(list[0].default)
+        assert !key_in_file(t.path())
+        m.keys("x y")
+        assert m.sees(["No AI yet"]) && saved_ais().is_empty()
+        m.stop()
+    }
+}
+
+test "leaving and finishing an AI" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.open_settings(AIS, 0)
+        m.keys("n down enter")
+        assert m.sees(["Rogue starts nothing"])
+        m.answer("http://localhost:11434/v1")
+        assert m.sees(["Then leave this empty"])
+        m.keys("esc esc esc")
+        assert m.sees(["No AI yet"])
+        m.keys("n enter enter")
+        assert m.sees(["What’s your key?"])
+        m.keys("enter") // it has no list
+        m.work_on()
+        assert m.sees(["What is the model called?", "No list of models", "You can type the name"])
+        fake.Model.be(fake.Service { answers: true, tools: false })
+        m.answer("tiny")
+        m.work_on()
+        assert m.sees(["That did not work", "did not use the tool"]) && m.picture("ai-failed")
+        good_service()
+        m.keys("enter")
+        m.work_on()
+        assert m.sees(["Your AI is ready", "Key", "none"])
+        m.keys("enter")
+        assert m.sees(["tiny", "on this computer"])
+        m.stop()
+    }
+}
+
+// A new key for another address must never reach the old one, or the other way.
+test "changing an AI" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.fill_in_ai()
+        m.keys("enter")
+        let before = saved_ais()
+        m.keys("enter")
+        assert m.sees(["Is this right?", "https://api.example.com/v1"])
+        m.keys("down enter")
+        m.answer("another-made-up-key")
+        m.work_on()
+        m.keys("esc")
+        assert m.sees(["AI providers"])
+        let after = saved_ais()
+        assert after.len() == 1 && std.json.encode(after) == std.json.encode(before) // an unfinished change was saved
+        assert key_of_ai(after[0]) == MADE_UP_KEY
+        m.keys("enter enter ctrl+u")
+        m.answer("https://other.example.com/v1")
+        assert m.sees(["What’s your key?", "only ever sent to other.example.com"])
+        m.answer("third-made-up-key")
+        m.work_on()
+        m.keys("enter")
+        m.work_on()
+        m.keys("enter")
+        assert m.sees(["other.example.com"])
+        assert key_of_ai(saved_ais()[0]) == "third-made-up-key"
+        assert key_of_ai(before[0]) == "no key" // the old key is gone
+        m.stop()
+    }
+}
+
+// Closing at any question of the first launch comes back to it, also inside the part
+// about the AI.
+test "the first launch with an AI" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        good_service()
+        m.stop()
+        app.set_setup("")?
+        m = launch(t.path())
+        m.keys("enter enter enter down enter")
+        for (title, keys, text) in [
+            ("What’s the service’s address?", "esc esc", ""), ("None for now", "enter", ""), ("What’s the service’s address?", "", "https://api.example.com/v1"), ("What’s your key?", "", MADE_UP_KEY),
+        ] {
+            assert m.sees([title.clone()])
+            m.stop()
+            m = launch(t.path())
+            assert m.sees([title.clone()])
+            m.keys(keys)
+            if !text.is_empty() { m.answer(text) }
+        }
+        m.work_on()
+        m.keys("enter")
+        m.work_on()
+        assert m.sees(["Your AI is ready"])
+        m.keys("enter")
+        assert m.picture("first-workspace")
+        m.stop()
+        m = launch(t.path())
+        assert m.sees(["What do you want to work on first?"])
+        m.stop()
+    }
+}

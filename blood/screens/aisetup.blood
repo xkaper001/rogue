@@ -1,0 +1,341 @@
+namespace screens
+
+/// What the answer of a service is for.
+@derive(Eq, Show)
+enum Awaits { Nothing, Models, Test, Update, Install { title: str } }
+
+/// The test of a service that was set up. The form keeps what it is about.
+struct AiCheck { ok: bool = false, err: str = "" }
+
+/// Asks about a new service. It contacts nobody before the key is there.
+fn Model.add_ai(mut m: Model, first: bool) needs { app.World } {
+    let d = app.load_ai_draft() catch { x => { m.problem(x); return } }
+    m.popups = []
+    m.ai_form(d, first, true)
+}
+
+fn Model.ai_form(mut m: Model, d: app.AiDraft, first: bool, is_new: bool) needs { app.World } {
+    let from = if m.place is .Form || m.place is .AiCheck { m.form.from } else { m.place }
+    let f = Form { kind: .Ai, ai: d.clone(), from, first, is_new, saved: is_new && !d.step.is_empty(), changes: !is_new }
+    let at = d.step.clone()
+    if at.is_empty() { at = "kind" } else if at == "model" { at = "key" } // the list was not saved
+    m.form = move f
+    m.place = .Form
+    m.show_page(at)
+}
+
+fn Model.leave_ai(mut m: Model) needs { app.World } {
+    if m.form.first { m.back_to_setup("ai"); return }
+    m.place = m.form.from
+    if m.form.is_new { return }
+    let p = m.form.ai.ai.clone()
+    app.drop_key(mut p) catch { x => m.problem(x) }
+}
+
+fn money(v: f64) -> str { words.without_end(std.text.fmt_f64_fixed(v, 4), "00") }
+fn many(n: i64) -> str { app.commas(std.num.max(0, n).to_u64()) }
+fn tokens(n: i64) -> str { "${many(n)} tokens" }
+
+fn thinking_text(s: str) -> str { if s.is_empty() { "as the service decides" } else { s.clone() } }
+
+fn price_line(p: providers.Provider) -> str {
+    if !p.priced { return "not known" }
+    if p.in_ == 0.0 && p.out == 0.0 { "free" } else { "$$${money(p.in_)} in, $$${money(p.out)} out" }
+}
+
+/// The limits that count for a service: the page to change each, its name and value.
+fn limit_lines(p: providers.Provider) -> Vec<(str, str, str)> {
+    if !p.priced { return [("tokens", "Job limit", tokens(p.job_tokens))] }
+    [("job", "Job limit", "$$${money(p.job_limit)}"), ("month", "Month limit", "$$${money(p.month_limit)}")]
+}
+
+fn Model.ai_pages(m: Model) -> Vec<Page> {
+    let (d, p) = (m.form.ai.clone(), m.form.ai.ai.clone())
+    let local = app.on(d.local)
+    let (example, tip, key_help) = ("https://api.example.com/v1", "Setup only asks it for a list of models and sends one short test message.", "Your AI service gives you this. It works like a password.")
+    if local {
+        example = "http://localhost:11434/v1"
+        tip = "Rogue starts nothing. The program that runs the model has to be running already."
+        key_help = "Most AIs on your own computer need none. Then leave this empty."
+    }
+    let list = [Item { value: x.name.clone(), label: x.name.clone(), right: if x.window > 0 { "reads ${tokens(x.window)}" } else { "" } } for x in m.form.models]
+    list.push(Item { label: "Type a name", help: "If yours isn’t listed" })
+    let review: Vec<Item> = [Item { value: id.clone(), label: label.clone(), right: value.clone() } for (id, label, value) in [
+        ("address", "Address", p.address.clone()), ("key", "Key", app.key_place(p)), ("model name", "Model", p.model.clone()),
+        ("window", "Reads at once", tokens(p.window)), ("thinking", "Thinking", thinking_text(p.thinking)), ("in", "Price", price_line(p)),
+    ]]
+    for (id, label, value) in limit_lines(p) { review.push(Item { value: id.clone(), label: label.clone(), right: value.clone() }) }
+    [
+        Page {
+            id: "kind", step: "Service", kind: .Choices, title: "Which AI should Rogue use?", help: "It plans and explains. You can change it at any time.", value: if local { "local" } else { "online" }
+            options: [
+                Item { value: "online", label: "An online service", help: "You’ll need an account and a key from them" },
+                Item { value: "local", label: "An AI on this computer", help: "Private, but needs a fairly powerful machine" },
+            ]
+        },
+        Page { id: "address", step: "Service", title: "What’s the service’s address?", help: "Any service that works like OpenAI’s. You’ll find this in its help pages.", placeholder: example, tip, value: p.address.clone() },
+        Page {
+            id: "key", step: "Key", title: "What’s your key?", help: key_help, secret: true, next: "done"
+            tip: if m.form.keychain { "Saved in this computer’s keychain. It’s only ever sent to ${app.escape(p.host())}. A separate key with its own spending limit is safest. For a key in an environment variable, type $$ and its name." }
+                else { "This version of Rogue cannot use a keychain, and never writes a key to a file. Put yours in an environment variable, then type $$ and its name here. It’s only ever sent to ${app.escape(p.host())}." }
+        },
+        Page { id: "model", step: "Model", kind: .Choices, hidden: true, title: "Which model?", help: "These are the ones your key can use.", options: list.clone(), value: if p.model.is_empty() { list[0].value.clone() } else { p.model.clone() } },
+        Page { id: "model name", step: "Model", hidden: true, next: "done", title: "What is the model called?", help: "Exactly as the service writes it.", placeholder: "example-large", value: p.model.clone() },
+        Page { id: "window", step: "Model", hidden: true, title: "How much does it read at once?", help: "In tokens. One is about three quarters of a word. The service’s help pages say how many.", placeholder: "128000", value: "${p.window}" },
+        Page {
+            id: "thinking", step: "Model", kind: .Choices, hidden: true, title: "How much should it think?", help: "More thinking is slower and costs more. Not every model has this.", value: p.thinking.clone()
+            options: [Item { label: "As the service decides" }, Item { value: "low", label: "Low" }, Item { value: "medium", label: "Medium" }, Item { value: "high", label: "High" }]
+        },
+        Page { id: "in", step: "Model", hidden: true, next: "out", title: "What does a million tokens cost that you send?", help: "In dollars. The service’s price list calls this input. Type 0 if it costs nothing.", placeholder: "3.00", value: if p.priced { money(p.in_) } else { "" } },
+        Page { id: "out", step: "Model", hidden: true, prev: "in", joined: true, next: "review", title: "And a million tokens that it writes?", help: "In dollars. The price list calls this output.", placeholder: "15.00", value: if p.priced { money(p.out) } else { "" } },
+        Page { id: "job", step: "Check", hidden: true, next: "review", title: "How much may one job cost?", help: "In dollars. The agent warns you at 90%, and stops at the limit.", placeholder: "5.00", value: money(p.job_limit) },
+        Page { id: "month", step: "Check", hidden: true, next: "review", title: "How much may a whole month cost?", help: "In dollars, for all your workspaces together.", placeholder: "40.00", value: money(p.month_limit) },
+        Page { id: "tokens", step: "Check", hidden: true, next: "review", title: "How many tokens may one job use?", help: "This limit counts while the price is not known.", placeholder: "1000000", value: many(p.job_tokens) },
+        Page { id: "review", step: "Check", kind: .Review, hidden: true, title: "Is this right?", help: "Choose a line to change it.", finish: "Test and save", note: "sends one short test message", options: review },
+    ]
+}
+
+/// A limit must be more than zero.
+fn a_limit(text: str) -> f64 fails { words.Problem } {
+    let v = app.dollars(text)?
+    if v == 0.0 { fail words.problem("a limit must be more than zero") }
+    v
+}
+
+fn Form.choose_model(mut f: Form, name: str, window: i64) {
+    if name == f.ai.ai.model { return }
+    f.ai.ai.model = name.clone()
+    if window > 0 { f.ai.ai.window = window }
+    // Every model has its own price.
+    f.ai.ai.priced = false
+    f.ai.ai.in_ = 0.0
+    f.ai.ai.out = 0.0
+}
+
+fn set_ai(mut f: Form, id: str, text: str) needs { app.World } fails { words.Problem } {
+    match id {
+        "address" => {
+            let before = f.ai.ai.address.clone()
+            app.set_address(mut f.ai.ai, text)?
+            // Another service has another key and other models.
+            if f.ai.ai.address != before { f.editing = false }
+        },
+        // Nothing typed means the one from before.
+        "key" => if !text.is_empty() || f.ai.ai.key_from.is_empty() { app.set_key(mut f.ai.ai, text)? },
+        "model name" => { if text.is_empty() { fail words.problem("type a name") }; f.choose_model(text, 0) },
+        "window" => f.ai.ai.window = app.token_count(text)?,
+        "in" => f.ai.ai.in_ = app.dollars(text)?,
+        "out" => { f.ai.ai.out = app.dollars(text)?; f.ai.ai.priced = true },
+        "job" => f.ai.ai.job_limit = a_limit(text)?,
+        "month" => f.ai.ai.month_limit = a_limit(text)?,
+        "tokens" => f.ai.ai.job_tokens = app.token_count(text)?,
+        _ => (),
+    }
+}
+
+fn pick_ai(mut f: Form, id: str, value: str) -> str {
+    match id {
+        "kind" => { f.ai.local = app.flag(value == "local"); "" },
+        "thinking" => { f.ai.ai.thinking = value.clone(); "review" },
+        "model" => {
+            if value.is_empty() { return "model name" }
+            for x in f.models { if x.name == value { f.choose_model(value, x.window); break } }
+            "done"
+        },
+        _ => "",
+    }
+}
+
+fn Model.ai_done(mut m: Model) needs { app.World } {
+    if m.form.at != "key" { m.check_ai(); return }
+    m.await_(try app.ask_models(m.form.ai.ai), "Asking ${app.escape(m.form.ai.ai.host())} for its models…", .Models)
+}
+
+/// Shows what the screen waits for until an answer comes.
+fn Model.await_(mut m: Model, r: Result<app.Asking, words.Problem>, text: str, what: Awaits) needs { app.World } {
+    m.awaits = what.clone()
+    match r {
+        .Ok(a) => { m.busy = text.clone(); m.asking = [a.clone()] },
+        .Err(x) => m.answered(.Failed { why: x.clone() }),
+    }
+}
+
+/// Looks for answers that were asked for. It says whether one came.
+fn Model.take_answers(mut m: Model, wait: i32) -> bool needs { app.World } {
+    let any = false
+    if m.fresh.len() > 0 && !(m.fresh[0].listen(0) is .Nothing) {
+        // Settings shows why, and the agent works without them.
+        m.fresh = []
+        any = true
+    }
+    if m.asking.is_empty() { return any }
+    let a = m.asking[0].listen(wait)
+    if a is .Nothing { return any }
+    m.asking = []
+    m.busy = ""
+    m.answered(a)
+    true
+}
+
+fn Model.answered(mut m: Model, a: app.Answer) needs { app.World } {
+    let what = std.mem.replace(mut m.awaits, .Nothing)
+    let why: Option<words.Problem> = if a is .Failed { why } { .Some(why.clone()) } else { .None }
+    match what {
+        .Models => {
+            m.form.models = if a is .Models { list } { list.clone() } else { [] }
+            // Some services have no list. The name can still be typed.
+            m.show_page(if m.form.models.is_empty() { "model name" } else { "model" })
+            if why is .Some(x) { m.form.error = "No list of models: ${x.why}. You can type the name." }
+        },
+        .Test => {
+            m.check_ = AiCheck { ok: why is .None, err: if why is .Some(x) { app.sentence(x.why) } else { "" } }
+            if m.check_.ok { m.form.ai.ai.tested = app.write_time(app.now()) }
+        },
+        .Update => { m.load_skills(); if why is .Some(x) { m.problem(x) } else { m.say("Your skills are up to date.") } },
+        .Install { title } => { m.load_skills(); if why is .Some(x) { m.problem(x) } else { m.say("$title is installed.") } },
+        .Nothing => (),
+    }
+}
+
+/// Tests a service. It is saved once it works.
+fn Model.check_ai(mut m: Model) needs { app.World } {
+    m.check_ = AiCheck {}
+    m.place = .AiCheck
+    m.form.ai.ai.fill()
+    m.await_(try app.test_ai(m.form.ai.ai), "Sending a short test message to ${app.escape(m.form.ai.ai.host())}…", .Test)
+}
+
+fn Model.ai_check_key(mut m: Model, k: Key) needs { app.World } {
+    match k.name {
+        "esc" | "c" => { m.form.editing = false; m.place = .Form; m.show_page("review") },
+        "p" => { m.form.editing = true; m.place = .Form; m.show_page("in") },
+        "t" => m.check_ai(),
+        "enter" => if m.check_.ok { m.use_ai() } else { m.check_ai() },
+        _ => (),
+    }
+}
+
+fn Model.use_ai(mut m: Model) needs { app.World } {
+    let p = m.form.ai.ai.clone()
+    let r = if m.form.is_new { try app.add_ai(p) } else { try app.save_ai(p) }
+    if r is .Err(x) { m.problem(x); return }
+    if m.form.first { m.back_to_setup("workspace") } else {
+        m.place = m.form.from
+        if m.place is .Settings { m.load_settings() }
+        m.same_case()
+    }
+    m.say("${p.model} is ready.")
+}
+
+/// Reads the open case again, because whether there is an AI decides what its screen
+/// shows.
+fn Model.same_case(mut m: Model) needs { app.World } { if m.ws.len() > 0 { m.ws[0].settings_changed(); let _ = m.reload() } }
+
+fn Model.draw_ai_check(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World } {
+    let (l, p) = (m.look, m.form.ai.ai.clone())
+    let bw = std.num.min(76, w - 4)
+    let left: Vec<Hint> = [hint("enter", "test again"), hint("c", "change")]
+    let (title, help, ink) = ("Testing your AI", "With a short message that has nothing about your work in it.", l.dim)
+    if m.check_.ok {
+        title = "Your AI is ready"
+        help = "We sent a short test message, with nothing about your work in it."
+        left = [hint("enter", "yes, use it"), hint("p", "add the price"), hint("t", "test again"), hint("c", "change")]
+    } else if !m.check_.err.is_empty() {
+        title = "That did not work"
+        help = m.check_.err.clone()
+        ink = l.danger
+    }
+    let body = wrap(title, bw, l.bold)
+    body.append_move(wrap(help, bw, ink))
+    body.push(blank())
+    for (label, text) in [("Service", p.host()), ("Model", p.model.clone()), ("Reads at once", tokens(p.window)), ("Key", app.key_place(p))] { body.push(l.fact(bw, label, [span(text, l.plain)])) }
+    body.append_move(ai_money(l, bw, p))
+    if !p.priced {
+        body.push(blank())
+        body.append_move(wrap("Rogue can’t hold you to a spending limit without the price. Add it now, or the agent will stop at a token limit instead.", bw, l.attention))
+    }
+    let rows = m.head(w, [], m.step_line(Page { id: "", step: "Check", title: "" }, w))
+    let at = middle(w, h - 4, bw, body.len())
+    rows.append_move(blank_lines(at.y))
+    rows.append_move(inset(body, at.x))
+    rows = block(rows, w, h - 2)
+    rows.append_move(l.footer(w, left, [hint("?", "explain"), hint("esc", "back")]))
+    rows
+}
+
+fn ai_money(l: Look, w: u64, p: providers.Provider) -> Vec<Line> {
+    let out: Vec<Line> = [l.fact(w, "Price", [span(price_line(p), if p.priced { l.plain } else { l.attention })])]
+    for (_, label, value) in limit_lines(p) { out.push(l.fact(w, label, [span(value, l.plain)])) }
+    out
+}
+
+// The settings page with the services.
+
+struct AiList { list: Vec<providers.Provider> = [], at: u64 = 0, top: u64 = 0, dollars: f64 = 0.0, tokens: i64 = 0 }
+
+fn Model.load_ais(mut m: Model) needs { app.World } {
+    let done = try {
+        m.set.ais.list = app.ais()?
+        let (dollars, used) = app.spent()?
+        m.set.ais.dollars = dollars
+        m.set.ais.tokens = used
+    }
+    m.set.ais.at = std.num.min(m.set.ais.at, less(m.set.ais.list.len(), 1))
+    if done is .Err(x) { m.problem(x) }
+}
+
+fn Model.ais_key(mut m: Model, k: Key) needs { app.World } {
+    let n = m.set.ais.list.len()
+    if step(k, m.set.ais.at, n) is .Some(at) { m.set.ais.at = at; return }
+    if k.name == "n" { m.add_ai(false); return }
+    if n == 0 { return }
+    let p = m.set.ais.list[m.set.ais.at].clone()
+    match k.name {
+        "enter" => if m.w < TWO_PANES && !m.set.open { m.set.open = true } else { m.ai_form(app.ai_changes(p), false, false) },
+        "t" => { m.ai_form(app.ai_changes(p), false, false); m.check_ai() },
+        "d" => { let r = try app.default_ai(p.id); m.load_ais(); m.same_case(); if r is .Err(x) { m.problem(x) } else { m.say("The agent uses ${p.model} from now on.") } },
+        "x" => m.ask(question("Remove ${p.model} at ${p.host()}?", "Rogue forgets it and its key. Your workspaces and chats stay.", "Remove", "Keep", .RemoveAi { id: p.id.clone() })),
+        _ => (),
+    }
+}
+
+fn Model.ais_keys(m: Model) -> Vec<Hint> {
+    let keys: Vec<Hint> = [hint("n", "add AI")]
+    if !m.set.ais.list.is_empty() { for (k, does) in [("enter", if m.w < TWO_PANES && !m.set.open { "details" } else { "change" }), ("t", "test"), ("d", "make default"), ("x", "remove")] { keys.push(hint(k, does)) } }
+    keys
+}
+
+fn Model.draw_ais(mut m: Model, w: u64, h: u64) -> Vec<Line> {
+    let (l, list) = (m.look, m.set.ais.list.clone())
+    let out: Vec<Line> = [blank()]
+    out.append_move(wrap("Any service that works like OpenAI’s, including ones on your own computer.", w, l.dim))
+    out.push(blank())
+    if list.is_empty() {
+        out.push(line("No AI yet", l.bold))
+        out.append_move(wrap("Rogue works without one. With an AI you can ask questions, and let an agent plan and work with you. Press n to add one.", w, l.dim))
+        return out
+    }
+    let room = std.num.max(1, less(h, out.len() + 1) / 2)
+    m.set.ais.top = window(m.set.ais.top, m.set.ais.at, list.len(), room)
+    for i in m.set.ais.top..std.num.min(list.len(), m.set.ais.top + room) {
+        let (p, on) = (list[i].clone(), i == m.set.ais.at)
+        out.push(l.row(w, on, [span(p.model, l.plain)], [if app.on(p.default) { span("in use", l.good) } else { span("", l.dim) }]))
+        out.push(l.under(w, on, if p.local() { "${p.host()}, on this computer" } else { p.host() }))
+    }
+    out
+}
+
+fn Model.draw_ai(m: Model, w: u64) -> Vec<Line> needs { std.sys.Clock } {
+    let l = m.look
+    if m.set.ais.list.is_empty() { return [] }
+    let p = m.set.ais.list[m.set.ais.at].clone()
+    let out: Vec<Line> = [blank(), line(cut(app.escape(p.model), w), l.bold), blank()]
+    for (label, text) in [("Address", p.address.clone()), ("Key", app.key_place(p)), ("Tested", ago(app.tested_at(p), app.now())), ("Reads at once", tokens(p.window)), ("Thinking", thinking_text(p.thinking))] { out.push(l.fact(w, label, [span(text, l.plain)])) }
+    out.push(blank())
+    out.append_move(ai_money(l, w, p))
+    let used = if m.set.ais.dollars == 0.0 && m.set.ais.tokens > 0 { tokens(m.set.ais.tokens) } else { "$$${money(m.set.ais.dollars)}" }
+    out.push(line("$used used this month, in all workspaces", l.dim))
+    out.push(blank())
+    out.append_move(wrap("Your key stays on this computer. A separate key with its own limit is safest.", w, l.dim))
+    out
+}

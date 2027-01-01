@@ -1,7 +1,7 @@
 namespace screens
 
 @derive(Copy, Eq)
-enum PopupKind { Question, Menu, Prompt, Run, Search, Explain }
+enum PopupKind { Question, Menu, Prompt, Run, Search, Explain, Reader, Step }
 
 /// A box over the screen.
 struct Popup {
@@ -72,6 +72,8 @@ fn Model.popup_key(mut m: Model, k: Key) needs { app.World } {
         .Run => m.run_key(k),
         .Search => m.search_key(k),
         .Explain => m.explain_key(k),
+        .Reader => m.reader_key(k),
+        .Step => m.step_box_key(k),
     }
 }
 
@@ -130,6 +132,8 @@ fn Model.draw_popup(mut m: Model, i: u64, w: u64) -> Vec<Line> needs { app.World
         .Run => m.draw_run(w),
         .Search => m.draw_search(w),
         .Explain => m.draw_explain(w),
+        .Reader => m.draw_reader(w),
+        .Step => m.draw_step_box(w),
     }
 }
 

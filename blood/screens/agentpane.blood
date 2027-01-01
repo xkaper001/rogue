@@ -1,0 +1,236 @@
+namespace screens
+
+/// Whether the agent has a pane now.
+fn Model.has_right(m: Model) -> bool { m.assists() || m.work.asked }
+
+/// The pane is there if it has room, or if it is asked for.
+fn Model.layout(m: Model, w: u64, h: u64) -> Layout { lay_out(w, h, m.has_right() && (w >= THREE_PANES || m.work.to_right)) }
+
+/// A suggestion of the agent that nobody answered.
+fn Model.proposed(m: Model, id: i64) -> Option<app.Job> {
+    for j in m.snap.jobs { if id != 0 && j.id == id && j.state == "proposed" { return .Some(j.clone()) } }
+    .None
+}
+
+/// Where the newest question begins among the messages, if there is one.
+fn last_question(turns: [app.Turn]) -> Option<u64> {
+    let out: Option<u64> = .None
+    for i in 0..turns.len() { if turns[i].by == "you" { out = .Some(i) } }
+    out
+}
+
+/// What the agent proposed since the last question, the newest answer first.
+fn Model.suggested(m: Model) -> Vec<app.Job> {
+    let (out, turns) = (Vec.new<app.Job>(), m.work.chat.turns.clone())
+    let from = if last_question(turns) is .Some(i) { i + 1 } else { 0 }
+    for i in from..turns.len() {
+        for d in turns[turns.len() - 1 - (i - from)].did { if m.proposed(d.action) is .Some(j) { out.push(j.clone()) } }
+    }
+    out
+}
+
+/// Takes the keys of the agent's pane. It says whether it used this one.
+fn Model.right_key(mut m: Model, k: Key) -> bool needs { app.World } {
+    if k.name == "esc" {
+        m.work.to_right = false
+        if !m.assists() { m.work.asked = false }
+        return true
+    }
+    if k.name == "x" { m.stop_agent(); return true }
+    if m.work.agent.asks is .Some(_) { if k.name == "enter" { m.open_share(); return true } }
+    else if m.work.step_waits() && m.work.agent.step is .Some(s) {
+        let c = m.work.card.clone()
+        let used = m.card_key(mut c, s, k)
+        // The next step has a card of its own.
+        if m.work.card.id == c.id { m.work.card = c }
+        return used
+    } else if m.goal() is .Some(_) && !m.work.agent.busy { if k.name == "enter" { m.continue_goal(); return true } }
+    else {
+        let list = m.suggested()
+        if step(k, m.work.plan_at, list.len()) is .Some(at) { m.work.plan_at = at; return true }
+        if k.name == "enter" && !list.is_empty() { m.before_run(.Own { command: list[std.num.min(m.work.plan_at, list.len() - 1)].command.clone() }); return true }
+    }
+    k.name == "enter" || step(k, 0, 1) is .Some(_)
+}
+
+fn Model.right_keys(m: Model) -> Vec<Hint> {
+    if m.work.agent.asks is .Some(_) { return [hint("enter", "see the exact text"), hint("x", "stop agent")] }
+    if m.work.step_waits() && m.work.agent.step is .Some(s) {
+        let keys = m.work.card.keys(s)
+        keys.push(hint("x", "stop agent"))
+        return keys
+    }
+    if m.work.agent.busy { return [hint("a", "ask"), hint("x", "stop agent"), hint("c", "chat")] }
+    if m.goal() is .Some(g) {
+        let does = if app.asked(g) { "answer" } else if app.at_limit(g) { "give it more" } else { "go on" }
+        return [hint("enter", does), hint("g", "change goal"), hint("x", "end goal"), hint("c", "chat")]
+    }
+    if !m.suggested().is_empty() { return [hint("enter", "look at it"), hint("a", "ask"), hint("c", "chat")] }
+    [hint("a", "ask"), hint("g", "give a goal"), hint("c", "chat")]
+}
+
+fn Model.draw_right(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { std.sys.Clock } {
+    let (l, n) = (m.look, w - 2)
+    let (top, fixed) = m.agent_top(n)
+    let (card, room) = (Vec.new<Line>(), less(h, 1 + std.num.min(top.len(), std.num.max(4, h / 4))))
+    if m.work.agent.asks is .Some(s) {
+        card.push(l.rule(n))
+        card.append_move(wrap("May the AI read ${s.what}?", n, l.bold))
+        let text = std.text.split(s.text, "\n")
+        for i in 0..std.num.min(4, text.len()) { card.push(paint(n, NONE, [span(text[i], l.dim)])) }
+        if text.len() > 4 { card.push(line("…", l.dim)) }
+        card.push(l.hints(n, [hint("enter", "see the exact text")], []))
+    } else if m.work.step_waits() && m.work.agent.step is .Some(s) {
+        card.push(l.rule(n))
+        card.append_move(m.work.card.draw(l, s, n, less(room, 1)))
+    }
+    if !card.is_empty() {
+        let note = wrap("You can keep working. The agent waits here until you answer.", n, l.dim)
+        if card.len() + note.len() + std.num.min(top.len(), 6) < h { card.append_move(note) }
+        if !m.work.to_right { let i = card.len() - 1; card[i] = l.hints(n, [hint("tab", "to answer")], []) }
+    }
+    let space = less(h, 1 + card.len())
+    if top.len() > space {
+        // The newest matters more than what is between it and the goal.
+        if fixed < space {
+            let tail = top[top.len() - (space - fixed)..].to_vec()
+            top.truncate(fixed)
+            top.append_move(tail)
+        } else { top.truncate(space) }
+    }
+    let out: Vec<Line> = [blank()]
+    out.append_move(block(top, n, space))
+    out.append_move(card)
+    inset(block(out, n, h), 1)
+}
+
+fn step_mark(l: Look, s: casefile.StepState) -> Span {
+    match s { .Done => span("✓ ", l.good), .Running => span("◐ ", l.info), .Skipped => span("– ", l.dim), .Failed | .Interrupted => span("! ", l.attention), _ => span("○ ", l.dim) }
+}
+
+/// Everything above a card, and how many lines of it stay when there is no room for
+/// all.
+fn Model.agent_top(m: Model, n: u64) -> (Vec<Line>, u64) needs { std.sys.Clock } {
+    let (l, v, g) = (m.look, m.work.agent.clone(), m.goal())
+    // How the last one ended.
+    if g is .None && !m.work.asked && !v.busy && m.assists() { g = m.snap.work.clone() }
+    let state = if v.busy { clock(app.now() - v.since) } else { "" }
+    let out: Vec<Line> = [ends(n, NONE, [span(if g is .Some(_) { "Plan" } else { "Agent" }, if m.work.to_right { l.key } else { l.bold })], [span(state, l.dim)])]
+    let .Some(x) = g else { out.append_move(m.last_answer(n)); return (out, 1) }
+    out.append_move(wrap(x.goal, n, l.bold))
+    out.push(blank())
+    let fixed = out.len()
+    out.append_move(m.plan_steps(n, x.plan))
+    out.push(blank())
+    if v.busy { out.append_move(m.live(n)) } else if x.state is .Done {
+        out.push(line("✓ Done", l.good))
+        out.append_move(wrap(x.reason, n, l.plain))
+        out.push(blank())
+        out.push(line("Press g for a new goal.", l.dim))
+    } else if x.state is .Stopped { out.push(line("You ended this goal. Press g for a new one.", l.dim)) } else {
+        out.append_move(m.last_words(n))
+        if !x.reason.is_empty() { out.append_move(wrap("Stands still: ${x.reason}", n, l.attention)) }
+            else if x.state is .Draft { out.append_move(wrap("An earlier version of Rogue planned this, and nobody approved it. Press enter to go on, one step at a time.", n, l.attention)) }
+        out.append_move(m.agent_problem(n, x.reason))
+    }
+    (out, fixed)
+}
+
+/// Indents lines by two cells.
+fn indent(rows: [Line]) -> Vec<Line> {
+    let out: Vec<Line> = []
+    for r in rows { let x = Line { spans: [Span { text: "  " }] }; x.spans.append_cloned(r.spans); out.push(x) }
+    out
+}
+
+/// What is over and what comes next. What an older version planned further ahead is not
+/// shown as if it were promised.
+fn Model.plan_steps(m: Model, n: u64, plan: [casefile.Step]) -> Vec<Line> {
+    let (l, out, waits) = (m.look, Vec.new<Line>(), m.work.step_waits())
+    let last: i64 = -1
+    for i in 0..plan.len() { if plan[i].state.ended() && !(plan[i].result.is_empty() && plan[i].reason.is_empty()) { last = i.to_i64() } }
+    for i in 0..plan.len() {
+        let s = plan[i].clone()
+        if s.state is .Waiting { continue }
+        let (mark, right, over) = (step_mark(l, s.state), Vec.new<Span>(), s.state.ended())
+        if s.state is .Running && waits { mark = span("? ", l.attention); right = [span("waits", l.attention)] }
+            else if !s.evidence.is_empty() { right = [span(casefile.evidence_id(s.evidence[s.evidence.len() - 1]), l.dim)] }
+            else if !(s.state is .Running) && !(s.state is .Done) { right = [span(s.state.text().replace("_", " "), l.dim)] }
+        out.push(ends(n, NONE, [mark, span(s.what, l.plain)], right))
+        // A card says why by itself.
+        let says = if !over { if waits { "" } else { s.why.clone() } } else if !(s.state is .Done) && !s.reason.is_empty() { s.reason.clone() } else { s.result.clone() }
+        if says.is_empty() { continue }
+        // The next step follows from the last one, so all of that shows.
+        let rows = if !over || i.to_i64() == last { wrap(says, n - 2, l.dim) } else { block([line(says, l.dim)], n - 2, 1) }
+        out.append_move(indent(rows))
+    }
+    out
+}
+
+fn Model.agent_problem(m: Model, n: u64, known: str) -> Vec<Line> {
+    let v = m.work.agent.clone()
+    if v.problem.is_empty() || v.problem == known || v.busy { [] } else { wrap("The agent stopped: ${v.problem}", n, m.look.attention) }
+}
+
+/// What the agent does at this moment.
+fn Model.live(m: Model, n: u64) -> Vec<Line> needs { std.sys.Clock } {
+    if m.work.needs_you() { return [] }
+    let (l, v) = (m.look, m.work.agent.clone())
+    let out: Vec<Line> = [paint(n, NONE, [span("${m.spinner()} ", l.info), span(m.work.waiting_line(), l.plain)])]
+    if !v.note.is_empty() { out.append_move(wrap(v.note, n, l.attention)) }
+    if !v.text.is_empty() { out.append_move(wrap(v.text, n, l.plain)) }
+    out
+}
+
+/// The newest thing the agent wrote.
+fn Model.last_words(m: Model, n: u64) -> Vec<Line> {
+    let out: Vec<Line> = []
+    for t in m.work.chat.turns {
+        if t.by == "you" { out = [] } else if t.by == "agent" && !words.trim(t.text).is_empty() {
+            out = wrap(words.trim(t.text), n, m.look.plain)
+            out.append_move(m.look.missing_line(n, t))
+            out.push(blank())
+        }
+    }
+    out
+}
+
+/// The newest question with what came of it.
+fn Model.last_answer(m: Model, n: u64) -> Vec<Line> needs { std.sys.Clock } {
+    let (l, out, turns, busy) = (m.look, Vec.new<Line>(), m.work.chat.turns.clone(), m.work.agent.busy)
+    match last_question(turns) {
+        .Some(from) => for i in from..turns.len() {
+            let text = words.trim(turns[i].text)
+            if i == from { out.append_move(wrap(turns[i].text, n, l.dim)); out.push(blank()); continue }
+            out.append_move(m.did_lines(n, turns[i]))
+            if !text.is_empty() { out.append_move(wrap(text, n, l.plain)); out.append_move(l.missing_line(n, turns[i])) }
+        },
+        .None => if !busy {
+            out = [line("It waits for you.", l.dim), blank()]
+            out.append_move(wrap("Press a to ask about what is selected, or g to give it a goal.", n, l.dim))
+            return out
+        },
+    }
+    if busy { out.append_move(m.live(n)); return out }
+    let list = m.suggested()
+    if !list.is_empty() { out.append_move([blank(), line("It suggests", l.bold), line("Nothing runs until you start it.", l.dim)]) }
+    for i in 0..list.len() { out.push(l.row(n, m.work.to_right && i == std.num.min(m.work.plan_at, list.len() - 1), [span(job_name(list[i]), l.plain)], [])) }
+    out.append_move(m.agent_problem(n, ""))
+    out
+}
+
+/// What the agent did in a turn. What it only suggested is not something it did.
+fn Model.did_lines(m: Model, n: u64, t: app.Turn) -> Vec<Line> {
+    let (l, out) = (m.look, Vec.new<Line>())
+    for d in t.did {
+        if m.proposed(d.action) is .Some(_) { out.push(paint(n, NONE, [span("→ ", l.attention), span("Suggests: ${d.what}", l.dim)])); continue }
+        let mark = if d.failed { span("– ", l.dim) } else if d.open { span("○ ", l.dim) } else { span("✓ ", l.good) }
+        let right: Vec<Span> = if d.evidence.is_empty() { [] } else { [span(d.evidence[0], l.dim)] }
+        out.push(ends(n, NONE, [mark, span(app.sentence(d.what), l.dim)], right))
+    }
+    out
+}
+
+fn Look.missing_line(l: Look, n: u64, t: app.Turn) -> Vec<Line> {
+    if t.missing.is_empty() { [] } else { wrap("! There is no ${std.text.join(t.missing, " or ")} in this case.", n, l.attention) }
+}

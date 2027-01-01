@@ -54,6 +54,24 @@ fn Model.show_setup(mut m: Model, at: str) needs { app.World } {
     m.form = Form { kind: .Setup, saved: step_ != "mode", setup: Setup { mode: if step_ == "mode" { app.PLAN } else { app.start_mode() } } }
     m.place = .Form
     m.show_page(step_)
+    if at == "new ai" { m.add_ai(true) }
+}
+
+/// Shows a step of the first launch again, once a part that was opened from it is done.
+fn Model.back_to_setup(mut m: Model, at: str) needs { app.World } {
+    app.set_setup(at) catch { x => m.problem(x) }
+    m.show_setup(at)
+}
+
+/// Asks about the AI, starting with its address.
+fn Model.setup_ai(mut m: Model, local: bool) needs { app.World } {
+    let done = try {
+        let d = app.load_ai_draft()?
+        if d.step.is_empty() || app.on(d.local) != local { d.local = app.flag(local); d.step = "address" }
+        app.save_ai_draft(d)?
+        app.set_setup("new ai")?
+    }
+    if done is .Err(x) { m.problem(x) } else { m.add_ai(true) }
 }
 
 fn Model.setup_pages(m: Model) -> Vec<Page> {
@@ -104,13 +122,14 @@ fn Model.pick_setup(mut m: Model, id: str, value: str) -> str fails { words.Prob
     }
     if value == "here" || value == "skip" { return "" }
     if id == "host" { fail words.problem("this version cannot use another machine yet") }
-    if id == "ai" { fail words.problem("this version cannot use an AI yet") }
+    if id == "ai" { m.form.setup.picked = value.clone(); return "done" }
     if value == "lab" { fail words.problem("this version has no practice lab yet") }
     m.form.setup.picked = value.clone()
     "done"
 }
 
 fn Model.setup_done(mut m: Model) needs { app.World } {
+    if m.form.at == "ai" { m.setup_ai(m.form.setup.picked == "local"); return }
     m.end_setup()
     if m.form.setup.picked == "own" { m.begin_workspace() } else { m.go_home() }
 }

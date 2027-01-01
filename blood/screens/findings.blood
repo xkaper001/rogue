@@ -55,7 +55,7 @@ fn Model.findings_key(mut m: Model, k: Key) needs { app.World } {
         "esc" => { if m.board.details { m.board.details = false } else if !m.board.filter.text().is_empty() { m.board.filter.clear() } else if m.board.discarded { m.board.discarded = false } else { m.show_work() }; return },
         "/" => { m.board.filter.start(); return },
         "tab" | "shift+tab" => { m.board.discarded = !m.board.discarded; return },
-        "a" => { m.say(NO_AI); return },
+        "a" => { m.ask_agent(); return },
         "f" => { m.new_finding(m.about()); return },
         "pgdown" => { m.board.scroll += 5; return },
         "pgup" => { m.board.scroll = less(m.board.scroll, 5); return },

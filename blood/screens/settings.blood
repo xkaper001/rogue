@@ -3,6 +3,9 @@ namespace screens
 const SETTING_PAGES: [str; 9] = ["General", "Appearance", "AI providers", "Tools hosts", "While I’m away", "Privacy", "Skills", "MCP servers", "Learning"]
 const GENERAL: u64 = 0
 const APPEARANCE: u64 = 1
+const AIS: u64 = 2
+const PRIVACY: u64 = 5
+const SKILLS: u64 = 6
 
 /// What applies everywhere. Every change is saved by itself.
 struct Settings_ {
@@ -15,6 +18,11 @@ struct Settings_ {
     /// The environment names the folder.
     fixed: bool = false
     editor: str = ""
+    /// A small window shows the details.
+    open: bool = false
+    ais: AiList = AiList {}
+    skills: SkillList = SkillList {}
+    choices: app.AgentChoices = app.AgentChoices {}
 }
 
 /// A line of a settings page that can be changed.
@@ -32,6 +40,9 @@ fn Model.load_settings(mut m: Model) needs { app.World } {
     let (folder, fixed) = app.workspaces_folder() catch { x => { m.problem(x); return } }
     m.set.folder = folder
     m.set.fixed = fixed
+    m.load_ais()
+    m.load_skills()
+    m.set.choices = app.agent_choices() catch { x => { m.problem(x); return } }
 }
 
 fn on_off(on: bool) -> str { if on { "on" } else { "off" } }
@@ -54,15 +65,18 @@ fn Model.setting_lines(m: Model) -> Vec<Setting> {
 }
 
 fn Model.settings_key(mut m: Model, k: Key) needs { app.World } {
-    let n = m.setting_lines().len()
+    let leaves = k.name == "esc" || k.name == "tab" || k.name == "shift+tab" || k.name == "/"
+    if !leaves && m.set.page == AIS { m.ais_key(k); return }
+    if !leaves && m.set.page == SKILLS { m.skills_key(k); return }
+    let n = if m.set.page == PRIVACY { 2 } else { m.setting_lines().len() }
     if step(k, m.set.at, n) is .Some(at) { m.set.at = at; return }
     let count = SETTING_PAGES.len()
     match k.name {
         // Every page and setting has a line there.
         "/" => m.open_search(),
-        "esc" => m.place = m.set.from,
-        "tab" => { m.set.page = (m.set.page + 1) % count; m.set.at = 0 },
-        "shift+tab" => { m.set.page = (m.set.page + count - 1) % count; m.set.at = 0 },
+        "esc" => if m.set.open { m.set.open = false } else { m.place = m.set.from },
+        "tab" => { m.set.page = (m.set.page + 1) % count; m.set.at = 0; m.set.open = false },
+        "shift+tab" => { m.set.page = (m.set.page + count - 1) % count; m.set.at = 0; m.set.open = false },
         "enter" | "space" => if n > 0 { m.change_setting() },
         _ => (),
     }
@@ -79,6 +93,7 @@ fn flip(x: Option<bool>) -> Option<bool> { app.flag(!app.on(x)) }
 
 fn Model.change_setting(mut m: Model) needs { app.World } {
     let at = m.set.at
+    if m.set.page == PRIVACY { m.privacy_key(); return }
     if m.set.page == APPEARANCE {
         if at == 0 { m.prefer(|mut p| { p.no_movement = flip(p.no_movement) }) } else if at == 1 { m.prefer(|mut p| { p.no_symbols = flip(p.no_symbols) }) } else { m.prefer(|mut p| { p.less_spacing = flip(p.less_spacing) }) }
         return
@@ -141,6 +156,19 @@ fn Model.draw_settings(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.Wo
     else if page == APPEARANCE {
         let s = split(w, w / 2, false)
         rows.append_move(l.join(body, s, l.draw_settings(m.setting_lines(), m.set.at, s.left, body), if s.right > 0 { m.draw_preview(s.right) } else { [] }))
+    } else if page == AIS {
+        let s = split(w, w / 2, m.set.open)
+        let left = if s.left > 0 { m.draw_ais(s.left, body) } else { [] }
+        rows.append_move(l.join(body, s, left, if s.right > 0 { m.draw_ai(s.right) } else { [] }))
+        keys = m.ais_keys()
+    } else if page == PRIVACY {
+        let s = split(w, w / 2, false)
+        rows.append_move(l.join(body, s, m.draw_privacy(s.left), if s.right > 0 { m.draw_example(s.right) } else { [] }))
+    } else if page == SKILLS {
+        let s = split(w, w / 2, m.set.open)
+        let left = if s.left > 0 { m.draw_skills(s.left, body) } else { [] }
+        rows.append_move(l.join(body, s, left, if s.right > 0 { m.draw_skill(s.right) } else { [] }))
+        keys = m.skills_keys()
     } else {
         keys = []
         rows.append_move(inset(block([blank(), line(SETTING_PAGES[page], l.bold), line("This is not in this version yet.", l.dim)], w - 4, body), 2))
@@ -183,6 +211,9 @@ fn Model.draw_preview(m: Model, w: u64) -> Vec<Line> {
 }
 
 fn explain_settings(page: u64) -> Explanation {
+    if page == AIS { return explanation("AI providers", "settings", "The service whose model plans, explains and answers your questions. It only sees what Rogue sends it, without passwords and excluded systems.", "Client data that goes to a service leaves your hands", "Press n to add one. An AI on this computer keeps everything here.") }
+    if page == PRIVACY { return explanation("Privacy", "settings", "What leaves this computer when you use an AI. Passwords, keys, pictures and excluded systems never go, whatever you choose here.", "Client data that goes to a service leaves your hands", "Open a chat and press ^P to read exactly what would be sent.") }
+    if page == SKILLS { return explanation("Skills", "settings", "A skill is a short guide that the agent reads when a task needs it. Rogue checks its signature first.", "", "Press enter to read one yourself.") }
     let (text, next) = if page == GENERAL { ("How Rogue starts and how you get around in it.", "Choose a line, then press enter to change it.") }
         else if page == APPEARANCE { ("How much moves, which symbols are drawn and how close the lines are. A change shows at once.", "Choose a line, then press enter to change it.") }
         else { ("This page is not in this version of Rogue yet.", "Use the other Rogue for it.") }

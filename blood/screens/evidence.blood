@@ -15,6 +15,8 @@ struct EvidenceScreen {
     scroll: u64 = 0
     doc: app.Document
     error: str = ""
+    /// What the AI would see, once that view is open.
+    sent: Vec<str> = []
     filter: Filter = Filter {}
     find: Filter = Filter {}
 }
@@ -38,6 +40,14 @@ fn Model.load_evidence(mut m: Model) needs { app.World } {
         .Ok(d) => m.ev.doc = d.clone(),
         .Err(x) => m.ev.error = app.sentence(x.why),
     }
+    m.look_as_ai()
+}
+
+/// Works out what the AI would see, once that view is open.
+fn Model.look_as_ai(mut m: Model) needs { app.World } {
+    m.ev.sent = []
+    if m.ev.view != 2 || m.ev.chosen == 0 || !m.ev.error.is_empty() { return }
+    m.ev.sent = m.ws[0].evidence_for_ai(m.ev.chosen) catch { x => { m.problem(x); return } }
 }
 
 fn Model.evidence_list(m: Model) -> Vec<app.Evidence> { [e.clone() for e in m.snap.evidence if m.ev.filter.matches("${e.id}\n${e.title}\n${e.about}\n${e.command}")] }
@@ -47,7 +57,7 @@ fn EvidenceScreen.at(s: EvidenceScreen, list: [app.Evidence]) -> u64 {
     0
 }
 
-fn EvidenceScreen.text(s: EvidenceScreen) -> [str] from { s } { if s.view == 1 { s.doc.original[..] } else if s.view == 0 { s.doc.reader[..] } else { s.doc.reader[0..0] } }
+fn EvidenceScreen.text(s: EvidenceScreen) -> [str] from { s } { if s.view == 1 { s.doc.original[..] } else if s.view == 0 { s.doc.reader[..] } else { s.sent[..] } }
 
 fn EvidenceScreen.found(s: EvidenceScreen) -> Vec<u64> {
     let (want, text) = (std.text.lower(s.find.text()), s.text())
@@ -83,12 +93,12 @@ fn Model.evidence_key(mut m: Model, k: Key) needs { app.World } {
     let list = m.evidence_list()
     match k.name {
         "esc" => { if !m.ev.find.text().is_empty() { m.ev.find.clear() } else if m.ev.in_text { m.ev.in_text = false } else if !m.ev.filter.text().is_empty() { m.ev.filter.clear() } else { m.show_work() }; return },
-        "tab" | "shift+tab" => { m.ev.view = (m.ev.view + (if k.name == "tab" { 1 } else { 2 })) % 3; m.ev.line = 0; m.ev.scroll = 0; return },
+        "tab" | "shift+tab" => { m.ev.view = (m.ev.view + (if k.name == "tab" { 1 } else { 2 })) % 3; m.ev.line = 0; m.ev.scroll = 0; m.look_as_ai(); return },
         "enter" | "right" => { m.ev.in_text = m.ev.chosen != 0; return },
         "left" => { m.ev.in_text = false; return },
         "/" => { if m.ev.in_text { m.ev.find.start() } else { m.ev.filter.start() }; return },
         "i" => { m.import_scan(); return },
-        "a" => { m.say(NO_AI); return },
+        "a" => { m.ask_agent(); return },
         "f" => { m.finding_from_evidence(list); return },
         "c" => if m.ev.in_text && m.ev.line < m.ev.text().len() { m.outside = .Copy { text: m.ev.text()[m.ev.line].clone() }; m.say("The line was sent to your clipboard."); return },
         "n" | "N" => { if m.ev.in_text { m.ev.jump(k.name == "N") }; return },
@@ -181,7 +191,7 @@ fn Model.draw_evidence_text(mut m: Model, list: [app.Evidence], w: u64, h: u64) 
         out.push(l.text_line(w, "${spaces(digits - number.len())}$number ", m.ev.text()[i], want, m.ev.in_text && i == m.ev.line))
     }
     out = block(out, w, h - 2)
-    let state: Vec<Span> = if m.ev.view == 2 { [span(NO_AI, l.dim)] }
+    let state: Vec<Span> = if m.ev.view == 2 { [span("Word for word what the AI gets, if you share it", l.dim)] }
         else if m.ev.doc.cut { [span("! Only the first part is shown. The saved file has all of it", l.attention)] }
         else if m.ev.doc.hidden { [span("! A password is hidden here. The saved original has it", l.attention)] }
         else if x.incomplete { [span("! Incomplete: this action was stopped or cut off", l.attention)] }

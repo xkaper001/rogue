@@ -54,7 +54,7 @@ const BEGINS: str = "begin"
 
 /// What a form is about.
 @derive(Copy, Eq)
-enum FormKind { Setup, Workspace, Finding }
+enum FormKind { Setup, Workspace, Finding, Ai }
 
 /// It asks one question at a time. Every answer is saved, so closing loses nothing.
 struct Form {
@@ -82,9 +82,18 @@ struct Form {
     setup: Setup = Setup {}
     draft: app.Draft = app.Draft {}
     finding: app.FindingDraft = app.FindingDraft {}
+    ai: app.AiDraft = no_ai_draft()
+    models: Vec<providers.Model> = []
+    is_new: bool = false
+    /// Keys can be kept in a keychain.
+    keychain: bool = false
+    /// The first launch opened it.
+    first: bool = false
     /// The screen to go back to.
     from: Place = .Work
 }
+
+fn no_ai_draft() -> app.AiDraft { app.AiDraft { ai: providers.Provider {} } }
 
 // What differs between the forms.
 
@@ -93,6 +102,7 @@ fn Model.pages(m: Model) -> Vec<Page> needs { app.World } {
         .Setup => m.setup_pages(),
         .Workspace => workspace_pages(m.form.draft),
         .Finding => m.finding_pages(),
+        .Ai => m.ai_pages(),
     }
 }
 
@@ -101,6 +111,7 @@ fn Form.steps(f: Form) -> Vec<str> {
         .Setup => ["Mode", "Tools host", "AI", "First workspace"],
         .Workspace => ["Name", "Goal", "Permission", "Targets", "Never touch", "VPN", "Review"],
         .Finding => ["Title", "What you saw", "Severity", "Evidence", "Review"],
+        .Ai => ["Service", "Key", "Model", "Check"],
     }
 }
 
@@ -110,6 +121,8 @@ fn Model.form_save(mut m: Model, step_: str) needs { app.World } fails { words.P
         .Setup => { app.set_start_mode(m.form.setup.mode)?; app.set_setup(step_)? },
         .Workspace => { let d = m.form.draft.clone(); d.step = step_.clone(); app.save_draft(d)? },
         .Finding => { let d = m.form.finding.clone(); d.step = step_.clone(); m.ws[0].keep_finding_draft(d)? },
+        // A change is saved at the end, once it was tested.
+        .Ai => if m.form.is_new { let d = m.form.ai.clone(); d.step = step_.clone(); app.save_ai_draft(d)? },
     }
 }
 
@@ -119,6 +132,7 @@ fn Model.form_set(mut m: Model, id: str, text: str) needs { app.World } fails { 
         .Setup => (),
         .Workspace => set_workspace(mut m.form.draft, id, text)?,
         .Finding => set_finding(mut m.form.finding, id, text)?,
+        .Ai => set_ai(mut m.form, id, text)?,
     }
 }
 
@@ -128,20 +142,21 @@ fn Model.form_pick(mut m: Model, id: str, value: str) -> str needs { app.World }
         .Setup => m.pick_setup(id, value)?,
         .Workspace => pick_workspace(mut m.form.draft, id, value)?,
         .Finding => { m.form.finding.severity = value.clone(); "" },
+        .Ai => pick_ai(mut m.form, id, value),
     }
 }
 
 /// Adds an item to a list. It may name the page to go to.
 fn Model.form_add(mut m: Model, id: str, text: str) -> str needs { app.World } fails { words.Problem } {
     match m.form.kind {
-        .Setup | .Finding => "",
+        .Setup | .Finding | .Ai => "",
         .Workspace => add_workspace(mut m.form.draft, id, text)?,
     }
 }
 
 fn Model.form_remove(mut m: Model, id: str, i: u64) {
     match m.form.kind {
-        .Setup | .Finding => (),
+        .Setup | .Finding | .Ai => (),
         .Workspace => if id == "targets" { m.form.draft.targets = without(m.form.draft.targets, i) } else { m.form.draft.excludes = without(m.form.draft.excludes, i) },
     }
 }
@@ -153,6 +168,7 @@ fn Model.form_finish(mut m: Model) needs { app.World } {
         .Setup => (),
         .Workspace => m.create_workspace(),
         .Finding => m.save_finding(),
+        .Ai => m.check_ai(),
     }
 }
 
@@ -160,6 +176,7 @@ fn Model.form_finish(mut m: Model) needs { app.World } {
 fn Model.form_done(mut m: Model) needs { app.World } {
     match m.form.kind {
         .Setup => m.setup_done(),
+        .Ai => m.ai_done(),
         .Workspace | .Finding => (),
     }
 }
@@ -169,6 +186,7 @@ fn Model.form_leave(mut m: Model) needs { app.World } {
         .Setup => m.place = .Splash,
         .Workspace => m.go_home(),
         .Finding => m.place = m.form.from,
+        .Ai => m.leave_ai(),
     }
 }
 
@@ -196,6 +214,7 @@ fn Model.show_page(mut m: Model, id: str) needs { app.World } {
     m.form.in_list = false
     m.form.error = ""
     m.form.since = app.now()
+    if m.form.kind is .Ai { m.form.keychain = app.keychain(); m.form.ai.ai.fill() }
     let p = m.page()
     m.form.text_page = p.kind is .Text || p.kind is .List
     match p.kind {

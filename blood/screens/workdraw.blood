@@ -11,19 +11,43 @@ fn Model.work_header(m: Model, w: u64) -> Vec<Line> {
     let l = m.look
     let right: Vec<Span> = [l.firewall(), span("   ", l.dim), span(m.snap.mode, l.mark)]
     if w >= TWO_PANES { right = [span("● ", l.good), span("this computer", l.dim), span("   ", l.dim), l.firewall(), span("   ", l.dim), span(m.snap.mode, l.mark)] }
-    m.head(w, [span(m.snap.name, l.bold)], right)
+    let left: Vec<Span> = [span(m.snap.name, l.bold)]
+    if m.work.needs_you() {
+        let badge = span("? waits for you", l.attention)
+        left = if w < TWO_PANES { [badge] } else { [span(m.snap.name, l.bold), span("   ", l.dim), badge] }
+    }
+    m.head(w, left, right)
 }
 
 fn Model.draw_work(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World } {
-    let (l, at) = (m.look, lay_out(w, h, false))
+    let (l, at) = (m.look, m.layout(w, h))
     let rows = m.work_header(w)
-    if at.one_pane {
+    if at.one_pane && at.right.w > 0 { rows.append_move(m.draw_right(at.right.w, at.right.h)) } else if at.one_pane {
         rows.append_move(if m.work.in_centre { m.draw_centre(at.centre.w, at.centre.h) } else { m.draw_left(at.left.w, at.left.h) })
     } else {
         rows.append_move(beside(l, m.draw_left(at.left.w, at.left.h), m.draw_centre(at.centre.w, at.centre.h)))
+        if at.right.w > 0 {
+            let first = rows.len() - at.right.h
+            let pane = m.draw_right(at.right.w, at.right.h)
+            for i in 0..pane.len() {
+                let row = rows[first + i].clone()
+                if at.right_is_over { row = row.cells(0, w - at.right.w - 1) }
+                row.spans.push(span("│", l.line))
+                row.spans.append_cloned(pane[i].spans)
+                rows[first + i] = row
+            }
+        }
+    }
+    if m.work.to_right {
+        let keys = m.right_keys()
+        keys.push(hint("tab", "next pane"))
+        keys.push(hint("m", "mode"))
+        rows.append_move(l.footer(w, keys, [hint("^K", "search"), hint("?", "explain")]))
+        return rows
     }
     let (running, off) = (m.running(), if m.target() is .Some(t) { t.state == app.EXCLUDED } else { true })
     let keys: Vec<Hint> = []
+    if at.one_pane && m.work.needs_you() { keys.push(hint("tab", "to the agent")) }
     if at.one_pane && running { keys.push(hint("x", "stop")) }
     if at.one_pane && !m.work.in_centre { keys.push(hint("enter", "open")) }
     if !off { keys.push(hint("r", "run")) }
@@ -32,6 +56,7 @@ fn Model.draw_work(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World 
     keys.push(hint("f", "new finding"))
     if !at.one_pane { keys.push(hint("tab", "next pane")); keys.push(hint("enter", "open")) } else if m.work.in_centre { keys.push(hint("enter", "open")); keys.push(hint("esc", "targets")) }
     if !at.one_pane && running { keys.push(hint("x", "stop")) }
+    if m.assists() { keys.push(hint("g", "goal")) }
     for (k, does) in [("i", "import"), ("/", "filter"), ("m", "mode")] { keys.push(hint(k, does)) }
     rows.append_move(l.footer(w, keys, [hint("^K", "search"), hint("?", "explain")]))
     rows
@@ -74,7 +99,7 @@ fn Model.nav_row(m: Model, x: NavLine, chosen: bool, w: u64) -> Line {
     let left: Vec<Span> = []
     if x.mark is .Some(s) { left.push(s.clone()) }
     left.push(span(x.label, if x.off { l.dim } else { l.plain }))
-    if chosen && m.work.in_centre && w != m.w {
+    if chosen && (m.work.in_centre || m.work.to_right) && w != m.w {
         // The other pane has the keys. The mark stays, the tint goes.
         let a: Vec<Span> = [span(" › ", l.key)]
         a.append_cloned(left)
@@ -96,7 +121,8 @@ fn Model.draw_centre(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { std.sys.
 
 /// What runs now.
 fn Model.job_line(m: Model, w: u64) -> Vec<Line> needs { std.sys.Clock } {
-    let (l, busy) = (m.look, m.busy_jobs())
+    // The agent's pane has what waits for a yes.
+    let (l, busy) = (m.look, [j.clone() for j in m.busy_jobs() if j.state != "waiting approval"])
     if busy.is_empty() { return [] }
     let j = busy[busy.len() - 1].clone() // the oldest
     for x in busy { if x.running { j = x.clone() } }

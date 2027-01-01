@@ -1,0 +1,150 @@
+namespace screens
+
+// What can be changed on the privacy page, in order.
+const ASK_LINE: u64 = 0
+const ALIAS_LINE: u64 = 1
+
+fn Model.keep_choices(mut m: Model, c: app.AgentChoices) needs { app.World } {
+    let r = try app.set_agent_choices(c)
+    if r is .Err(x) { m.problem(x); return }
+    m.set.choices = app.AgentChoices { style: c.style.clone(), aliases: c.aliases, ask: c.ask }
+    m.same_case()
+    m.say("Saved.")
+}
+
+fn Model.set_style(mut m: Model, name: str) needs { app.World } {
+    let r = try { let c = app.agent_choices()?; c.style = name.clone(); app.set_agent_choices(c)? }
+    if r is .Err(x) { m.problem(x); return }
+    m.talk.style = name.clone()
+    m.same_case()
+    m.say("The agent gives $name answers from now on.")
+}
+
+fn Model.privacy_key(mut m: Model) needs { app.World } {
+    let c = app.AgentChoices { style: m.set.choices.style.clone(), aliases: m.set.choices.aliases, ask: m.set.choices.ask }
+    if m.set.at == ALIAS_LINE { c.aliases = !c.aliases; m.keep_choices(c); return }
+    if !c.ask { c.ask = true; m.keep_choices(c); return }
+    m.ask(question("Share evidence without asking?", "Results then go to your AI service before you have seen what is in them. Passwords are still hidden, but hiding can miss unusual formats.", "Share without asking", "Keep asking", .ShareFreely))
+}
+
+fn Model.draw_privacy(m: Model, w: u64) -> Vec<Line> {
+    let (l, at) = (m.look, m.set.at)
+    let out: Vec<Line> = [blank(), line("What the AI can see", l.bold)]
+    for (i, label, value, help) in [(ASK_LINE, "Ask before sharing evidence", on_off(m.set.choices.ask), "You see the exact text first"), (ALIAS_LINE, "Replace names with aliases", on_off(m.set.choices.aliases), "10.0.0.5 becomes HOST-1")] {
+        out.push(l.row(w, at == i, [span(label, l.plain)], [span(value, l.good)]))
+        out.push(l.under(w, at == i, help))
+    }
+    for (label, value) in [("Hide passwords and keys", "always on"), ("Excluded systems", "never shared"), ("Pictures", "never shared"), ("", ""), ("Chats with the agent", "until you delete them"), ("Command history", "with the workspace"), ("Usage reports to Rogue’s makers", "none")] {
+        if label.is_empty() { out.push(blank()); out.push(line("What’s kept", l.bold)); continue }
+        out.push(ends(w, NONE, [span("   $label", l.dim)], [span("$value ", l.dim)]))
+    }
+    out
+}
+
+fn Model.draw_example(m: Model, w: u64) -> Vec<Line> {
+    let l = m.look
+    let out: Vec<Line> = [blank(), line("Example", l.bold)]
+    for (title, a, b) in [("What you see", "Signed in to 10.0.0.5", "password: hunter2"), ("What the AI sees now", "Signed in to 10.0.0.5", "password: [hidden]"), ("With aliases on", "Signed in to HOST-1", "password: [hidden]")] {
+        if title == "What the AI sees now" && m.set.choices.aliases { continue }
+        for x in [blank(), line(title, l.dim), line(a, l.plain), line(b, l.plain)] { out.push(x.clone()) }
+    }
+    out.push(blank())
+    out.append_move(wrap("Hiding is automatic and can miss unusual formats. That is why Rogue asks before it shares.", w, l.dim))
+    out
+}
+
+/// The page with the guides.
+struct SkillList {
+    list: Vec<skills.Listed> = []
+    /// Why there is nothing to install.
+    why: str = ""
+    at: u64 = 0
+    top: u64 = 0
+}
+
+fn Model.load_skills(mut m: Model) needs { app.World } {
+    m.set.skills.why = ""
+    match try app.skill_list() {
+        .Ok((list, _, why)) => { m.set.skills.list = list.clone(); if !why.is_empty() { m.set.skills.why = "${app.sentence(why)}." } },
+        .Err(x) => { m.set.skills.list = []; m.set.skills.why = "${app.sentence(x.why)}." },
+    }
+    m.set.skills.at = std.num.min(m.set.skills.at, less(m.set.skills.list.len(), 1))
+}
+
+const INSTALL_FIRST: str = "Press i to install it first."
+
+fn Model.skills_key(mut m: Model, k: Key) needs { app.World } {
+    let n = m.set.skills.list.len()
+    if step(k, m.set.skills.at, n) is .Some(at) { m.set.skills.at = at; return }
+    if k.name == "u" {
+        let asked_ = if m.ws.len() > 0 { try m.ws[0].update_skills() } else { try app.update_skills() }
+        m.await_(asked_, "Getting the list of skills…", .Update)
+        return
+    }
+    if n == 0 { return }
+    let x = m.set.skills.list[m.set.skills.at].clone()
+    let (title, id) = (app.escape(x.plugin.title), x.plugin.id.clone())
+    match k.name {
+        "space" => {
+            if !x.have { m.say(INSTALL_FIRST); return }
+            let r = try app.switch_skill(id, !x.on)
+            m.load_skills()
+            if r is .Err(e) { m.problem(e) } else { m.say("$title is ${on_off(!x.on)} now.") }
+        },
+        "i" => if x.have && x.newer.is_empty() { m.say("It is installed already.") } else { m.await_(try app.install_skill(id), "Getting $title…", .Install { title }) },
+        "enter" => {
+            if m.w < TWO_PANES && !m.set.open { m.set.open = true; return }
+            if !x.have { m.say(INSTALL_FIRST); return }
+            let items = [MenuItem { label: g.name.clone(), help: g.description.clone(), then: .ReadSkill { name: g.name.clone(), about: g.description.clone() } } for g in x.plugin.skills]
+            if items.len() == 1 { m.act(items[0].then.clone()) } else if items.len() > 1 { m.ask(menu("Which guide?", "", items)) }
+        },
+        _ => (),
+    }
+}
+
+fn Model.read_skill(mut m: Model, name: str, about: str) needs { app.World } {
+    let text = app.read_skill(name) catch { x => { m.problem(x); return } }
+    m.read(Reader { title: name.clone(), help: about.clone(), text })
+}
+
+fn Model.skills_keys(m: Model) -> Vec<Hint> {
+    let keys: Vec<Hint> = if m.set.skills.list.is_empty() { [] } else { [hint("space", "on or off"), hint("enter", "read"), hint("i", "install")] }
+    keys.push(hint("u", "update all"))
+    keys
+}
+
+fn Model.draw_skills(mut m: Model, w: u64, h: u64) -> Vec<Line> {
+    let (l, list) = (m.look, m.set.skills.list.clone())
+    let out: Vec<Line> = [blank()]
+    out.append_move(wrap("Short guides the agent reads when it needs them.", w, l.dim))
+    out.push(blank())
+    if list.is_empty() {
+        out.push(line("No skills yet", l.bold))
+        out.append_move(if m.set.skills.why.is_empty() { wrap("The agent works without them. Press u to look for some.", w, l.dim) } else { wrap(m.set.skills.why, w, l.attention) })
+        return out
+    }
+    let room = std.num.max(1, less(h, out.len() + 1) / 2)
+    m.set.skills.top = window(m.set.skills.top, m.set.skills.at, list.len(), room)
+    for i in m.set.skills.top..std.num.min(list.len(), m.set.skills.top + room) {
+        let (x, on) = (list[i].clone(), i == m.set.skills.at)
+        let right = if !x.newer.is_empty() { span("update ready", l.attention) } else if !x.have { span("not installed", l.dim) } else { span(on_off(x.on), if x.on { l.good } else { l.dim }) }
+        out.push(l.row(w, on, [span(x.plugin.title, l.plain)], [right]))
+        out.push(l.under(w, on, x.plugin.description))
+    }
+    out
+}
+
+fn Model.draw_skill(m: Model, w: u64) -> Vec<Line> {
+    let l = m.look
+    let limits: Vec<Line> = [blank(), line("What skills can’t do", l.bold)]
+    limits.append_move(wrap("A skill is only advice. It can’t run anything, change your scope or skip an approval. Skills install by themselves when a matching tool is found, or when you add an MCP server they are about.", w, l.dim))
+    if m.set.skills.list.is_empty() { return limits }
+    let x = m.set.skills.list[m.set.skills.at].plugin.clone()
+    let out: Vec<Line> = [blank(), paint(w, NONE, [span(x.title, l.bold)]), l.fact(w, "Version", [span(x.version, l.plain)]), l.fact(w, "Risk", [span(x.risk, l.plain)]), l.fact(w, "Checked", [span("the list’s signature is valid", l.good)]), blank()]
+    out.append_move(wrap(x.description, w, l.plain))
+    out.push(blank())
+    out.push(line("Includes", l.dim))
+    for g in x.skills { out.push(paint(w, NONE, [span(g.name, l.plain)])) }
+    out.append_move(limits)
+    out
+}

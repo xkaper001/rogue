@@ -26,7 +26,7 @@ test "import a scan and read the evidence" {
         m.keys("esc tab")
         assert m.sees(["<?xml"])
         m.keys("tab")
-        assert m.sees(["This version has no AI yet."])
+        assert m.sees(["Word for word what the AI gets"])
         m.keys("tab")
 
         // A finding from a marked line is about that port.

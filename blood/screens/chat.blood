@@ -1,0 +1,198 @@
+namespace screens
+
+const WHOLE_ENGAGEMENT: str = "Whole engagement"
+
+/// A conversation about one target, or about everything.
+struct Talk {
+    /// The one this was opened for.
+    target: str = ""
+    whole: bool = true
+    field: Field = Field {}
+    /// Lines scrolled up from the newest.
+    up: u64 = 0
+    style: str = ""
+}
+
+fn Talk.about(t: Talk) -> str { if t.whole { "" } else { t.target.clone() } }
+
+fn new_message() -> Field { field("", "Ask something, or tell the agent what to do") }
+
+/// Reads what was said about a target.
+fn Model.read_chat(mut m: Model, target: str) needs { app.World } {
+    if m.work.chat_of != target { m.work.chat_of = target.clone(); m.work.chat = app.Chat { target: target.clone() } }
+    m.work.chats = true
+    m.work.chat = m.ws[0].chat(target) catch { x => { m.problem(x); return } }
+}
+
+fn Model.open_chat(mut m: Model, target: str) needs { app.World } {
+    m.talk = Talk { target: target.clone(), whole: target.is_empty(), field: new_message() }
+    if (try app.agent_choices()) is .Ok(c) { m.talk.style = c.style.clone() }
+    m.place = .Chat
+    m.read_chat(target)
+}
+
+/// Whether the agent works in the chat on the screen.
+fn Model.works_here(m: Model) -> bool { m.work.agent.busy && m.work.agent.target == m.talk.about() }
+
+fn Model.chat_key(mut m: Model, k: Key) needs { app.World } {
+    let here = m.works_here()
+    match k.name {
+        "esc" => m.show_work(),
+        "enter" => { let text = m.talk.field.value(); if !text.is_empty() { m.told_plan(.Say { target: m.talk.about(), text, from: .Chat }) } },
+        "tab" => if here && m.work.agent.asks is .Some(_) { m.open_share() } else if here && m.work.step_waits() { m.open_step() } else { m.other_chat() },
+        "shift+tab" => m.other_chat(),
+        "up" => m.talk.up += 1,
+        "down" => m.talk.up = less(m.talk.up, 1),
+        "pgup" => m.talk.up += 10,
+        "pgdown" => m.talk.up = less(m.talk.up, 10),
+        "ctrl+e" => m.chat_evidence(),
+        "ctrl+p" => match try m.ws[0].seen_by_ai(m.talk.about()) {
+            .Ok(text) => m.read(Reader { title: "What the AI sees", help: "Word for word what goes to the service with your next message, which is added at the end.", text: text.clone() }),
+            .Err(x) => m.problem(x),
+        },
+        "ctrl+x" => m.stop_agent(),
+        _ => m.talk.field.key(k),
+    }
+}
+
+fn Model.other_chat(mut m: Model) needs { app.World } {
+    if m.talk.target.is_empty() { return }
+    m.talk.whole = !m.talk.whole
+    m.talk.up = 0
+    m.read_chat(m.talk.about())
+}
+
+/// The evidence that a text names, such as E-012.
+fn evidence_in(text: str) -> Vec<str> {
+    let (out, b, i) = (Vec.new<str>(), std.bytes.of_str(text), 0u64)
+    while i + 2 < b.len() {
+        let end = i + 2
+        if b[i] == 'E' && b[i + 1] == '-' && (i == 0 || !word_byte(b[i - 1])) {
+            while end < b.len() && b[end] >= '0' && b[end] <= '9' { end += 1 }
+            if end > i + 2 && end <= i + 11 && (end == b.len() || !word_byte(b[end])) { out.push(text[i..end].clone()) }
+        }
+        i += 1
+    }
+    out
+}
+
+fn word_byte(c: u8) -> bool { c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' }
+
+/// Opens what the newest answers name.
+fn Model.chat_evidence(mut m: Model) needs { app.World } {
+    let (items, turns) = (Vec.new<MenuItem>(), m.work.chat.turns.clone())
+    for i in 0..turns.len() {
+        let t = turns[turns.len() - 1 - i].clone()
+        let ids = evidence_in(t.text)
+        for d in t.did { ids.append_cloned(d.evidence) }
+        for id in ids {
+            let title = m.evidence_title(id)
+            let label = "$id $title"
+            if title.is_empty() || items.len() == 8 || items.any(|x| x.label == label) { continue }
+            items.push(MenuItem { label, then: .ShowEvidence { number: number_of(id) } })
+        }
+    }
+    if items.is_empty() { m.say("No evidence is named here yet.") } else if items.len() == 1 { m.act(items[0].then.clone()) } else { m.ask(menu("Which evidence?", "", items)) }
+}
+
+fn Model.ask_delete_chat(mut m: Model) needs { std.sys.Clock } {
+    m.ask(question("Delete this chat?", "Your messages and the answers go for good. Commands, evidence and findings stay.", "Delete", "Keep", .DeleteChat))
+}
+
+fn Model.draw_chat(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World } {
+    let (l, t) = (m.look, m.talk.target.clone())
+    let names: Vec<str> = if t.is_empty() { [WHOLE_ENGAGEMENT.clone()] } else { [t.clone(), WHOLE_ENGAGEMENT.clone()] }
+    let rows = m.work_header(w)
+    rows.append_move(l.tabs(w, "Chat", names, if !t.is_empty() && m.talk.whole { 1 } else { 0 }, if m.talk.style.is_empty() || w < TWO_PANES { "" } else { "${m.talk.style} answers" }))
+    let body = h - rows.len() - 2
+    let s = if w >= THREE_PANES { split(w, 38, false) } else { Split { right: w - 4 } }
+    let inner = if s.left > 0 { s.left } else { s.right }
+    let said = m.draw_talk(inner, less(body, 3))
+    said.append_move(m.talk.field.boxed(l, inner, m.popups.is_empty()))
+    rows.append_move(if s.left > 0 { l.join(body, s, said, m.chat_facts(s.right)) } else { l.join(body, s, [], said) })
+    let here = m.works_here()
+    let keys: Vec<Hint> = [hint("enter", "send")]
+    if here && m.work.needs_you() { keys.push(hint("tab", "to the question")) } else if !t.is_empty() { keys.push(hint("tab", "other chat")) }
+    if m.work.agent.busy { keys.push(hint("^X", "stop agent")) }
+    keys.push(hint("^E", "open evidence"))
+    keys.push(hint("^P", "what the AI sees"))
+    rows.append_move(l.footer(w, keys, [hint("^K", "search"), hint("esc", "back")]))
+    rows
+}
+
+/// How wide the names before the messages are.
+const WHO: u64 = 8
+
+fn message(l: Look, who: str, rows: [Line]) -> Vec<Line> {
+    let out: Vec<Line> = [blank()]
+    for i in 0..rows.len() {
+        let n = if i == 0 { cell_width(who) } else { 0 }
+        let x = Line { spans: [span("${if n > 0 { who } else { "" }}${spaces(less(WHO, n))}", l.key)] }
+        x.spans.append_cloned(rows[i].spans)
+        out.push(x)
+    }
+    out
+}
+
+/// The newest messages, and only as many as can be seen.
+fn Model.draw_talk(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { std.sys.Clock } {
+    let (l, n, here) = (m.look, less(w, WHO), m.works_here())
+    let (end, v) = (Vec.new<Line>(), m.work.agent.clone())
+    if here && v.asks is .Some(s) {
+        let rows = wrap("May the AI read ${s.what}?", n, l.bold)
+        rows.push(l.hints(n, [hint("tab", "to see the exact text and answer")], []))
+        end = message(l, "", rows)
+    } else if here && m.work.step_waits() && v.step is .Some(s) {
+        let rows: Vec<Line> = [ends(n, NONE, [span("Approve this step?", l.bold)], [span(s.risk, l.attention)])]
+        rows.append_move(wrap_command(s.check.command, n, l.plain))
+        rows.push(l.hints(n, [hint("tab", "to everything about it, then enter to run it")], []))
+        end = message(l, "", rows)
+    } else if here { end = message(l, "Agent", m.live(n)) } else if !v.busy && v.target == m.talk.about() {
+        let rows = m.agent_problem(n, "")
+        if !rows.is_empty() { end = message(l, "", rows) }
+    }
+    let turns = m.work.chat.turns.clone()
+    if turns.is_empty() && end.is_empty() {
+        let out: Vec<Line> = [blank(), line("Nothing was said here yet", l.bold)]
+        out.append_move(wrap("The AI knows what the case holds. It gets a saved result only after you have seen the text.", w, l.dim))
+        return block(out, w, h)
+    }
+    let have = end.len()
+    let parts: Vec<Vec<Line>> = [end.clone()]
+    for i in 0..turns.len() {
+        if have >= h + m.talk.up { break }
+        let t = turns[turns.len() - 1 - i].clone()
+        let (rows, text) = (Vec.new<Line>(), words.trim(t.text))
+        if t.by == "summary" { rows = wrap("Rogue made room: earlier messages were summarised for the AI. You can still read them above.", n, l.dim) } else if !text.is_empty() {
+            rows = wrap(text, n, l.plain)
+            rows.append_move(l.missing_line(n, t))
+        }
+        rows.append_move(m.did_lines(n, t))
+        if rows.is_empty() { continue }
+        let part = message(l, if t.by == "you" { "You" } else if t.by == "agent" { "Agent" } else { "" }, rows)
+        have += part.len()
+        parts.push(part)
+    }
+    let all: Vec<Line> = []
+    for i in 0..parts.len() { all.append_cloned(parts[parts.len() - 1 - i]) }
+    m.talk.up = std.num.min(m.talk.up, less(all.len(), h))
+    let to = all.len() - m.talk.up
+    block(all[less(to, h)..to].to_vec(), w, h)
+}
+
+fn Model.chat_facts(m: Model, w: u64) -> Vec<Line> {
+    let (l, c, t) = (m.look, m.work.chat.clone(), m.talk.about())
+    let open = [p.number for p in m.snap.ports if p.is_open() && (t.is_empty() || p.host == t)].len()
+    let found = [f.id.clone() for f in m.on_board() if t.is_empty() || f.text.host == t].len()
+    let out: Vec<Line> = [blank(), line("This chat knows about", l.bold)]
+    for (label, text) in [
+        ("Target", if t.is_empty() { "everything in scope" } else { t.clone() }), ("Services", "$open"), ("Findings", "$found"), ("Evidence", "${c.known} read"),
+        ("", "Hidden from the AI"), ("Passwords", "all that Rogue finds"), ("Excluded", app.count(c.excluded, "entry", "entries")), ("", "Used so far"),
+    ] { if label.is_empty() { out.push(blank()); out.push(line(text, l.bold)) } else { out.push(l.fact(w, label, [span(text, l.plain)])) } }
+    if c.priced {
+        out.push(l.fact(w, "This chat", [span("$$${money(c.used)}", l.plain)]))
+        out.push(l.fact(w, "This month", [span("$$${money(c.month)} of $$${money(c.month_limit)}", l.plain)]))
+    } else { out.push(l.fact(w, "This chat", [span(tokens(c.tokens), l.plain)])) }
+    if !c.ai.is_empty() { out.push(l.fact(w, "AI", [span(c.ai, l.plain)])) }
+    out
+}

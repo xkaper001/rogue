@@ -1,14 +1,28 @@
 namespace screens
 
-/// What to run.
+/// What needs to know whether tools may run.
 @derive(Eq, Show)
-enum What { Selection, Own { command: str } }
+enum What {
+    /// An action on what is selected.
+    Selection
+    Own { command: str }
+    Nothing
+    /// The agent gets something to do.
+    Order { o: Order }
+    /// The operator lets a step of the agent run.
+    Step { id: i64, typed: str, agreed: bool }
+    Always { id: i64 }
+    /// The operator writes their own version of a step.
+    Instead { id: i64, command: str }
+}
 
 /// Chooses an action, shows the exact command and what it reaches, and starts it once
 /// every question is answered.
 struct Run {
     title: str = ""
     about: str = ""
+    /// The step of the agent that this replaces, or 0.
+    instead: i64 = 0
     actions: Vec<app.Action> = []
     at: u64 = 0
     /// The operator writes the command.
@@ -34,11 +48,27 @@ fn Model.run_menu(mut m: Model) needs { std.sys.Clock } {
 
 /// Asks, once for each workspace, whether tools may run without the gateway.
 fn Model.before_run(mut m: Model, what: What) needs { std.sys.Clock } {
-    if m.snap.no_gateway { m.soon(.OpenRun { what: what.clone() }); return }
-    m.ask(question("Run tools in this workspace without the gateway?",
+    if m.snap.no_gateway { m.soon(.Follow { what: what.clone() }); return }
+    let q = question("Run tools in this workspace without the gateway?",
         "The gateway that blocks everything outside your scope is not running: this version has none. Without it Rogue only checks commands before they run, and it can misread one.",
-        "Yes, run them", "No", .AllowRun { what: what.clone() }))
+        "Yes, run them", "No", .Allow { what: what.clone() })
+    // An agent that only reads can still answer.
+    if what is .Order { o } && o is .Say { .. } { q.or_ = .Follow { what: what.clone() } }
+    m.ask(q)
 }
+
+/// Goes on once it is known whether tools may run.
+fn Model.follow(mut m: Model, what: What) needs { app.World } {
+    match what {
+        .Selection | .Own { .. } | .Instead { .. } => m.open_run(what),
+        .Nothing => (),
+        .Order { o } => if o is .Say { .. } { m.send(o) } else { m.get_ready(.Send { o: o.clone() }, "The agent did not start.") },
+        .Step { id, typed, agreed } => m.get_ready(.ApproveStep { id, typed: typed.clone(), agreed }, NOTHING_RUN),
+        .Always { id } => m.get_ready(.AlwaysAllow { id }, NOTHING_RUN),
+    }
+}
+
+const NOTHING_RUN: str = "Nothing was run."
 
 fn Model.open_run(mut m: Model, what: What) needs { app.World } {
     let r = Run { since: app.now() }
@@ -50,12 +80,14 @@ fn Model.open_run(mut m: Model, what: What) needs { app.World } {
             r.title = "Run on ${if a.port.number == 0 { t.name.clone() } else { a.port.place() }}"
             if a.port.number != 0 { r.about = words.trim("${a.port.service()} ${a.port.product}") }
         },
-        .Own { command } => {
+        .Own { command } | .Instead { command, .. } => {
             r.title = "Run a command"
+            if what is .Instead { id, .. } { r.title = "Your version of this step"; r.instead = id }
             r.actions = [app.Action { kind: action_own(), title: "Write my own command", help: "" }]
             r.own = true
             r.field = field(command, OWN_COMMAND)
         },
+        _ => return,
     }
     m.run = move r
     m.ask(Popup { kind: .Run, size: 92 })
@@ -190,9 +222,9 @@ fn Model.keep_password(mut m: Model) needs { app.World } {
 }
 
 /// Everything about a command that needs its own yes.
-fn questions(c: app.Check) -> Vec<Popup> {
+fn questions(c: app.Check, unsure: bool) -> Vec<Popup> {
     let out: Vec<Popup> = []
-    if c.answer is .Ask && (!c.reasons.is_empty() || c.confirm.is_empty()) { out.push(question("Rogue is not sure what this reaches. Run it anyway?", std.text.join(c.reasons, ". "), "Run it", "No", .Nothing)) }
+    if unsure && c.answer is .Ask && (!c.reasons.is_empty() || c.confirm.is_empty()) { out.push(question("Rogue is not sure what this reaches. Run it anyway?", std.text.join(c.reasons, ". "), "Run it", "No", .Nothing)) }
     if !c.confirm.is_empty() { out.push(question(c.confirm, "Too many wrong passwords can lock people out of their accounts.", "Yes, the client allows it", "No", .Nothing)) }
     out
 }
@@ -200,14 +232,14 @@ fn questions(c: app.Check) -> Vec<Popup> {
 /// Asks the next question, or starts it.
 fn Model.run_step(mut m: Model, i: u64) needs { std.sys.Clock } {
     let .Some(c) = m.run.check else { return }
-    let all = questions(c)
+    let all = questions(c, true)
     if i < all.len() {
         let q = all[i].clone()
         q.then = .RunStep { at: i + 1 }
         m.ask(q)
     } else if c.answer is .TypeHost {
         m.ask(prompt("This is outside your scope. Type ${codes(std.text.join(c.names, " "))} to run it once.", c.reason, "run once", field("", ""), .RunTyped))
-    } else { m.get_ready("") }
+    } else { m.get_ready(.Begin { typed: "" }, NOTHING_RUN) }
 }
 
 fn Model.run_typed(mut m: Model) {
@@ -215,30 +247,33 @@ fn Model.run_typed(mut m: Model) {
     let typed = m.typed_text()
     if typed != std.text.join(c.names, " ") { m.wrong(words.problem("That is not the same. Nothing was run.")); return }
     m.pop()
-    m.get_ready(typed)
+    m.get_ready(.Begin { typed }, NOTHING_RUN)
 }
 
 /// Starts the part that runs tools if nothing did that before.
-fn Model.get_ready(mut m: Model, typed: str) {
-    if m.ws[0].ready() { m.soon(.Begin { typed: typed.clone() }) } else { m.wait("Starting the part that runs tools…", .Prepare { typed: typed.clone() }) }
+fn Model.get_ready(mut m: Model, then: Do, sorry: str) {
+    if m.ws[0].ready() { m.soon(then); return }
+    m.pending = then.clone()
+    m.sorry = sorry.clone()
+    m.wait("Starting the part that runs tools…", .Prepare)
 }
 
 /// sudo may ask for a password, which only the terminal itself can take. The loop
 /// around the screens then leaves them for a moment.
-fn Model.prepare(mut m: Model, typed: str) needs { app.World } {
-    if app.asks_password() { m.outside = .Prepare { typed: typed.clone() } } else { m.prepared(typed) }
+fn Model.prepare(mut m: Model) needs { app.World } {
+    if app.asks_password() { m.outside = .Prepare } else { m.prepared() }
 }
 
 /// Starts it, while the terminal is free if it has to be.
-pub fn Model.prepared(mut m: Model, typed: str) needs { app.World } {
+pub fn Model.prepared(mut m: Model) needs { app.World } {
     m.outside = .Nothing
     let done = try m.ws[0].prepare()
-    if done is .Err(x) { m.tell("Nothing was run. ${app.sentence(x.why)}", true) } else { m.soon(.Begin { typed: typed.clone() }) }
+    if done is .Err(x) { m.tell("${m.sorry} ${app.sentence(x.why)}", true) } else { m.soon(m.pending.clone()) }
 }
 
 fn Model.begin_run(mut m: Model, typed: str) needs { app.World } {
     let .Some(c) = m.run.check else { return }
-    let done = try { let _ = m.ws[0].start(c, typed, !questions(c).is_empty())? }
+    let done = try { let _ = m.ws[0].start(if m.run.instead == 0 { c.clone() } else { c.instead_of(m.run.instead) }, typed, !questions(c, true).is_empty())? }
     if done is .Err(x) {
         m.problem(x)
         if x.code == app.CHANGED { m.look_again() }

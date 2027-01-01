@@ -1,0 +1,53 @@
+namespace screens
+
+/// A long text in a box. It may ask whether the AI may have it.
+struct Reader {
+    title: str = ""
+    help: str = ""
+    text: str = ""
+    /// What the agent asked to read, or 0.
+    share: i64 = 0
+    since: i64 = 0
+    top: u64 = 0
+    page: u64 = 0
+    /// How many lines it has at the width it was drawn with.
+    count: u64 = 0
+}
+
+fn Model.read(mut m: Model, move r: Reader) needs { std.sys.Clock } {
+    m.reader = move r
+    m.reader.since = app.now()
+    m.ask(Popup { kind: .Reader, size: 110 })
+}
+
+fn Model.reader_key(mut m: Model, k: Key) needs { app.World } {
+    if k.name == "esc" { m.pop(); return }
+    if m.reader.share != 0 && !m.too_early(m.reader.since) && (k.name == "y" || k.name == "a" || k.name == "n") {
+        m.pop()
+        let r = try m.ws[0].share(m.reader.share, k.name != "n", k.name == "a")
+        let _ = m.changed(r)
+        return
+    }
+    m.reader.top = std.num.min(scroll_by(k, m.reader.top), less(m.reader.count, m.reader.page))
+}
+
+fn Model.draw_reader(mut m: Model, w: u64) -> Vec<Line> {
+    let l = m.look
+    let out = wrap(m.reader.title, w, l.bold)
+    if !m.reader.help.is_empty() { out.append_move(wrap(m.reader.help, w, l.dim)) }
+    out.push(l.rule(w))
+    let rows = wrap(m.reader.text, w, l.plain)
+    m.reader.count = rows.len()
+    m.reader.page = std.num.max(3, less(m.h, 9 + out.len()))
+    m.reader.top = std.num.min(m.reader.top, less(rows.len(), m.reader.page))
+    let end = std.num.min(rows.len(), m.reader.top + m.reader.page)
+    out.append_cloned(rows[m.reader.top..end].to_vec())
+    let keys: Vec<Hint> = if m.reader.share == 0 { [] } else { [hint("y", "share this"), hint("a", "share all of it in this chat"), hint("n", "no")] }
+    if rows.len() > m.reader.page {
+        out.push(line("lines ${m.reader.top + 1}–$end of ${rows.len()}", l.attention))
+        keys.push(hint("↑↓", "scroll"))
+    }
+    out.push(l.rule(w))
+    out.push(l.hints(w, keys, [hint("esc", "close")]))
+    out
+}
