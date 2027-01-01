@@ -55,10 +55,10 @@ pub fn escape(b: [u8], keep: str, extra: str) -> str {
     let digits: [u8] = "0123456789ABCDEF"
     let out = ""
     for c in b {
-        if plain(c) || words.has(keep, c) || words.has(extra, c) { out.push_byte(c); continue }
+        if plain(c) || words.has(keep, c) || words.has(extra, c) { words.add_byte(mut out, c); continue }
         out.push("%")
-        out.push_byte(digits[(c >> 4).to_u64()])
-        out.push_byte(digits[(c & 15).to_u64()])
+        words.add_byte(mut out, digits[(c >> 4).to_u64()])
+        words.add_byte(mut out, digits[(c & 15).to_u64()])
     }
     out
 }

@@ -174,7 +174,7 @@ fn find_dashed(f: Finder, b: [u8], mut out: Vec<Span>) {
                 text.push(".")
             }
             let start = to
-            while to < b.len() && to < start + 3 && digit(b[to]) { text.push_byte(b[to]); to += 1 }
+            while to < b.len() && to < start + 3 && digit(b[to]) { words.add_byte(mut text, b[to]); to += 1 }
             if to == start { text = ""; break }
         }
         if text.is_empty() { i += 1; continue }
@@ -227,7 +227,7 @@ fn find_reverse(f: Finder, b: [u8], mut out: Vec<Span>) {
                 let p = end - 2 * (i + 1)
                 if !hex(b[p]) || b[p + 1] != '.' { text = ""; break }
                 if i > 0 && i % 4 == 0 { text.push(":") }
-                text.push_byte(b[p])
+                words.add_byte(mut text, b[p])
             }
             if !text.is_empty() && (try parse_plain(text)) is .Ok(a) && f.bad(a) {
                 out.push(Span { from: end - 64, to: end + 8 })

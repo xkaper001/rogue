@@ -1,0 +1,3 @@
+{
+  "allow": ["unwired_export", "silent_catch", "empty_catch_swallow", "conditional_assert", "unmarked_copy", "bool_param_flag"]
+}

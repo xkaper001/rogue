@@ -57,7 +57,7 @@ fn push_hex(mut s: str, n: u64) {
     for i in 0..4u64 {
         let d = (n >> (12 - 4 * i)) & 15
         if d != 0 || started || i == 3 {
-            s.push_byte(digits[d])
+            words.add_byte(mut s, digits[d])
             started = true
         }
     }

@@ -151,3 +151,34 @@ pub fn quote(s: str) -> str {
     out.push("\"")
     out
 }
+
+pub fn append(mut out: Vec<u8>, b: [u8]) { for c in b { out.push(c) } }
+
+/// Adds a byte that is plain ASCII. Any other becomes the mark for a letter that
+/// cannot be read.
+pub fn add_byte(mut s: str, c: u8) { if c < 128 { s.push_byte(c) } else { s.push("\u{FFFD}") } }
+
+pub fn add_hex(mut s: str, c: u8, digits: str) {
+    add_byte(mut s, digits.byte((c >> 4).to_u64()))
+    add_byte(mut s, digits.byte((c & 15).to_u64()))
+}
+
+/// A text as Go writes it inside a JSON string, which also hides the signs that
+/// mean something in HTML.
+pub fn json_text(s: str) -> str {
+    let out = ""
+    for c in s.chars() {
+        if c == '"' { out.push("\\\"") }
+        else if c == '\\' { out.push("\\\\") }
+        else if c == '\n' { out.push("\\n") }
+        else if c == '\r' { out.push("\\r") }
+        else if c == '\t' { out.push("\\t") }
+        else if c == 8 { out.push("\\b") }
+        else if c == 12 { out.push("\\f") }
+        else if c < 32 || c == '<' || c == '>' || c == '&' { out.push("\\u00"); add_hex(mut out, c.to_u8(), "0123456789abcdef") }
+        else if c == 0x2028 { out.push("\\u2028") }
+        else if c == 0x2029 { out.push("\\u2029") }
+        else { out.push_char(c) }
+    }
+    out
+}

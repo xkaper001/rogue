@@ -1,0 +1,51 @@
+namespace redact_tests
+
+const SECRET: str = "s3cr3t/pass+word"
+
+fn b64(s: str) -> str { std.enc.base64_str(s, .Standard) }
+
+test "every form of a credential is found" {
+    let h = redact.Hider.new([("admin", SECRET), ("short", "ab")])
+    for text in [SECRET, "user:$SECRET@", "s3cr3t%2Fpass%2Bword", "s3cr3t%2Fpass+word", "Basic ${b64("admin:$SECRET")}",
+        "Basic ${b64("a:$SECRET")}", "Basic ${b64("ad:$SECRET\n")}", SECRET.replace("/", "\\/")] {
+        let (got, found) = h.hide("before $text after")
+        assert found && !got.contains(SECRET) && got.contains("{{cred:admin}}")
+        assert got.starts_with("before ") && got.ends_with(" after")
+    }
+    assert h.hide("nothing here") == ("nothing here", false)
+    // Two letters are everywhere, so hiding them would only ruin the text.
+    assert h.hide("about") == ("about", false)
+}
+
+test "longer values are hidden first" {
+    let h = redact.Hider.new([("a", "hunter2"), ("b", "hunter2-prod")])
+    assert h.hide("hunter2-prod hunter2").0 == "{{cred:b}} {{cred:a}}"
+}
+
+test "a credential cut into pieces is hidden" {
+    let secret = "correct-horse-battery"
+    let h = redact.Hider.new([("x", secret.clone())])
+    let text = "aaa $secret bbb ${b64("u:$secret")} ccc\nlast"
+    let all: [u8] = text
+    for size in 1..text.len() {
+        let out: Vec<u8> = []
+        let s = redact.Stream {}
+        let i: u64 = 0
+        while i < all.len() {
+            let to = std.num.min(i + size, all.len())
+            out.append_copy(s.add(h, all[i..to]))
+            i = to
+        }
+        out.append_copy(s.finish(h))
+        assert words.lossy(out) == h.hide(text).0
+        assert s.found
+    }
+    let s = redact.Stream {}
+    assert words.lossy(s.add(redact.Hider.new([]), "plain")) == "plain"
+    assert !s.found
+}
+
+test "names for credentials" {
+    for n in ["admin", "a", "web-1", "x_y"] { assert redact.good_name(n) }
+    for n in ["", "-a", "_a", "A", "a b", "a}}", "é", std.text.repeat("a", 65)] { assert !redact.good_name(n) }
+}
