@@ -1,20 +1,20 @@
-  💀 ROGUE  acme-external              not enforced   Plan
-────────────────────────────────────────────────────────────
- ╭────────────────────────────────────────────────────────╮
- │  Which scan do you want to import?                     │
- │  ╭──────────────────────────────────────────────────╮  │
- │  │ ~/Downloads/                                     │  │
- │  ╰──────────────────────────────────────────────────╯  │
- │    monday-notes.txt                                    │
- │    monday-scan.xml                                     │
- │    sc\u001b[2Jan                                       │
- │    tuesday 1                                           │
- │    and 3 more                                          │
- │  Type its path, or drop the file on this window. nmap  │
- │  XML, ffuf and nuclei JSON, and gobuster text.         │
- │                                                        │
- │  enter look at it   tab complete            esc close  │
- ╰────────────────────────────────────────────────────────╯
+  💀 ROGUE  acme-external              not enforced   PLAN
 
-────────────────────────────────────────────────────────────
+
+    Which scan do you want to import?
+
+    › ~/Downloads/
+
+      monday-notes.txt
+      monday-scan.xml
+      sc\u001b[2Jan
+      tuesday 1
+      and 3 more
+    Type its path, or drop the file on this window. nmap
+    XML, ffuf and nuclei JSON, and gobuster text.
+
+    enter look at it   tab complete            esc close
+
+
+
   enter open   r run   a ask         ^K search   ? explain

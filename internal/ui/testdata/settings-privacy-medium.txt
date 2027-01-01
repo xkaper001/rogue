@@ -1,9 +1,9 @@
   💀 ROGUE  Settings                                                            applies everywhere
-────────────────────────────────────────────────────────────────────────────────────────────────────
-     General   Appearance   AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP …
-────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  GENERAL   APPEARANCE   AI PROVIDERS   TOOLS HOSTS   WHILE I’M AWAY   PRIVACY   SKILLS   MCP SER…
+  ───────   ──────────   ────────────   ───────────   ──────────────   ━━━━━━━   ──────   ────────
                                                  │
- What the AI can see                             │  Example
+ WHAT THE AI CAN SEE                             │  EXAMPLE
   › Ask before sharing evidence              on  │
     You see the exact text first                 │  What you see
     Replace names with aliases              off  │  Signed in to 10.0.0.5
@@ -12,7 +12,7 @@
     Excluded systems               never shared  │  What the AI sees now
     Pictures                       never shared  │  Signed in to 10.0.0.5
                                                  │  password: [hidden]
- What’s kept                                     │
+ WHAT’S KEPT                                     │
     Chats with the agent  until you delete them  │  With aliases on
     Command history          with the workspace  │  Signed in to HOST-1
     Usage reports to Rogue’s makers        none  │  password: [hidden]
@@ -26,5 +26,5 @@
                                                  │
                                                  │
                                                  │
-────────────────────────────────────────────────────────────────────────────────────────────────────
+
   enter change   ↑↓ choose   tab next page   / find a setting                            esc close

@@ -1,12 +1,12 @@
   💀 ROGUE  Settings                                                            applies everywhere
-────────────────────────────────────────────────────────────────────────────────────────────────────
-     General   Appearance   AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP …
-────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  GENERAL   APPEARANCE   AI PROVIDERS   TOOLS HOSTS   WHILE I’M AWAY   PRIVACY   SKILLS   MCP SER…
+  ───────   ━━━━━━━━━━   ────────────   ───────────   ──────────────   ───────   ──────   ────────
                                                  │
- Comfort                                         │  Preview
+ COMFORT                                         │  PREVIEW
   › Movement                                off  │
-    ROGUE_NO_ANIM switches it off for this start │    💀 ROGUE  acme-external               Plan
-    Skull and other symbols                  on  │  ──────────────────────────────────────────────
+    ROGUE_NO_ANIM switches it off for this start │    💀 ROGUE  acme-external               PLAN
+    Skull and other symbols                  on  │
     Turn off if they look broken in your termin… │   › ● 10.0.0.5                        in scope
     Spacing                         comfortable  │     ◌ 10.0.0.8                    needs review
     Compact leaves out lines, so that more fits  │   ◐ Service scan on 10.0.0.5
@@ -26,5 +26,5 @@
                                                  │
                                                  │
                                                  │
-────────────────────────────────────────────────────────────────────────────────────────────────────
+
   enter change   ↑↓ choose   tab next page   / find a setting                            esc close

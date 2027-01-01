@@ -1,12 +1,12 @@
-  💀 ROGUE  acme-external                         × kali-cloud, no connection   firewall on   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external          × kali-cloud, no connection   firewall on   PLAN   LEARN   AUTO
+                                                                               ━━━━   ─────   ────
                       │
-  Targets             │  10.0.0.0/24 in scope
+  TARGETS             │  10.0.0.0/24 ● in scope
  › ● 10.0.0.0/24      │
    ● app.acme.test    │  No hosts found yet
-   × 10.0.0… excluded │  Press r to find which addresses answer.
+   × 10.0.0… excluded │  ▸ press r to find which addresses answer.
                       │
-  Case                │
+  CASE                │
    Findings         0 │
    Evidence         0 │
    Timeline           │

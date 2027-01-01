@@ -1,5 +1,5 @@
-  💀 ROGUE                                   7 of 7 Review
-────────────────────────────────────────────────────────────
+  💀 ROGUE                                  7 of 7  REVIEW
+
 
   Ready to create
   Choose any line to change it.
@@ -16,5 +16,5 @@
    ^S  Create workspace   Nothing is contacted yet.
 
 
-────────────────────────────────────────────────────────────
+
   ^S create workspace                 ? explain   esc back

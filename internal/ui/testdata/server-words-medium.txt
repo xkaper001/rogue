@@ -1,22 +1,22 @@
   💀 ROGUE  Settings                                                            applies everywhere
-────────────────────────────────────────────────────────────────────────────────────────────────────
-  ‹  AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP servers   Learning
-────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  ‹ AI PROVIDERS   TOOLS HOSTS   WHILE I’M AWAY   PRIVACY   SKILLS   MCP SERVERS   LEARNING
+    ────────────   ───────────   ──────────────   ───────   ──────   ━━━━━━━━━━━   ────────
                                                  │
  Other security tools the agent can use. New     │  Helper
- ╭────────────────────────────────────────────────────────────────────────────────────────────────╮
- │  read                                                                                          │
- │  These are the words of Helper. Nobody checked them, and they change nothing here.             │
- │  ────────────────────────────────────────────────────────────────────────────────────────────  │
- │  Made-up tool read                                                                             │
- │                                                                                                │
- │  What it takes:                                                                                │
- │  {                                                                                             │
- │    "type": "object"                                                                            │
- │  }                                                                                             │
- │  ────────────────────────────────────────────────────────────────────────────────────────────  │
- │                                                                                     esc close  │
- ╰────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+    read
+    These are the words of Helper. Nobody checked them, and they change nothing here.
+
+    Made-up tool read
+
+    What it takes:
+    {
+      "type": "object"
+    }
+
+                                                                                       esc close
+
                                                  │
                                                  │
                                                  │

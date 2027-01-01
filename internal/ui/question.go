@@ -77,10 +77,12 @@ func (q *question) draw(m *Model, w int) []string {
 	if q.help != "" {
 		rows = append(rows, wrap(q.help, w, l.dim)...)
 	}
-	yes, no := l.plain, l.stamped
-	if q.onYes {
-		yes, no = no, yes
+	button := func(words string, on bool) []span {
+		if on {
+			return []span{{"›", l.key}, l.stamp(words)}
+		}
+		return []span{{"  " + words + " ", l.dim}}
 	}
-	return append(rows, "", paint(w, nil, span{" " + q.no + " ", no}, span{"   ", l.plain}, span{" " + q.yes + " ", yes}), "",
+	return append(rows, "", paint(w, nil, append(append(button(q.no, !q.onYes), span{"  ", l.plain}), button(q.yes, q.onYes)...)...), "",
 		l.hints(w, []hint{{"y", "yes"}, {"n", "no"}, {"←→", "choose"}}, []hint{{"esc", "close"}}))
 }

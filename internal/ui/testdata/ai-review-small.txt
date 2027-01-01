@@ -1,5 +1,5 @@
-  💀 ROGUE                                    4 of 4 Check
-────────────────────────────────────────────────────────────
+  💀 ROGUE                                   4 of 4  CHECK
+
 
   Is this right?
   Choose a line to change it.
@@ -16,5 +16,5 @@
    ^S  Test and save   sends one short test message
 
 
-────────────────────────────────────────────────────────────
+
   ^S test and save   enter change     ? explain   esc back

@@ -1,26 +1,26 @@
   💀 ROGUE  Settings                                                            applies everywhere
-────────────────────────────────────────────────────────────────────────────────────────────────────
-  ‹  AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP servers   Learning
-────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  ‹ AI PROVIDERS   TOOLS HOSTS   WHILE I’M AWAY   PRIVACY   SKILLS   MCP SERVERS   LEARNING
+    ────────────   ───────────   ──────────────   ───────   ──────   ━━━━━━━━━━━   ────────
                                                  │
  Other security tools the agent can use. New     │  Burp Suite
- workspaces sta╭────────────────────────────────────────────────────────────────────╮
-               │  Burp Suite still points at Rogue’s firewall                       │ewall
-  › Burp Suite │  Nobody uses it in Rogue now, so it has no connection. With its    │
-    has no conn│  old network settings, tabs that are open in it could reach        │
-               │  targets directly.                                                 │     passive
-               │                                                                    │ved
-               │   › Leave it without a connection                                  │      active
-               │     Rogue asks again the next time it opens.                       │
-               │     Give it its old settings back                                  │      active
-               │     What it sends then no longer goes through Rogue.               │
-               │     I’ll set it myself, don’t ask again                            │      active
-               │     Rogue forgets the old settings. Change them in the program.    │
-               │                                                                    │
-               │  enter choose   ↑↓ move                                 esc close  │wn settings.
-               ╰────────────────────────────────────────────────────────────────────╯
+ workspaces sta
+                  Burp Suite still points at Rogue’s firewall                        ewall
+  › Burp Suite    Nobody uses it in Rogue now, so it has no connection. With its
+    has no conn   old network settings, tabs that are open in it could reach
+                  targets directly.                                                       passive
+                                                                                     ved
+                   › Leave it without a connection                                         active
+                     Rogue asks again the next time it opens.
+                     Give it its old settings back                                         active
+                     What it sends then no longer goes through Rogue.
+                     I’ll set it myself, don’t ask again                                   active
+                     Rogue forgets the old settings. Change them in the program.
+
+                  enter choose   ↑↓ move                                 esc close   wn settings.
+
                                                  │
-                                                 │  Always applies
+                                                 │  ALWAYS APPLIES
                                                  │  The proxy is set and checked once, when it
                                                  │  connects.
                                                  │  Plan asks before anything active.

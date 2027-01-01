@@ -1,17 +1,17 @@
   💀 ROGUE  Settings                                                                                                                        applies everywhere
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-     General   Appearance   AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP servers   Learning
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  GENERAL   APPEARANCE   AI PROVIDERS   TOOLS HOSTS   WHILE I’M AWAY   PRIVACY   SKILLS   MCP SERVERS   LEARNING
+  ───────   ──────────   ────────────   ━━━━━━━━━━━   ──────────────   ───────   ──────   ───────────   ────────
                                                                                │
  Where your tools run. Any Linux machine you can reach over SSH.               │  kali-cloud
-                                                                               │  Signs in      kali
-    this computer                                                              │  Firewall      starts with the first tool
-    no SSH needed                                                              │  Tools         4 found
-  › kali-cloud                                                                 │  Its address   203.0.113.24
-    checked just now, default                                                  │  Disk          cannot tell if it is encrypted
+                                                                               │  signs in      kali
+    this computer                                                              │  firewall      starts with the first tool
+    no SSH needed                                                              │  tools         4 found
+  › kali-cloud                                                                 │  its address   203.0.113.24
+    checked just now, default                                                  │  disk          cannot tell if it is encrypted
                                                                                │                it holds results for a moment
                                                                                │
-                                                                               │  Host key, confirmed by you
+                                                                               │  HOST KEY, CONFIRMED BY YOU
                                                                                │  SHA256:7hQ2mZbXw1nTq0Vt5sLkE8rYpGd3uJcFo6iNaBvX9kT
                                                                                │
                                                                                │  Your case and your AI key are never sent there. Results are removed from it
@@ -41,5 +41,5 @@
                                                                                │
                                                                                │
                                                                                │
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
   n add host   d make default   t test   x remove   i see tools   tab next page   / find a setting                                                   esc close

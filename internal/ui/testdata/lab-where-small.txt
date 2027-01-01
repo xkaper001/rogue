@@ -1,5 +1,5 @@
-  💀 ROGUE                                    1 of 2 Where
-────────────────────────────────────────────────────────────
+  💀 ROGUE                                   1 of 2  WHERE
+
 
   Where should the practice lab run?
   It needs Docker there. Nobody else can reach a lab that
@@ -16,5 +16,5 @@
 
 
 
-────────────────────────────────────────────────────────────
+
   enter save and continue             ? explain   esc back

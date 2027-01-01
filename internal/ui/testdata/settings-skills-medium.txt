@@ -1,19 +1,19 @@
   💀 ROGUE  Settings                                                            applies everywhere
-────────────────────────────────────────────────────────────────────────────────────────────────────
-     General   Appearance   AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP …
-────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  GENERAL   APPEARANCE   AI PROVIDERS   TOOLS HOSTS   WHILE I’M AWAY   PRIVACY   SKILLS   MCP SER…
+  ───────   ──────────   ────────────   ───────────   ──────────────   ───────   ━━━━━━   ────────
                                                  │
  Short guides the agent reads when it needs      │  Burp Suite
- them.                                           │  Version       1.0.0
-                                                 │  Risk          active
-    Web testing                              on  │  Checked       the list’s signature is valid
+ them.                                           │  version       1.0.0
+                                                 │  risk          active
+    Web testing                              on  │  checked       the list’s signature is valid
     What to check, in order.                     │
     Password testing                        off  │  Read what Burp saved, and repeat a request.
     Can lock accounts, so it starts off.         │
-  › Burp Suite                    not installed  │  Includes
+  › Burp Suite                    not installed  │  INCLUDES
     Read what Burp saved, and repeat a request.  │  burp
                                                  │
-                                                 │  What skills can’t do
+                                                 │  WHAT SKILLS CAN’T DO
                                                  │  A skill is only advice. It can’t run anything,
                                                  │  change your scope or skip an approval. Skills
                                                  │  install by themselves when a matching tool is
@@ -26,5 +26,5 @@
                                                  │
                                                  │
                                                  │
-────────────────────────────────────────────────────────────────────────────────────────────────────
+
   space on or off   enter read   i install   u update all   tab next page                esc close

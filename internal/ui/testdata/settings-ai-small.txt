@@ -1,7 +1,7 @@
   💀 ROGUE  Settings                    applies everywhere
-────────────────────────────────────────────────────────────
-     General   Appearance   AI providers   Tools hosts   …
-────────────────────────────────────────────────────────────
+
+  GENERAL   APPEARANCE   AI PROVIDERS   TOOLS HOSTS   WHI…
+  ───────   ──────────   ━━━━━━━━━━━━   ───────────   ────
 
  Any service that works like OpenAI’s, including ones on
  your own computer.
@@ -16,5 +16,5 @@
 
 
 
-────────────────────────────────────────────────────────────
+
   n add AI   enter details   t test              esc close

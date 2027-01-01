@@ -1,19 +1,19 @@
   💀 ROGUE  Settings                    applies everywhere
-────────────────────────────────────────────────────────────
-  ‹  Privacy   Skills   MCP servers   Learning
-────────────────────────────────────────────────────────────
 
-  How I want to learn
+  ‹ PRIVACY   SKILLS   MCP SERVERS   LEARNING
+    ───────   ──────   ───────────   ━━━━━━━━
+
+  HOW I WANT TO LEARN
    › Level                                         Guided
      Explains terms and helps build commands
      Suggest another level when it fits                on
      It never changes without asking
 
-  Practice lab
+  PRACTICE LAB
      Lab                                       not set up
      A safe app to practise on, on your own machine
 
-  What I’ve learned
+  WHAT I’VE LEARNED
   Finding open ports                            introduced
   Reading services                              introduced
   ✓ This workspace is in Learn mode now.

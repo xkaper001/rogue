@@ -1,19 +1,19 @@
   💀 ROGUE  Settings                                                                                                                        applies everywhere
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-     General   Appearance   AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP servers   Learning
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  GENERAL   APPEARANCE   AI PROVIDERS   TOOLS HOSTS   WHILE I’M AWAY   PRIVACY   SKILLS   MCP SERVERS   LEARNING
+  ───────   ──────────   ────────────   ───────────   ──────────────   ───────   ━━━━━━   ───────────   ────────
                                                                                │
  Short guides the agent reads when it needs them.                              │  Burp Suite
-                                                                               │  Version       1.0.0
-    Web testing                                                            on  │  Risk          active
-    What to check, in order.                                                   │  Checked       the list’s signature is valid
+                                                                               │  version       1.0.0
+    Web testing                                                            on  │  risk          active
+    What to check, in order.                                                   │  checked       the list’s signature is valid
     Password testing                                                      off  │
     Can lock accounts, so it starts off.                                       │  Read what Burp saved, and repeat a request.
   › Burp Suite                                                  not installed  │
-    Read what Burp saved, and repeat a request.                                │  Includes
+    Read what Burp saved, and repeat a request.                                │  INCLUDES
                                                                                │  burp
                                                                                │
-                                                                               │  What skills can’t do
+                                                                               │  WHAT SKILLS CAN’T DO
                                                                                │  A skill is only advice. It can’t run anything, change your scope or skip an
                                                                                │  approval. Skills install by themselves when a matching tool is found, or
                                                                                │  when you add an MCP server they are about.
@@ -41,5 +41,5 @@
                                                                                │
                                                                                │
                                                                                │
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
   space on or off   enter read   i install   u update all   tab next page   / find a setting                                                         esc close

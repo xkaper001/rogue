@@ -9,7 +9,7 @@ import (
 
 func (f *form) draw(m *Model, w, h int) []string {
 	l, p := m.look, f.page()
-	rows := m.head(w, nil, f.stepLine(l, p, w))
+	rows := m.stepHead(f, p, w)
 	bw := min(76, w-4)
 	both := f.together(p)
 	var body []string
@@ -145,21 +145,19 @@ func taskRows(l look, tasks []option, w, room int) (out []string) {
 	return out
 }
 
-func (f *form) stepLine(l look, p page, w int) []span {
+// stepHead is the header of a page, with the steps as tabs where they fit.
+func (m *Model) stepHead(f *form, p page, w int) []string {
 	now := slices.Index(f.steps, p.step)
-	if w < 100 {
-		return []span{{itoa(now+1) + " of " + itoa(len(f.steps)) + " ", l.dim}, {p.step, l.active}}
+	if w < 100 || m.prefs.Compact {
+		return m.head(w, nil, []span{{itoa(now+1) + " of " + itoa(len(f.steps)) + "  ", m.look.dim}, {caps(p.step), m.look.mark}})
 	}
-	var out []span
+	var steps []tab
 	for i, s := range f.steps {
-		switch {
-		case i == now:
-			out = append(out, span{" " + itoa(i+1) + " " + s + " ", l.active})
-		case i < now || f.editing:
-			out = append(out, span{" ✓", l.good}, span{" " + s + " ", l.dim})
-		default:
-			out = append(out, span{" " + itoa(i+1) + " " + s + " ", l.dim})
+		name := itoa(i+1) + " " + s
+		if i != now && (i < now || f.editing) {
+			name = "✓ " + s
 		}
+		steps = append(steps, tab{name, i == now})
 	}
-	return out
+	return m.head(w, nil, nil, steps...)
 }

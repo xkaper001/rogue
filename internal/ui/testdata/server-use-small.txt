@@ -1,17 +1,17 @@
   💀 ROGUE  Settings                    applies everywhere
-────────────────────────────────────────────────────────────
-  ‹  While I’m away   Privacy   Skills   MCP servers   Le…
-─╭────────────────────────────────────────────────────────╮─
- │  Use Burp Suite in acme-external?                      │
- │  Rogue changes its network settings, so that           │
- │  everything it sends goes through Rogue’s firewall,    │
- │  your own browsing in it too. It keeps the old         │
- │  settings, and asks before it gives them back.         │
- │                                                        │
- │   No     Use it                                        │
- │                                                        │
- │  y yes   n no   ←→ choose                   esc close  │
- ╰────────────────────────────────────────────────────────╯
+
+  ‹ WHILE I’M AWAY   PRIVACY   SKILLS   MCP SERVERS   LEA…
+
+    Use Burp Suite in acme-external?
+    Rogue changes its network settings, so that
+    everything it sends goes through Rogue’s firewall,
+    your own browsing in it too. It keeps the old
+    settings, and asks before it gives them back.
+
+    › No     Use it
+
+    y yes   n no   ←→ choose                   esc close
+
 
 
 

@@ -1,30 +1,30 @@
-  💀 ROGUE  acme-external                                                                                                ● this computer   not enforced   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                                                                                 ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                                                                                           ━━━━   ─────   ────
                               │
-  Targets                     │  10.0.0.5 in scope                                                                                          Last scan just now
+  TARGETS                     │  10.0.0.5 ● in scope                                                                                        last scan just now
  › ● 10.0.0.5               1 │
-   ● 10.0.0.0/24              │     Port       Service     Product                                                               State             Evidence
+   ● 10.0.0.0/24              │     port       service     product                                                               state             evidence
    ● app.acme.test            │   › 8080/tcp   http        Apache Tomcat                                                         open              E-001
    × 10.0.0.10       excluded │
-                              │  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  Case                        │  8080 Apache Tomcat
-   Findings                 0 │  First seen    10:24 (E-001)
-   Evidence                 1 │
-   Timeline                   │  ───────────╭──────────────────────────────────────────────────────────────────────╮──────────────────────────────────────────
-   Graph                      │  E-001 Impor│  8080/tcp                                                      port  │                            lines 1–3 of 3
-   Checklist                  │  10.0.0.5   │                                                                      │
-   Report                     │  Port       │  A port is a numbered door into a computer. 8080: often a web app,   │
-   Scope                      │  8080/tcp   │  a test site or an admin page. Here, Apache Tomcat is answering.     │
-   Jobs                       │             │                                                                      │
-                              │             │  Why it matters                                                      │
-                              │             │  Admin pages sometimes sit here by mistake                           │
-                              │             │                                                                      │
-                              │             │  Next step                                                           │
-                              │             │  Run a web fingerprint, then look for pages that aren’t linked.      │
-                              │             │                                                                      │
-                              │             │  ──────────────────────────────────────────────────────────────────  │
-                              │             │  ? all keys                                               esc close  │
-                              │             ╰──────────────────────────────────────────────────────────────────────╯
+                              │  8080 Apache Tomcat
+  CASE                        │  first seen    10:24 (E-001)
+   Findings                 0 │
+   Evidence                 1 │  E-001 ↗ Imported scan                                                                                          lines 1–3 of 3
+   Timeline                   │  10.0.0.5
+   Graph                      │  Port          8080/tcp                                                      port
+   Checklist                  │  8080/tcp
+   Report                     │                A port is a numbered door into a computer. 8080: often a web app,
+   Scope                      │                a test site or an admin page. Here, Apache Tomcat is answering.
+   Jobs                       │
+                              │                WHY IT MATTERS
+                              │                Admin pages sometimes sit here by mistake
+                              │
+                              │                NEXT STEP
+                              │                Run a web fingerprint, then look for pages that aren’t linked.
+                              │
+                              │                ? all keys                                               esc close
+                              │
+                              │
                               │
                               │
                               │

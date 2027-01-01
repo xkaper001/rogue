@@ -1,5 +1,5 @@
-  💀 ROGUE                                                                                                                       ✓ Server  ✓ Prepare  3 Check
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE                                                                                                                      ✓ SERVER   ✓ PREPARE   3 CHECK
+                                                                                                                                ────────   ─────────   ━━━━━━━
 
 
 
@@ -10,8 +10,8 @@
                                           Burp Suite is connected
                                           It stays off until you turn it on for a workspace.
 
-                                          Address       127.0.0.1:9900
-                                          Traffic       through Rogue’s firewall
+                                          address       127.0.0.1:9900
+                                          traffic       through Rogue’s firewall
 
                                            › [x] Read history                                                 passive
                                                  looks at what’s already saved
@@ -41,5 +41,5 @@
 
 
 
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
   enter save   space tool on or off   l change a label   t test again                                                                     ? explain   esc back

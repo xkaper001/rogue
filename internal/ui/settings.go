@@ -320,7 +320,7 @@ func (s *settings) drawHost(m *Model, w, _ int) []string {
 		add(l.fact(w, "Its address", span{x.Address, l.plain}))
 	}
 	add(diskLine(l, w, x.Encrypted)...)
-	add("", l.dim.Render("Host key, confirmed by you"))
+	add("", l.label("Host key, confirmed by you"))
 	add(wrapCommand(x.Fingerprint, w, l.plain)...)
 	add("")
 	add(wrap("Your case and your AI key are never sent there. Results are removed from it once they are copied here.", w, l.dim)...)

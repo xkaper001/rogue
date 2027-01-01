@@ -1,24 +1,24 @@
-  💀 ROGUE  acme-external                                    ● this computer   not enforced   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                     ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                               ━━━━   ─────   ────
                       │
-  Targets             │  10.0.0.0/24 in scope
+  TARGETS             │  10.0.0.0/24 ● in scope
  › ● 10.0.0.0/24      │
    ● app.acme.test    │  No hosts found yet
-   × 10.0.╭──────────────────────────────────────────────────────────────────────────────╮
-          │  Which scan do you want to import?                                           │
-  Case    │  ╭────────────────────────────────────────────────────────────────────────╮  │
-   Finding│  │ ~/Downloads/                                                           │  │
-   Evidenc│  ╰────────────────────────────────────────────────────────────────────────╯  │
-   Timelin│    monday-notes.txt                                                          │
-   Graph  │    monday-scan.xml                                                           │
-   Checkli│    sc\u001b[2Jan                                                             │
-   Report │    tuesday 1                                                                 │
-   Scope  │    and 3 more                                                                │
-   Jobs   │  Type its path, or drop the file on this window. nmap XML, ffuf and nuclei   │
-          │  JSON, and gobuster text.                                                    │
-          │                                                                              │
-          │  enter look at it   tab complete                                  esc close  │
-          ╰──────────────────────────────────────────────────────────────────────────────╯
+   × 10.0.
+             Which scan do you want to import?
+  CASE
+   Finding   › ~/Downloads/
+   Evidenc
+   Timelin     monday-notes.txt
+   Graph       monday-scan.xml
+   Checkli     sc\u001b[2Jan
+   Report      tuesday 1
+   Scope       and 3 more
+   Jobs      Type its path, or drop the file on this window. nmap XML, ffuf and nuclei
+             JSON, and gobuster text.
+
+             enter look at it   tab complete                                  esc close
+
                       │
                       │
                       │
@@ -26,5 +26,5 @@
                       │
                       │
                       │
-────────────────────────────────────────────────────────────────────────────────────────────────────
+
   r run   a ask   f new finding   tab next pane   enter open   i import      ^K search   ? explain

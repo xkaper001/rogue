@@ -90,7 +90,7 @@ func (p *learning) practise(m *Model) tea.Cmd {
 
 func (p *learning) draw(m *Model, s *settings, w int) []string {
 	l := m.look
-	out := []string{"", l.bold.Render("How I want to learn")}
+	out := []string{"", l.label("How I want to learn")}
 	add := func(rows ...string) { out = append(out, rows...) }
 	offer := "off"
 	if p.now.Offer {
@@ -101,7 +101,7 @@ func (p *learning) draw(m *Model, s *settings, w int) []string {
 	if m.w >= twoPanes { // the smallest window has no room for it
 		add("", l.dim.Render("Hints come only when you ask for one."))
 	}
-	add("", l.bold.Render("Practice lab"))
+	add("", l.label("Practice lab"))
 	state := "not set up"
 	if p.lab {
 		state = "set up"
@@ -111,15 +111,15 @@ func (p *learning) draw(m *Model, s *settings, w int) []string {
 
 func (p *learning) drawDone(m *Model, s *settings, w int) []string {
 	l := m.look
-	out := []string{"", l.bold.Render("What I’ve learned")}
+	out := []string{"", l.label("What I’ve learned")}
 	for _, x := range p.now.Skills {
 		out = append(out, ends(w, nil, []span{{x.Title, l.plain}}, []span{{x.State, l.dim}}))
 	}
 	if len(p.now.Skills) == 0 {
-		out = append(out, l.dim.Render("Nothing yet. Press l in a workspace to choose a lesson."))
+		out = append(out, l.help("Nothing yet. Press l in a workspace to choose a lesson.", w)...)
 	}
 	if p.now.Again != "" {
-		out = append(append(out, "", l.bold.Render("Worth another look")), wrap(p.now.Again, w, l.plain)...)
+		out = append(append(out, "", l.label("Worth another look")), wrap(p.now.Again, w, l.plain)...)
 		if p.now.Lesson != "" {
 			out = append(out, l.row(w, s.at == learningLines, []span{{"Practise now", l.plain}}, nil))
 		}

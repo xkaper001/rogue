@@ -1,17 +1,17 @@
   💀 ROGUE  Settings                                                            applies everywhere
-────────────────────────────────────────────────────────────────────────────────────────────────────
-  ‹  AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP servers   Learning
-────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  ‹ AI PROVIDERS   TOOLS HOSTS   WHILE I’M AWAY   PRIVACY   SKILLS   MCP SERVERS   LEARNING
+    ────────────   ───────────   ──────────────   ───────   ──────   ━━━━━━━━━━━   ────────
                                                  │
  Other security tools the agent can use. New     │  Burp Suite
  workspaces start with every server off.         │  127.0.0.1:9876
-                                                 │  Traffic       through Rogue’s firewall
+                                                 │  traffic       through Rogue’s firewall
   › Burp Suite                   ● only reading  │  ! Burp Suite can only be read here. To send
     on in 1 workspace                            │  anything it needs the network gateway, which
                                                  │  is not on: it needs Linux. Add a Linux tools
                                                  │  host in Settings, Tools hosts
                                                  │
-                                                 │  What each tool may do
+                                                 │  WHAT EACH TOOL MAY DO
                                                  │     [x] Read history                   passive
                                                  │         looks at what’s already saved
                                                  │     [x] Send a request                  active
@@ -26,5 +26,5 @@
                                                  │         reaches no target
                                                  │  4 more tools change or show its own settings.
                                                  │  The agent never gets them.
-────────────────────────────────────────────────────────────────────────────────────────────────────
+
   u stop using here   enter its tools   n add server   t test   x remove                 esc close
