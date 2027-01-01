@@ -217,5 +217,14 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 211 | The right to open the box travels with the work the operator just started. Nothing else has it, also not while such work runs | A setting for the whole workspace would let a reconnect or a step of the agent ask at the wrong moment |
 | 212 | Where the box cannot work, Rogue asks before it hands over the terminal. Questions about the key of a machine on the way are only answered there | Leaving the screens without a word is what this replaces, and Rogue must not answer for a machine nobody confirmed |
 | 213 | Opening a workspace whose VPN connects by itself counts as something the operator just did, so it may open the box | It asked for the password in the terminal before, and without it that VPN could not come up |
+| 214 | Three modes: Plan (default), Learn and Auto. Replaces 4, and the names Direct, Assist and Autonomous in all older rows | The owner found four modes cluttered, and a new person would not get used to them. Working by hand is possible in every mode, so it needs none of its own |
+| 215 | The agent plans one step at a time, and in Plan one yes for each step that reaches a target is the only approval. Replaces 35 for Plan | Approving a whole plan and then each step again was two approvals for one thing, and nobody knows the later steps yet |
+| 216 | In Plan, a step has at most one action that reaches a target, and the engine enforces it | One yes never covers more than what was shown |
+| 217 | In Auto, the approved brief replaces the approval of a plan. Replaces 35 for Auto | The owner does not want to be asked after the start. The brief is what the engine checks each step against |
+| 218 | The start of Auto is the goal and one review page, which also shows the command that stops everything | Careful defaults are already there, and two confirmations in a row teach people to press Enter |
+| 219 | Work on a goal pauses after four steps in a row that brought nothing new, and a goal has at most 50 steps | A plan that grows has no last step, so it must not use up the budget for nothing |
+| 220 | The stored values of Plan and Auto stay `assist` and `autonomous` | Saved history is never rewritten, and the log is a hash chain |
+| 221 | Learn asks what the learner would do and why, answers the reasoning, and never examines anybody on terms | The owner wants people to learn to think, not to remember |
+| 222 | In Learn, a result is talked about only when the learner presses `t` | Each message to the AI costs the learner money |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.
