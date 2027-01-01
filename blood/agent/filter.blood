@@ -1,0 +1,193 @@
+namespace agent
+
+const LEFT_OUT: str = "[excluded]"
+const MOST_TEXT: u64 = 24_000 // of one tool result or message, in bytes
+const MOST_READ: u64 = 1 << 19 // of one piece of text is looked at
+
+/// What the filter and the tools work with.
+pub layer World = { engine.World, helper.Helpers, skills.World }
+
+/// Decides what the AI may see. Everything that goes out passes through it, in this
+/// order: exclusions, secrets, aliases, size.
+pub struct Filter {
+    find: scope.Finder
+    hider: redact.Hider
+    secrets: redact.Secrets
+    names: alias.Names
+}
+
+/// Reads what must be hidden right now. Without the scope or the credentials there is
+/// no filter, and then nothing is sent.
+pub fn filter(mut e: engine.Engine, key: str, aliases: bool) -> Filter needs { engine.World } fails { words.Problem } {
+    let known = e.known() catch { x => {
+        if x.code != casefile.NO_SCOPE { fail words.problem("the scope could not be read: ${x.why}") }
+        scope.Context {}
+    } }
+    let hider = e.hider([("ai", key.clone())])?
+    make_filter(mut e.c, known, hider, aliases)?
+}
+
+fn make_filter(mut c: casefile.Case, known: scope.Context, hider: redact.Hider, aliases: bool) -> Filter needs { casefile.System } fails { words.Problem } {
+    Filter { find: known.finder(), hider: hider.clone(), secrets: redact.Secrets.new()?, names: alias.names(mut c, known.entries, aliases)? }
+}
+
+/// The first problem with writing down an alias. After one, nothing may be sent.
+fn Filter.ready(f: Filter) fails { words.Problem } { if !f.names.problem.is_empty() { fail words.problem(f.names.problem) } }
+
+/// Whether a host, a name or a web address may be mentioned.
+pub fn Filter.shows(f: Filter, target: str) -> bool { f.find.find(target).is_empty() }
+
+/// Cleans something short, such as what the operator typed.
+pub fn Filter.words(mut f: Filter, mut c: casefile.Case, text: str) -> str needs { casefile.System } {
+    let real = f.real(text) // what an old alias stands for may be excluded by now
+    let out = ""
+    let last: u64 = 0
+    for s in f.find.find(real) {
+        out.push(real[last..s.from])
+        out.push(LEFT_OUT)
+        last = s.to
+    }
+    out.push(real[last..real.len()])
+    f.names.replace(mut c, f.secrets.hide(f.hider.hide(out).0))
+}
+
+/// Cleans what a tool printed or a file holds, and shortens it.
+fn Filter.output(mut f: Filter, mut c: casefile.Case, text: str, id: str) -> str needs { casefile.System } fails { words.Problem } { f.short(mut c, f.full(text), id)? }
+
+/// Takes out what is excluded and what is secret. A line that names something
+/// excluded goes, with the lines after it that may belong to it. It needs the whole
+/// text: a few lines alone no longer say whose port they are about, or that they are
+/// part of a key.
+fn Filter.full(f: Filter, text: str) -> str {
+    let t = text.clone()
+    let more = text.len() > MOST_READ
+    if more { t = text[0..if words.last(words.start_of(text, MOST_READ), "\n") is .Some(at) { at + 1 } else { 0 }].clone() }
+    let out = f.secrets.hide(f.hider.hide(f.lines(t)).0)
+    if more { out.push("[${text.len() - MOST_READ} more bytes were not read]\n") }
+    out
+}
+
+fn Filter.short(mut f: Filter, mut c: casefile.Case, text: str, id: str) -> str needs { casefile.System } fails { words.Problem } { f.names.replace(mut c, sift.shorten(text, MOST_TEXT, id)?.0) }
+
+fn Filter.lines(f: Filter, text: str) -> str {
+    if f.find.is_empty() { return text.clone() }
+    let out = ""
+    let dropping = false
+    for line in lines_of(text) {
+        if !f.find.find(line).is_empty() {
+            if !dropping { out.push("[lines about something excluded were left out]\n") }
+            dropping = true
+            continue
+        }
+        if words.trim(line).is_empty() || about_a_machine(line) { dropping = false }
+        if !dropping { out.push(line) }
+    }
+    out
+}
+
+/// The lines of a text, each with its end.
+fn lines_of(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    let b: [u8] = text
+    for i in 0..b.len() { if b[i] == '\n' { out.push(text[from..i + 1].clone()); from = i + 1 } }
+    if from < b.len() { out.push(text[from..b.len()].clone()) }
+    out
+}
+
+/// Finds an address of any machine: four numbers with points, or groups of
+/// hexadecimal digits with at least two colons.
+fn about_a_machine(line: str) -> bool {
+    let b: [u8] = line
+    let i: u64 = 0
+    while i < b.len() {
+        let digits = run(b, i, false)
+        if digits == 0 && run(b, i, true) == 0 { i += 1; continue }
+        // Four short numbers. The first and the last may be a part of longer ones.
+        let at = i + digits
+        let parts: u64 = 1
+        while digits > 0 && parts < 4 && at < b.len() && b[at] == '.' {
+            let n = run(b, at + 1, false)
+            if n == 0 || n > 3 && parts < 3 { break }
+            at += 1 + n
+            parts += 1
+        }
+        if digits > 0 && parts == 4 { return true }
+        // Groups with colons.
+        let hex = run(b, i, true)
+        let end = i + hex
+        let colons: u64 = 0
+        let last_hex = end
+        while end < b.len() && (b[end] == ':' || run(b, end, true) > 0) {
+            if b[end] == ':' { colons += 1; end += 1 } else { end += run(b, end, true); if colons >= 2 { last_hex = end } }
+        }
+        if hex > 0 && colons >= 2 && last_hex > i + hex { return true }
+        i += std.num.max(std.num.max(digits, hex), 1)
+    }
+    false
+}
+
+/// How many digits start here.
+fn run(b: [u8], at: u64, hex: bool) -> u64 {
+    let n: u64 = 0
+    while at + n < b.len() && (b[at + n] >= '0' && b[at + n] <= '9' || hex && words.has("abcdefABCDEF", b[at + n])) { n += 1 }
+    n
+}
+
+/// Cleans every text in the input of a tool.
+fn Filter.json(mut f: Filter, mut c: casefile.Case, input: str) -> str needs { casefile.System } {
+    let v = std.json.Value.parse(input) catch { _ => return "{}" }
+    f.clean_value(mut c, v)
+}
+
+fn Filter.clean_value(mut f: Filter, mut c: casefile.Case, v: std.json.Value) -> str needs { casefile.System } {
+    match v {
+        .Str { value } => words.json_string(f.words(mut c, value)),
+        .List { items } => "[${std.text.join([f.clean_value(mut c, items[i]) for i in 0..items.len()], ",")}]",
+        .Object { keys, values } => {
+            let out: std.BTreeMap<str, str> = std.BTreeMap.new()
+            for i in 0..keys.len() { let _ = out.insert(f.words(mut c, keys[i]), f.clean_value(mut c, values[i])) }
+            object_of(out)
+        },
+        _ => std.json.encode(v),
+    }
+}
+
+fn object_of(m: std.BTreeMap<str, str>) -> str { words.json_object([(k.clone(), x.clone()) for (k, x) in m.entries_cloned()]) }
+
+/// Puts the real names back, for the operator's screen and for what runs.
+pub fn Filter.real(f: Filter, text: str) -> str { f.names.back(text) }
+
+/// The same inside the input of a tool. What is no JSON becomes an empty object,
+/// because it cannot be changed piece by piece.
+fn Filter.real_json(f: Filter, input: str) -> str {
+    let v = std.json.Value.parse(input) catch { _ => return "{}" }
+    each_text(v, |s| f.real(s))
+}
+
+/// Changes every text in some JSON.
+fn each_text(v: std.json.Value, change: str -> str) -> str {
+    match v {
+        .Str { value } => words.json_string(change(value)),
+        .List { items } => "[${std.text.join([each_text(items[i], change) for i in 0..items.len()], ",")}]",
+        .Object { keys, values } => {
+            let out: std.BTreeMap<str, str> = std.BTreeMap.new()
+            for i in 0..keys.len() { let _ = out.insert(change(keys[i]), each_text(values[i], change)) }
+            object_of(out)
+        },
+        _ => std.json.encode(v),
+    }
+}
+
+/// Cleans every message once more. Nothing may be sent that did not come from here.
+fn Filter.request(mut f: Filter, mut c: casefile.Case, r: Request) -> Request needs { casefile.System } fails { words.Problem } {
+    let messages: Vec<Message> = []
+    for m in r.messages {
+        let n = Message { role: m.role.clone(), text: f.words(mut c, m.text) }
+        for x in m.calls { n.calls.push(Call { id: x.id.clone(), tool: x.tool.clone(), input: f.json(mut c, x.input) }) }
+        for x in m.results { n.results.push(Answered { id: x.id.clone(), text: f.words(mut c, x.text), failed: x.failed }) }
+        messages.push(n)
+    }
+    f.ready()?
+    Request { messages, tools: r.tools.clone(), most: r.most }
+}

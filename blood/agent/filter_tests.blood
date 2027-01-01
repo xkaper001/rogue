@@ -1,0 +1,107 @@
+namespace agent
+
+/// What a made-up workspace hides.
+struct Hidden { entries: Vec<str>, aliases: bool = false }
+
+fn hidden() -> Hidden { Hidden { entries: ["10.0.0.0/24", "!10.0.0.10", "acme.test", "app.acme.test", "!db.acme.test"] } }
+
+fn Hidden.filter(h: Hidden, mut c: casefile.Case) -> Filter needs { casefile.System } fails { words.Problem } {
+    let known = scope.Context { entries: [scope.parse_entry(s)? for s in h.entries] }
+    let _ = known.lookups.insert("db.acme.test", fake.look(["192.0.2.7"]))
+    make_filter(mut c, known, redact.Hider.new([("lab", "s3cr3t-lab"), ("ai", "the-ai-key")]), h.aliases)?
+}
+
+test "short texts" {
+    provide { casefile.System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = casefile.create("${t.path()}/made-up", "Made up")?
+        defer c.close()?
+        let f = hidden().filter(mut c)?
+        for (text, want) in [
+            ("scan all but 10.0.0.10 and db.acme.test", "scan all but [excluded] and [excluded]"), ("it leads to 192.0.2.7", "it leads to [excluded]"),
+            ("the login is s3cr3t-lab", "the login is {{cred:lab}}"), ("key the-ai-key", "key {{cred:ai}}"), ("password: hunter2", "password: [hidden]"),
+            ("10.0.0.5 and app.acme.test", "10.0.0.5 and app.acme.test"),
+        ] { assert f.words(mut c, text) == want }
+        assert !f.shows("10.0.0.10") && !f.shows("http://db.acme.test/x") && f.shows("10.0.0.5")
+        assert f.json(mut c, r#"{"command":"nmap 10.0.0.10 \"a\"","n":12345678901234567890,"list":["db.acme.test"]}"#) == r#"{"command":"nmap [excluded] \"a\"","list":["[excluded]"],"n":12345678901234567890}"#
+        assert f.json(mut c, r#"{"command": 10.0.0.10"#) == "{}"
+    }
+}
+
+const TWO_HOSTS: str = "Nmap scan report for 10.0.0.5
+PORT   STATE SERVICE
+22/tcp open  ssh
+
+Nmap scan report for 10.0.0.10
+PORT    STATE SERVICE
+445/tcp open  excluded-service
+
+Nmap scan report for 10.0.0.6
+80/tcp open http
+10.0.0.10 3389 open
+10.0.0.7 21 open
+"
+
+test "output" {
+    provide { casefile.System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = casefile.create("${t.path()}/made-up", "Made up")?
+        defer c.close()?
+        let f = hidden().filter(mut c)?
+        let got = f.output(mut c, TWO_HOSTS, "E-001")?
+        for gone in ["10.0.0.10", "excluded-service", "3389"] { assert !got.contains(gone) }
+        for kept in ["22/tcp", "80/tcp", "10.0.0.7 21"] { assert got.contains(kept) }
+        let long = f.output(mut c, "${"line of text\n".repeat(60000)}password: hunter2\n", "E-002")?
+        assert long.len() <= MOST_TEXT + 300 && long.contains("E-002") && !long.contains("hunter2")
+    }
+}
+
+test "lines about a machine" {
+    for yes in ["10.0.0.5", "x1234.1.1.1", "1.2.3.45678", "at fe80::1", "aa:bb:cc:dd:ee:ff", "12:30:45", "::1:2:3"] { assert about_a_machine(yes) }
+    for no in ["", "1.2.3", "1.2345.3.4", "22/tcp open", "a::", "12:30", "version 7.4.1-x"] { assert !about_a_machine(no) }
+}
+
+test "aliases" {
+    provide { casefile.System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = casefile.create("${t.path()}/made-up", "Made up")?
+        defer c.close()?
+        let h = hidden()
+        h.aliases = true
+        let f = h.filter(mut c)?
+        assert f.words(mut c, "app.acme.test and acme.test on 10.0.0.5, not 10.0.0.10. APP.acme.test again, 127.0.0.1 stays") == "DOMAIN-1 and DOMAIN-2 on HOST-1, not [excluded]. DOMAIN-1 again, 127.0.0.1 stays"
+        assert f.real_json(r#"{"command":"curl http://DOMAIN-1:8080/ # HOST-1 HOST-12"}"#) == r#"{"command":"curl http://app.acme.test:8080/ # 10.0.0.5 HOST-12"}"#
+        let again = h.filter(mut c)? // after a restart they are the same
+        assert again.words(mut c, "10.0.0.9 10.0.0.5") == "HOST-2 HOST-1"
+        h.entries.push("!10.0.0.9") // it was excluded later
+        let later = h.filter(mut c)?
+        assert later.words(mut c, "HOST-2 and HOST-1") == "[excluded] and HOST-1"
+        h.entries = hidden().entries
+        h.aliases = false
+        let off = h.filter(mut c)?
+        assert off.words(mut c, "10.0.0.5 HOST-1") == "10.0.0.5 10.0.0.5" && off.real("HOST-2") == "10.0.0.9" // old messages keep their names
+        c.shut()?
+        let _ = f.words(mut c, "10.0.0.77")
+        assert (try f.ready()) is .Err(_) // an alias that was not saved
+    }
+}
+
+// Whatever part of a message holds it, nothing gets past the filter.
+test "nothing goes around the filter" {
+    provide { casefile.System } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let c = casefile.create("${t.path()}/made-up", "Made up")?
+        defer c.close()?
+        let f = hidden().filter(mut c)?
+        let bad = "10.0.0.10 s3cr3t-lab the-ai-key password=hunter2"
+        let sent = f.request(mut c, Request { messages: [Message { role: FROM_ROGUE, text: bad.clone() }, Message { role: FROM_OPERATOR, text: bad.clone() },
+            Message { role: FROM_AGENT, text: bad.clone(), calls: [Call { id: "1", tool: "shell", input: "{\"command\":\"$bad\",\"10.0.0.10\":1}" }], results: [Answered { id: "1", text: bad.clone() }] }] })?
+        let got = body(providers.Provider {}, sent)
+        for s in ["10.0.0.10", "s3cr3t-lab", "the-ai-key", "hunter2"] { assert !got.contains(s) }
+        assert got.contains("{{cred:ai}}")
+    }
+}
