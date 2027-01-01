@@ -1,0 +1,64 @@
+namespace screens
+
+test "passwords are dots" {
+    let f = field("", "")
+    f.hidden = true
+    for c in [" ", "p", "*", "s", "s", " "] { f.key(Key { name: c.clone(), text: c.clone() }) }
+    let got = f.line(look("rose"), 20, false).text()
+    assert got.starts_with("•••••• ") && !words.has_any(got, "ps*")
+    assert f.value() == " p*ss "
+    let open = field("*.example.test", "")
+    assert open.line(look("rose"), 20, false).text().starts_with("*.example.test")
+}
+
+// What enter, tab and esc do is decided around the field.
+test "a field only takes text" {
+    let f = field("abc", "")
+    for k in ["enter", "tab", "shift+tab", "esc", "up", "down"] { f.key(Key { name: k.clone() }) }
+    f.key(Key { name: "d", text: "d" })
+    f.insert("e\nf\x1b[31mg")
+    assert f.value().starts_with("abcde f") && !words.has_any(f.value(), "\n\x1b")
+    f.set("other")
+    f.key(Key { name: "!", text: "!" })
+    assert f.value() == "other!"
+}
+
+test "long texts in a field stay on one line, and a value shows its end" {
+    let l = look("rose")
+    let example = "a long example ".repeat(10)
+    let empty = field("", example)
+    let rows = empty.boxed(l, 40, true)
+    assert rows.len() == 3 && rows[1].width() == 40
+    let long = "/a/${"long-folder/".repeat(10)}lab.ovpn"
+    let f = field(long, "")
+    assert f.line(l, 30, true).text().contains("lab.ovpn")
+    f.set("/b$long")
+    assert f.line(l, 30, true).text().contains("lab.ovpn")
+}
+
+// Nothing about a command may be hidden when enter runs it.
+test "nothing runs before all of it was shown" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        m.size(60, 20)
+        m.keys("ctrl+k")
+        m.write("own com")
+        m.keys("enter y")
+        let all = ["http://10.0.0.${i + 20}/" for i in 0..60]
+        m.write("curl ${std.text.join(all, " ")}")
+        m.keys("enter")
+        let (seen, turns) = ("", 0u64)
+        while m.popups.len() > 0 && turns < 60 {
+            assert started().is_empty()
+            seen.push(m.text())
+            m.keys("enter")
+            turns += 1
+        }
+        assert started().len() == 1 && turns > 1
+        for w in all { assert seen.contains(w) }
+        m.stop()
+    }
+}
