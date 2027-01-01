@@ -49,3 +49,27 @@ test "names for credentials" {
     for n in ["admin", "a", "web-1", "x_y"] { assert redact.good_name(n) }
     for n in ["", "-a", "_a", "A", "a b", "a}}", "é", std.text.repeat("a", 65)] { assert !redact.good_name(n) }
 }
+
+fn bash(script: str, env: [(str, str)]) -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    let c = std.sys.command("bash")
+    for a in ["--noprofile", "--norc", "-c", script.clone()] { std.sys.arg(mut c, a) }
+    c.env = .Some(["${v.0}=${v.1}" for v in env])
+    std.sys.Process.run_status(c)?.stdout
+}
+
+test "filling in credentials keeps the values out of the command" {
+    provide { std.sys.SystemProcess } {
+        let values = [("admin", "p'a\"s$$s w*rd\\{}`id`"), ("tok", "abc123xyz")]
+        for command in [r#"printf '%s\n' {{cred:admin}}"#, r#"printf '%s\n' "x{{cred:admin}}y""#, r#"printf '%s\n' 'x{{cred:admin}}y'"#, r#"printf '%s\n' admin:{{cred:admin}}@host"#,
+            r#"printf '%s\n' 'Authorization: Bearer {{cred:tok}}' "{{cred:admin}}{{cred:tok}}""#, r#"printf '%s\n' plain"#] {
+            let f = redact.fill(command, values)?
+            assert !f.script.contains("{{") && !f.script.contains("abc123xyz") && !f.script.contains("p'a")
+            // The words of the command must be the same, with the values in place.
+            let want = bash(command, [])?
+            for v in values { want = want.replace(redact.placeholder(v.0), v.1) }
+            assert bash(f.script, f.env)? == want
+        }
+        assert (try redact.fill("curl -u {{cred:nobody}} x", values)) is .Err(_)
+        assert (try redact.fill("curl {{cred:admin", values)) is .Err(_)
+    }
+}

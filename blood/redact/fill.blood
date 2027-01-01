@@ -1,0 +1,43 @@
+namespace redact
+
+pub struct Filled {
+    pub script: str
+    /// The variables that hold the values, for the environment of the tool.
+    pub env: Vec<(str, str)> = []
+}
+
+/// Puts a variable in place of every `{{cred:name}}`, so that no value stands in
+/// the command itself. It changes the quotes around it where it has to. Values
+/// are pairs of a name and a value.
+pub fn fill(command: str, values: [(str, str)]) -> Filled fails { words.Problem } {
+    let out = Filled { script: "" }
+    if !command.contains("{{cred") { return Filled { script: command.clone() } }
+    let names: Vec<str> = []
+    let done: u64 = 0
+    for p in shell.read(command)?.pieces {
+        for x in placeholders(command[p.from..p.to].clone()) {
+            let from = p.from + x.at.from
+            if from < done { continue }
+            let at = position(names, x.name)
+            if at == names.len() {
+                let value: Option<str> = .None
+                for v in values { if v.0 == x.name { value = .Some(v.1.clone()) } }
+                let .Some(v) = value else { fail words.problem("there is no credential called ${words.quote(x.name)}") }
+                names.push(x.name.clone())
+                out.env.push(("ROGUE_CRED_${at + 1}", v.clone()))
+            }
+            let variable = "$${ROGUE_CRED_${at + 1}}"
+            out.script.push(command[done..from])
+            out.script.push(match p.quotes { .None => "\"$variable\"", .Single => "'\"$variable\"'", .Double => variable })
+            done = p.from + x.at.to
+        }
+    }
+    out.script.push(command[done..command.len()])
+    if out.script.contains("{{cred") { fail words.problem("a credential is in a place where it cannot be filled in") }
+    out
+}
+
+fn position(list: [str], x: str) -> u64 {
+    for i in 0..list.len() { if list[i] == x { return i } }
+    list.len()
+}
