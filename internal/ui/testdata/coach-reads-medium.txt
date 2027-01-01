@@ -3,22 +3,22 @@
                       │                          │
   Targets             │  10.0.0.5 in scope       │ Your first scan                      step 5 of 7
  › ● 10.0.0.5       1 │                          │
-                      │     Port       Service   │ You    10.0.0.5
-  Case                │   › 8080/tcp   http      │ Coach  Right. Always check that part before
-   Findings         0 │                          │        pressing Enter.
-   Evidence         1 │  ────────────────────────│
-   Timeline           │  8080 Apache Tomcat      │ The scan is finished, and Rogue saved the full
-   Graph              │  First seen    10:24 (E-0│ result as E-001. Each line shows a port, whether
-   Checklist          │                          │ it's open, and what seems to be running.
-   Report             │  ────────────────────────│
-   Scope              │  E-001 Service scan      │ Which port is open?
-   Jobs               │  10.0.0.5                │  › 8080
-                      │  Port       State        │    None of them
-                      │  8080/tcp   open         │ enter answer
-                      │  The coach is asking abou│
-                      │                          │
-                      │                          │
-                      │                          │
+                      │     Port       Service   │ You    It would knock on somebody else's machine
+  Case                │   › 8080/tcp   http      │ Coach  Right, and nobody gave you permission for
+   Findings         0 │                          │        that one. Rogue checks the address
+   Evidence         1 │  ────────────────────────│        against your scope, but most tools don't.
+   Timeline           │  8080 Apache Tomcat      │        So read that part every time.
+   Graph              │  First seen    10:24 (E-0│
+   Checklist          │                          │ The scan is finished, and Rogue saved the full
+   Report             │  ────────────────────────│ result as E-001. Each line shows a port, whether
+   Scope              │  E-001 Service scan      │ it's open, and what seems to be running.
+   Jobs               │  10.0.0.5                │
+                      │  Port       State        │ Which port would you look at first, and why that
+                      │  8080/tcp   open         │ one?
+                      │  The coach is asking abou│  › 8080, because a program answered there
+                      │                          │    None of them, because the scan found no
+                      │                          │    weakness
+                      │                          │ enter answer
                       │                          │
                       │                          │
                       │                          │

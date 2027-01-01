@@ -12,10 +12,10 @@
    C│     Page ch│  What could go wrong: Old or fragile machines can slow down    │   active   │V
    R│     Write m│  or stop. The owner can see it.                                │            │
    S│  ──────────│                                                                │──────────  │
-   J│  nmap -n --│  How to undo it: It changes nothing on the target. Press x to  │.5          │
-    │            │  stop it while it runs.                                        │            │
+   J│  nmap -n --│  How to undo it: It changes nothing on the target. Press x to  │.5          │ine
+    │            │  stop it while it runs.                                        │            │for
     │  Reaches   │                                                                │            │
-    │  Runs on   │   Not yet     Run it                                           │            │
+    │  Runs on   │   Not yet     Run it                                           │            │'t.
     │  Time      │                                                                │            │
     │  ──────────│  y yes   n no   ←→ choose                           esc close  │──────────  │
     │  enter run ╰────────────────────────────────────────────────────────────────╯ esc close  │

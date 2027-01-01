@@ -77,7 +77,7 @@ func TestTheFirstLessonWithoutAnAI(t *testing.T) {
 			if l.Step != 3 || kind != "service_scan" || fields["target"] != "10.0.0.5" || !strings.Contains(l.Said[1].Text, "Permission comes first") {
 				t.Fatalf("%+v", l)
 			}
-			pick(t, ws, "10.0.0.5")
+			pick(t, ws, "somebody else")
 			if l = lesson(t, ws); l.Waits == "" || len(w.Started()) != 0 {
 				t.Fatalf("%+v, ran %q", l, w.Started())
 			}

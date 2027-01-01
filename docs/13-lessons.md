@@ -28,12 +28,14 @@ A lesson is one YAML file. It holds words and simple checks, never scripts or co
 | `check` | what must be true to finish the step |
 
 - **Levels** use the same file. Guided shows everything. Coached hides the choices. Challenge shows only the summary and the checks, then goes through the ideas at the end.
-- **An answer** in the learner's own words is right if it holds an idea from `accept`. Otherwise a model judges it. It sees only the step and the answer, and decides only whether the question is answered.
+- **An answer** in the learner's own words is right if it holds an idea from `accept`. Otherwise a model judges it. It sees only the step and the answer, and decides only whether the question is answered. Sound reasoning for another way that works counts too.
 - **Without a model**, Coached shows the choices when the learner asks for a hint.
 - **Checks** come from a fixed list: `answered`, `evidence` (a finished action of one kind on the target), `open_port`, `service_seen` and `note`. A lesson cannot invent new ones.
 - **What counts:** only what happened after the lesson started, on its target. Rogue checks its own actions, because it cannot read the text output of a command someone wrote.
 - **Values** such as `{target}`, `{port}`, `{service}` and `{evidence}` are filled from the case and treated as untrusted text.
 - Refuse a file with unknown fields, missing hints or more than one question in a step.
+
+**A good question** makes the learner think: what would you do, what do you expect, what does this choice cost, what would prove you wrong. Do not ask what a word means, or for something to read off the screen. It must still work without an AI, so each choice gives its reason, and a wrong one is something a beginner could really believe.
 
 ## Your first scan
 
@@ -78,23 +80,23 @@ steps:
       A machine has 65,535 numbered doors, called ports. Programs wait behind
       some of them. Checking every port is slow, so people often start with
       the most common ones.
-    ask: Which scan would you start with?
+    ask: Which scan would you start with, and what does that choice cost you?
     choices:
-      - text: Service scan, for common ports and what runs on them
+      - text: Service scan. It's quick, but it can miss a program on an uncommon port
         ok: true
-        reply: Good choice. It's fairly quick, and it also tries to name each program it finds.
-      - text: Full port scan, for all 65,535 ports
+        reply: Good choice, and you know its price. It also tries to name each program it finds.
+      - text: Full port scan. It misses less, but I wait much longer
         ok: true
-        reply: That works too, and misses less. It takes longer, so let's start with the quicker one and come back to this.
-      - text: Known issues check, for weaknesses
+        reply: That works too, for that reason. Let's start with the quicker one and come back to this.
+      - text: Known issues check. It costs nothing, because weaknesses are what counts
         ok: false
-        reply: That comes later. First we need to know what's there to check.
+        reply: It would cost you the overview. Until we know what's there, we can't say what to check.
     accept: [service scan, common ports, full port scan, nmap]
     hints:
       - You want a quick first look, not every detail.
       - One of the scans checks only common ports.
       - It's called a "service" scan. What might it tell you besides the port number?
-      - Start with a service scan. It checks common ports and tries to name what's running.
+      - Start with a service scan. It checks common ports and tries to name what's running. The price is that it can miss an uncommon port.
     check: answered
 
   - id: run
@@ -103,20 +105,20 @@ steps:
       Here's the service scan, ready to go. It will contact {target} and
       nothing else. It only connects and asks questions. It shouldn't change
       anything, though very old or fragile machines can struggle with scans.
-    ask: Read the command, then press Enter to run it. Which part says what will be scanned?
+    ask: Read the command before you run it. What would happen if one digit of the address was wrong?
     choices:
-      - text: "{target}"
+      - text: It would knock on somebody else's machine
         ok: true
-        reply: Right. Always check that part before pressing Enter.
-      - text: The word nmap
+        reply: Right, and nobody gave you permission for that one. Rogue checks the address against your scope, but most tools don't. So read that part every time.
+      - text: The scan would fail, and nothing else
         ok: false
-        reply: That's the tool doing the scan. The address is what gets scanned.
-    accept: [the address, the target, "{target}"]
+        reply: It might, but only if nothing is there. A tool scans whatever has that address. Who could that be?
+    accept: [wrong machine, another machine, different machine, other machine, somebody else, someone else, out of scope, outside the scope]
     hints:
-      - One part is the tool, some parts are settings, and one part is the machine.
-      - Look for something that appears in your target list.
-      - It's near the end of the command.
-      - It's {target}. Press Enter to start the scan.
+      - A tool does what the command says, not what you meant.
+      - Find {target} in the command. It's near the end.
+      - The address next to it may belong to a person you've never met.
+      - It would scan another machine, without permission. Here it says {target}, so it's right. Press Enter to start the scan.
     action:
       kind: service_scan
       target: "{target}"
@@ -152,24 +154,24 @@ steps:
 
   - id: read
     when: open_port
-    idea: Find the open ports in the result.
+    idea: An open port is a place to look, not a weakness.
     say: >
       The scan is finished, and Rogue saved the full result as {evidence}.
       Each line shows a port, whether it's open, and what seems to be running.
-    ask: Which port is open?
+    ask: Which port would you look at first, and why that one?
     choices:
-      - text: "{port}"
+      - text: "{port}, because a program answered there"
         ok: true
-        reply: That's it. "Open" means a program answered when the scan knocked.
-      - text: None of them
+        reply: Good reason. "Open" means just that. It doesn't mean the program is weak, only that there's something to look at.
+      - text: None of them, because the scan found no weakness
         ok: false
-        reply: Look again at the highlighted line. The word "open" is there.
+        reply: This scan doesn't look for weaknesses. It shows where a program answers. Look again at the highlighted line.
     accept: ["{port}", any open port in the evidence]
     hints:
-      - Look for the word "open".
-      - The number at the start of that line is the port.
-      - It's on the highlighted line.
-      - Port {port} is open.
+      - You can only look closer at something that answers.
+      - Look for the word "open". The number at the start of that line is the port.
+      - It's on the highlighted line. What does "open" tell you about it?
+      - Port {port} is open, so a program answers there. That makes it a good place to start.
     check:
       open_port: true
 

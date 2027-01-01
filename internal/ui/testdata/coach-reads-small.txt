@@ -3,18 +3,18 @@
 
  Your first scan                                step 5 of 7
 
- You    10.0.0.5
- Coach  Right. Always check that part before pressing
-        Enter.
+ You    It would knock on somebody else's machine
+ Coach  Right, and nobody gave you permission for that one.
+        Rogue checks the address against your scope, but
+        most tools don't. So read that part every time.
 
  The scan is finished, and Rogue saved the full result as
  E-001. Each line shows a port, whether it's open, and what
  seems to be running.
 
- Which port is open?
-  › 8080
-    None of them
+ Which port would you look at first, and why that one?
+  › 8080, because a program answered there
+    None of them, because the scan found no weakness
  enter answer
-
   ✓ Service scan on 10.0.0.5 is done.
   enter answer   ^G hint 1 of 4   ^O show me     ^K search

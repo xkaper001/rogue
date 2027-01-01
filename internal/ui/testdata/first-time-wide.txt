@@ -14,16 +14,16 @@
    Scope                      │   │   › Service│  Before you use this for the first time: service scan          │   active   │sV --top-ports 1000 -oX -
    Jobs                       │   │     Finds c│  What it sends: It knocks on the most common ports, then asks  │            │0.5
                               │   │     Full po│  the open ones what they are.                                  │   active   │
-                              │   │     UDP sca│                                                                │   active   │  10.0.0.5
-                              │   │     Page ch│  What could go wrong: Old or fragile machines can slow down    │   active   │  Right. Always check that part
-                              │   │     Write m│  or stop. The owner can see it.                                │            │  before pressing Enter.
-                              │   │  ──────────│                                                                │──────────  │
-                              │   │  nmap -n --│  How to undo it: It changes nothing on the target. Press x to  │.5          │ service scan of 10.0.0.5.
-                              │   │            │  stop it while it runs.                                        │            │ look at the command
-                              │   │  Reaches   │                                                                │            │
+                              │   │     UDP sca│                                                                │   active   │  It would knock on somebody
+                              │   │     Page ch│  What could go wrong: Old or fragile machines can slow down    │   active   │  else's machine
+                              │   │     Write m│  or stop. The owner can see it.                                │            │  Right, and nobody gave you
+                              │   │  ──────────│                                                                │──────────  │  permission for that one. Rogue
+                              │   │  nmap -n --│  How to undo it: It changes nothing on the target. Press x to  │.5          │  checks the address against your
+                              │   │            │  stop it while it runs.                                        │            │  scope, but most tools don't. So
+                              │   │  Reaches   │                                                                │            │  read that part every time.
                               │   │  Runs on   │   Not yet     Run it                                           │            │
-                              │   │  Time      │                                                                │            │
-                              │   │  ──────────│  y yes   n no   ←→ choose                           esc close  │──────────  │
+                              │   │  Time      │                                                                │            │ service scan of 10.0.0.5.
+                              │   │  ──────────│  y yes   n no   ←→ choose                           esc close  │──────────  │ look at the command
                               │   │  enter run ╰────────────────────────────────────────────────────────────────╯ esc close  │
                               │   ╰──────────────────────────────────────────────────────────────────────────────────────────╯
                               │                                                                                        │

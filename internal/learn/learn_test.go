@@ -329,3 +329,32 @@ func TestProgress(t *testing.T) {
 		t.Error("a broken file must be reported, not replaced")
 	}
 }
+
+// The questions ask for thinking: none can be answered by reading the screen.
+func TestQuestionsAskForThinking(t *testing.T) {
+	for _, x := range first(t).Steps {
+		for _, c := range x.Choices {
+			if len(strings.Fields(c.Text)) < 4 {
+				t.Errorf("%s: %q gives no reason", x.ID, c.Text)
+			}
+		}
+	}
+	s := Begin(first(t), Coached, "10.0.0.5", now)
+	f := scanned("8080/tcp")
+	for step, answers := range map[string][]string{
+		"run":    {"I would scan someone else's machine", "It is out of scope then"},
+		"read":   {"8080, it may be a web app"},
+		"choose": {"the service scan because it is quick"},
+	} {
+		for _, a := range answers {
+			s.At.Step, s.At.Answered = step, false
+			if !s.Known(a, f, now) {
+				t.Errorf("%s: %q does not count", step, a)
+			}
+		}
+	}
+	s.At.Step, s.At.Answered = "run", false
+	if s.Known("the scan fails", f, now) || s.Known("nmap 10.0.0.5", f, now) {
+		t.Error("an answer that misses the point counts")
+	}
+}

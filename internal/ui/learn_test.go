@@ -59,7 +59,7 @@ func TestTheFirstLesson(t *testing.T) {
 		d.press("up", "enter")
 		d.sees("step 2 of 7", "Yes. Permission comes first,")
 		d.press("enter")
-		d.sees("step 3 of 7", "nmap", "Which part says what will be scanned?")
+		d.sees("step 3 of 7", "nmap", "What would happen if one digit")
 		d.press("enter")
 		d.sees("Run a service scan of 10.0.0.5.", "look at the command")
 		d.world.Answer("nmap", apptest.NmapXML("10.0.0.5", "8080 http Apache Tomcat"))
@@ -113,7 +113,7 @@ func TestCoachedInOwnWords(t *testing.T) {
 		d.press("esc", "r")
 		d.sees("without the gateway?")
 		d.press("n", "tab", "ctrl+o")
-		d.sees("Hint 4 of 4", "nmap")
+		d.sees("Hint 4 of 4", "without permission")
 		// The lesson waits while the mode changes, and while Rogue is closed.
 		d.press("esc", "m", "up", "enter")
 		d.hides("Your first scan")

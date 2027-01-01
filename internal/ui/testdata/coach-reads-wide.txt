@@ -3,26 +3,26 @@
                               │                                                                                        │
   Targets                     │  10.0.0.5 in scope                                                 Last scan just now  │ Your first scan            step 5 of 7
  › ● 10.0.0.5               1 │                                                                                        │
-                              │     Port       Service     Product                      State             Evidence     │ You    10.0.0.5
-  Case                        │   › 8080/tcp   http        Apache Tomcat                open              E-001        │ Coach  Right. Always check that part
-   Findings                 0 │                                                                                        │        before pressing Enter.
-   Evidence                 1 │  ────────────────────────────────────────────────────────────────────────────────────  │
-   Timeline                   │  8080 Apache Tomcat                                                                    │ The scan is finished, and Rogue saved
-   Graph                      │  First seen    10:24 (E-001)                                                           │ the full result as E-001. Each line
-   Checklist                  │                                                                                        │ shows a port, whether it's open, and
-   Report                     │  ────────────────────────────────────────────────────────────────────────────────────  │ what seems to be running.
-   Scope                      │  E-001 Service scan                                                    lines 1–3 of 3  │
-   Jobs                       │  10.0.0.5                                                                              │ Which port is open?
-                              │  Port       State           What runs there                                            │  › 8080
-                              │  8080/tcp   open            Apache Tomcat                                              │    None of them
-                              │  The coach is asking about the highlighted line.                                       │ enter answer
-                              │                                                                                        │
-                              │                                                                                        │
-                              │                                                                                        │
-                              │                                                                                        │
-                              │                                                                                        │
-                              │                                                                                        │
-                              │                                                                                        │
+                              │     Port       Service     Product                      State             Evidence     │ You    It would knock on somebody
+  Case                        │   › 8080/tcp   http        Apache Tomcat                open              E-001        │        else's machine
+   Findings                 0 │                                                                                        │ Coach  Right, and nobody gave you
+   Evidence                 1 │  ────────────────────────────────────────────────────────────────────────────────────  │        permission for that one. Rogue
+   Timeline                   │  8080 Apache Tomcat                                                                    │        checks the address against your
+   Graph                      │  First seen    10:24 (E-001)                                                           │        scope, but most tools don't. So
+   Checklist                  │                                                                                        │        read that part every time.
+   Report                     │  ────────────────────────────────────────────────────────────────────────────────────  │
+   Scope                      │  E-001 Service scan                                                    lines 1–3 of 3  │ The scan is finished, and Rogue saved
+   Jobs                       │  10.0.0.5                                                                              │ the full result as E-001. Each line
+                              │  Port       State           What runs there                                            │ shows a port, whether it's open, and
+                              │  8080/tcp   open            Apache Tomcat                                              │ what seems to be running.
+                              │  The coach is asking about the highlighted line.                                       │
+                              │                                                                                        │ Which port would you look at first,
+                              │                                                                                        │ and why that one?
+                              │                                                                                        │  › 8080, because a program answered
+                              │                                                                                        │    there
+                              │                                                                                        │    None of them, because the scan
+                              │                                                                                        │    found no weakness
+                              │                                                                                        │ enter answer
                               │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │
