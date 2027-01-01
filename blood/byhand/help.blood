@@ -9,6 +9,16 @@ fn json_flag() -> Flag { Flag { name: "json", help: "Write the result as JSON", 
 
 fn commands() -> Vec<Command> {
     [
+        Command { name: "changes", use: "changes <workspace>", help: "Print what the last scan of each host saw that the one before did not", least: 1, most: 1 },
+        Command {
+            name: "export", use: "export <workspace>", help: "Write the report, the findings or the evidence to a file", least: 1, most: 1, long: about_exports(),
+            flags: [
+                Flag { name: "aliases", help: "Replace the names of machines and domains, as well as Rogue can", switch: true },
+                Flag { name: "as", help: "What to write (everything)" },
+                Flag { name: "with-passwords", help: "Leave passwords and keys readable. Rogue asks first", switch: true },
+            ],
+        },
+        Command { name: "graph", use: "graph <workspace>", help: "Print how things are connected, and the evidence for it", least: 1, most: 1 },
         Command { name: "import", use: "import <workspace> <file>", help: "Add the results of a scan made elsewhere", least: 2, most: 2 },
         Command { name: "inventory", use: "inventory", help: "List the tools on this computer", least: 0, most: 0 },
         Command {
@@ -176,6 +186,9 @@ fn act(args: [str], own: [scope.Addr]) needs { World } fails { words.Problem } {
         "open" => show(l.words[0], l.json)?,
         "run" => run_action(l, own)?,
         "import" => import_file(l)?,
+        "export" => export_case(l)?,
+        "graph" => graph(l)?,
+        "changes" => changes(l)?,
         "inventory" => inventory(l.json)?,
         "version" => version(l.json),
         _ => if l.words.is_empty() { put(help_text()) } else { show(l.words[0], l.json)? },

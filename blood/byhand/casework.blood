@@ -1,0 +1,111 @@
+namespace byhand
+
+fn about_exports() -> str {
+    "Write what a client may get to the folder exports of the workspace. An existing file is never replaced.\n\nWhat can be exported:\n\n${table([(f.id.clone(), f.words_.clone()) for f in app.export_formats()])}\nPasswords and keys are hidden. A report is the last version that you saved, and holds only findings that you confirmed."
+}
+
+/// Opens a workspace the way the screens do. Whoever calls it closes it again.
+fn open_case(name: str) -> app.Workspace needs { World } fails { words.Problem } {
+    let w = app.open(name, [])?
+    say("${app.escape(app.base(w.folder))} · ${enforcement()}")
+    w
+}
+
+@derive(std.Json)
+struct Exported { file: str, sha256: str, passwords_and_keys_hidden: bool, names_replaced: bool, notes: Vec<str> }
+
+fn export_case(l: Line) needs { World } fails { words.Problem } {
+    let o = app.ExportOptions { what: if l.has("as") { l.flag("as") } else { "everything" }, secrets: l.has("with-passwords"), aliases: l.has("aliases") }
+    if o.secrets {
+        say(app.EXPORT_WARNING)
+        if !yes("Export with every password and key in it?")? { fail words.problem("nothing was exported") }
+    }
+    let w = open_case(l.words[0])?
+    let got = try w.export(o)
+    w.close()?
+    let e = match got { .Ok(e) => e.clone(), .Err(x) => fail if x.code == app.NO_REPORT { words.problem("${x.why}. Write it in the screens: rogue ${l.words[0]}") } else { x.clone() } }
+    if l.json { put_json(Exported { file: e.path, sha256: e.sha256, passwords_and_keys_hidden: !o.secrets, names_replaced: o.aliases, notes: e.notes }); return }
+    put_line(app.escape(e.path))
+    say("SHA-256 ${e.sha256}")
+    for n in e.notes { say(app.escape(n)) }
+}
+
+@derive(std.Json)
+struct GraphItem { id: str, name: str, @std.Json(omit_empty) state: str = "", @std.Json(omit_empty) evidence: str = "" }
+
+@derive(std.Json)
+struct GraphLink { from: str, does: str, to: str, how: str, @std.Json(omit_empty) evidence: str = "" }
+
+@derive(std.Json)
+struct Graph { items: Vec<GraphItem>, links: Vec<GraphLink> }
+
+fn graph(l: Line) needs { World } fails { words.Problem } {
+    let w = open_case(l.words[0])?
+    let got = try w.graph()
+    w.close()?
+    let g = got?
+    if l.json {
+        put_json(Graph {
+            items: [GraphItem { id: i.id.clone(), name: i.title.clone(), state: i.state.clone(), evidence: i.evidence.clone() } for i in g.items],
+            links: [GraphLink { from: x.from.clone(), does: x.words.clone(), to: x.to.clone(), how: x.how.clone(), evidence: x.evidence.clone() } for x in g.links],
+        })
+        return
+    }
+    for x in g.links { put_line(app.escape("${called(g, x.from)} ${x.words} ${called(g, x.to)} (${x.how}${if x.evidence.is_empty() { "" } else { ", ${x.evidence}" }})")) }
+    if g.links.is_empty() { say("Nothing is connected yet. Look up a name or scan a host first.") }
+}
+
+fn called(g: app.Graph, id: str) -> str {
+    let i = g.item(id)
+    if i.state == app.EXCLUDED { "${i.title} (must not be touched)" } else { i.title }
+}
+
+@derive(std.Json)
+struct Scan { evidence: str, at: str, incomplete: bool }
+
+@derive(std.Json)
+struct ChangedPort { port: str, change: str, @std.Json(rename: "is") is_: str, @std.Json(omit_empty) was: str = "" }
+
+@derive(std.Json)
+struct ComparedHost { host: str, before: Scan, after: Scan, ports: Vec<ChangedPort> }
+
+@derive(std.Json)
+struct Changes { hosts: Vec<ComparedHost> }
+
+fn changes(l: Line) needs { World } fails { words.Problem } {
+    let w = open_case(l.words[0])?
+    let got = try w.timeline()
+    w.close()?
+    let list = got?.latest()
+    if l.json {
+        put_json(Changes { hosts: [ComparedHost { host: c.host.clone(), before: scan_of(c.before), after: scan_of(c.after), ports: [ChangedPort { port: p.port.clone(), change: change_name(p.what), is_: p.is_.clone(), was: p.was.clone() } for p in c.ports] } for c in list] })
+        return
+    }
+    if list.is_empty() { say("There are no two scans of one host to compare yet.") }
+    for i in 0..list.len() {
+        if i > 0 { put_line("") }
+        compared(list[i])
+    }
+}
+
+fn scan_of(s: app.ScanRef) -> Scan { Scan { evidence: s.id.clone(), at: app.write_time(s.at), incomplete: s.partial } }
+
+fn change_name(c: casefile.Change) -> str { match c { .New => "new", .Different => "different", .Missing => "not_seen", .NotTested => "not_tested", .Same => "same" } }
+
+fn compared(c: app.Comparison) needs { std.sys.Stdio } {
+    put_line(app.escape("${c.host}, ${c.after.id} after ${c.before.id}"))
+    let (missing, blocked) = (false, false)
+    for p in c.ports {
+        match p.what {
+            .New => put_line(app.escape("  new        ${p.port} ${p.is_}")),
+            .Different => put_line(app.escape("  different  ${p.port} ${p.is_}, before: ${p.was}")),
+            .Missing => { put_line(app.escape("  not seen   ${p.port} last seen as ${p.is_}")); missing = true },
+            .NotTested => { put_line(app.escape("  not tested ${p.port} last seen as ${p.is_}")); blocked = true },
+            .Same => (),
+        }
+    }
+    if !c.changed() { put_line("  nothing changed") }
+    if missing { put_line("  Not seen: ${app.WHY_MISSING}") }
+    if blocked { put_line("  Not tested: ${app.WHY_BLOCKED}") }
+    if c.before.partial || c.after.partial { put_line("  One of the two scans is incomplete.") }
+}

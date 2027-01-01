@@ -1,0 +1,62 @@
+namespace byhand
+
+/// Imports a scan with port 80, and a later one with 8080 instead.
+fn scans(dir: str) needs { Shell } {
+    let later = SCAN.replace("portid=\"80\"", "portid=\"8080\"").replace("time=\"1\"", "time=\"90000\"").replace("Apache", "Tomcat")
+    for text in [SCAN.clone(), later] { assert rogue(["import", "acme", kept(dir, text)]).ok }
+}
+
+fn kept(dir: str, text: str) -> str needs { Shell } {
+    let file = "$dir/x.xml"
+    files.replace(file, words.to_bytes(text)) catch { _ => () }
+    file
+}
+
+test "the export command" {
+    provide { Shell } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        workspace(t.path())
+        scans(t.path())
+        let r = rogue(["export", "acme"])
+        let path = words.trim(r.out)
+        let .Some(info) = files.about(path) else { fail words.problem("there is no file at $path") }
+        assert info.mode & 0o777 == 0o600 && app.base(path) == "acme-everything.zip"
+        assert has(r.errs, ["NOT ENFORCED", "SHA-256 ", "Passwords and keys are hidden", "Left out: the report, because nobody has saved a version of it."])
+        let j = rogue(["export", "acme", "--as", "findings-json", "--aliases", "--json"])
+        assert j.ok && has(j.out, ["\"passwords_and_keys_hidden\": true", "\"names_replaced\": true", "acme-findings.json\""])
+
+        assert has(rogue(["export", "acme", "--as", "pdf"]).errs, ["Write it in the screens: rogue acme"])
+        assert !rogue(["export", "acme", "--as", "word"]).ok
+        // Passwords go out only after a yes, and nobody answers without a terminal.
+        let n = rogue(["export", "acme", "--with-passwords"], ["y"])
+        assert !n.ok && has(n.errs, [NOBODY])
+        assert !rogue(["export", "acme", "--with-passwords"], [""], true).ok
+        assert (std.sys.Fs.list("${t.path()}/work/acme/exports")?).len() == 2
+        let y = rogue(["export", "acme", "--with-passwords"], ["y"], true)
+        assert y.ok && has(y.errs, [app.EXPORT_WARNING, "NOT hidden"])
+    }
+}
+
+test "the commands graph and changes" {
+    provide { Shell } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        workspace(t.path())
+        assert has(rogue(["graph", "acme"]).errs, ["Nothing is connected yet.", "NOT ENFORCED"])
+        assert has(rogue(["changes", "acme"]).errs, ["no two scans of one host"])
+        assert has(rogue(["changes", "acme", "--json"]).out, ["\"hosts\": []"])
+
+        scans(t.path())
+        assert has(rogue(["graph", "acme"]).out, ["10.0.0.5 offers 80/tcp http (", "E-001)", "8080/tcp"])
+        assert has(rogue(["graph", "acme", "--json"]).out, ["\"items\"", "\"does\": \"offers\"", "\"evidence\": \"E-001\""])
+        let c = rogue(["changes", "acme"]).out
+        assert has(c, ["10.0.0.5, E-002 after E-001", "new        8080/tcp", "not seen   80/tcp", app.WHY_MISSING]) && !c.contains("closed 80")
+        let j = rogue(["changes", "acme", "--json"]).out
+        assert has(j, ["\"host\": \"10.0.0.5\"", "\"port\": \"8080/tcp\"", "\"change\": \"new\"", "\"change\": \"not_seen\""])
+
+        assert rogue(["import", "acme", kept(t.path(), SCAN.replace("time=\"1\"", "time=\"95000\"").replace("Apache", "Apa\u{202e}\u{2066}che"))]).ok
+        for name in ["graph", "changes"] { let o = rogue([name.clone(), "acme"]).out; for c in ["\u{202e}", "\u{2066}", "\u{1b}"] { assert !o.contains(c) } }
+        assert has(rogue(["changes", "acme"]).out, ["80/tcp Apa"]) // reading the scan took the rest out
+    }
+}
