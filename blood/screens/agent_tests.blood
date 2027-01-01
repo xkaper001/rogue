@@ -37,10 +37,10 @@ test "Learn answers and suggests" {
         fake.Model.does(["run_action", SCAN])
         fake.Model.says("Start with 8080, it runs Tomcat. See E-001 and E-077.")
         m.keys("tab down a")
-        assert m.sees(["Ask about 10.0.0.5:8080"])
+        assert m.sees(["Ask about 10.0.0.5:8080"]) && m.picture("ask")
         m.answer("What first?")
         m.work_on()
-        assert m.sees(["Start with 8080", "There is no E-077 in this case.", "It suggests"])
+        assert m.sees(["Start with 8080", "There is no E-077 in this case.", "It suggests"]) && m.picture("learn-answer")
         assert told().contains("About 10.0.0.5:8080: What first?")
         assert !reached("10.0.0.5") // the agent ran something in Learn
         m.keys("tab enter")
