@@ -1,0 +1,135 @@
+/// A made-up world for tests: tools that do what the test says, names that lead
+/// where it says, and a keychain in memory. Nothing here reaches another machine.
+namespace fake
+
+pub layer World = {
+    std.sys.SystemFs, std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemProcess, std.sys.Env.Test, digest.Sys,
+    Runner, Names, Keys,
+}
+
+pub struct Log {
+    pub order: Vec<str> = []
+    pub starts: std.BTreeMap<str, runner.Start> = std.BTreeMap.new()
+    pub deleted: Vec<str> = []
+    pub closed: bool = false
+    pub begun: u64 = 0
+}
+
+struct State { log: Log = Log {}, does: str = "", says: Vec<runner.Message> = [], open: Vec<str> = [], gone: bool = false }
+
+fn new_state() -> std.sync.Shared<std.sync.Mutex<State>> { std.sync.Shared.new_mutex<State>(State {}) }
+
+pub shareable service Control {
+    /// What tools do from now on: nothing special, "wait", "code 1", "time_limit",
+    /// "too_much_output", "gone", "gap", or "say" with the pieces after it.
+    fn does(what: str)
+    fn log() -> Log
+    fn break_()
+}
+
+fn said(mut s: State, id: str, pieces: [str], reason: str, exit: i64) needs { digest.Sys } {
+    let size: u64 = 0
+    let sum = digest.start()
+    for p in pieces {
+        let b = words.to_bytes(p)
+        s.says.push(runner.Message { type: "output", action: id.clone(), stream: runner.STDOUT, position: .Some(size), data: runner.to_base64(b) })
+        size += b.len()
+        sum.add(b)
+    }
+    if reason.is_empty() { return }
+    let out: Map<str, runner.Sums> = Map.new()
+    out.insert(runner.STDOUT.clone(), runner.Sums { size, sha256: sum.hex() })
+    out.insert(runner.STDERR.clone(), runner.Sums { size: 0, sha256: digest.of([]) })
+    s.says.push(runner.Message { type: "ended", action: id.clone(), end: .Some(runner.End { reason: reason.clone(), exit, output: out }) })
+}
+
+fn take(mut s: State, m: runner.Message) needs { digest.Sys } {
+    let id = m.action
+    if m.type == "inventory" { s.says.push(runner.Message { type: "inventory", tools: [runner.Tool { name: "nmap", path: "/usr/bin/nmap", sha256: "a".repeat(64) }] }) }
+    if m.type == "delete" { s.log.deleted.push(id.clone()) }
+    if m.type == "cancel" {
+        if !s.open.contains(id) { return }
+        s.open = [x.clone() for x in s.open if x != id]
+        let end = runner.End { reason: runner.CANCELLED }
+        end.output.insert(runner.STDOUT.clone(), runner.Sums { size: 7, sha256: digest.of(words.to_bytes("partial")) })
+        end.output.insert(runner.STDERR.clone(), runner.Sums { size: 0, sha256: digest.of([]) })
+        s.says.push(runner.Message { type: "ended", action: id.clone(), end: .Some(end) })
+    }
+    let .Some(st) = m.start else { return }
+    let tool = st.argv[0].clone()
+    s.says.push(runner.Message { type: "started", action: id.clone(), tool: .Some(runner.Tool { name: tool.clone(), path: "/usr/bin/$tool", sha256: digest.of(words.to_bytes(tool)) }) })
+    if id.starts_with("v-") { said(mut s, id, ["\n$tool version 1\nmore\n"], runner.EXITED, 0); return }
+    s.log.order.push(id.clone())
+    s.log.starts.insert(id.clone(), st.clone())
+    let does = s.does.clone()
+    match does {
+        "" => said(mut s, id, ["output of $id"], runner.EXITED, 0),
+        "wait" => { said(mut s, id, ["partial"], "", 0); s.open.push(id.clone()) },
+        "code 1" => said(mut s, id, [], runner.EXITED, 1),
+        "gone" => { said(mut s, id, ["half"], "", 0); s.gone = true },
+        "gap" => {
+            said(mut s, id, ["ha", "lf"], runner.EXITED, 0)
+            let _ = try s.says.remove(s.says.len() - 2)
+        },
+        _ => if does.starts_with("say\n") { said(mut s, id, std.text.split(does[4..].clone(), "|"), runner.EXITED, 0) } else { said(mut s, id, [], does, -1) },
+    }
+}
+
+pub layer Runner(): engine.Tools, Control needs { digest.Sys } {
+    let st: std.sync.Shared<std.sync.Mutex<State>> = new_state()
+    fn begin() fails { words.Problem } { std.sync.Shared.with_mutex<State, ()>(st, |mut s: State| { s.log.begun += 1; s.gone = false }) }
+    fn send(m: runner.Message) fails { words.Problem } { std.sync.Shared.with_mutex<State, ()>(st, |mut s: State| { take(mut s, m) }) }
+    fn next(wait: i32) -> Vec<runner.Message> fails { words.Problem } {
+        let (got, gone) = std.sync.Shared.with_mutex<State, (Vec<runner.Message>, bool)>(st, |mut s: State| (std.mem.replace(mut s.says, []), s.gone))
+        if gone && got.is_empty() { fail words.problem(runner.GONE) }
+        got
+    }
+    fn finish() { std.sync.Shared.with_mutex<State, ()>(st, |mut s: State| { s.log.closed = true }) }
+    fn does(what: str) { std.sync.Shared.with_mutex<State, ()>(st, |mut s: State| { s.does = what.clone() }) }
+    fn log() -> Log { std.sync.Shared.with_mutex<State, Log>(st, |mut s: State| s.log.clone()) }
+    fn break_() { std.sync.Shared.with_mutex<State, ()>(st, |mut s: State| { s.gone = true }) }
+}
+
+struct Known { asked: Vec<str> = [], leads: std.BTreeMap<str, scope.Lookup> = std.BTreeMap.new() }
+fn new_known() -> std.sync.Shared<std.sync.Mutex<Known>> { std.sync.Shared.new_mutex<Known>(Known {}) }
+
+pub shareable service NamesControl {
+    fn set(name: str, addrs: [str], alias: str)
+    fn asked() -> Vec<str>
+}
+
+pub layer Names(): dns.Names, NamesControl {
+    let st: std.sync.Shared<std.sync.Mutex<Known>> = new_known()
+    fn lookup(names: Vec<str>) -> Vec<Option<scope.Lookup>> {
+        std.sync.Shared.with_mutex<Known, Vec<Option<scope.Lookup>>>(st, |mut s: Known| {
+            for n in names { s.asked.push(n.clone()) }
+            [s.leads.get_cloned(n) for n in names]
+        })
+    }
+    fn set(name: str, addrs: [str], alias: str) {
+        std.sync.Shared.with_mutex<Known, ()>(st, |mut s: Known| { s.leads.insert(name.clone(), look(addrs, alias)) })
+    }
+    fn asked() -> Vec<str> { std.sync.Shared.with_mutex<Known, Vec<str>>(st, |mut s: Known| s.asked.clone()) }
+}
+
+pub fn look(addrs: [str], alias: str = "", stale: bool = false) -> scope.Lookup {
+    scope.Lookup { addrs: [scope.parse_addr(a) ?? scope.Addr {} for a in addrs], alias: alias.clone(), stale }
+}
+
+struct Chain { locked: bool = false, values: std.BTreeMap<str, str> = std.BTreeMap.new() }
+fn new_chain() -> std.sync.Shared<std.sync.Mutex<Chain>> { std.sync.Shared.new_mutex<Chain>(Chain {}) }
+
+pub shareable service KeysControl { fn lock(on: bool) }
+
+pub layer Keys(): vault.Keys, KeysControl {
+    let st: std.sync.Shared<std.sync.Mutex<Chain>> = new_chain()
+    fn get(reference: str) -> Option<str> fails { words.Problem } {
+        let (locked, value) = std.sync.Shared.with_mutex<Chain, (bool, Option<str>)>(st, |mut s: Chain| (s.locked, s.values.get_cloned(reference)))
+        if locked { fail words.problem("locked") }
+        value
+    }
+    fn set(reference: str, value: str) fails { words.Problem } {
+        std.sync.Shared.with_mutex<Chain, ()>(st, |mut s: Chain| { s.values.insert(reference.clone(), value.clone()) })
+    }
+    fn lock(on: bool) { std.sync.Shared.with_mutex<Chain, ()>(st, |mut s: Chain| { s.locked = on }) }
+}

@@ -1,0 +1,38 @@
+namespace engine
+
+/// The addresses of this computer. A scan of them says little about the network.
+pub fn own_addresses() -> Vec<scope.Addr> needs { std.sys.Net, std.sys.Fs, std.sys.Process } {
+    let out = [(try scope.parse_addr(a.text())) for a in std.sys.Net.local_addrs() ?? []]
+    let list: Vec<scope.Addr> = []
+    for a in out { if a is .Ok(x) { list.push(x) } }
+    let known = try { std.sys.Fs.read_text("/proc/net/if_inet6")? } catch { _ => "" }
+    for a in from_proc(known) { list.push(a) }
+    if known.is_empty() && !std.os.linux() {
+        let c = std.sys.Command { program: "/sbin/ifconfig", args: [], cwd: "/", stdout: .Capture, stderr: .Capture, timeout_ns: 10_000_000_000 }
+        let said = try { std.sys.Process.run_status(c)?.stdout.clone() } catch { _ => "" }
+        for a in from_ifconfig(said) { list.push(a) }
+    }
+    list
+}
+
+/// Linux writes each address as 32 digits without colons.
+fn from_proc(text: str) -> Vec<scope.Addr> {
+    let out: Vec<scope.Addr> = []
+    for line in std.text.split(text, "\n") {
+        let f = words.fields(line)
+        if f.len() < 4 || f[0].len() != 32 { continue }
+        let parts = [f[0][i * 4..i * 4 + 4].clone() for i in 0..8u64]
+        if (try scope.parse_addr(std.text.join(parts, ":"))) is .Ok(a) { out.push(a) }
+    }
+    out
+}
+
+/// A Mac says it in lines such as `inet6 fe80::1%lo0 prefixlen 64`.
+fn from_ifconfig(text: str) -> Vec<scope.Addr> {
+    let out: Vec<scope.Addr> = []
+    for line in std.text.split(text, "\n") {
+        let f = words.fields(line)
+        if f.len() > 1 && f[0] == "inet6" { if (try scope.parse_addr(words.before(f[1], "%"))) is .Ok(a) { out.push(a) } }
+    }
+    out
+}

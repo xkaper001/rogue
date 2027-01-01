@@ -1,0 +1,132 @@
+namespace engine
+
+/// How much of one piece of evidence is shown on a screen.
+const MAX_SHOWN: u64 = 4 << 20
+
+/// Saved evidence as it may be shown.
+pub struct Content {
+    /// The original, with known credentials hidden.
+    pub text: str
+    pub hidden: bool = false
+    /// There is more in the file.
+    pub cut: bool = false
+    /// What Rogue reads in it, if it knows the format.
+    pub facts: Option<casefile.Facts> = .None
+}
+
+/// Reads evidence, after checking that nobody changed it.
+pub fn Engine.content(mut e: Engine, number: i64) -> Content needs { World } fails { words.Problem } {
+    let record = e.c.evidence(number)?
+    let b = evidence.read(mut e.c, number)?
+    if !record.media.is_empty() {
+        return Content { text: "This is not text. The server calls it ${words.quote_ascii(record.media)}, and it has ${record.size} bytes. The original is in the evidence folder, as ${record.file}.\n" }
+    }
+    let h = redact.Hider.new(e.credentials()?)
+    let cut = b.len() > MAX_SHOWN
+    let (text, hidden) = h.hide(words.lossy(b.view_of()[0..std.num.min(b.len(), MAX_SHOWN)]))
+    let out = Content { text, hidden, cut }
+    if cut { return out } // half a file cannot be read as a format
+    let facts: Option<casefile.Facts> = .None
+    if record.action != 0 {
+        if format_of(e.c.action(record.action)?.kind) is .Some(f) { facts = .Some(parse.read(f, b, parse.Hint {})) }
+    } else if record.kind == "import" {
+        if (try parse.sniff(b)) is .Ok(x) { facts = .Some(parse.read(x.0, x.1, parse.Hint {})) }
+    }
+    if facts is .Some(read) {
+        let f = read.clone()
+        f.rewrite(|s| h.hide(s).0)
+        if f.problem.is_empty() { out.facts = .Some(f.clone()) }
+    }
+    out
+}
+
+/// Evidence exactly as it was saved, or why it can no longer be trusted.
+pub fn Engine.original(mut e: Engine, number: i64) -> Result<Vec<u8>, str> needs { World } fails { words.Problem } {
+    let record = e.c.evidence(number)?
+    if record.deleted_at == 0 && !files.exists("${e.c.dir()}/evidence/${record.file}") { return .Err("its file is missing") }
+    match try evidence.read(mut e.c, number) {
+        .Ok(b) => .Ok(b.clone()),
+        .Err(x) => if x.code == evidence.CHANGED { .Err("its file was changed after it was saved, so it proves nothing any more") } else { fail x.clone() },
+    }
+}
+
+/// The scope with the last known addresses of names. It contacts nobody, so it is
+/// for hiding and showing, not for deciding what may run.
+pub fn Engine.known(mut e: Engine) -> scope.Context needs { World } fails { words.Problem } {
+    scope.Context { entries: e.c.current_scope()?.entries.clone(), lookups: e.c.last_lookups()?, tools_host: e.opts.addresses.clone() }
+}
+
+/// Puts a value in the system's keychain, and remembers only its name.
+pub fn Engine.add_keychain_credential(mut e: Engine, name: str, value: str) needs { World } fails { words.Problem } {
+    if !redact.good_name(name) || value.is_empty() { fail words.problem("a credential needs a value, and a name in small letters, digits, - and _") }
+    let reference = "${e.c.id()}/$name"
+    vault.Keys.set(reference, value) catch { x => fail words.problem("saving to the keychain: ${x.why}") }
+    e.c.add_credential(action.OPERATOR, casefile.Credential { name: name.clone(), source: casefile.KEYCHAIN, reference })?
+}
+
+/// Remembers which variable holds a credential.
+pub fn Engine.add_environment_credential(mut e: Engine, name: str, variable: str) needs { World } fails { words.Problem } {
+    if !redact.good_name(name) || (std.sys.Env.var(variable) ?? "").is_empty() {
+        fail words.problem("the variable $variable is not set, or the name is not in small letters, digits, - and _")
+    }
+    e.c.add_credential(action.OPERATOR, casefile.Credential { name: name.clone(), source: casefile.ENVIRONMENT, reference: variable.clone() })?
+}
+
+/// The value of every credential that can be found. Values stay in memory only.
+fn Engine.credentials(mut e: Engine) -> Vec<(str, str)> needs { World } fails { words.Problem } {
+    let out: Vec<(str, str)> = []
+    for c in e.c.credentials()? {
+        // One that cannot be read is missing here. The run says so, if it needs it.
+        let value = if c.source == casefile.KEYCHAIN { (vault.Keys.get(c.reference) ?? .None) ?? "" } else { std.sys.Env.var(c.reference) ?? "" }
+        if !value.is_empty() { out.push((c.name.clone(), value)) }
+    }
+    out
+}
+
+/// Hides every credential of the workspace. Unlike a command, which says what is
+/// missing, text for the AI or for an export must not go out if one cannot be read.
+pub fn Engine.hider(mut e: Engine, more: [(str, str)]) -> redact.Hider needs { World } fails { words.Problem } {
+    for c in e.c.credentials()? {
+        if c.source == casefile.KEYCHAIN { let _ = vault.Keys.get(c.reference) catch { x => fail words.problem("reading the credential ${c.name}, to hide it: ${x.why}") } }
+    }
+    let values = e.credentials()?
+    for m in more { values.push(m.clone()) }
+    redact.Hider.new(values)
+}
+
+/// The credentials whose value cannot be found right now, so that nothing can look
+/// for them in a text.
+pub fn Engine.unreadable(mut e: Engine) -> Vec<str> needs { World } fails { words.Problem } {
+    let values = e.credentials()?
+    [c.name.clone() for c in e.c.credentials()? if !values.any(|v| v.0 == c.name)]
+}
+
+/// How the things in the case are connected. `shows` has every label that may
+/// appear. Both ends of a link must pass it, so what it refuses can never be a step
+/// on the way to something.
+pub fn Engine.links(mut e: Engine, shows: str -> bool) -> Vec<graph.Link> needs { World } fails { words.Problem } {
+    let all: Vec<graph.Link> = []
+    for p in e.c.ports()? {
+        let s = p.last
+        if s.state is .Open { all.push(graph.Link { from: machine(s.host), to: service(s.host, s.port, s.protocol), label: graph.OFFERS, evidence: s.evidence.clone() }) }
+    }
+    if e.c.scope_if_any()? is .Some(_) {
+        for (name, l) in e.known()?.lookups.entries_cloned() {
+            for a in l.addrs { all.push(graph.Link { from: machine(name), to: machine(a.text()), label: graph.LEADS_TO }) }
+            if !l.alias.is_empty() { all.push(graph.Link { from: machine(name), to: machine(l.alias), label: graph.IS_ALIAS }) }
+        }
+    }
+    for f in e.c.findings()? {
+        if f.discarded || f.text.host.is_empty() { continue }
+        let at = if f.text.port != 0 { service(f.text.host, f.text.port, f.text.protocol) } else { machine(f.text.host) }
+        all.push(graph.Link { from: graph.Node { kind: .Finding, label: f.id() }, to: at, label: graph.FOUND_ON,
+            evidence: if f.text.evidence.len() > 0 { casefile.evidence_id(f.text.evidence[0]) } else { "" } })
+    }
+    let out = [l.clone() for l in all if shows(l.from.label) && shows(l.to.label)]
+    out.sort_by(|a, b| a.text().cmp(b.text()))
+    out
+}
+
+fn machine(s: str) -> graph.Node { graph.Node { kind: if (try scope.parse_addr(s)) is .Ok(_) { .Host } else { .Domain }, label: s.clone() } }
+
+fn service(host: str, port: i64, protocol: str) -> graph.Node { graph.Node { kind: .Service, label: "$host $port/$protocol" } }

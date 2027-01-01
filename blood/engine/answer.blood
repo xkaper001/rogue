@@ -1,0 +1,68 @@
+namespace engine
+
+/// A job that still waits for the operator's answer.
+fn Engine.asked(e: Engine, id: i64) -> u64 fails { words.Problem } {
+    let .Some(i) = e.at(id) else { fail wrong_state() }
+    if !e.jobs[i].undecided() { fail wrong_state() }
+    i
+}
+
+fn Job.undecided(j: Job) -> bool { !j.running && !j.approved && (j.need is .Ask || j.need is .TypeHost) }
+
+/// Lets a waiting action run once. For a host outside the scope, `typed` must be its
+/// name. `confirmed` says that the operator answered yes to `Proposal.confirm`, if
+/// there was one.
+pub fn Engine.approve(mut e: Engine, id: i64, typed: str = "", confirmed: bool = false) needs { World } fails { words.Problem } {
+    let i = e.asked(id)?
+    if e.jobs[i].need is .TypeHost && e.jobs[i].names != words.fields(typed) { fail casefile.coded(WRONG_HOST, "that is not the host this action would reach") }
+    if !e.jobs[i].confirm.is_empty() && !confirmed { fail casefile.coded(NOT_CONFIRMED, "the warning needs its own yes first") }
+    e.c.answer(action.OPERATOR, id, true)?
+    e.jobs[i].approved = true
+    e.queue.push(id)
+    e.emit(Event { action: id, state: .Some(.Queued) })
+    e.start_next()
+}
+
+/// Lets a waiting action run, and the same action again for a day without asking.
+pub fn Engine.approve_always(mut e: Engine, id: i64) needs { World } fails { words.Problem } {
+    let i = e.asked(id)?
+    let .Some(g) = e.jobs[i].grant.clone() else { fail wrong_state() }
+    if !e.jobs[i].confirm.is_empty() { fail casefile.coded(NOT_CONFIRMED, "the warning needs its own yes first") }
+    e.c.always_allow(action.OPERATOR, casefile.Allowance { kind: g.kind, target: g.target, fields: g.fields, limits: g.limits })?
+    e.approve(id)?
+}
+
+/// Runs the operator's own version of a step the agent asked for. The agent's step
+/// ends without running, and `replaced` leads to the new one.
+pub fn Engine.replace(mut e: Engine, id: i64, ask: Ask) -> Proposal needs { World } fails { words.Problem } {
+    let i = e.asked(id)?
+    if e.jobs[i].ask.actor != action.AGENT { fail wrong_state() }
+    let own = ask.clone()
+    own.actor = action.OPERATOR
+    let p = e.propose(own)?
+    if p.answer is .Refuse { return p }
+    e.replaced_.push((id, p.id))
+    e.drop(id, .Cancelled, casefile.OWN_VERSION)?
+    p
+}
+
+/// Whether an action still waits for the operator's answer.
+pub fn Engine.undecided(e: Engine, id: i64) -> bool { if e.at(id) is .Some(i) { e.jobs[i].undecided() } else { false } }
+
+/// The action that the operator ran instead of this one, or 0.
+pub fn Engine.replaced(e: Engine, id: i64) -> i64 {
+    for (old, new) in e.replaced_ { if old == id { return new } }
+    0
+}
+
+/// Records a no. The agent may not try the same thing again.
+pub fn Engine.decline(mut e: Engine, id: i64) needs { World } fails { words.Problem } {
+    let i = e.asked(id)?
+    let list: Vec<casefile.Decline> = []
+    if e.jobs[i].ask.actor == action.AGENT {
+        for d in action.declines_from(e.jobs[i].request) { list.push(casefile.Decline { kind: d.kind.clone(), target: d.target.clone(), via: d.via.clone() }) }
+    }
+    e.c.answer(action.OPERATOR, id, false, list)?
+    e.forget(id)
+    e.emit(Event { action: id, state: .Some(.Declined) })
+}

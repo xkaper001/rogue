@@ -1,0 +1,680 @@
+namespace engine
+
+const USUAL: [str; 3] = ["10.0.0.0/24", "!10.0.0.10", "app.acme.test"]
+
+fn entries(texts: [str]) -> Vec<scope.Entry> fails { words.Problem } {
+    let out: Vec<scope.Entry> = []
+    for t in texts {
+        let e = scope.parse_entry(t)?
+        if t == "app.acme.test" { e.confirmed = [scope.parse_addr("203.0.113.5") ?? scope.Addr {}] }
+        out.push(e)
+    }
+    out
+}
+
+fn lab(texts: [str], terms: scope.Terms = scope.Terms { permission: .OwnLab }) -> casefile.Revision fails { words.Problem } {
+    casefile.Revision { terms: terms.clone(), entries: entries(texts)? }
+}
+
+fn new_world(t: std.r#test.TempDir, texts: [str] = USUAL) -> Engine needs { fake.World } fails { words.Problem } {
+    fake.NamesControl.set("app.acme.test", ["203.0.113.5"], "")
+    fake.NamesControl.set("new.test", ["203.0.113.9"], "")
+    let e = new(casefile.create("${t.path()}/acme", "acme")?, Options { os: "linux", addresses: fake.look(["192.0.2.77"]).addrs })
+    let ready = try { let _ = e.save_scope(lab(texts)?)?; e.allow_unprotected()? }
+    if ready is .Err(x) { let _ = try e.close(); fail x.clone() }
+    e
+}
+
+fn command(text: str) -> Ask { Ask { command: text.clone() } }
+fn built_in(kind: str, field: str, value: str) -> Ask { Ask { kind: kind.clone(), fields: [(field.clone(), value.clone())] } }
+fn agents(a: Ask, mode: str = action.PLAN) -> Ask { let b = a.clone(); b.actor = action.AGENT; b.mode = mode.clone(); b }
+fn scan_of(host: str) -> Ask { built_in(action.SERVICE_SCAN, "target", host) }
+
+/// Asks for something and checks the answer.
+fn Engine.wants(mut e: Engine, a: Ask, want: action.Answer) -> Proposal needs { fake.World } fails { words.Problem } {
+    let p = e.propose(a)?
+    if p.answer != want { fail words.problem("${p.command}: ${p.answer} (${p.reason}), want $want") }
+    p
+}
+
+/// Waits for an action to end and checks how.
+fn Engine.ends(mut e: Engine, id: i64, want: str) -> casefile.Action needs { fake.World } fails { words.Problem } {
+    for _ in 0..1000u64 { if e.at(id) is .Some(_) { e.pump(1) } }
+    let a = e.c.action(id)?
+    if a.state.text() != want { fail words.problem("${a.command}: ${a.state.text()} (${a.reason}), want $want") }
+    a
+}
+
+fn code<T>(r: Result<T, words.Problem>) -> str { match r { .Ok(_) => "", .Err(x) => if x.code.is_empty() { x.why.clone() } else { x.code.clone() } } }
+
+fn started() -> u64 needs { fake.Control } { fake.Control.log().order.len() }
+
+fn start_of(id: i64) -> runner.Start needs { fake.Control } { fake.Control.log().starts.get_cloned("a-$id") ?? runner.Start {} }
+
+/// What was shown of an action, and what was noted about it.
+fn told(list: [Event], id: i64) -> (str, str) {
+    (std.text.join([x.text.clone() for x in list if x.action == id], ""), std.text.join([x.note.clone() for x in list if x.action == id], "\n"))
+}
+
+test "the whole path" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        defer e.close()?
+        let p = e.wants(scan_of("10.0.0.5"), .Run)?
+        let a = e.ends(p.id, "done")?
+        assert a.tool.path == "/usr/bin/nmap" && a.tool.version == "nmap version 1" && a.tool.hash.len() == 64 && a.command == p.command
+        let ev = e.c.evidence(1)?
+        let text = words.lossy(evidence.read(mut e.c, 1)?)
+        assert text == "output of a-${p.id}" && ev.action == p.id && !ev.incomplete && !ev.sensitive
+        let st = start_of(p.id)
+        assert st.unprotected && st.raw_sockets && st.argv[0] == "nmap" && st.time_limit == 30 * 60 * 1_000_000_000
+        assert fake.Control.log().deleted.contains("a-${p.id}")
+        assert !std.sys.Fs.list("${e.c.dir()}/.rogue")?.any(|f| f.name.starts_with(OUTPUT))
+        assert told(e.take(), p.id).0 == text
+        let _ = e.c.verify_log()?
+    }
+}
+
+test "nothing refused ever runs" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        defer e.close()?
+        for text in ["nmap 10.0.0.10", "nmap 10.0.0.0/24", "nmap $$X 10.0.0.10"] {
+            let p = e.wants(command(text), .Refuse)?
+            let _ = e.ends(p.id, "refused")?
+            assert code(try e.approve(p.id, "10.0.0.10")) == casefile.WRONG_STATE
+        }
+        let _ = e.wants(agents(command("nmap 192.0.2.1")), .Refuse)?
+        let _ = e.wants(agents(command("nmap 10.0.0.5"), action.LEARN), .Suggest)?
+        let p = e.wants(agents(command("nmap 10.0.0.5"), action.AUTO), .Hold)?
+        assert code(try e.approve(p.id, "", true)) == casefile.WRONG_STATE
+        // Not even what may always run in Plan.
+        let q = e.wants(agents(scan_of("10.0.0.5")), .Ask)?
+        e.approve_always(q.id)?
+        let _ = e.ends(q.id, "done")?
+        let _ = e.wants(agents(scan_of("10.0.0.5"), action.AUTO), .Hold)?
+        e.pump(0)
+        assert started() == 1
+    }
+}
+
+test "running without the gateway needs permission" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        defer e.close()?
+        e.c.set_setting("operator", UNPROTECTED_SETTING, "")?
+        assert e.wants(command("nmap 10.0.0.5"), .Refuse)?.reason.contains("gateway")
+        let _ = e.wants(agents(command("nmap 10.0.0.5")), .Refuse)?
+        let p = e.wants(agents(command("nmap 10.0.0.5"), action.LEARN), .Suggest)? // it runs nothing, so it may be made
+        assert code(try e.approve(p.id, "", true)) == casefile.WRONG_STATE
+        assert started() == 0
+    }
+}
+
+test "approval" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        defer e.close()?
+        let p = e.wants(command("nmap 192.0.2.1"), .TypeHost)?
+        assert code(try e.approve(p.id, "yes")) == WRONG_HOST
+        assert started() == 0
+        e.approve(p.id, "192.0.2.1")?
+        let _ = e.ends(p.id, "done")?
+        let q = e.wants(command("nmap $$X"), .Ask)?
+        assert e.undecided(q.id)
+        e.decline(q.id)?
+        assert !e.undecided(q.id)
+        let _ = e.ends(q.id, "declined")?
+        assert started() == 1
+    }
+}
+
+test "the agent cannot repeat what was declined" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        defer e.close()?
+        let ask = agents(scan_of("10.0.0.5"))
+        let p = e.wants(ask, .Ask)?
+        e.decline(p.id)?
+        let _ = e.wants(ask, .Refuse)?
+        let _ = e.wants(agents(command("masscan -p80 10.0.0.0/29")), .Refuse)?
+        // Until the operator asks for it.
+        let own = e.wants(scan_of("10.0.0.5"), .Run)?
+        let _ = e.ends(own.id, "done")?
+        let _ = e.wants(ask, .Ask)?
+    }
+}
+
+test "a no to a command holds for the same words" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        defer e.close()?
+        let ask = agents(command("curl $$X"))
+        let p = e.wants(ask, .Ask)?
+        e.decline(p.id)?
+        let _ = e.wants(ask, .Refuse)?
+        let own = e.wants(command("curl $$X"), .Ask)? // the operator changed their mind
+        e.cancel(own.id)?
+        let _ = e.wants(ask, .Ask)?
+    }
+}
+
+test "the scope is checked again before running" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        defer e.close()?
+        fake.Control.does("wait")
+        let first: Vec<i64> = []
+        for i in 0..AT_ONCE { first.push(e.wants(command("nmap 10.0.0.2$i"), .Run)?.id) } // fill every place
+        e.pump(0)
+        let waiting = e.wants(command("nmap 10.0.0.5"), .Run)?
+        let moved = e.wants(built_in(action.PAGE_CHECK, "url", "http://app.acme.test/"), .Run)?
+        let outside = e.wants(command("nmap new.test"), .TypeHost)?
+        e.approve(outside.id, "new.test")?
+        fake.NamesControl.set("app.acme.test", ["203.0.113.66"], "")
+        fake.NamesControl.set("new.test", ["203.0.113.67"], "")
+        assert e.save_scope(lab(["10.0.0.0/24", "!10.0.0.5", "!10.0.0.20", "app.acme.test"])?)? == [first[0]]
+        assert e.ends(first[0], "cancelled")?.reason == BY_SCOPE
+        for id in [waiting.id, moved.id, outside.id] { let _ = e.ends(id, "refused")? }
+        assert started() == AT_ONCE
+        for id in first[1..] { e.cancel(id)?; let _ = e.ends(id, "cancelled")? }
+        assert e.c.evidence(1)?.incomplete && words.lossy(evidence.read(mut e.c, 1)?) == "partial"
+    }
+}
+
+test "at most three, and within the speed limit" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t, ["10.0.0.0/16"])?
+        defer e.close()?
+        fake.Control.does("wait")
+        let big = e.wants(built_in(action.FIND_HOSTS, "target", "10.0.1.0/24"), .Run)? // takes all 300
+        let small = e.wants(scan_of("10.0.0.5"), .Run)?
+        e.pump(0)
+        assert started() == 1
+        e.cancel(small.id)? // before it started
+        let _ = e.ends(small.id, "cancelled")?
+        e.cancel(big.id)?
+        let ids: Vec<i64> = []
+        for i in 1..6u64 { ids.push(e.wants(scan_of("10.0.0.$i"), .Run)?.id) }
+        e.pump(0)
+        assert started() == 1 + AT_ONCE
+        for id in ids { e.cancel(id)? }
+        assert e.working().is_empty()
+    }
+}
+
+test "testing times" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        defer e.close()?
+        let end = e.now() / 1000 + 300
+        let _ = e.save_scope(lab(["10.0.0.0/24"], scope.Terms { permission: .OwnLab, expires: .Some(end) })?)?
+        let p = e.wants(scan_of("10.0.0.5"), .Run)?
+        let _ = e.ends(p.id, "done")?
+        let st = start_of(p.id)
+        assert st.time_limit <= 300_000_000_000 && st.time_limit > 280_000_000_000
+        assert std.time.parse_rfc3339(st.ends_at)?.ns == end * 1_000_000_000
+        assert p.warnings.any(|w| w.contains("ends in 5m0s"))
+        e.opts.later = 360_000
+        let _ = e.wants(command("nmap 10.0.0.5"), .Refuse)?
+        e.opts.later = 0
+        let _ = e.save_scope(lab(["10.0.0.0/24"], scope.Terms { permission: .Nobody })?)?
+        let _ = e.wants(command("nmap 10.0.0.5"), .Refuse)?
+    }
+}
+
+test "how runs end" {
+    for (does, want, incomplete, text, why) in [
+        ("code 1", "failed", false, "", "code 1"), ("time_limit", "failed", true, "", "time limit"), ("too_much_output", "failed", true, "", "too much"),
+        ("gone", "interrupted", true, "half", "runner stopped"), ("gap", "failed", true, "ha", "missing"), ("disk", "failed", true, "", "disk"),
+    ] {
+        provide { fake.World } {
+            let t = std.r#test.TempDir.new()?
+            defer t.close_quiet()
+            let e = new_world(t)?
+            defer e.close()?
+            fake.Control.does(does)
+            let p = e.wants(command("nmap 10.0.0.5"), .Run)?
+            assert e.ends(p.id, want)?.reason.contains(why)
+            assert e.c.evidence(1)?.incomplete == incomplete && words.lossy(evidence.read(mut e.c, 1)?) == text
+            // The next one starts a new runner if this one is gone.
+            fake.Control.does("")
+            let _ = e.ends(e.wants(command("nmap 10.0.0.5"), .Run)?.id, "done")?
+            assert fake.Control.log().begun == if does == "gone" { 2 } else { 1 }
+        }
+    }
+}
+
+test "evidence that cannot be saved" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        defer e.close()?
+        let p = e.wants(command("nmap 10.0.0.5"), .Run)?
+        std.sys.Fs.remove_tree("${e.c.dir()}/evidence")?
+        assert e.ends(p.id, "failed")?.reason.contains("evidence")
+        assert !std.sys.Fs.list("${e.c.dir()}/.rogue")?.any(|f| f.name.starts_with(OUTPUT))
+    }
+}
+
+fn holds(dir: str, secret: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<str> = []
+    for f in std.sys.Fs.list(dir)? {
+        let path = "$dir/${f.name}"
+        if std.sys.Fs.stat(path)?.kind is .Dir { if f.name != "evidence" { for x in holds(path, secret)? { out.push(x.clone()) } }; continue }
+        if words.index(std.sys.Fs.read(path)?, words.to_bytes(secret), 0) is .Some(_) { out.push(path) }
+    }
+    out
+}
+
+test "credentials are never saved" {
+    provide { fake.World } {
+        let secret = "c0rrect-h0rse"
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        defer e.close()?
+        e.add_keychain_credential("admin", secret)?
+        assert (try e.add_environment_credential("tok", "ACME_TOKEN")) is .Err(_)
+        std.sys.Env.Test.set("ACME_TOKEN", "t0ken-t0ken")
+        e.add_environment_credential("tok", "ACME_TOKEN")?
+        fake.Control.does("say\nwelcome admin:c0rrect-|h0rse!")
+        let p = e.wants(command("curl -u 'admin:{{cred:admin}}' -H 'X-Api-Key: {{cred:tok}}' http://10.0.0.5/"), .Run)?
+        let _ = e.ends(p.id, "done")?
+        let st = start_of(p.id)
+        assert !std.text.join(st.argv, " ").contains(secret)
+        assert st.env.get("ROGUE_CRED_1")? == secret && st.env.get("ROGUE_CRED_2")? == "t0ken-t0ken"
+        assert told(e.take(), p.id).0 == "welcome admin:{{cred:admin}}!"
+        assert e.c.evidence(1)?.sensitive && words.lossy(evidence.read(mut e.c, 1)?).contains(secret) // the original stays as it was
+        // A password typed in plain text.
+        fake.Control.does("")
+        let q = e.wants(command("curl -u admin:hunter2hunter2 http://10.0.0.5/"), .Run)?
+        assert e.ends(q.id, "done")?.command.contains("admin:$HIDDEN")
+        for s in [secret, "hunter2hunter2", "t0ken-t0ken"] { assert holds(e.c.dir(), s)? == [] }
+        // One that does not exist.
+        let _ = e.ends(e.wants(command("curl -u 'a:{{cred:nobody}}' http://10.0.0.5/"), .Run)?.id, "failed")?
+    }
+}
+
+test "target files are copied" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        defer e.close()?
+        let file = "${t.path()}/targets.txt"
+        std.sys.Fs.write(file, words.to_bytes("10.0.0.5\n"))?
+        let ask = command("nmap -iL targets.txt")
+        ask.folder = t.path().clone()
+        let p = e.wants(ask, .Run)?
+        let _ = e.ends(p.id, "done")?
+        assert runner.from_base64(start_of(p.id).files.get("targets.txt")?)? == words.to_bytes("10.0.0.5\n")
+        std.sys.Fs.write(file, words.to_bytes("10.0.0.10\n"))?
+        let _ = e.wants(ask, .Refuse)?
+        // A path would not exist for the user the tool runs as.
+        std.sys.Fs.write(file, words.to_bytes("10.0.0.5\n"))?
+        ask.command = "nmap -iL $file"
+        assert e.ends(e.wants(ask, .Run)?.id, "failed")?.reason.contains("without a path")
+    }
+}
+
+test "closing interrupts work" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        fake.Control.does("wait")
+        let dir = e.c.dir()
+        let ids = try { [e.wants(command("nmap 10.0.0.5"), .Run)?.id, e.wants(command("nmap $$X"), .Ask)?.id] }
+        e.pump(0)
+        e.close()?
+        assert fake.Control.log().closed
+        let again = open(dir, Options {})?
+        defer again.close()?
+        let .Ok(both) = ids else { fail words.problem("nothing started") }
+        for id in both { assert again.c.action(id)?.state is .Interrupted }
+        assert again.c.evidence(1)?.incomplete
+    }
+}
+
+const SCAN: str = r#"<?xml version="1.0"?>
+<!DOCTYPE nmaprun>
+<nmaprun><host><status state="up" reason="syn-ack"/><address addr="10.0.0.5" addrtype="ipv4"/>
+<ports><port protocol="tcp" portid="80"><state state="open"/><service name="http" product="Apache c0rrect-h0rse"/></port></ports></host>
+<runstats><finished time="1"/></runstats></nmaprun>"#
+
+test "results reach the case" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        defer e.close()?
+        e.add_keychain_credential("admin", "c0rrect-h0rse")?
+        fake.Control.does("say\n$SCAN")
+        let _ = e.ends(e.wants(scan_of("10.0.0.5"), .Run)?.id, "done")?
+        let s = e.c.services()?
+        assert s.len() == 1 && s[0].port == 80 && s[0].evidence == "E-001" && s[0].product == "Apache {{cred:admin}}"
+        // Output that cannot be read is still evidence.
+        fake.Control.does("say\ngarbage")
+        let p = e.wants(scan_of("10.0.0.5"), .Run)?
+        let _ = e.ends(p.id, "done")?
+        assert words.lossy(evidence.read(mut e.c, 2)?) == "garbage"
+        assert told(e.take(), p.id).1.contains("could be read")
+    }
+}
+
+test "import" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        defer e.close()?
+        let file = "${t.path()}/scan.txt" // the name says nothing
+        std.sys.Fs.write(file, words.to_bytes(SCAN))?
+        let got = e.import_file(file)?
+        assert !got.before && got.evidence == "E-001" && got.facts.services.len() == 1
+        let again = e.import_file(file)?
+        assert again.before && again.evidence == "E-001"
+        for text in [SCAN[0..SCAN.len() - 40].clone(), "hello", SCAN.replace("<!DOCTYPE nmaprun>", "<!DOCTYPE nmaprun SYSTEM \"x\">")] {
+            std.sys.Fs.write(file, words.to_bytes(text))?
+            assert (try e.import_file(file)) is .Err(_)
+        }
+        assert e.c.services()?.len() == 1
+        assert (try e.c.evidence(2)) is .Err(_)
+    }
+}
+
+test "an import leaves excluded hosts out" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        defer e.close()?
+        let file = "${t.path()}/scan.xml"
+        std.sys.Fs.write(file, words.to_bytes(SCAN.replace("10.0.0.5", "10.0.0.10")))?
+        let look = e.look_at(file)?
+        assert look.evidence == "" && look.excluded == ["10.0.0.10"] && look.facts.services.is_empty()
+        assert (try e.c.evidence(1)) is .Err(_)
+        let _ = e.import_file(file)?
+        assert e.c.services()?.is_empty() && e.c.search("10.0.0.10")?.is_empty()
+        let got = e.content(1)?
+        assert got.text.contains("10.0.0.10") && got.facts is .Some(_)
+    }
+}
+
+test "many passwords need their own yes" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        defer e.close()?
+        for (host, typed, want) in [("10.0.0.5", "", action.Answer.Ask), ("192.0.2.1", "192.0.2.1", action.Answer.TypeHost)] {
+            let before = started()
+            let p = e.wants(command("hydra -l admin -P /usr/share/wordlists/x.txt $host ssh"), want)?
+            assert p.confirm == action.LOCK_WARNING
+            assert code(try e.approve(p.id, typed)) == NOT_CONFIRMED
+            e.pump(0)
+            assert started() == before
+            e.approve(p.id, typed, true)?
+            let _ = e.ends(p.id, "done")?
+        }
+        let p = e.wants(command("hydra -l admin -p {{cred:x}} 10.0.0.5 ssh"), .Run)? // one login
+        let _ = e.ends(p.id, "failed")? // there is no such credential
+    }
+}
+
+test "what was shown is what runs" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        defer e.close()?
+        let ask = built_in(action.PAGE_CHECK, "url", "http://app.acme.test/")
+        ask.agreed = .Some(e.preview(ask)?.seen)
+        fake.NamesControl.set("app.acme.test", ["203.0.113.5", "203.0.113.6"], "")
+        assert code(try e.propose(ask)) == CHANGED
+        assert e.c.last_actions(1)?.is_empty() && started() == 0
+        fake.NamesControl.set("app.acme.test", ["203.0.113.5"], "")
+        let _ = e.ends(e.wants(ask, .Run)?.id, "done")?
+    }
+}
+
+test "content hides credentials" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        defer e.close()?
+        e.add_keychain_credential("web", "hunter2-long")?
+        fake.Control.does("say\nthe password is hunter2-long")
+        let _ = e.ends(e.wants(command("nmap 10.0.0.5"), .Run)?.id, "done")?
+        let got = e.content(1)?
+        assert got.hidden && !got.text.contains("hunter2") && got.facts is .None
+        // The original is still whole, until somebody changes it.
+        assert e.original(1)? is .Ok(_)
+        files.replace("${e.c.dir()}/evidence/${e.c.evidence(1)?.file}", [1u8])?
+        assert e.original(1)? is .Err(_)
+        assert e.save_note("hunter2-long works")? == "E-002"
+        assert e.c.evidence(2)?.sensitive && holds(e.c.dir(), "hunter2-long")? == []
+    }
+}
+
+test "text for the AI waits for a locked keychain" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t, ["10.0.0.0/24"])?
+        defer e.close()?
+        e.add_keychain_credential("lab", "made-up-secret")?
+        assert e.hider([("ai", "another-secret")])?.hide("made-up-secret and another-secret").0 == "{{cred:lab}} and {{cred:ai}}"
+        assert e.unreadable()? == []
+        fake.KeysControl.lock(true)
+        assert (try e.hider([])) is .Err(_)
+        assert e.unreadable()? == ["lab"]
+    }
+}
+
+test "ready" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        defer e.close()?
+        assert !e.ready()
+        let before = e.missing()?
+        assert words.value_of(before, action.SERVICE_SCAN) == "" && words.value_of(before, action.KNOWN_ISSUES) != ""
+        e.prepare()?
+        assert e.ready() && [x.name.clone() for x in e.tools()?] == ["nmap"]
+        assert words.value_of(e.missing()?, action.WEB_FINGERPRINT).contains("whatweb")
+        fake.Control.break_()
+        e.pump(0)
+        assert !e.ready()
+    }
+}
+
+test "instead of a refused scan" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t, ["10.0.0.0/24", "!10.0.0.10"])?
+        defer e.close()?
+        for (target, want) in [("10.0.0.0/24", true), ("10.0.0.10", false), ("10.0.0.0/23", false), ("10.0.0.5", false)] {
+            let p = e.preview(built_in(action.FIND_HOSTS, "target", target))?
+            assert (p.instead is .Some(_)) == want
+            if p.instead is .Some(ask) {
+                assert p.answer is .Refuse
+                let other = e.preview(ask)?
+                assert other.answer is .Run && other.command.contains("--exclude 10.0.0.10")
+            }
+        }
+        assert started() == 0
+    }
+}
+
+test "always allow" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        defer e.close()?
+        let scan = agents(scan_of("10.0.0.5"))
+        let p = e.wants(scan, .Ask)?
+        assert p.always
+        e.approve_always(p.id)?
+        let _ = e.ends(p.id, "done")?
+        let _ = e.ends(e.wants(scan, .Run)?.id, "done")?
+        let _ = e.wants(agents(scan_of("10.0.0.6")), .Ask)?
+        let c = e.wants(agents(command("nmap 10.0.0.5")), .Ask)?
+        assert !c.always && code(try e.approve_always(c.id)) == casefile.WRONG_STATE
+        assert (try e.c.clear_allowances("agent")) is .Err(_)
+        e.c.clear_allowances("operator")?
+        let _ = e.wants(scan, .Ask)?
+        let _ = e.save_scope(lab(["10.0.0.0/24"])?)? // another revision
+        let _ = e.wants(scan, .Ask)?
+    }
+}
+
+test "an interrupted step is asked about" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        defer e.close()?
+        let scan = agents(scan_of("10.0.0.5"))
+        let p = e.wants(scan, .Ask)?
+        e.approve_always(p.id)?
+        let _ = e.ends(p.id, "done")?
+        let id = e.c.add_action(casefile.Action { actor: "agent", kind: action.SERVICE_SCAN, command: p.command.clone(), tools_host: "x", risk: "active", state: .Queued })?
+        e.c.move_action("rogue", id, .Running)?
+        e.c.move_action("rogue", id, .Interrupted, "Rogue was closed")?
+        let again = e.wants(scan, .Ask)?
+        e.approve(again.id)?
+        let _ = e.ends(again.id, "done")?
+        let _ = e.wants(scan, .Run)?
+    }
+}
+
+test "the operator's own version" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        defer e.close()?
+        let p = e.wants(agents(scan_of("10.0.0.5")), .Ask)?
+        let _ = e.replace(p.id, command("nmap 10.0.0.10"))?
+        assert e.replaced(p.id) == 0 && e.working().len() == 1 // a refused version ends nothing
+        let own = e.replace(p.id, command("nmap -p 22 10.0.0.5"))?
+        let _ = e.ends(p.id, "cancelled")?
+        assert e.ends(own.id, "done")?.actor == "operator" && e.replaced(p.id) == own.id
+        assert code(try e.replace(p.id, command("nmap 10.0.0.5"))) == casefile.WRONG_STATE
+    }
+}
+
+// One yes is for what was shown. Whatever the agent adds to the same step is
+// refused, and the next step asks again.
+test "a step has one action" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        defer e.close()?
+        let chat = e.c.open_chat("")?.id
+        let job = e.c.add_job("operator", casefile.GoalJob { chat, goal: "look", mode: action.PLAN })?
+        e.c.move_job("operator", job, .Running)?
+        let step = e.c.add_step("agent", job, "look", "")?
+        let scan = agents(scan_of("10.0.0.5"))
+        scan.job = job
+        scan.step = step
+        let other = agents(command("nmap 10.0.0.6"))
+        other.job = job
+        other.step = step
+        let p = e.wants(scan, .Ask)?
+        let _ = e.wants(other, .Refuse)? // also while the first one waits
+        e.approve_always(p.id)?
+        let _ = e.ends(p.id, "done")? // its own check before it runs does not count it twice
+        for a in [other.clone(), scan.clone()] { assert e.wants(a, .Refuse)?.reason == action.ONE_PER_STEP } // not even one that is always allowed
+        assert started() == 1
+        e.c.move_step("agent", step, .Done, "x")?
+        step = e.c.add_step("agent", job, "look", "")?
+        scan.step = step
+        let _ = e.ends(e.wants(scan, .Run)?.id, "done")?
+
+        e.c.move_step("agent", step, .Done, "x")?
+        step = e.c.add_step("agent", job, "look", "")?
+        other.step = step
+        other.command = "nmap 10.0.0.7"
+        let no = e.wants(other, .Ask)?
+        e.decline(no.id)?
+        other.command = "nmap 10.0.0.8"
+        assert e.wants(other, .Refuse)?.reason == action.ONE_PER_STEP // something else in place of what was declined
+
+        e.c.move_step("agent", step, .Done, "x")?
+        step = e.c.add_step("agent", job, "look", "")?
+        other.step = step
+        let mine = e.wants(other, .Ask)?
+        let own = e.replace(mine.id, command("nmap -p 22 10.0.0.8"))?
+        let _ = e.ends(own.id, "done")?
+        let _ = e.wants(other, .Refuse)?
+        other.step = 0
+        assert (try e.propose(other)) is .Err(_) // an action for a goal belongs to a step
+    }
+}
+
+fn said_of(all: std.BTreeMap<str, scope.Lookup>, name: str) -> str {
+    let l = all.get_cloned(name) ?? scope.Lookup {}
+    "${std.text.join([a.text() for a in l.addrs], ",")} ${l.stale} ${l.alias}"
+}
+
+test "lookups before a run" {
+    provide { fake.World } {
+        fake.NamesControl.set("hr.acme.test", ["10.0.0.9"], "")
+        fake.NamesControl.set("app.acme.test", ["10.0.0.5"], "cdn.test")
+        fake.NamesControl.set("b.secret.test", ["10.0.0.7"], "")
+        let last: std.BTreeMap<str, scope.Lookup> = std.BTreeMap.new()
+        for (name, a) in [("hr.acme.test", "10.0.0.1"), ("old.acme.test", "10.0.0.8"), ("a.secret.test", "10.0.0.6"), ("b.secret.test", "10.0.0.6"), ("other.test", "10.0.0.4")] {
+            last.insert(name.clone(), fake.look([a.clone()], "", true))
+        }
+        let in_ = entries(["10.0.0.0/24", "!hr.acme.test", "!old.acme.test", "!*.secret.test", "!https://pay.acme.test/x", "unused.test"])?
+        let (got, fresh) = look_up(in_, last, ["App.acme.test"])
+        for (name, want) in [
+            ("hr.acme.test", "10.0.0.9 false "), // fresh beats old
+            ("old.acme.test", "10.0.0.8 true "), // failed, so the old one counts
+            ("a.secret.test", "10.0.0.6 true "), // seen under an excluded wildcard
+            ("b.secret.test", "10.0.0.7 false "), ("pay.acme.test", " false "), ("app.acme.test", "10.0.0.5 false cdn.test"),
+        ] { assert said_of(got, name) == want }
+        assert fresh.entries_cloned().len() == 3
+        let asked = fake.NamesControl.asked()
+        assert !asked.contains("other.test") && !asked.contains("unused.test")
+        // The scope check sees all of it. 10.0.0.1 is only pending because
+        // pay.acme.test, which holds an excluded page, has no known address.
+        let c = scope.Context { entries: in_, lookups: got }
+        for (a, want) in [("10.0.0.9", scope.Verdict.Refused), ("10.0.0.8", .Refused), ("10.0.0.6", .Refused), ("10.0.0.7", .Refused), ("10.0.0.1", .Pending)] {
+            assert c.check(scope.Target { addrs: .Range(scope.single(scope.parse_addr(a)?)) }).verdict == want
+        }
+    }
+}
+
+test "own addresses" {
+    let linux = "00000000000000000000000000000001 01 80 10 80       lo\nfe80000000000000020c29fffe123456 02 40 20 80     eth0\nbroken\n"
+    assert [a.text() for a in from_proc(linux)] == ["::1", "fe80::20c:29ff:fe12:3456"]
+    assert [a.text() for a in from_ifconfig("lo0: flags=8049\n\tinet 127.0.0.1 netmask 0xff000000\n\tinet6 ::1 prefixlen 128\n\tinet6 fe80::1%lo0 prefixlen 64 scopeid 0x1\n")] == ["::1", "fe80::1"]
+}

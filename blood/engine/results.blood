@@ -1,0 +1,88 @@
+namespace engine
+
+fn format_of(kind: str) -> Option<parse.Format> {
+    if !action.is_built_in(kind) { return .None }
+    match action.tool(kind) { "nmap" => .Some(.Nmap), "dig" => .Some(.Dig), "whatweb" => .Some(.Whatweb), "curl" => .Some(.Page), "ffuf" => .Some(.Ffuf), "nuclei" => .Some(.Nuclei), _ => .None }
+}
+
+/// Turns saved evidence into facts. The evidence is already safe, so a problem here
+/// is only a note.
+fn Engine.read_output(mut e: Engine, id: i64, number: i64, r: Run) needs { World } {
+    let .Some(plan) = r.plan else { return }
+    let .Some(format) = format_of(plan.kind) else { return }
+    if number == 0 { return }
+    let b = evidence.read(mut e.c, number) catch { x => { e.note(id, "the saved output could not be read: ${x.why}"); return } }
+    let facts = parse.read(format, b, parse.Hint { name: words.value_of(plan.fields, "name"), url: words.value_of(plan.fields, "url") })
+    facts.rewrite(|s| r.hider.hide(s).0)
+    if (try e.c.record(number, facts)) is .Err(x) { e.note(id, "the results could not be saved, but the raw output is: ${x.why}"); return }
+    let problem = facts.problem.clone()
+    e.emit(Event { action: id, facts: .Some(facts) })
+    if !problem.is_empty() { e.note(id, "only part of the output could be read: $problem") }
+}
+
+/// What an import did, or would do.
+pub struct Imported {
+    pub evidence: str = ""
+    pub format: Option<parse.Format> = .None
+    /// The same file was already here, so nothing changed.
+    pub before: bool = false
+    pub facts: casefile.Facts = casefile.Facts {}
+    /// Hosts that are kept in the original only.
+    pub excluded: Vec<str> = []
+}
+
+/// Reads the results of a scan made elsewhere. It adds everything or nothing.
+pub fn Engine.import_file(mut e: Engine, path: str) -> Imported needs { World } fails { words.Problem } { e.import_(path, false)? }
+
+/// Says what `import_file` would do. It saves nothing.
+pub fn Engine.look_at(mut e: Engine, path: str) -> Imported needs { World } fails { words.Problem } { e.import_(path, true)? }
+
+fn Engine.import_(mut e: Engine, path: str, look: bool) -> Imported needs { World } fails { words.Problem } {
+    let size = (std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path)) catch { x => fail files.fault(x) }).len
+    let too_large = "the file is larger than ${parse.MAX_SIZE >> 20} MB"
+    if size > parse.MAX_SIZE { fail words.problem(too_large) }
+    let b = files.read(path)?
+    if b.len() > parse.MAX_SIZE { fail words.problem(too_large) }
+    if e.c.imported_before(digest.of(b))? is .Some(old) { return Imported { evidence: old.id(), before: true } }
+    let (format, text) = parse.sniff(b)?
+    let facts = parse.read(format, text, parse.Hint {})
+    if !facts.problem.is_empty() { fail words.problem("nothing was imported: ${facts.problem}") }
+    let excluded = e.drop_excluded(mut facts)?
+    let h = redact.Hider.new(e.credentials()?)
+    facts.rewrite(|s| h.hide(s).0)
+    if look { return Imported { format: .Some(format), facts, excluded } }
+    let (_, sensitive) = h.hide(words.lossy(b))
+    let ev = evidence.save(mut e.c, action.OPERATOR, casefile.Evidence { kind: "import", sensitive }, b, "", .Some(facts.clone()))?
+    Imported { evidence: ev.id(), format: .Some(format), facts, excluded }
+}
+
+/// Removes what a file says about hosts that must never be touched.
+fn Engine.drop_excluded(mut e: Engine, mut f: casefile.Facts) -> Vec<str> needs { World } fails { words.Problem } {
+    let out: Vec<str> = []
+    let .Some(rev) = e.c.scope_if_any()? else { return out }
+    let sc = scope.Context { entries: rev.entries.clone(), lookups: e.c.last_lookups()? }
+    f.assets = [a.clone() for a in f.assets if !excluded(sc, a.value, mut out)]
+    f.services = [s.clone() for s in f.services if !excluded(sc, s.host, mut out)]
+    f.pages = [p.clone() for p in f.pages if !excluded(sc, p.site, mut out)]
+    f.leads = [l.clone() for l in f.leads if l.site.is_empty() || !excluded(sc, l.site, mut out)]
+    f.addresses = [a.clone() for a in f.addresses if !excluded(sc, a.name, mut out) && !excluded(sc, a.address, mut out)]
+    out
+}
+
+fn excluded(sc: scope.Context, text: str, mut out: Vec<str>) -> bool {
+    let host = text.clone()
+    if (try weburl.parse(text)) is .Ok(u) { if !u.host.is_empty() { host = u.host.clone() } }
+    if sc.mentions(host) is .None { return false }
+    if !out.contains(host) { out.push(host) }
+    true
+}
+
+/// Keeps something the operator wrote as evidence.
+pub fn Engine.save_note(mut e: Engine, text: str) -> str needs { World } fails { words.Problem } {
+    let t = words.trim(text)
+    if t.is_empty() { fail words.problem("write something first") }
+    let (shown, sensitive) = redact.Hider.new(e.credentials()?).hide(t)
+    let ev = evidence.save(mut e.c, action.OPERATOR, casefile.Evidence { kind: "note", sensitive }, words.to_bytes("$t\n"), shown)?
+    e.emit(Event {})
+    ev.id()
+}

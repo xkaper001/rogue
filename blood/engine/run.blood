@@ -1,0 +1,292 @@
+namespace engine
+
+/// A tool on its way, from its start to its saved result.
+struct Run {
+    id: i64
+    /// Its name at the runner.
+    key: str
+    hider: redact.Hider
+    /// For a built-in action.
+    plan: Option<action.Plan>
+    out: Vec<Output>
+    tool: Option<runner.Tool> = .None
+    end: Option<runner.End> = .None
+    /// Why it has to end before it is done.
+    stop: str = ""
+    /// What the runner said was wrong, if it did not start.
+    problem: str = ""
+    /// The runner went away.
+    gone: bool = false
+    /// The question for the version of its tool.
+    version: Version = Version {}
+}
+
+/// Empty until it is asked.
+struct Version { key: str = "", out: str = "", err: str = "" }
+
+/// One stream of a tool: the exact bytes in a file, and a copy for the screen with
+/// credentials hidden.
+struct Output { name: str, path: str, size: u64 = 0, sum: digest.State, shown: redact.Stream = redact.Stream {}, missing: bool = false }
+
+/// Starts queued actions, in order, while there is room.
+fn Engine.start_next(mut e: Engine) needs { World } {
+    while !e.queue.is_empty() {
+        let busy: u64 = 0
+        let rate: i64 = 0
+        for j in e.jobs { if j.running { busy += 1; rate += j.rate } }
+        let id = e.queue[0]
+        let .Some(i) = e.at(id) else { e.forget(id); continue }
+        // Nothing overtakes it, or it might never start.
+        if busy >= AT_ONCE || rate > 0 && rate + e.jobs[i].rate > ALL_RATES { return }
+        e.queue = e.queue[1..].to_vec()
+        let (state, why) = match try e.begin(i) { .Ok(r) => r, .Err(x) => (casefile.State.Failed, x.why.clone()) }
+        if !(state is .Running) { e.end(id, state, why) }
+    }
+}
+
+fn Engine.end(mut e: Engine, id: i64, state: casefile.State, why: str) needs { World } {
+    if (try e.finish(id, state, why)) is .Err(x) { e.note(id, "the result could not be saved: ${x.why}") }
+}
+
+/// Takes an action through its last check and gives it to the runner. Any state
+/// but Running means that nothing started.
+fn Engine.begin(mut e: Engine, i: u64) -> (casefile.State, str) needs { World } fails { words.Problem } {
+    let job = e.jobs[i].clone()
+    let c = e.check(job.ask)?
+    let agreed = job.approved && c.shown.seen == job.seen
+    let asks = c.shown.answer is .Ask || c.shown.answer is .TypeHost
+    if c.shown.command != job.command { return (.Refused, "a name now leads to another address, so the command changed. Start it again to see the new one") }
+    if !(c.shown.answer is .Run) && !(agreed && asks) {
+        let why = if c.shown.answer is .Refuse { "" } else if job.approved { "something changed after this was approved: " } else { "this now needs an answer: " }
+        return (.Refused, "$why${c.shown.reason}")
+    }
+    e.jobs[i].request = c.request.clone()
+    let values = e.credentials()?
+    let st = e.start_for(c, values)?
+    e.prepare()?
+    let run = Run { id: job.id, key: "a-${job.id}", hider: redact.Hider.new(values), plan: c.plan.clone(), out: [] }
+    for name in [runner.STDOUT, runner.STDERR] {
+        let path = "${e.c.dir()}/.rogue/$OUTPUT${casefile.random_name()?}"
+        run.out.push(Output { name: name.clone(), path: path.clone(), sum: digest.start() })
+        let made = try { std.sys.Fs.close_quiet(move files.open(path)?) }
+        if made is .Err(x) { run.remove(); fail x.clone() }
+    }
+    if (try e.c.move_action("rogue", job.id, .Running)) is .Err(x) { run.remove(); fail x.clone() }
+    e.emit(Event { action: job.id, state: .Some(.Running) })
+    let key = run.key.clone()
+    e.jobs[i].running = true
+    e.runs.push(run)
+    if (try Tools.send(runner.Message { type: "start", action: key, start: .Some(st) })) is .Err(_) { e.lost() }
+    (.Running, "")
+}
+
+fn Run.remove(r: Run) needs { std.sys.Fs } { for o in r.out { files.remove(o.path) catch { _ => () } } }
+
+/// The message for the runner. The credentials go in as variables, never as part of
+/// the command.
+fn Engine.start_for(e: Engine, c: Checked, values: [(str, str)]) -> runner.Start fails { words.Problem } {
+    // The runner is told that nothing enforces the scope. Without that it refuses.
+    let st = runner.Start { unprotected: true, time_limit: c.shown.time_limit * 1_000_000 }
+    if c.rate > 0 { st.rate = .Some(c.rate) }
+    if c.ends_at is .Some(at) { st.ends_at = std.time.format_rfc3339(std.time.Timestamp { ns: at * 1_000_000_000 }) }
+    for f in c.files {
+        if f.name.contains("/") || f.name.starts_with(".") { fail words.problem("copy ${f.name} to the folder you are in and name it without a path, because the tool runs as another user") }
+        st.files.insert(f.name.clone(), runner.to_base64(f.content))
+    }
+    if c.plan is .Some(p) {
+        st.argv = p.argv.clone()
+        st.raw_sockets = e.opts.os == "linux" && p.argv[0] == "nmap"
+        return st
+    }
+    let filled = redact.fill(c.shown.command, values)?
+    st.argv = ["bash", "--noprofile", "--norc", "-c", filled.script]
+    for (name, value) in filled.env { st.env.insert(name.clone(), value.clone()) }
+    st
+}
+
+fn Engine.run_of(e: Engine, id: i64) -> Option<u64> {
+    for k in 0..e.runs.len() { if e.runs[k].id == id { return .Some(k) } }
+    .None
+}
+
+/// Asks a tool to stop. Its end comes later, like any other.
+fn Engine.stop(mut e: Engine, id: i64, why: str) needs { World } {
+    let .Some(k) = e.run_of(id) else { return }
+    if !e.runs[k].stop.is_empty() { return }
+    e.runs[k].stop = why.clone()
+    let key = if e.runs[k].version.key.is_empty() { e.runs[k].key.clone() } else { e.runs[k].version.key.clone() }
+    if (try Tools.send(runner.Message { type: "cancel", action: key })) is .Err(_) { e.lost() }
+}
+
+/// Takes what the runner said.
+fn Engine.listen(mut e: Engine, wait: i32) needs { World } {
+    if !e.up { return }
+    match try Tools.next(wait) {
+        .Ok(list) => for m in list { e.hear(m) },
+        .Err(_) => e.lost(),
+    }
+}
+
+/// The runner is gone, and every tool with it. The next action starts a new one.
+fn Engine.lost(mut e: Engine) needs { World } {
+    if !e.up { return }
+    e.up = false
+    Tools.finish()
+    while !e.runs.is_empty() {
+        if e.runs[0].end is .None { e.runs[0].gone = true }
+        e.conclude(0)
+    }
+}
+
+fn Engine.hear(mut e: Engine, m: runner.Message) needs { World } {
+    if m.type == "inventory" { e.installed = .Some(m.tools.clone()); return }
+    for k in 0..e.runs.len() {
+        if !m.action.is_empty() && e.runs[k].version.key == m.action { e.hear_version(k, m); return }
+        if e.runs[k].key != m.action || !e.runs[k].version.key.is_empty() { continue }
+        match m.type {
+            "started" => { e.runs[k].tool = m.tool.clone() },
+            "output" => {
+                let (text, stream) = e.runs[k].write(m)
+                if !text.is_empty() { let id = e.runs[k].id; e.emit(Event { action: id, stream, text }) }
+            },
+            "ended" => { e.runs[k].end = m.end.clone(); e.ask_version(k) },
+            "error" => { e.runs[k].problem = m.text.clone(); e.conclude(k) },
+            "status" => { e.runs[k].problem = "the runner has seen this action before, and never runs one twice"; e.conclude(k) },
+            _ => {},
+        }
+        return
+    }
+}
+
+fn Engine.hear_version(mut e: Engine, k: u64, m: runner.Message) needs { World } {
+    if m.type == "output" { e.runs[k].version.hear(m) }
+    if m.type != "ended" && m.type != "error" { return }
+    let line = e.runs[k].version.line()
+    if e.runs[k].tool is .Some(t) { if !line.is_empty() { e.versions.insert(t.sha256.clone(), line) } }
+    forget_output(m.action)
+    e.conclude(k)
+}
+
+/// A runner that is gone has nothing left to delete, and the next message says so.
+fn forget_output(key: str) needs { Tools } { Tools.send(runner.Message { type: "delete", action: key.clone() }) catch { _ => () } }
+
+/// Saves a piece of output, and returns what may be shown of it so far.
+fn Run.write(mut r: Run, m: runner.Message) -> (str, str) needs { World } {
+    let data = runner.from_base64(m.data) ?? []
+    for k in 0..r.out.len() {
+        if r.out[k].name != m.stream { continue }
+        if m.position != .Some(r.out[k].size) { r.out[k].missing = true }
+        if (try append(r.out[k].path, data)) is .Err(_) { r.out[k].missing = true }
+        r.out[k].size += data.len()
+        r.out[k].sum.add(data)
+        return (words.lossy(r.out[k].shown.add(r.hider, data)), m.stream.clone())
+    }
+    ("", "")
+}
+
+fn append(path: str, data: [u8]) needs { std.sys.Fs } fails { words.Problem } {
+    let fd = std.sys.Fs.open(path, .Append) catch { x => fail files.fault(x) }
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, data) catch { x => fail files.fault(x) }
+}
+
+const LONGEST_VERSION: u64 = 200
+
+fn Version.hear(mut v: Version, m: runner.Message) {
+    let text = words.lossy(runner.from_base64(m.data) ?? [])
+    if m.stream == runner.STDOUT { if v.out.len() < 65536 { v.out.push(text) } } else if v.err.len() < 65536 { v.err.push(text) }
+}
+
+/// The first line that says anything.
+fn Version.line(v: Version) -> str {
+    for l in std.text.split("${v.out}\n${v.err}", "\n") {
+        let t = words.trim(l)
+        if !t.is_empty() { return t[..t.floor_char_boundary(std.num.min(t.len(), LONGEST_VERSION))].clone() }
+    }
+    ""
+}
+
+/// Asks a tool that has ended for its version, once for each copy of it.
+fn Engine.ask_version(mut e: Engine, k: u64) needs { World } {
+    let .Some(t) = e.runs[k].tool.clone() else { e.conclude(k); return }
+    let argv = runner.version_command(t.name)
+    let name = casefile.random_name() ?? ""
+    if e.runs[k].stop == CLOSING || e.versions.contains(t.sha256) || argv.is_empty() || name.is_empty() { e.conclude(k); return }
+    // A new name each time, because the runner never runs the same one twice.
+    let key = "v-${std.text.ascii_lower_str(name)}"
+    e.runs[k].version.key = key.clone()
+    let st = runner.Start { argv, unprotected: true, time_limit: 10_000_000_000 }
+    if (try Tools.send(runner.Message { type: "start", action: key, start: .Some(st) })) is .Err(_) { e.lost() }
+}
+
+/// Saves what a tool did, and ends its action.
+fn Engine.conclude(mut e: Engine, k: u64) needs { World } {
+    let .Ok(taken) = (try e.runs.remove(k)) else { return }
+    let r = taken.clone()
+    let id = r.id
+    if r.tool is .Some(t) {
+        let tool = casefile.Tool { path: t.path.clone(), version: e.versions.get_cloned(t.sha256) ?? "", hash: t.sha256.clone() }
+        if (try e.c.set_tool(id, tool)) is .Err(x) { e.note(id, "the program that ran could not be recorded: ${x.why}") }
+    }
+    let reason = if r.end is .Some(x) { x.reason.clone() } else { "" }
+    let missing = false
+    if r.end is .Some(x) {
+        for n in 0..r.out.len() {
+            let want = x.output.get(r.out[n].name) ?? runner.Sums { size: 0, sha256: "" }
+            if r.out[n].missing || want.size != r.out[n].size || want.sha256 != r.out[n].sum.hex() { missing = true }
+        }
+    }
+    let saved = try e.save_output(id, mut r, missing || reason != runner.EXITED)
+    match saved {
+        .Ok(number) => e.read_output(id, number, r),
+        .Err(x) => { r.remove(); e.end(id, .Failed, "the output could not be saved as evidence: ${x.why}"); return },
+    }
+    if e.up && r.end is .Some(_) { forget_output(r.key) }
+    r.remove() // before anyone hears that this has ended
+    let arrived = "What arrived is saved, marked incomplete"
+    let (state, why): (casefile.State, str) =
+        if r.gone { (.Interrupted, if r.stop == CLOSING { CLOSING } else { "the runner stopped before this finished" }) }
+        else if r.stop == CLOSING { (.Interrupted, CLOSING) }
+        else if !r.stop.is_empty() && reason != runner.EXITED { (.Cancelled, r.stop.clone()) }
+        else if !r.problem.is_empty() { (.Failed, r.problem.clone()) }
+        else if reason == runner.TIMED_OUT { (.Failed, "the time limit was reached. $arrived") }
+        else if reason == runner.TOO_MUCH { (.Failed, "there was too much output. $arrived") }
+        else if reason != runner.EXITED { (.Failed, "the tools host could not keep the output: $reason") }
+        else if missing { (.Failed, "part of the output is missing. $arrived") }
+        else if r.end is .Some(x) && x.exit != 0 { (.Failed, "the tool ended with code ${x.exit}") }
+        else { (.Done, "") }
+    e.end(id, state, why)
+}
+
+const PIECE: u64 = 1 << 16
+
+/// Makes evidence of the output, and returns the number of the standard output. That
+/// one is always saved, even when it is empty, because "nothing was found" is a
+/// result too.
+fn Engine.save_output(mut e: Engine, id: i64, mut r: Run, incomplete: bool) -> i64 needs { World } fails { words.Problem } {
+    let number: i64 = 0
+    for k in 0..r.out.len() {
+        let name = r.out[k].name.clone()
+        let text = words.lossy(r.out[k].shown.finish(r.hider))
+        if !text.is_empty() { e.emit(Event { action: id, stream: name.clone(), text }) }
+        if r.out[k].size == 0 && (name == runner.STDERR || r.tool is .None) { continue }
+        let w = evidence.start(e.c)?
+        let copied = try copy(r.out[k].path, mut w)
+        if copied is .Err(x) { w.drop(); fail x.clone() }
+        let ev = w.keep(mut e.c, "rogue", casefile.Evidence { kind: "output", action: id, incomplete, sensitive: r.out[k].shown.found })?
+        if name == runner.STDOUT { number = ev.number }
+        e.emit(Event { action: id, saved: ev.id(), stream: name })
+    }
+    number
+}
+
+fn copy(path: str, mut w: evidence.Writer) needs { World } fails { words.Problem } {
+    let fd = std.sys.Fs.open(path, .Read) catch { x => fail files.fault(x) }
+    defer std.sys.Fs.close_quiet(move fd)
+    let buf = std.bytes.Bytes.new()
+    loop {
+        buf.clear()
+        if (std.sys.Fs.read_some(fd, mut buf) catch { x => fail files.fault(x) }) == 0 { return }
+        w.add(buf.view_of())?
+    }
+}

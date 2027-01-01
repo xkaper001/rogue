@@ -1,0 +1,302 @@
+/// Owns the open case and everything that runs for it.
+///
+/// It does one thing at a time. Nothing in it waits for a tool: `pump` takes what
+/// the tools said since the last call, and whoever owns the engine keeps calling it.
+namespace engine
+
+/// What the engine needs of the world.
+pub layer World = { casefile.System, dns.System, vault.None, ThisComputer }
+
+const AT_ONCE: u64 = 3 // actions running on one tools host
+const ALL_RATES: i64 = 300 // packets or requests a second, for the whole workspace
+const COMMAND_LIMIT: i64 = 600_000 // milliseconds
+
+/// Why nothing keeps a tool inside the scope here.
+pub const NO_GATEWAY: str = "this app has none"
+
+/// Saved once the operator agrees to run tools without the gateway.
+pub const UNPROTECTED_SETTING: str = "run_without_gateway"
+
+// Codes of problems that a screen treats in its own way.
+pub const WRONG_HOST: str = "wrong_host"
+pub const NOT_CONFIRMED: str = "not_confirmed"
+pub const CHANGED: str = "changed_since"
+
+const CLOSING: str = "closing Rogue stopped it"
+const BY_OPERATOR: str = "the operator stopped it"
+const BY_SCOPE: str = "the scope got smaller"
+
+/// Starts tools: see namespace runner.
+pub shareable service Tools {
+    /// Starts the runner. It may ask for a password, and then waits for it.
+    fn begin() fails { words.Problem }
+    fn send(m: runner.Message) fails { words.Problem }
+    /// What the runner said, after waiting up to this many milliseconds for it.
+    fn next(wait: i32) -> Vec<runner.Message> fails { words.Problem }
+    /// Stops every tool and waits for that.
+    fn finish()
+}
+
+fn no_clients() -> std.sync.Shared<std.sync.Mutex<Vec<runner.Client>>> { std.sync.Shared.new_mutex<Vec<runner.Client>>([]) }
+
+pub layer ThisComputer(): Tools needs { runner.Root } {
+    let clients: std.sync.Shared<std.sync.Mutex<Vec<runner.Client>>> = no_clients()
+    fn begin() fails { words.Problem } {
+        let c = runner.connect(runner.sudo_command()?)?
+        c.greet()?
+        std.sync.Shared.with_mutex<Vec<runner.Client>, ()>(clients, |mut now: Vec<runner.Client>| { now.push(c.clone()) })
+    }
+    fn send(m: runner.Message) fails { words.Problem } {
+        std.sync.Shared.with_mutex<Vec<runner.Client>, Result<(), words.Problem>>(clients, |mut now: Vec<runner.Client>| {
+            if now.len() > 0 { try now[0].send(m) } else { .Err(words.problem(runner.GONE)) }
+        })?
+    }
+    fn next(wait: i32) -> Vec<runner.Message> fails { words.Problem } {
+        std.sync.Shared.with_mutex<Vec<runner.Client>, Result<Vec<runner.Message>, words.Problem>>(clients, |mut now: Vec<runner.Client>| {
+            if now.len() > 0 { try now[0].next(wait) } else { .Err(words.problem(runner.GONE)) }
+        })?
+    }
+    fn finish() {
+        std.sync.Shared.with_mutex<Vec<runner.Client>, ()>(clients, |mut now: Vec<runner.Client>| {
+            if now.len() > 0 { now[0].close() }
+            now.clear()
+        })
+    }
+}
+
+fn this_os() -> str { if std.os.linux() { "linux" } else { "darwin" } }
+
+/// The parts of the world that differ between computers.
+pub struct Options {
+    pub os: str = this_os()
+    /// Of the tools host itself. A scan of them says little about the network.
+    pub addresses: Vec<scope.Addr> = []
+    /// Accepted nuclei templates.
+    pub templates: str = ""
+    /// Milliseconds to add to the clock. Only tests do that.
+    later: i64 = 0
+}
+
+/// Something the screens and the command line have to know.
+pub struct Event {
+    pub action: i64 = 0
+    /// Set when the state changed.
+    pub state: Option<casefile.State> = .None
+    pub reason: str = ""
+    /// Set with `text`, for output with credentials hidden.
+    pub stream: str = ""
+    pub text: str = ""
+    /// Set when evidence was saved, such as E-014.
+    pub saved: str = ""
+    /// What Rogue read in the output of a built-in action.
+    pub facts: Option<casefile.Facts> = .None
+    /// Something the operator should know.
+    pub note: str = ""
+}
+
+/// One open workspace.
+pub linear struct Engine {
+    pub c: casefile.Case
+    priv opts: Options
+    /// The runner answers.
+    priv up: bool
+    /// The programs on the tools host, once the runner said so.
+    priv installed: Option<Vec<runner.Tool>>
+    priv jobs: Vec<Job>
+    priv runs: Vec<Run>
+    priv queue: Vec<i64>
+    /// The agent's steps that the operator ran in their own way.
+    priv replaced_: Vec<(i64, i64)>
+    /// The version of each program, by its hash.
+    priv versions: std.BTreeMap<str, str>
+    priv events: Vec<Event>
+}
+
+/// An action the engine still has to finish.
+struct Job {
+    id: i64
+    ask: Ask
+    /// Exactly what was shown.
+    command: str
+    /// What the operator agreed to, if they were asked.
+    seen: str
+    approved: bool = false
+    rate: i64
+    /// While it waits: Ask or TypeHost.
+    need: action.Answer
+    /// A warning that needs its own yes.
+    confirm: str
+    /// What the operator types to approve it once.
+    names: Vec<str>
+    request: action.Request
+    /// What "always allow" would save.
+    grant: Option<action.Grant>
+    running: bool = false
+}
+
+/// Opens a workspace and finishes what a crash interrupted.
+pub fn open(dir: str, opts: Options) -> Engine needs { World } fails { words.Problem } {
+    let c = casefile.open(dir)?
+    let cleaned = try { evidence.clean(mut c)?; remove_output(dir)? }
+    if cleaned is .Err(e) { c.close() catch { _ => () }; fail e.clone() }
+    new(move c, opts)
+}
+
+fn new(move c: casefile.Case, opts: Options) -> Engine {
+    Engine { c: move c, opts: opts.clone(), up: false, installed: .None, jobs: [], runs: [], queue: [], replaced_: [], versions: std.BTreeMap.new(), events: [] }
+}
+
+const OUTPUT: str = "output-"
+
+/// Clears raw output that was still arriving when Rogue crashed.
+fn remove_output(dir: str) needs { std.sys.Fs } fails { words.Problem } {
+    let list = std.sys.Fs.list("$dir/.rogue") catch { e => fail files.fault(e) }
+    for f in list { if f.name.starts_with(OUTPUT) { files.remove("$dir/.rogue/${f.name}")? } }
+}
+
+/// What happened since the last call.
+pub fn Engine.take(mut e: Engine) -> Vec<Event> { std.mem.replace(mut e.events, []) }
+
+fn Engine.emit(mut e: Engine, move ev: Event) { e.events.push(ev) }
+
+fn Engine.note(mut e: Engine, id: i64, text: str) { e.emit(Event { action: id, note: text.clone() }) }
+
+fn Engine.now(e: Engine) -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 + e.opts.later }
+
+fn Engine.at(e: Engine, id: i64) -> Option<u64> {
+    for i in 0..e.jobs.len() { if e.jobs[i].id == id { return .Some(i) } }
+    .None
+}
+
+/// The actions that run or wait.
+pub fn Engine.working(e: Engine) -> Vec<i64> {
+    let out = [j.id for j in e.jobs]
+    out.sort()
+    out
+}
+
+/// Stops everything that runs, and waits until it has stopped.
+pub fn Engine.close(move e: Engine) needs { World } fails { words.Problem } {
+    e.queue.clear()
+    for id in e.working() { e.stop(id, CLOSING) }
+    while !e.runs.is_empty() { e.listen(1000) }
+    let problem: Option<words.Problem> = .None
+    for id in e.working() {
+        if (try e.finish(id, .Interrupted, "Rogue closed before this started")) is .Err(x) { problem = .Some(x.clone()) }
+    }
+    if e.up { Tools.finish() }
+    let Engine { c, .. } = move e
+    c.close()?
+    if problem is .Some(x) { fail x.clone() }
+}
+
+/// Takes what the tools said, after waiting up to this many milliseconds for it, and
+/// starts what there is room for.
+pub fn Engine.pump(mut e: Engine, wait: i32) needs { World } {
+    e.listen(wait)
+    e.start_next()
+}
+
+/// Whether tools can start without asking for a password.
+pub fn Engine.ready(e: Engine) -> bool { e.up }
+
+/// Starts the part that runs tools, which may ask for a password. The first action
+/// does this by itself if nobody did before.
+pub fn Engine.prepare(mut e: Engine) needs { World } fails { words.Problem } {
+    if e.up { return }
+    Tools.begin()?
+    e.up = true
+    e.installed = .None
+}
+
+/// The programs on the tools host. Before the runner has started, it knows of none.
+pub fn Engine.tools(mut e: Engine) -> Vec<runner.Tool> needs { World } fails { words.Problem } {
+    if !e.up { return [] }
+    if e.installed is .None {
+        Tools.send(runner.Message { type: "inventory" }) catch { x => { e.lost(); fail x } }
+        let begin = std.sys.Clock.now()
+        while e.installed is .None && e.up {
+            e.listen(200)
+            if std.sys.Clock.now() - begin > 30_000_000_000 { fail words.problem("the tools host did not say which tools it has") }
+        }
+    }
+    let .Some(list) = e.installed else { fail words.problem(runner.GONE) }
+    list.clone()
+}
+
+/// The built-in actions that cannot run here, and why. Before the runner has
+/// started, it cannot know which tools are missing.
+pub fn Engine.missing(mut e: Engine) -> Vec<(str, str)> needs { World } fails { words.Problem } {
+    let installed: Option<Vec<str>> = if e.up { .Some([t.name.clone() for t in e.tools()?]) } else { .None }
+    let host = action.Setup { os: e.opts.os.clone(), raw_sockets: e.opts.os == "linux", templates: e.opts.templates.clone() }
+    let out: Vec<(str, str)> = []
+    for k in action.KINDS {
+        let why = action.unavailable(k, host, installed)
+        if !why.is_empty() { out.push((k.clone(), why)) }
+    }
+    out
+}
+
+/// Whether the operator allowed running tools without the gateway in this workspace.
+pub fn Engine.unprotected(mut e: Engine) -> bool needs { World } fails { words.Problem } { e.c.setting(UNPROTECTED_SETTING)? == "yes" }
+
+pub fn Engine.allow_unprotected(mut e: Engine) needs { World } fails { words.Problem } { e.c.set_setting(action.OPERATOR, UNPROTECTED_SETTING, "yes")? }
+
+/// Adds a scope revision. Then it stops every running action that the new scope no
+/// longer allows, and returns them once they have stopped.
+pub fn Engine.save_scope(mut e: Engine, r: casefile.Revision) -> Vec<i64> needs { World } fails { words.Problem } {
+    let _ = e.c.save_scope(action.OPERATOR, r)?
+    let last = e.c.last_lookups()?
+    // A newly excluded name is looked up first, so that its addresses count too.
+    let (found, fresh) = look_up(r.entries, last, [])
+    for (name, l) in fresh.entries_cloned() { e.c.save_lookup(name, l)? }
+    for (name, l) in found.entries_cloned() { last.insert(name.clone(), l.clone()) }
+    let now = scope.Context { entries: r.entries.clone(), lookups: last, tools_host: e.opts.addresses.clone() }
+    let closed = (try r.terms.allowed(e.now() / 1000)) is .Err(_)
+    let stopped: Vec<i64> = []
+    for i in 0..e.jobs.len() {
+        // What has not started yet is checked again before it does.
+        if !e.jobs[i].running { continue }
+        let worse = closed
+        for t in e.jobs[i].request.targets { if now.check(t).verdict > e.jobs[i].request.verdict { worse = true } }
+        if worse { stopped.push(e.jobs[i].id) }
+    }
+    for id in stopped { e.stop(id, BY_SCOPE) }
+    while stopped.any(|id| e.at(id) is .Some(_)) { e.listen(1000) }
+    e.start_next()
+    stopped.sort()
+    stopped
+}
+
+/// Stops an action and returns once it has stopped.
+pub fn Engine.cancel(mut e: Engine, id: i64) needs { World } fails { words.Problem } { e.drop(id, .Cancelled, BY_OPERATOR)? }
+
+/// Ends an action that nobody can answer for.
+pub fn Engine.refuse(mut e: Engine, id: i64, reason: str) needs { World } fails { words.Problem } { e.drop(id, .Refused, reason)? }
+
+fn wrong_state() -> words.Problem { casefile.coded(casefile.WRONG_STATE, "this is not possible in the state the action is in") }
+
+fn Engine.drop(mut e: Engine, id: i64, state: casefile.State, reason: str) needs { World } fails { words.Problem } {
+    let .Some(i) = e.at(id) else { fail wrong_state() }
+    if !e.jobs[i].running {
+        e.finish(id, state, reason)?
+    } else {
+        e.stop(id, BY_OPERATOR)
+        while e.at(id) is .Some(_) { e.listen(1000) }
+    }
+    e.start_next()
+}
+
+/// Saves the last state of an action.
+fn Engine.finish(mut e: Engine, id: i64, state: casefile.State, reason: str) needs { World } fails { words.Problem } {
+    let saved = try e.c.move_action("rogue", id, state, reason)
+    e.forget(id)
+    e.emit(Event { action: id, state: .Some(state), reason: reason.clone() })
+    if saved is .Err(x) { fail x.clone() }
+}
+
+fn Engine.forget(mut e: Engine, id: i64) {
+    e.jobs = [j.clone() for j in e.jobs if j.id != id]
+    e.runs = [r.clone() for r in e.runs if r.id != id]
+    e.queue = [q for q in e.queue if q != id]
+}

@@ -1,0 +1,286 @@
+namespace engine
+
+/// A request to do something, from a person or the agent.
+pub struct Ask {
+    pub actor: str = action.OPERATOR
+    pub mode: str = action.BY_HAND
+    pub kind: str = action.COMMAND
+    /// For a built-in action.
+    pub fields: Vec<(str, str)> = []
+    /// For a command.
+    pub command: str = ""
+    /// In milliseconds. 0 means the usual limit.
+    pub time_limit: i64 = 0
+    /// Where files named in a command are. Without it, nothing can be read.
+    pub folder: str = ""
+    /// Of the agent's plan, or 0.
+    pub job: i64 = 0
+    pub step: i64 = 0
+    /// What the operator was shown, from `Proposal.seen`. If it is no longer the
+    /// same, nothing is saved and nothing starts.
+    pub agreed: Option<str> = .None
+    /// The action this became, or 0.
+    saved: i64 = 0
+}
+
+/// An action that was checked, and its number once it was saved.
+pub struct Proposal {
+    pub id: i64 = 0
+    pub command: str = ""
+    pub risk: str = ""
+    pub answer: action.Answer = .Refuse
+    pub reason: str = ""
+    /// A question that needs its own yes.
+    pub confirm: str = ""
+    /// "Always allow" is possible.
+    pub always: bool = false
+    /// Everything the scanner noticed.
+    pub reasons: Vec<str> = []
+    pub warnings: Vec<str> = []
+    pub not_tested: Vec<scope.Addr> = []
+    pub targets: Vec<cmdscan.Reached> = []
+    /// What to type for TypeHost.
+    pub names: Vec<str> = []
+    /// Both in milliseconds.
+    pub estimate: i64 = 0
+    pub time_limit: i64 = 0
+    /// Written out in the command. Never save or log these.
+    pub passwords: Vec<str> = []
+    /// The same scan without the excluded part, if this was refused because of an
+    /// exclusion. Nobody runs it unless the operator asks for it.
+    pub instead: Option<Ask> = .None
+    /// All that an approval covers. When any of it changes, the operator is asked
+    /// again. It can hold what is in `passwords`.
+    pub seen: str = ""
+}
+
+/// Everything known about a request at one moment.
+struct Checked {
+    shown: Proposal = Proposal {}
+    request: action.Request = action.Request {}
+    /// For a built-in action.
+    plan: Option<action.Plan> = .None
+    /// What a refused scan of a range must not touch.
+    leave_out: Vec<str> = []
+    /// The command as it may be written down.
+    saved: str = ""
+    grant: Option<action.Grant> = .None
+    rate: i64 = 0
+    files: Vec<cmdscan.File> = []
+    /// In seconds since 1970.
+    ends_at: Option<i64> = .None
+}
+
+fn Checked.seen(c: Checked) -> str needs { digest.Sys } {
+    let e = c.request.effects
+    let p = c.shown
+    let out = "${p.command}\n${c.request.verdict.text()} ${p.reason} ${p.confirm} ${e.guesses_passwords} ${e.exploits} ${e.changes_things} ${e.many_passwords}\n"
+    for t in p.targets {
+        let addrs: Vec<scope.Addr> = if c.request.resolved.get_view(t.target.host) is .Some(l) { l.to_owned() } else { [] }
+        out.push("${t.target.text()} ${t.target.addrs.text()} ${t.decision.verdict.text()} ${t.decision.reason} ${std.text.join([a.text() for a in addrs], " ")}\n")
+    }
+    for f in c.files { out.push("${f.name} ${digest.of(f.content)}\n") }
+    out
+}
+
+const HIDDEN: str = "[hidden]"
+
+/// Works out what a request would reach and who must agree, using fresh lookups.
+fn Engine.check(mut e: Engine, ask: Ask) -> Checked needs { World } fails { words.Problem } {
+    let out = Checked {}
+    let rev = e.c.current_scope()?
+    let hosts = names_in(ask, scope.Context { entries: rev.entries.clone() })?
+    let (lookups, fresh) = look_up(rev.entries, e.c.last_lookups()?, hosts)
+    for (name, l) in fresh.entries_cloned() { e.c.save_lookup(name, l)? }
+    let sc = scope.Context { entries: rev.entries.clone(), lookups, tools_host: e.opts.addresses.clone() }
+
+    let r = action.Request { for_client: rev.terms.permission is .Client, actor: ask.actor.clone(), mode: ask.mode.clone(), kind: ask.kind.clone() }
+    let limit = ask.time_limit
+    if ask.kind == action.COMMAND {
+        let s = scan(ask, sc)
+        r.verdict = s.verdict
+        r.effects = s.effects
+        r.programs = s.programs.clone()
+        r.text = ask.command.clone()
+        out.saved = hide_passwords(ask.command, s.passwords)?
+        out.files = s.files.clone()
+        out.shown.command = ask.command.clone()
+        out.shown.reasons = s.reasons.clone()
+        out.shown.warnings = s.warnings.clone()
+        out.shown.not_tested = s.not_tested.clone()
+        out.shown.targets = s.targets.clone()
+        out.shown.passwords = s.passwords.clone()
+        // Nothing can slow a command here, so it gets no rate. And nothing checks the
+        // packets it writes, so it gets no right to write its own.
+        if limit == 0 { limit = COMMAND_LIMIT }
+    } else {
+        let plan = action.build(ask.kind, ask.fields, e.setup(sc, ask))?
+        out.rate = plan.rate
+        out.files = plan.files.clone()
+        out.shown.estimate = plan.estimate
+        out.shown.command = plan.command()
+        out.saved = plan.command()
+        out.shown.warnings = plan.notes.clone()
+        r.fields = plan.fields.clone()
+        r.effects = plan.effects
+        for t in plan.targets {
+            let d = sc.check(t)
+            for w in d.warnings { out.shown.warnings.push(w.clone()) }
+            out.shown.not_tested.append_copy(d.not_tested)
+            if !(d.verdict is .InScope) { out.shown.reasons.push(d.reason.clone()) }
+            if d.verdict > r.verdict { r.verdict = d.verdict }
+            if d.verdict is .Refused && !t.addrs.is_none() && plan.fields.any(|f| f.0 == "without") { out.leave_out = sc.leave_out(t.addrs) }
+            out.shown.targets.push(cmdscan.Reached { target: t.clone(), decision: d })
+        }
+        if limit == 0 { limit = plan.time_limit }
+        out.plan = .Some(plan)
+    }
+    for t in out.shown.targets {
+        r.targets.push(t.target.clone())
+        if !t.target.host.is_empty() { r.resolved.insert(t.target.host.clone(), (sc.lookups.get_cloned(t.target.host) ?? scope.Lookup {}).addrs.clone()) }
+        if !(t.decision.verdict is .InScope) && !out.shown.names.contains(t.target.text()) { out.shown.names.push(t.target.text()) }
+    }
+    if out.shown.reasons.len() > 0 { r.why = out.shown.reasons[0].clone() }
+    match try rev.terms.allowed(e.now() / 1000) {
+        .Err(x) => { r.not_now = x.why.clone() },
+        .Ok(.Some(at)) => {
+            out.ends_at = .Some(at)
+            let left = at * 1000 - e.now()
+            if left < limit {
+                out.shown.warnings.push("the time allowed for testing ends in ${action.duration((left + 30_000) / 60_000 * 60_000)}, and this is stopped then")
+                limit = left
+            }
+        },
+        _ => {},
+    }
+    // What the operator said earlier.
+    r.declined = [action.Decline { kind: d.kind.clone(), target: d.target.clone(), via: d.via.clone() } for d in e.c.declines()?]
+    r.grants = [action.Grant { kind: g.kind.clone(), target: g.target.clone(), fields: g.fields.clone(), limits: g.limits.clone() } for g in e.c.allowances(e.now())?]
+    if ask.actor == action.AGENT {
+        let (no, cut) = e.c.before(ask.kind, out.saved)?
+        r.said_no = no
+        r.interrupted = cut
+        if ask.mode == action.PLAN && ask.job != 0 { r.step_used = e.c.step_used(ask.job, ask.step, ask.saved)? }
+    }
+    let d = action.decide(r)
+    let runs = !(d.answer is .Refuse) && !(d.answer is .Suggest) && r.risk() != action.PASSIVE
+    if runs && !e.unprotected()? {
+        d = action.Decision { reason: "the network gateway is not running here ($NO_GATEWAY), and the operator has not allowed tools to run without it" }
+    }
+    out.shown.time_limit = limit
+    out.shown.risk = r.risk()
+    out.shown.answer = d.answer
+    out.shown.reason = d.reason.clone()
+    out.shown.confirm = d.confirm.clone()
+    if out.plan is .Some(p) && d.answer is .Ask {
+        out.grant = r.allowance(p.limits)
+        out.shown.always = out.grant is .Some(_)
+    }
+    out.request = move r
+    out.shown.seen = out.seen()
+    out
+}
+
+/// Scans a command, and reads each file it turns out to name.
+fn scan(ask: Ask, sc: scope.Context) -> cmdscan.Result needs { std.sys.Fs } {
+    let env = cmdscan.Env { scope: sc.clone(), no_files: ask.folder.is_empty() }
+    loop {
+        let s = cmdscan.scan(ask.command, env)
+        let more = false
+        for name in s.wanted { if !env.files.contains(name) { more = true; env.files.insert(name.clone(), try { .Some(read_file(ask.folder, name)?) } catch { _ => .None }) } }
+        if !more { return s }
+    }
+}
+
+fn Engine.setup(e: Engine, sc: scope.Context, ask: Ask) -> action.Setup needs { std.sys.Fs } {
+    let s = action.Setup { scope: sc.clone(), os: e.opts.os.clone(), raw_sockets: e.opts.os == "linux", templates: e.opts.templates.clone() }
+    if ask.kind == action.CONTENT_DISCOVERY && !ask.folder.is_empty() { s.list = try read_file(ask.folder, words.trim(words.value_of(ask.fields, "words"))) }
+    s
+}
+
+const MAX_READ: u64 = 2 << 20
+
+/// Reads a file the operator named, from the folder they are in. What is longer
+/// than the scanner reads is cut off, and the scanner then says so.
+fn read_file(folder: str, name: str) -> Vec<u8> needs { std.sys.Fs } fails { words.Problem } {
+    let path = if name.starts_with("/") { name.clone() } else { "$folder/$name" }
+    let real = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path)) catch { x => fail files.fault(x) }
+    if !(real.kind is .File) { fail words.problem("this is not a file") }
+    let fd = std.sys.Fs.open(path, .Read) catch { x => fail files.fault(x) }
+    defer std.sys.Fs.close_quiet(move fd)
+    let out = std.bytes.Bytes.new()
+    while out.len() < MAX_READ { if (std.sys.Fs.read_some(fd, mut out) catch { x => fail files.fault(x) }) == 0 { break } }
+    out.view_of()[0..std.num.min(out.len(), MAX_READ)].to_vec()
+}
+
+/// The names a request would reach, so that they can be looked up.
+fn names_in(ask: Ask, sc: scope.Context) -> Vec<str> needs { std.sys.Fs } fails { words.Problem } {
+    if ask.kind == action.COMMAND { return [t.target.host.clone() for t in scan(ask, sc).targets if !t.target.host.is_empty()] }
+    if !action.is_built_in(ask.kind) { fail words.problem("${words.quote(ask.kind)} is not something the engine can run") }
+    let out: Vec<str> = []
+    for (name, value) in ask.fields {
+        if value.contains("{{cred") { fail words.problem("a built-in action takes no credentials. Write a command instead") }
+        let v = words.trim(value)
+        if (name == "target" || name == "name") && (try scope.parse_addr(v)) is .Err(_) {
+            if (try scope.parse_host(v)) is .Ok(h) { out.push(h.clone()) }
+        }
+        if name == "url" && (try cmdscan.web_address(v)) is .Ok(x) { if !x.0.host.is_empty() { out.push(x.0.host.clone()) } }
+    }
+    out
+}
+
+/// The copy of a command that may be saved.
+fn hide_passwords(command: str, passwords: [str]) -> str fails { words.Problem } {
+    let out = command.clone()
+    for p in passwords {
+        if !out.contains(p) { fail words.problem("this command holds a password that Rogue could not hide in its log. Write it as ${redact.placeholder("name")}") }
+        out = out.replace(p, HIDDEN)
+    }
+    out
+}
+
+/// Checks a request without saving or starting anything.
+pub fn Engine.preview(mut e: Engine, ask: Ask) -> Proposal needs { World } fails { words.Problem } {
+    let c = e.check(ask)?
+    if !(c.shown.answer is .Refuse) || c.leave_out.is_empty() { return c.shown.clone() }
+    let other = ask.clone()
+    other.fields = [f.clone() for f in ask.fields if f.0 != "without"]
+    other.fields.push(("without", std.text.join(c.leave_out, ",")))
+    if (try e.check(other)) is .Ok(o) && !(o.shown.answer is .Refuse) && !(o.shown.answer is .TypeHost) { c.shown.instead = .Some(other) }
+    c.shown.clone()
+}
+
+/// Checks a request and saves it as an action. If nobody needs to be asked, it
+/// starts as soon as there is room.
+pub fn Engine.propose(mut e: Engine, ask: Ask) -> Proposal needs { World } fails { words.Problem } {
+    let c = e.check(ask)?
+    if ask.agreed is .Some(seen) { if seen != c.shown.seen { fail casefile.coded(CHANGED, "something changed since this was shown. Look at it again") } }
+    let state: casefile.State = match c.shown.answer {
+        .Run => .Queued, .Ask => .Waiting, .TypeHost => .Waiting, .Suggest => .Proposed,
+        // On hold as well: the agent asks again once it may go on.
+        _ => .Refused,
+    }
+    if ask.actor == action.OPERATOR && !(c.shown.answer is .Refuse) {
+        // Asking for it is how the operator takes back an earlier no.
+        for d in c.request.declined_before() { e.c.clear_decline(action.OPERATOR, casefile.Decline { kind: d.kind.clone(), target: d.target.clone(), via: d.via.clone() })? }
+    }
+    let id = e.c.add_action(casefile.Action {
+        actor: ask.actor.clone(), kind: ask.kind.clone(), command: c.saved.clone(), tools_host: casefile.THIS_COMPUTER, risk: c.shown.risk.clone(),
+        state, reason: c.shown.reason.clone(), time_limit: c.shown.time_limit, job: ask.job, step: ask.step,
+        fields: if c.plan is .Some(p) { p.fields.clone() } else { [] },
+        targets: [casefile.ActionTarget { target: t.target.text(), verdict: t.decision.verdict.text() } for t in c.shown.targets],
+    })?
+    if state is .Queued || state is .Waiting {
+        let own = ask.clone()
+        own.saved = id
+        e.jobs.push(Job {
+            id, ask: own, command: c.shown.command.clone(), seen: c.shown.seen.clone(), rate: c.rate, need: c.shown.answer, confirm: c.shown.confirm.clone(),
+            names: c.shown.names.clone(), request: c.request.clone(), grant: c.grant.clone(),
+        })
+        if state is .Queued { e.queue.push(id) }
+    }
+    e.emit(Event { action: id, state: .Some(state), reason: c.shown.reason.clone() })
+    e.start_next()
+    c.shown.id = id
+    c.shown.clone()
+}

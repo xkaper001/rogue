@@ -1,0 +1,35 @@
+namespace engine
+
+/// Gets fresh addresses for the names a decision needs: the targets, every excluded
+/// name, and every name seen under an excluded wildcard. A name that cannot be
+/// looked up keeps its last known addresses, marked as old. The second result holds
+/// only fresh answers, to be saved.
+fn look_up(entries: [scope.Entry], last: std.BTreeMap<str, scope.Lookup>, hosts: [str]) -> (std.BTreeMap<str, scope.Lookup>, std.BTreeMap<str, scope.Lookup>) needs { dns.Names } {
+    let all: std.BTreeMap<str, scope.Lookup> = std.BTreeMap.new()
+    let fresh: std.BTreeMap<str, scope.Lookup> = std.BTreeMap.new()
+    let names = hosts.to_vec()
+    for e in entries {
+        if !(e.rule is .Exclude) { continue }
+        if !e.name().is_empty() { names.push(e.name()) }
+        for (name, _) in last.entries_cloned() { if e.matches(name) { names.push(name.clone()) } }
+    }
+    let want: Vec<str> = []
+    for n in names { if (try scope.parse_host(n)) is .Ok(host) { if !want.contains(host) { want.push(host) } } }
+    if want.is_empty() { return (all, fresh) }
+    let got = dns.Names.lookup(want)
+    for i in 0..want.len() {
+        let found = scope.Lookup {}
+        if got[i] is .Some(l) {
+            found = l.clone()
+            found.stale = false
+        }
+        if !found.addrs.is_empty() {
+            fresh.insert(want[i].clone(), found.clone())
+        } else if last.get_view(want[i]) is .Some(old) {
+            found = old.to_owned()
+            found.stale = true
+        }
+        all.insert(want[i].clone(), found)
+    }
+    (all, fresh)
+}
