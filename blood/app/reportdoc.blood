@@ -1,0 +1,152 @@
+namespace app
+
+/// The texts of a report that come from the case. The report is made once to see them,
+/// and once more with what is left of them after everything secret was hidden.
+struct Texts { seen: Vec<str> = [], cleaned: Vec<str> = [] }
+
+fn Texts.put(mut t: Texts, s: str) -> str {
+    let at = t.seen.len()
+    t.seen.push(s.clone())
+    if at < t.cleaned.len() { t.cleaned[at].clone() } else { s.clone() }
+}
+
+/// A day with the whole name of its month.
+fn long_day(ms: i64) -> str needs { std.sys.Clock } { let w = wall(ms); "${w.day} ${month(w)} ${w.year}" }
+
+fn minute_of(ms: i64) -> str needs { std.sys.Clock } { let w = wall(ms); "${day_text(w)} ${two(w.hour)}:${two(w.minute)}" }
+
+fn piece(kind: export.Kind, text: str) -> export.Block { export.Block { kind, text: text.clone() } }
+
+/// Puts together what a person wrote and what Rogue knows.
+fn ReportFacts.doc(f: ReportFacts, t: casefile.ReportText, mut texts: Texts, as_written: bool) -> Vec<export.Block> needs { std.sys.Clock } {
+    let title = texts.put(if t.title.is_empty() { "Security test: ${f.name}" } else { t.title.clone() })
+    let about = long_day(f.now)
+    if !t.for_.is_empty() { about = "Prepared for ${texts.put(t.for_)}, $about" }
+    let d: Vec<export.Block> = [piece(.Title, title), piece(.Text, about)]
+    if !f.broken.is_empty() { d.push(piece(.Warning, "The log of this workspace was changed after it was written (${f.broken}). It can no longer prove who did what, and when.")) }
+    for n in 0..5u64 {
+        if n == 4 { d.append_move(f.evidence_blocks(t, mut texts)); break }
+        d.push(piece(.Heading, REPORT_SECTIONS[n]))
+        let text = section(t, n)
+        if words.trim(text).is_empty() { if n != 1 && n != 2 { d.push(piece(.Text, "Nothing was written here.")) } } // what is added says enough
+        else if as_written { d.push(piece(.Written, texts.put(text))) }
+        else { d.append_move(export.prose(texts.put(text))) }
+        if n == 1 { d.append_move(f.scope_blocks(mut texts)) }
+        if n == 2 { d.append_move(f.finding_blocks(t, mut texts)) }
+    }
+    d
+}
+
+/// Says who gave permission, for someone who does not know Rogue.
+fn ReportFacts.permission(f: ReportFacts) -> str {
+    match f.terms.permission {
+        .OwnLab => "The owner of the lab, who did the test", .Training => "The training platform", .Client => "The client", _ => "Nobody is on record",
+    }
+}
+
+fn ReportFacts.dates(f: ReportFacts) -> str needs { std.sys.Clock } {
+    if f.from == 0 { return "No test is on record" }
+    let (a, b) = (long_day(f.from), long_day(f.to))
+    if a == b { a } else { "$a to $b" }
+}
+
+fn ReportFacts.scope_blocks(f: ReportFacts, mut texts: Texts) -> Vec<export.Block> needs { std.sys.Clock } {
+    let facts: Vec<Vec<str>> = [["Permission", f.permission()]]
+    if !f.reference.is_empty() { facts.push(["Reference", texts.put(f.reference)]) }
+    facts.push(["Tested", f.dates()])
+    facts.push(["Allowed", when_text(f.terms)])
+    let d: Vec<export.Block> = [export.Block { kind: .Facts, rows: facts }]
+    if f.entries.is_empty() { d.push(piece(.Text, "No scope is on record.")); return d }
+    let rows: Vec<Vec<str>> = []
+    for e in f.entries { rows.push([texts.put(e.value), if e.rule is .Exclude { "must not be touched" } else { covers(e) }]) }
+    d.push(export.Block { kind: .Table, head: ["Scope", "What it covers"], rows })
+    d
+}
+
+/// How a finding is called in the report.
+fn report_state(x: Finding) -> str { if x.state == 2 { "fixed" } else { "open" } }
+
+fn ReportFacts.proof(f: ReportFacts, x: Finding) -> Vec<str> { ["${casefile.evidence_id(n)}${if f.deleted(n) { " (deleted)" } else { "" }}" for n in x.text.evidence] }
+
+fn ReportFacts.finding_blocks(f: ReportFacts, t: casefile.ReportText, mut texts: Texts) -> Vec<export.Block> {
+    let d: Vec<export.Block> = []
+    let rows: Vec<Vec<str>> = []
+    for x in f.in_ { rows.push([x.id.clone(), texts.put(x.text.title), x.text.severity.clone(), report_state(x)]) }
+    if rows.is_empty() { d.push(piece(.Text, "No finding was confirmed.")) } else { d.push(export.Block { kind: .Table, head: ["Finding", "What we found", "Severity", "Status"], rows }) }
+    if !f.out.is_empty() { d.push(piece(.Text, "Left out, because nobody has confirmed ${plural(f.out.len(), "it", "them")} yet: ${ids(f.out)}.")) }
+    for x in f.in_ {
+        d.push(piece(.Smaller, "${x.id} ${texts.put(x.text.title)}"))
+        let facts: Vec<Vec<str>> = [["Severity", x.text.severity.clone()], ["Status", report_state(x)]]
+        if !x.text.host.is_empty() { facts.push(["Where", texts.put(x.text.place())]) }
+        facts.push(["Evidence", std.text.join(f.proof(x), ", ")])
+        d.push(export.Block { kind: .Facts, rows: facts })
+        d.append_move(export.prose(texts.put(x.text.summary)))
+        for (name, text) in [("What we are not sure of: ", x.text.uncertain.clone()), ("What to do: ", x.text.fix.clone())] {
+            if !words.trim(text).is_empty() { d.append_move(export.prose("$name${texts.put(text)}")) }
+        }
+    }
+    let first = true
+    for p in f.paths(t) {
+        if first { d.push(piece(.Smaller, "How it is connected")) }
+        first = false
+        d.push(piece(.Text, texts.put(p.text)))
+        let rows: Vec<Vec<str>> = []
+        for s in p.steps { rows.push([texts.put(s)]) }
+        d.push(export.Block { kind: .List, rows })
+    }
+    d
+}
+
+fn ReportFacts.evidence_blocks(f: ReportFacts, t: casefile.ReportText, mut texts: Texts) -> Vec<export.Block> needs { std.sys.Clock } {
+    let d: Vec<export.Block> = [piece(.Heading, REPORT_SECTIONS[4])]
+    let rows: Vec<Vec<str>> = []
+    for e in f.evidence(t) {
+        let v = evidence_view(e, "")
+        let about = v.title.clone()
+        if !v.command.is_empty() { about.push(": ${texts.put(v.command)}") }
+        if e.evidence.deleted_at != 0 { about.push(" (the content was deleted on ${long_day(e.evidence.deleted_at)})") } else if v.incomplete { about.push(" (incomplete)") }
+        rows.push([v.id.clone(), about, minute_of(e.evidence.created_at), e.evidence.sha256.clone()])
+    }
+    if rows.is_empty() { d.push(piece(.Text, "There is no evidence to list.")) } else { d.push(export.Block { kind: .Table, head: ["Evidence", "What it is", "Saved", "SHA-256 of the original"], rows }) }
+    d.push(export.Block { kind: .Facts, rows: [["Log", f.log_line()]] })
+    d
+}
+
+/// What every report and export says about the log.
+fn ReportFacts.log_line(f: ReportFacts) -> str needs { std.sys.Clock } {
+    if f.broken.is_empty() { "${f.head} (latest hash on ${minute_of(f.now)} ${f.zone})" } else { "CHANGED after it was written: ${f.broken}" }
+}
+
+fn plural(n: u64, one: str, many: str) -> str { if n == 1 { one.clone() } else { many.clone() } }
+
+fn ids(list: [Finding]) -> str { listed([f.id.clone() for f in list]) }
+
+/// Joins words the way people do.
+fn listed(list: [str]) -> str {
+    if list.is_empty() { return "" }
+    if list.len() == 1 { return list[0].clone() }
+    "${std.text.join([list[i].clone() for i in 0..list.len() - 1], ", ")} and ${list[list.len() - 1]}"
+}
+
+/// What to look at before the report goes out.
+fn Report.check(r: Report) -> Vec<ReportCheck> {
+    let out: Vec<ReportCheck> = []
+    let f = r.facts
+    if !f.broken.is_empty() { out.push(ReportCheck { serious: true, what: "The log was changed", more: "The report says so, because the log can no longer prove who did what: ${f.broken}" }) }
+    let bare = [x.id.clone() for x in f.in_ if x.text.evidence.all(|n| f.deleted(n) || f.line(n) is .None)]
+    if f.in_.is_empty() { out.push(ReportCheck { what: "No finding is in it", more: "Only findings that you confirmed go in." }) }
+    else if bare.is_empty() { out.push(ReportCheck { ok: true, what: "Every finding has evidence" }) }
+    else { out.push(ReportCheck { what: "${plural(bare.len(), "A finding has", "Findings have")} no evidence left", more: listed(bare) }) }
+    if f.terms.permission is .Nobody || f.entries.is_empty() { out.push(ReportCheck { what: "Nobody's permission is on record", more: "Say in the scope who allowed the test, and what it covers." }) }
+    else if f.from != 0 { out.push(ReportCheck { ok: true, what: "Scope and dates are included" }) }
+    else { out.push(ReportCheck { what: "There are no dates", more: "Nothing was tested or imported yet." }) }
+    let n = f.out.len()
+    if n > 0 { out.push(ReportCheck { what: "$n${plural(n, " item is", " items are")} left out", more: "${ids(f.out)} still ${plural(n, "needs", "need")} review" }) }
+    let lost = r.text.paths.len() - f.paths(r.text).len()
+    if lost > 0 { out.push(ReportCheck { what: "$lost${plural(lost, " path is", " paths are")} left out", more: "Something on it is not confirmed, or must not be touched." }) }
+    let empty = [REPORT_SECTIONS[i].clone() for i in [0u64, 1, 3] if words.trim(section(r.text, i)).is_empty()]
+    if empty.is_empty() { out.push(ReportCheck { ok: true, what: "Every section is written" }) }
+    else { out.push(ReportCheck { what: "${empty.len()}${plural(empty.len(), " section is", " sections are")} empty", more: listed(empty) }) }
+    if r.last() is .Some(v) { if !v.since().is_empty() { out.push(ReportCheck { what: "Findings changed since version ${v.number}", more: v.since() }) } }
+    out
+}

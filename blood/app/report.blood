@@ -1,0 +1,213 @@
+namespace app
+
+/// The parts of a report, in order. The last one fills itself in.
+pub const REPORT_SECTIONS: [str; 5] = ["Summary", "Scope and method", "Findings", "What went well", "Evidence list"]
+
+/// The text of a section, or "" if nobody writes it.
+pub fn section(t: casefile.ReportText, n: u64) -> str {
+    if n == 0 { t.summary.clone() } else if n == 1 { t.method.clone() } else if n == 2 { t.findings.clone() } else if n == 3 { t.well.clone() } else { "" }
+}
+
+pub fn set_section(mut t: casefile.ReportText, n: u64, text: str) {
+    if n == 0 { t.summary = text.clone() } else if n == 1 { t.method = text.clone() } else if n == 2 { t.findings = text.clone() } else if n == 3 { t.well = text.clone() }
+}
+
+/// The report as it is now.
+pub struct Report {
+    pub text: casefile.ReportText = casefile.ReportText {}
+    /// `text` is not in a saved version.
+    pub unsaved: bool = false
+    /// When `text` was last kept.
+    pub at: i64 = 0
+    pub versions: Vec<ReportVersion> = []
+    /// The ones that go in, most serious first.
+    pub findings: Vec<Finding>
+    /// The ones that nobody confirmed yet.
+    pub left_out: Vec<Finding>
+    /// How many pieces the list at the end holds.
+    pub evidence: u64 = 0
+    pub checks: Vec<ReportCheck> = []
+    facts: ReportFacts
+}
+
+/// A saved version. Versions are never changed.
+pub struct ReportVersion {
+    pub number: i64
+    /// "you" or "the agent".
+    pub by: str
+    pub at: i64
+    pub text: casefile.ReportText
+    /// Findings that changed since, were confirmed since, and no longer go in.
+    pub changed: Vec<str> = []
+    pub added: Vec<str> = []
+    pub gone: Vec<str> = []
+}
+
+/// One thing to look at before the report goes out.
+pub struct ReportCheck {
+    pub ok: bool = false
+    /// The reader could be misled.
+    pub serious: bool = false
+    pub what: str
+    pub more: str = ""
+}
+
+/// Reads the report, and what Rogue adds to it.
+pub fn Workspace.report(mut w: Workspace) -> Report needs { World } fails { words.Problem } {
+    let facts = w.report_facts()?
+    let r = Report { findings: facts.in_.clone(), left_out: facts.out.clone(), versions: [facts.version(v) for v in w.e.c.reports()?], facts }
+    if r.last() is .Some(v) { let (text, at) = (v.text.clone(), v.at); r.text = text; r.at = at }
+    if w.e.c.report_draft()? is .Some((text, at)) { r.text = text.clone(); r.at = at; r.unsaved = true }
+    r.evidence = r.facts.evidence(r.text).len()
+    r.checks = r.check()
+    r
+}
+
+/// The newest version that a person saved. Only that one can be exported: what the
+/// agent wrote is a proposal.
+pub fn Report.last(r: Report) -> Option<ReportVersion> {
+    for v in r.versions { if v.by == who(action.OPERATOR) { return .Some(v.clone()) } }
+    .None
+}
+
+fn ReportFacts.version(f: ReportFacts, v: casefile.ReportVersion) -> ReportVersion {
+    let out = ReportVersion { number: v.number, by: who(v.who), at: v.at, text: v.text.clone() }
+    for x in f.in_ {
+        let was = v.findings.find(|o| o.0 == (x.text.number ?? 0))
+        if was is .Some(o) { if o.1 { out.changed.push(x.id.clone()) } } else { out.added.push(x.id.clone()) }
+    }
+    for o in v.findings { if !f.in_.any(|x| (x.text.number ?? 0) == o.0) { out.gone.push(casefile.finding_id(o.0)) } }
+    out.changed.sort()
+    out.added.sort()
+    out
+}
+
+/// Keeps what a person is writing, so that it survives a crash.
+pub fn Workspace.keep_report(mut w: Workspace, t: casefile.ReportText) needs { World } fails { words.Problem } {
+    for v in w.e.c.reports()? {
+        if v.who != action.OPERATOR { continue }
+        if v.text == t { w.e.c.save_report_draft(casefile.ReportText {})?; return } // it is in a version already
+        break
+    }
+    w.e.c.save_report_draft(t)?
+}
+
+/// Saves what a person wrote as a new version.
+pub fn Workspace.save_report(mut w: Workspace, t: casefile.ReportText) -> i64 needs { World } fails { words.Problem } { w.e.c.save_report(action.OPERATOR, t)? }
+
+/// Puts a way through the graph in the report. It becomes part of what is not saved
+/// as a version yet.
+pub fn Workspace.add_path(mut w: Workspace, r: Route) needs { World } fails { words.Problem } {
+    if !r.whole() { fail words.problem("a step of this path has no saved evidence") }
+    let t = w.report()?.text.clone()
+    let p = casefile.ReportPath { text: r.shows.clone() }
+    for s in r.steps {
+        p.steps.push("${s.words} (${s.how}, ${s.evidence}).")
+        p.evidence.push(in_id(s.evidence))
+    }
+    for i in r.items { if i.finding != 0 { p.findings.push(i.finding) } }
+    if t.paths.any(|o| o.steps == p.steps) { fail words.problem("this path is in the report already") }
+    t.paths.push(p)
+    w.keep_report(t)?
+}
+
+/// What Rogue itself puts in a report.
+struct ReportFacts {
+    name: str
+    in_: Vec<Finding> = []
+    out: Vec<Finding> = []
+    /// Oldest first.
+    all: Vec<casefile.EvidenceLine> = []
+    terms: scope.Terms
+    reference: str
+    entries: Vec<scope.Entry>
+    known: scope.Context
+    /// Of the first and the last test, or 0.
+    from: i64 = 0
+    to: i64 = 0
+    /// The latest hash of the log.
+    head: str = ""
+    /// Why the log cannot be trusted, or "".
+    broken: str = ""
+    now: i64
+    zone: str
+}
+
+fn Workspace.report_facts(mut w: Workspace) -> ReportFacts needs { World } fails { words.Problem } {
+    let rev = w.e.c.scope_if_any()?
+    let f = ReportFacts {
+        name: w.e.c.name().clone(), known: w.scope_now()?, now: now(), zone: zone_name(),
+        terms: if rev is .Some(r) { r.terms.clone() } else { scope.Terms {} }, reference: if rev is .Some(r) { r.reference.clone() } else { "" },
+        entries: if rev is .Some(r) { r.entries.clone() } else { [] },
+    }
+    match try w.e.c.verify_log() { .Ok(head) => { f.head = head.clone() }, .Err(e) => { f.broken = e.why.clone() } }
+    for x in w.findings()? {
+        if x.discarded { continue }
+        if x.state == 0 { f.out.push(x.clone()) } else { f.in_.push(x.clone()) }
+    }
+    f.out.sort_by(|a, b| std.Ord.cmp((a.text.number ?? 0), (b.text.number ?? 0)))
+    f.in_.sort_by(|a, b| std.Ord.cmp((how_bad(b.text.severity), (a.text.number ?? 0)), (how_bad(a.text.severity), (b.text.number ?? 0))))
+    f.all = w.e.c.evidence_list()?
+    f.all.reverse()
+    for e in f.all {
+        if e.evidence.kind == "note" { continue }
+        if f.from == 0 || e.evidence.created_at < f.from { f.from = e.evidence.created_at }
+        f.to = std.num.max(f.to, e.evidence.created_at)
+    }
+    f
+}
+
+fn how_bad(severity: str) -> u64 {
+    let all = casefile.SEVERITIES
+    for i in 0..all.len() { if all[i] == severity { return i + 1 } }
+    0
+}
+
+fn ReportFacts.line(f: ReportFacts, number: i64) -> Option<casefile.EvidenceLine> { for e in f.all { if e.evidence.number == number { return .Some(e.clone()) } }; .None }
+
+fn ReportFacts.deleted(f: ReportFacts, number: i64) -> bool { f.all.any(|e| e.evidence.number == number && e.evidence.deleted_at != 0) }
+
+/// What the findings and the paths rest on, in order.
+fn ReportFacts.evidence(f: ReportFacts, t: casefile.ReportText) -> Vec<casefile.EvidenceLine> {
+    let used: Vec<i64> = []
+    for x in f.in_ { used.append_copy(x.text.evidence) }
+    for p in f.paths(t) { used.append_copy(p.evidence) }
+    [e.clone() for e in f.all if used.contains(e.evidence.number)]
+}
+
+/// The paths that may go in: everything on the way is allowed, and a person confirmed
+/// the findings.
+fn ReportFacts.paths(f: ReportFacts, t: casefile.ReportText) -> Vec<casefile.ReportPath> {
+    let find = f.known.finder()
+    [p.clone() for p in t.paths if find.find(words.to_bytes("${p.text}\n${std.text.join(p.steps, "\n")}")).is_empty() && p.findings.all(|n| f.in_.any(|x| (x.text.number ?? 0) == n))]
+}
+
+/// The whole report. Every text that does not come from Rogue itself goes through
+/// `texts`.
+fn Report.doc(r: Report, t: casefile.ReportText, mut texts: Texts) -> Vec<export.Block> needs { std.sys.Clock } { r.facts.doc(t, mut texts, false) }
+
+/// The same report with each written section in one piece, to be shown as Markdown.
+pub fn Report.preview(r: Report, t: casefile.ReportText) -> Vec<export.Block> needs { std.sys.Clock } {
+    let texts = Texts {}
+    r.facts.doc(t, mut texts, true)
+}
+
+/// What Rogue puts below the words of a section.
+pub fn Report.added(r: Report, t: casefile.ReportText, n: u64) -> Vec<export.Block> needs { std.sys.Clock } {
+    let texts = Texts {}
+    if n == 1 { r.facts.scope_blocks(mut texts) } else if n == 2 { r.facts.finding_blocks(t, mut texts) }
+    else if n == 4 { let all = r.facts.evidence_blocks(t, mut texts); all[1..].to_vec() } else { [] }
+}
+
+/// 0 if a section has nothing in it. For what fills itself in it is how many things
+/// there are.
+pub fn Report.filled(r: Report, n: u64) -> u64 { if n == 2 { r.findings.len() } else if n == 4 { r.evidence } else { words.trim(section(r.text, n)).len() } }
+
+/// How the findings changed after a version was saved, or "".
+pub fn ReportVersion.since(v: ReportVersion) -> str {
+    std.text.join(["${listed(x.0)} ${x.1}" for x in [(v.changed.clone(), "changed"), (v.added.clone(), "new"), (v.gone.clone(), "no longer in it")] if !x.0.is_empty()], ", ")
+}
+
+/// Lets the agent write a version of its own, which touches nothing that a person
+/// wrote.
+pub fn Workspace.draft_report(mut w: Workspace) needs { World } fails { words.Problem } { w.a.draft_report(mut w.e)? }

@@ -1,0 +1,224 @@
+namespace app
+
+/// One thing that can be exported.
+pub struct ExportFormat {
+    pub id: str
+    /// Such as "the report as a PDF".
+    pub words_: str
+    /// The end of its name.
+    file: str
+}
+
+/// What can be exported.
+pub fn export_formats() -> Vec<ExportFormat> {
+    [ExportFormat { id: x.0.clone(), words_: x.1.clone(), file: x.2.clone() } for x in [
+        ("pdf", "the report as a PDF", "report.pdf"), ("html", "the report as a web page", "report.html"), ("markdown", "the report as Markdown", "report.md"),
+        ("findings-csv", "the findings as a table (CSV)", "findings.csv"), ("findings-json", "the findings as JSON", "findings.json"),
+        ("findings-markdown", "the findings as Markdown", "findings.md"), ("evidence", "the evidence as a zip", "evidence.zip"), ("everything", "everything as a zip", "everything.zip"),
+    ]]
+}
+
+/// Said before passwords and keys may go out.
+pub const EXPORT_WARNING: str = "Every password, key and login that Rogue knows or finds will be readable in the file, for anyone who gets it. The log keeps that you chose this."
+
+/// Said wherever names can be replaced.
+pub const ALIAS_NOTE: str = "Aliases are not a guarantee: a name that is written in an unusual way, or a picture, can still give a machine away."
+
+/// What to export and what to hide. Unless it says otherwise, passwords and keys are
+/// hidden, and names are kept.
+pub struct ExportOptions {
+    /// One of the formats.
+    pub what: str
+    /// Leave passwords and keys readable. Only after a second yes.
+    pub secrets: bool = false
+    /// Replace the names of machines and domains.
+    pub aliases: bool = false
+}
+
+/// A file that was written.
+pub struct Exported {
+    pub path: str
+    pub sha256: str
+    /// What the person must know about it.
+    pub notes: Vec<str>
+}
+
+/// No person has saved the report yet.
+pub const NO_REPORT: str = "no_report"
+
+/// Names what was exported.
+fn export_words(id: str) -> str { for f in export_formats() { if f.id == id { return f.words_.clone() } }; id.clone() }
+
+fn is_report(what: str) -> bool { what == "pdf" || what == "html" || what == "markdown" }
+
+/// What one export needs.
+struct Exporter {
+    o: ExportOptions
+    r: Report
+    /// None if nobody saved one.
+    last: Option<ReportVersion>
+    /// None hides nothing.
+    hider: Option<redact.Hider> = .None
+    secrets: redact.Secrets
+    names: alias.Names
+    /// Credentials that nobody can look for now.
+    blind: Vec<str> = []
+}
+
+/// Writes a file to the folder exports of the workspace.
+pub fn Workspace.export(mut w: Workspace, o: ExportOptions) -> Exported needs { World } fails { words.Problem } {
+    let all = export_formats()
+    let .Some(format) = all.find(|f| f.id == o.what) else { fail words.problem("${words.quote_ascii(o.what)} cannot be exported") }
+    let end = format.file.clone()
+    let x = w.exporter(o)?
+    let m = x.manifest(mut w)
+    let data: Vec<u8> = if o.what == "evidence" || o.what == "everything" { x.bundle(mut w, mut m)? } else { x.one(mut w, o.what).0 }
+    let name = "${x.name(mut w)}-$end"
+    // A name that could not be replaced must not go out as it is, or be lost.
+    if !x.names.problem.is_empty() { fail words.problem("nothing was exported: ${x.names.problem}") }
+    let folder = "${w.e.c.dir()}/exports"
+    let saved = export.save(folder, name, data) catch { e => fail words.problem("nothing was exported: ${e.why}") }
+    let sum = digest.of(data)
+    let details: Vec<(str, str)> = [("what", words.json_string(o.what)), ("file", words.json_string(saved)), ("sha256", words.json_string(sum)), ("hidden", "${!o.secrets}"), ("aliases", "${o.aliases}")]
+    if x.last is .Some(v) { if is_report(o.what) || o.what == "everything" { details.push(("version", "${v.number}")) } }
+    w.e.c.exported(action.OPERATOR, details) catch { e => {
+        // What the log does not know must not be there.
+        files.remove("$folder/$saved") catch { _ => () }
+        fail words.problem("nothing was exported: ${e.why}")
+    } }
+    let notes = m.notes.clone()
+    for l in m.left_out { notes.push("Left out: ${l.what}, because ${l.why}.") }
+    Exported { path: "$folder/$saved", sha256: sum, notes }
+}
+
+fn Workspace.exporter(mut w: Workspace, o: ExportOptions) -> Exporter needs { World } fails { words.Problem } {
+    let r = w.report()?
+    let last = r.last()
+    if last is .None && is_report(o.what) { fail casefile.coded(NO_REPORT, "save a version of the report first. An export holds the last version that you saved") }
+    let hider: Option<redact.Hider> = if o.secrets { .None } else { .Some(w.e.hider([])?) }
+    let blind: Vec<str> = if o.secrets { [] } else { w.e.unreadable()? }
+    let entries = r.facts.entries.clone()
+    Exporter { o: o.clone(), last, hider, blind, secrets: redact.Secrets.new()?, names: alias.names(mut w.e.c, entries, o.aliases)?, r }
+}
+
+fn Exporter.clean(mut x: Exporter, mut w: Workspace, text: str) -> str needs { World } {
+    let s = text.clone()
+    if x.hider is .Some(h) { s = x.secrets.hide(h.hide(export.no_colours(s)).0) }
+    x.names.replace(mut w.e.c, s)
+}
+
+/// How the file starts. The name of a workspace can hold anything, so it is cleaned
+/// even when passwords may be shown.
+fn Exporter.name(mut x: Exporter, mut w: Workspace) -> str needs { World } {
+    let name = x.r.facts.name.clone()
+    file_start(x.secrets.hide(x.clean(mut w, name)))
+}
+
+fn file_start(name: str) -> str {
+    let out = ""
+    let gap = false
+    for c in std.text.lower(name).chars() {
+        if out.len() >= 60 { break }
+        if c < 128 && (c >= 'a' && c <= 'z' || c >= '0' && c <= '9') {
+            if gap && !out.is_empty() { out.push("-"); if out.len() == 60 { break } }
+            out.push_char(c)
+            gap = false
+        } else { gap = true }
+    }
+    if out.ends_with("-") { out = out[..out.len() - 1].clone() }
+    if out.is_empty() { "workspace" } else { out }
+}
+
+fn greenwich(ms: i64) -> str { let w = civil(ms / 1000); "${w.year}-${two(w.month)}-${two(w.day)}T${two(w.hour)}:${two(w.minute)}:${two(w.second)}Z" }
+
+fn Exporter.manifest(mut x: Exporter, mut w: Workspace) -> export.Manifest needs { World } {
+    let name = x.r.facts.name.clone()
+    let m = export.Manifest { workspace: x.clean(mut w, name), made: greenwich(x.r.facts.now), log: x.r.facts.log_line(), passwords_and_keys_hidden: !x.o.secrets, names_replaced: x.o.aliases }
+    let f = x.r.facts
+    m.notes.push(if x.o.secrets { "Passwords and keys are NOT hidden." } else { "Passwords and keys are hidden where Rogue recognised them. Read the file before you send it." })
+    if !x.blind.is_empty() { m.notes.push("Rogue cannot read the value of ${listed(x.blind)} now, so it could only hide it where it looks like a password.") }
+    if x.o.aliases { m.notes.push("Names of machines and domains are replaced with aliases. $ALIAS_NOTE") }
+    if !f.broken.is_empty() { m.notes.push("The log of this workspace was changed after it was written, so it can no longer prove who did what.") }
+    let whole = is_report(x.o.what) || x.o.what == "everything"
+    if x.o.what != "evidence" { for y in f.out { m.left_out.push(export.Missing { what: y.id.clone(), why: "nobody has confirmed it yet" }) } }
+    if x.last is .Some(v) {
+        if x.r.unsaved && whole { m.notes.push("It holds version ${v.number} of the report, without what was written since.") }
+        if (x.o.what == "pdf" || x.o.what == "everything") && !x.only_known_letters(v) { m.notes.push(LETTERS.clone()) }
+    } else if x.o.what == "everything" { m.left_out.push(export.Missing { what: "the report", why: "nobody has saved a version of it" }) }
+    m
+}
+
+const LETTERS: str = "The PDF can show only Western letters. Others are written as a code such as \\u4e2d. The web page shows all of them."
+
+fn Exporter.only_known_letters(x: Exporter, v: ReportVersion) -> bool needs { std.sys.Clock } {
+    let texts = Texts {}
+    let _ = x.r.doc(v.text, mut texts)
+    texts.seen.all(|s| export.has_letters(s))
+}
+
+/// A file that is not a zip, and the same with nothing hidden.
+fn Exporter.one(mut x: Exporter, mut w: Workspace, what: str) -> (Vec<u8>, Vec<u8>) needs { World } {
+    let texts = Texts {}
+    let open = x.made(what, mut texts)
+    let cleaned: Vec<str> = []
+    for s in texts.seen { cleaned.push(x.clean(mut w, s)) }
+    let hidden = Texts { cleaned }
+    (x.made(what, mut hidden), open)
+}
+
+fn Exporter.made(x: Exporter, what: str, mut texts: Texts) -> Vec<u8> needs { World } {
+    let f = x.r.facts
+    if what == "findings-csv" { return words.to_bytes(f.rows(mut texts).csv()) }
+    if what == "findings-json" { return words.to_bytes(f.rows(mut texts).json()) }
+    if what == "findings-markdown" {
+        let d: Vec<export.Block> = [piece(.Title, "Findings: ${texts.put(f.name)}"), piece(.Text, long_day(f.now))]
+        d.append_move(f.finding_blocks(casefile.ReportText {}, mut texts))
+        d.push(export.Block { kind: .Facts, rows: [["Log", f.log_line()]] })
+        return words.to_bytes(export.markdown(d))
+    }
+    let d = x.r.doc(if x.last is .Some(v) { v.text.clone() } else { casefile.ReportText {} }, mut texts)
+    if what == "html" { words.to_bytes(export.html(d)) } else if what == "markdown" { words.to_bytes(export.markdown(d)) }
+    else { export.pdf(d, greenwich(f.now).replace("-", "").replace(":", "").replace("T", "").replace("Z", "")) }
+}
+
+fn ReportFacts.rows(f: ReportFacts, mut texts: Texts) -> export.Findings needs { std.sys.Clock } {
+    let out = export.Findings { made: greenwich(f.now), log: f.log_line(), left_out: [x.id.clone() for x in f.out] }
+    for x in f.in_ {
+        out.findings.push(export.Finding {
+            id: x.id.clone(), title: texts.put(x.text.title), severity: x.text.severity.clone(), status: report_state(x), summary: texts.put(x.text.summary),
+            uncertain: texts.put(x.text.uncertain), fix: texts.put(x.text.fix), where_: if x.text.host.is_empty() { "" } else { texts.put(x.text.place()) }, evidence: f.proof(x),
+        })
+    }
+    out
+}
+
+/// The files of a zip. What must stay out goes into the manifest instead.
+fn Exporter.bundle(mut x: Exporter, mut w: Workspace, mut m: export.Manifest) -> Vec<u8> needs { World } fails { words.Problem } {
+    let b = export.Bundle {}
+    let hides = !x.o.secrets || x.o.aliases
+    if x.o.what == "everything" {
+        for f in export_formats() {
+            if f.file.ends_with(".zip") || x.last is .None && is_report(f.id) { continue }
+            let (data, open) = x.one(mut w, f.id)
+            b.add(mut m, f.file, data, if hides { digest.of(open) } else { "" })?
+        }
+    }
+    for e in x.r.facts.all.clone() {
+        let id = casefile.evidence_id(e.evidence.number)
+        if e.evidence.deleted_at != 0 { m.deleted_evidence.push(export.Missing { what: id, why: "its content was deleted on ${long_day(e.evidence.deleted_at)}" }); continue }
+        let why = match w.e.original(e.evidence.number)? {
+            .Err(why) => why.clone(),
+            .Ok(data) => {
+                // It always ends in .txt, so that nothing a target sent is opened as a page or a program.
+                let file = "evidence/$id.txt"
+                if !hides { b.add(mut m, file, data, e.evidence.sha256)?; continue }
+                match export.checkable(data) {
+                    .Err(why) => why.clone(),
+                    .Ok(text) => { b.add(mut m, file, words.to_bytes(export.shown(x.clean(mut w, text))), e.evidence.sha256)?; continue },
+                }
+            },
+        }
+        m.left_out.push(export.Missing { what: id, why })
+    }
+    b.finish(m)?
+}

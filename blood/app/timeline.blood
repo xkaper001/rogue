@@ -252,6 +252,3 @@ fn Teller.scope_change(b: Teller, revision: i64) -> str {
 
 /// The number in an ID, such as 14 in E-014.
 fn in_id(id: str) -> i64 { number(words.after(id, "-")) }
-
-/// Names what was exported.
-fn export_words(id: str) -> str { id.clone() }

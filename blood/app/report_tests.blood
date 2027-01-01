@@ -1,0 +1,162 @@
+namespace app
+
+/// Every word of a report.
+fn words_of(d: [export.Block]) -> str {
+    let out = ""
+    for x in d {
+        out.push("${x.text}\n${std.text.join(x.head, " | ")}\n")
+        for r in x.rows { out.push("${std.text.join(r, " | ")}\n") }
+    }
+    out
+}
+
+fn Report.words_of(r: Report, t: casefile.ReportText) -> str needs { std.sys.Clock } { let texts = Texts {}; words_of(r.doc(t, mut texts)) }
+
+/// What is said about something before the report goes out, or "nothing".
+fn Report.says(r: Report, what: str) -> str {
+    for c in r.checks { if c.what.contains(what) { return "${if c.ok { "fine" } else { "look" }}: ${c.what}: ${c.more}" } }
+    "nothing"
+}
+
+test "a report holds only what is confirmed" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = connected(t.path())?
+        let done = try {
+            let r = w.report()?
+            let text = r.words_of(casefile.ReportText { summary: "Hello.\n\n- one\n- two" })
+            must(!text.contains("Tomcat out of date") && text.contains("nobody has confirmed it yet: F-001"), text)?
+            must(r.says("1 item is left out").contains("look: 1 item is left out: F-001 still needs review"), r.says("left out"))?
+            w.move_finding(1, 1, 0)?
+            r = w.report()?
+            text = r.words_of(r.text)
+            let head = w.e.c.verify_log()?
+            for want in ["F-001 | Tomcat out of date | medium | open", "Security test: ", "10.0.0.0/24 | 256 addresses", "10.0.0.10 | must not be touched", "Permission | ", "Tested | ", "E-002 | Service scan", head] { must(text.contains(want), "no $want in\n$text")? }
+            must(r.says("left out") == "nothing" && r.says("Every finding has evidence").starts_with("fine"), "the checks are wrong")?
+            must(r.says("3 sections are empty").contains("Summary, Scope and method and What went well"), r.says("empty"))?
+            w.e.c.delete_evidence(2, "operator", "asked to")?
+            r = w.report()?
+            must(r.says("1 item is left out").contains("F-001") && r.findings.is_empty(), "the evidence is gone, but the finding stayed")?
+        }
+        w.close()?
+        done?
+    }
+}
+
+test "a report says what changed since" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = connected(t.path())?
+        let done = try {
+            w.move_finding(1, 1, 0)?
+            must(w.save_report(casefile.ReportText { summary: "One" })? == 1, "that is not version 1")?
+            w.keep_report(casefile.ReportText { summary: "Two" })?
+            let r = w.report()?
+            let .Some(last) = r.last() else { fail words.problem("nothing was saved") }
+            must(r.unsaved && r.text.summary == "Two" && last.text.summary == "One" && last.since().is_empty(), "the draft is wrong")?
+            w.change_finding(FindingDraft { number: .Some(1), title: "Changed", summary: "Old", severity: "low", evidence: [2] })?
+            must(w.report()?.says("changed since version 1").ends_with(": F-001 changed"), w.report()?.says("since"))?
+            w.discard_finding(1, true)?
+            must(w.report()?.says("changed since version 1").ends_with(": F-001 no longer in it"), w.report()?.says("since"))?
+            // What the agent saved is never taken for the words of a person.
+            let _ = w.e.c.save_report("agent", casefile.ReportText { summary: "Mine" })?
+            r = w.report()?
+            must(r.text.summary == "Two" && (r.last() is .Some(v) && v.number == 1) && r.versions[0].by == "the agent", "the agent speaks for the person")?
+            let i = w.item("10.0.0.5", "report")?
+            must(i.done && i.proof == "version 1 of the report", "the checklist does not know the report")?
+            // What is in a version already is not kept twice.
+            w.keep_report(casefile.ReportText { summary: "One" })?
+            must(!w.report()?.unsaved, "a saved version was kept as a draft")?
+        }
+        w.close()?
+        done?
+    }
+}
+
+test "a report tells that the log was changed" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = connected(t.path())?
+        let done = try {
+            let _ = w.e.c.run("DROP TRIGGER log_no_update")?
+            let _ = w.e.c.run("UPDATE log SET details = '{}' WHERE id = 3")?
+            let r = w.report()?
+            let text = r.words_of(r.text)
+            must(std.text.split(text, "changed at entry 3").len() == 3 && text.contains("It can no longer prove who did what"), text)?
+            must(r.checks[0].serious, "the check is not serious")?
+        }
+        let _ = try w.close()
+        done?
+    }
+}
+
+test "a path in the report" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = connected(t.path())?
+        let done = try {
+            let route = route_of(w.graph()?, "domain app.acme.test", "finding F-001")?
+            w.add_path(route)?
+            must(failed(try w.add_path(route)), "added twice")?
+            let r = w.report()?
+            must(r.text.paths.len() == 1 && r.unsaved && !r.words_of(r.text).contains("How it is connected"), "a path with an unconfirmed finding is in the report")?
+            must(r.says("1 path is left out").starts_with("look"), "nobody says that a path is left out")?
+            w.move_finding(1, 1, 0)?
+            r = w.report()?
+            let text = r.words_of(r.text)
+            for want in ["How it is connected", "app.acme.test leads to 10.0.0.5 (DNS lookup, E-001).", "E-001 | DNS lookup"] { must(text.contains(want), "no $want in\n$text")? }
+            let _ = w.add_to_scope("!10.0.0.5")?
+            r = w.report()?
+            must(!r.words_of(r.text).contains("How it is connected"), "a path through something excluded is in the report")?
+            route.steps[0].evidence = ""
+            must(failed(try w.add_path(route)), "added a path without evidence")?
+        }
+        w.close()?
+        done?
+    }
+}
+
+test "what an editor leaves is checked" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let dir = t.path().clone()
+        let w = lab(dir)?
+        let done = try {
+            std.sys.Env.TestControl.set("PATH", "/usr/bin:/bin")
+            set_editor("sh $dir/ed.sh")?
+            put("$dir/ed.sh", "ls -l \"$$1\" > $dir/seen; echo more >> \"$$1\"; echo x > \"$$1.swp\"\n")?
+            let got = w.edit("first\n")?
+            must(got.text == "first\nmore" && !got.cleaned, got.text)?
+            must(words.lossy(files.read("$dir/seen")?).starts_with("-rw-------"), "others can read it")?
+            for (name, body) in [
+                ("not text", "printf 'a\\377' > \"$$1\""), ("too long", "head -c 70000 /dev/zero | tr '\\0' a > \"$$1\""), ("gone", "rm \"$$1\""), ("failed", "echo changed > \"$$1\"; exit 3"),
+            ] {
+                put("$dir/ed.sh", "$body\n")?
+                must(failed(try w.edit("before")), "$name was taken")?
+            }
+            for folder in [w.folder.clone(), "${w.folder}/.rogue"] { for e in std.sys.Fs.list(folder) ?? [] { must(!e.name.starts_with(EDITING), "${e.name} stayed")? } }
+        }
+        w.close()?
+        done?
+    }
+}
+
+test "opening removes only what Rogue left" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = lab(t.path())?
+        let dir = w.folder.clone()
+        let made = try { for d in ["$dir/editing-notes", "$dir/.rogue/editing-123"] { files.make_dir(d)?; put("$d/report.txt", "text")? } }
+        w.close()?
+        made?
+        w = open(dir, [])?
+        w.close()?
+        assert files.exists("$dir/editing-notes/report.txt") && !files.exists("$dir/.rogue/editing-123")
+    }
+}

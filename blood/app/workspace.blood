@@ -70,6 +70,7 @@ pub fn open(name: str, own: [scope.Addr]) -> Workspace needs { World } fails { w
     let w = Workspace { e: move e, a, folder: dir.clone(), mode: PLAN }
     let done = try {
         sweep("$dir/.rogue")?
+        export.sweep("$dir/exports")?
         w.mode = read_mode(w.e.c.setting(MODE_SETTING)?)
         w.settings_changed()
         let at = write_time(now())

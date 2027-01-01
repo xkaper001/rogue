@@ -1,0 +1,267 @@
+namespace app
+
+const KNOWN: str = "Zebra/crossing 77"
+
+/// Made-up secrets in every form that `redact` knows, with the part that must not come
+/// out. They are joined from parts, so that tools which look for leaked keys do not stop
+/// at this file.
+fn planted() -> Vec<(str, str)> {
+    let (b32, h32) = ("0a1B".repeat(8), "0a1b".repeat(8))
+    let pass = std.text.concat("pass", "word")
+    let big = std.text.concat("PRIVATE", " KEY-----")
+    let out: Vec<(str, str)> = [
+        ("at $KNOWN it opened", KNOWN), ("form=Zebra%2Fcrossing+77&go", "crossing+77"), ("Zebra%2Fcrossing%2077", "crossing%2077"),
+        ("$pass: hunter-a", "hunter-a"), ("DB_${std.text.upper(pass)}=hunter-b", "hunter-b"), ("{\"$pass\":\"hunter-c\"}", "hunter-c"),
+        ("<$pass>hunter-d</$pass>", "hunter-d"), ("<input name=\"csrf_token\" value=\"hunter-e\">", "hunter-e"), ("tool --$pass hunter-f", "hunter-f"),
+        ("mysql -u root -phunter-g", "hunter-g"), ("curl -u admin:${"hunter-h"} http://10.0.0.5/", "hunter-h"), ("ftp://bob:${"hunter-i"}@10.0.0.5/", "hunter-i"),
+        ("[+] corp\\admin:${"hunter-j"}", "hunter-j"), ("Authorization: Basic aHVudGVyOmhp", "aHVudGVyOmhp"), ("Set-Cookie: sid=hunter-k; Path=/", "hunter-k"),
+        ("bearer hunter-L123456", "hunter-L123456"), ("-----BEGIN OPENSSH $big\n\nhunterkeyline\n\nmorehunter\n-----END OPENSSH $big", "morehunter"),
+        ("AGE-SECRET-KEY-1${"HUNTERM"}", "HUNTERM"), ("id AKIA${"HUNTERNHUNTERNHH"}", "HUNTERNHUNTERNHH"), ("ghp_$b32", b32.clone()), ("sk-$b32", b32.clone()),
+        ("eyJ${"hbGciOi"}.eyJzdWIi.hunterq", "hunterq"), ("root:$$6$$salt$$hunterr/.:19000", "hunterr"), ("admin:500:$h32:::", h32.clone()),
+        ("mail hunter.s@acme.test", "hunter.s"), ("\u{1b}[1m$pass\u{1b}[0m=hunter-t", "hunter-t"), ("Zebra\u{1b}[31m/crossing 77", "crossing 77"),
+        ("PuTTY-User-Key-File-3: ssh-rsa\nhunterputty\nPrivate-MAC: $h32", "hunterputty"), ("{\\\"$pass\\\":\\\"hunter-u\\\"}", "hunter-u"),
+        ("\"X-Api-Key\": \"hunter-v\"", "hunter-v"), ("curl -H 'Cookie: a=hunter-w'", "hunter-w"), ("value=\"hunter-x\" name=\"$pass\"", "hunter-x"),
+        ("pin='hunter-y'", "hunter-y"), ("$$db_pass => 'hunter-z';", "hunter-z"), ("smbclient -U bob%${"hunter-0"} //10.0.0.5/c", "hunter-0"),
+        ("bob::CORP:1122334455667788:$h32:0101", "1122334455667788"), ("{SSHA}${"hunter1hunter1"}", "hunter1hunter1"), ("hunter.2%40acme.test", "hunter.2"),
+        ("hooks.slack.com/services/${"T0/B0/hunter3"}", "hunter3"), ("discord.com/api/webhooks/${"1/hunter4"}", "hunter4"), ("key SG.$b32.$b32 end", "SG.$b32"),
+    ]
+    for start in ["AIza", "ya29.", "GOCSPX-", "github_pat_", "glpat-", "xoxb-", "xapp-", "sk_live_", "whsec_", "npm_", "pypi-", "hf_", "hvs.", "12345678:AA"] {
+        let secret = "${start}Hu${"nT5".repeat(11)}" // 35 letters
+        out.push(("key $secret end", secret.clone()))
+    }
+    for start in ["dop_v1_", "shpat_"] { out.push(("key $start$h32 end", "$start$h32")) }
+    out
+}
+
+fn Workspace.store(mut w: Workspace, kind: str, data: [u8]) -> str needs { World } fails { words.Problem } {
+    casefile.evidence_id(evidence.save(mut w.e.c, "operator", casefile.Evidence { kind: kind.clone() }, data)?.number)
+}
+
+/// A workspace with a secret of every form in every place that a person or a tool can
+/// fill.
+fn secretive(dir: str) -> Workspace needs { fake.Whole } fails { words.Problem } {
+    let w = connected(dir)?
+    let done = try {
+        for (from, _) in planted() { let _ = w.store("import", words.to_bytes(from))? }
+        let all = std.text.join([p.0.clone() for p in planted()], "\n")
+        let _ = w.store("import", words.to_bytes(all))?
+        w.e.add_keychain_credential("door", KNOWN)?
+        let _ = w.save_finding(FindingDraft { title: "Login with $KNOWN", summary: all.clone(), uncertain: all.clone(), fix: all.clone(), severity: "high", host: "10.0.0.5", evidence: [2, 3] })?
+        w.move_finding(2, 1, 0)?
+        all = plain_text(all).0 // a report never holds hidden characters
+        let _ = w.save_report(casefile.ReportText {
+            title: "About $KNOWN", for_: "Acme $KNOWN", summary: all.clone(), method: all.clone(), findings: all.clone(), well: all.clone(), paths: [casefile.ReportPath { text: all.clone(), steps: [all.clone()] }],
+        })?
+    }
+    if done is .Err(x) { w.close() catch { _ => () }; fail x.clone() }
+    w
+}
+
+/// Everything that can be read in an export, by file. The file itself is first.
+fn opened(path: str) -> Vec<(str, str)> needs { std.sys.Fs } fails { words.Problem } {
+    let data = files.read(path)?
+    let name = if words.last(path, "/") is .Some(at) { path[at + 1..].clone() } else { path.clone() }
+    let out: Vec<(str, str)> = []
+    let broken = words.problem("$name cannot be read")
+    if !name.ends_with(".zip") { out.push((name.clone(), as_read(name, data)?)); return out }
+    out.push((name.clone(), "$name\n${words.lossy(data)}"))
+    let z = zip.Archive.from_bytes(data) catch { _ => fail broken.clone() }
+    for e in z.entries() { out.push((e.path.clone(), as_read(e.path, z.bytes(e.path, zip.Options {}) catch { _ => fail broken.clone() })?)) }
+    out
+}
+
+fn as_read(name: str, data: [u8]) -> str fails { words.Problem } {
+    let out = "$name\n${words.lossy(data)}"
+    if name.ends_with(".pdf") { out.push(export.text_of(data) catch { _ => fail words.problem("$name cannot be read") }) }
+    if name.ends_with(".md") { out.push(without_slashes(out)) }
+    out
+}
+
+fn without_slashes(s: str) -> str {
+    let out = ""
+    let escaped = false
+    for c in s.chars() { if c == '\\' && !escaped { escaped = true } else { out.push_char(c); escaped = false } }
+    out
+}
+
+fn file(all: [(str, str)], name: str) -> str { for f in all { if f.0 == name { return f.1.clone() } }; "" }
+
+fn Workspace.out(mut w: Workspace, o: ExportOptions) -> (Exported, Vec<(str, str)>) needs { World } fails { words.Problem } {
+    let x = w.export(o)?
+    let all = opened(x.path)?
+    (x, all)
+}
+
+test "no secret is in any export" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = secretive(t.path())?
+        let done = try {
+            let all = planted()
+            for f in export_formats() {
+                for aliases in [false, true] {
+                    let (_, got) = w.out(ExportOptions { what: f.id.clone(), aliases })?
+                    for (name, text) in got {
+                        for (from, secret) in all { must(!text.contains(secret), "${f.id}, $name holds $secret, from $from")? }
+                        must(!text.contains("crossing"), "${f.id}, $name holds a part of the credential")?
+                    }
+                }
+            }
+            // The test looks in the right places: without hiding they are all there.
+            let (x, got) = w.out(ExportOptions { what: "everything", secrets: true })?
+            must(std.text.join(x.notes, "\n").contains("NOT hidden") && !x.path.contains("zebra"), x.path)?
+            for name in ["report.pdf", "report.html", "report.md", "findings.csv", "findings.json", "findings.md"] { must(file(got, name).contains("hunter"), "the test cannot see a secret in $name")? }
+            // Each secret also has a piece of evidence of its own, after the first two.
+            for i in 0..all.len() {
+                let name = "evidence/${casefile.evidence_id(i.to_i64() + 3)}.txt"
+                must(file(got, name).contains(all[i].1), "the test cannot see ${all[i].1} in $name")?
+            }
+            let told = [e.text.clone() for e in w.timeline()?.events if e.kind == "export"]
+            must(told.len() == 17 && told[0].contains("WITH passwords and keys") && !told[1].contains("WITH") && told[1].contains("Exported everything as a zip as "), std.text.join(told, "\n"))?
+        }
+        w.close()?
+        done?
+    }
+}
+
+test "aliases in exports" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = connected(t.path())?
+        let done = try {
+            w.move_finding(1, 1, 0)?
+            let _ = w.store("note", words.to_bytes("On APP.acme.test we saw 10.0.0.5, and mail.app.acme.test at 192.0.2.7.\n"))?
+            let _ = w.save_report(casefile.ReportText { title: "Test of app.acme.test", summary: "We used 10.0.0.5 (app.acme.test)." })?
+            for f in export_formats() {
+                let (x, got) = w.out(ExportOptions { what: f.id.clone(), aliases: true })?
+                for (name, text) in got { for bad in ["10.0.0.5", "acme.test", "ACME.TEST", "192.0.2.7"] { must(!text.contains(bad), "${f.id}, $name holds $bad")? } }
+                must(std.text.join(x.notes, " ").contains("not a guarantee"), "nobody says that it is not a guarantee")?
+                if f.id != "everything" { continue }
+                must(file(got, "evidence/E-003.txt").contains("we saw HOST-") && file(got, "report.md").contains("Test of DOMAIN-"), file(got, "report.md"))?
+            }
+        }
+        w.close()?
+        done?
+    }
+}
+
+fn no_report(r: Result<Exported, words.Problem>) -> bool { r is .Err(e) && e.code == NO_REPORT }
+
+test "what an export holds" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = connected(t.path())?
+        let done = try {
+            must(no_report(try w.export(ExportOptions { what: "pdf" })), "there is no report")?
+            must(failed(try w.export(ExportOptions { what: "../x" })), "that is not a format")?
+            let _ = w.e.c.save_report("agent", casefile.ReportText { summary: "By the agent" })?
+            must(no_report(try w.export(ExportOptions { what: "pdf" })), "what the agent wrote was exported")?
+            // The finding needs review, so only its number may be there.
+            let head = w.e.c.verify_log()?
+            let (x, got) = w.out(ExportOptions { what: "everything" })?
+            for i in 1..got.len() { must(!got[i].1.contains("Tomcat out of date"), "${got[i].0} holds a finding that nobody confirmed")? }
+            must(std.text.join(x.notes, "\n").contains("Left out: F-001, because nobody has confirmed it") && file(got, "report.pdf").is_empty() && file(got, "findings.csv").contains(head), std.text.join(x.notes, "\n"))?
+
+            w.move_finding(1, 1, 0)?
+            let _ = w.save_report(casefile.ReportText { summary: "By a person" })?
+            w.keep_report(casefile.ReportText { summary: "Not saved yet" })?
+            let gone = w.store("note", words.to_bytes("to be deleted"))?
+            evidence.delete(mut w.e.c, in_id(gone), "operator", "personal data of somebody")?
+            let png: [u8] = [0x89, 'P', 'N', 'G', 13, 10, 26, 10, 0, 0]
+            let picture = w.store("screenshot", png)?
+            let changed = w.store("note", words.to_bytes("to be changed"))?
+            let where_it_is = "${w.e.c.dir()}/evidence/${w.e.c.evidence(in_id(changed))?.file}"
+            put(where_it_is, "something else")?
+            for f in export_formats() {
+                head = w.e.c.verify_log()?
+                let (x, got) = w.out(ExportOptions { what: f.id.clone() })?
+                let all = std.text.join([g.1.clone() for g in got], "\n")
+                must(all.replace("\n", "").replace(" ", "").contains(head), "${f.id} does not hold the latest hash of the log")?
+                for bad in ["Not saved yet", "to be deleted", "something else", "personal data"] { must(!all.contains(bad), "${f.id} holds $bad")? }
+                must(x.sha256 == digest.of(files.read(x.path)?) && files.mode(x.path) == 0o600 && x.path.starts_with("${w.e.c.dir()}/exports/"), "${f.id} is not as it says")?
+            }
+            let (_, got2) = w.out(ExportOptions { what: "everything" })?
+            let names = [got2[i].0.clone() for i in 1..got2.len()]
+            names.sort()
+            must(std.text.join(names, " ") == "evidence/E-001.txt evidence/E-002.txt findings.csv findings.json findings.md manifest.json report.html report.md report.pdf", std.text.join(names, " "))?
+            let m: export.Manifest = json.decode(words.without_start(file(got2, "manifest.json"), "manifest.json\n"))?
+            must(m.deleted_evidence.len() == 1 && m.deleted_evidence[0].what == gone && m.left_out.len() == 2 && m.left_out[0].what == picture && m.left_out[1].why.contains("changed"), "the manifest does not say what is missing")?
+            for e in m.files { must(!e.sha256.is_empty() && !e.original_sha256.is_empty() && e.differs_from_original == (e.sha256 != e.original_sha256), "${e.name} is wrong in the manifest")? }
+            // Without hiding everything is as it was saved, also what is not text.
+            let (_, got3) = w.out(ExportOptions { what: "evidence", secrets: true })?
+            must(file(got3, "evidence/$picture.txt") == "evidence/$picture.txt\n${words.lossy(png)}", "the picture changed")?
+        }
+        w.close()?
+        done?
+    }
+}
+
+test "nothing else is exported" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = connected(t.path())?
+        let done = try {
+            w.move_finding(1, 1, 0)?
+            let _ = w.save_report(casefile.ReportText { summary: "Hello" })?
+            let dir = w.e.c.dir().clone()
+            files.make_dirs("$dir/.rogue/vpn")?
+            put("$dir/.rogue/vpn/client.ovpn", "client\nremote vpn.acme.test")?
+            put("$dir/evidence/stray.txt", "stray")?
+            w.e.add_keychain_credential("door", KNOWN)?
+            let (_, got) = w.out(ExportOptions { what: "everything", secrets: true })?
+            for (name, text) in got {
+                let known = ["report.pdf", "report.html", "report.md", "findings.csv", "findings.json", "findings.md", "manifest.json"].any(|n| n == name) || name.starts_with("evidence/E-") || name.ends_with("-everything.zip")
+                must(known, "$name is in the zip")?
+                for bad in ["vpn.acme.test", KNOWN, "SQLite format", "stray"] { must(!text.contains(bad), "$name holds $bad")? }
+            }
+        }
+        w.close()?
+        done?
+    }
+}
+
+test "hostile text in exports" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = connected(t.path())?
+        let done = try {
+            let bad = "=HYPERLINK(\"http://evil.test\")\u{1b}]0;x\u{7}<script>alert(1)</script>[x](http://evil.test)\u{202e}|${"W".repeat(3000)}"
+            let _ = w.save_finding(FindingDraft { title: "=1+1 <b>\u{202e}", summary: bad.clone(), fix: bad.clone(), severity: "low", evidence: [2] })?
+            w.move_finding(2, 1, 0)?
+            let _ = w.store("import", words.to_bytes(bad))?
+            bad = plain_text(bad).0
+            let _ = w.save_report(casefile.ReportText { title: bad[..60].clone(), summary: bad.clone(), method: bad.clone(), findings: bad.clone(), well: bad.clone() })?
+            let (_, got) = w.out(ExportOptions { what: "everything" })?
+            for (name, text) in got {
+                if name.ends_with(".pdf") || name.ends_with(".zip") { continue }
+                for c in text.chars() { must(c == '\n' || c == '\t' || !words.hidden(c), "$name holds a hidden character")? }
+            }
+            let page = file(got, "report.html")
+            must(!page.contains("<script") && !page.contains("<b>"), "the page holds a tag from a target")?
+            let table = words.without_start(file(got, "findings.csv"), "findings.csv\n").replace("\"\"", "''")
+            // A cell begins after a comma or a line end that is not inside quotes.
+            let (inside, start) = (false, true)
+            for c in table.chars() {
+                if c == '"' { inside = !inside; continue }
+                must(!start || !(c == '=' || c == '+' || c == '-' || c == '@'), "a cell is a formula")?
+                start = !inside && (c == ',' || c == '\n')
+            }
+        }
+        w.close()?
+        done?
+    }
+}
+
+test "a workspace named like a path" {
+    provide { fake.Whole } {
+        let secrets = redact.Secrets.new()?
+        for (name, want) in [("../../etc/passwd", "etc-passwd"), ("", "workspace"), ("\u{1b}[2J", "2j"), (std.text.concat("pass", "word=hunter2"), "password-hidden"), ("a".repeat(300), "a".repeat(60))] {
+            assert file_start(secrets.hide(name)) == want
+        }
+    }
+}
