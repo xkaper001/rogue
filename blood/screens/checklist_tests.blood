@@ -1,0 +1,70 @@
+namespace screens
+
+test "the checklist" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        m.choose("Checklist")
+        assert m.sees(["What to check on each target"])
+        m.import_file(t.path(), fake.nmap_xml("10.0.0.5", ["22 ssh OpenSSH", "8080 http Tomcat"]))
+        m.keys("y esc")
+        m.choose("10.0.0.5")
+        m.command("checklist")
+        assert m.sees(["10.0.0.5 2 of 13 done", "First scan saved", "E-001", "All ports covered", "not yet", "The case proves it: E-001."])
+        m.keys("space")
+        assert m.sees(["Rogue ticked this from E-001."])
+        m.keys("down down down down down")
+        assert m.sees(["Still to do", "22/tcp OpenSSH", "8080/tcp Tomcat", "Rogue ticks this when each open port has its own evidence.", "go to 22"])
+
+        // A person says why.
+        m.keys("end up space")
+        assert m.sees(["How did you check this?"])
+        m.keys("enter")
+        assert m.sees(["Say why. Without a reason nobody can follow it later."])
+        m.answer("Nothing was created")
+        assert m.sees(["3 of 13 done", "you: Nothing was created", "Ticked by you", "take it back"])
+        m.keys("up up s")
+        assert m.sees(["Why do you skip this?"])
+        m.answer("Not allowed by the client")
+        assert m.sees(["– Password testing", "Skipped by you", "Only you can tick this. No saved fact can prove it."])
+        assert m.picture("checklist")
+        m.keys("s")
+        assert m.sees(["Taken back.", "○ Password testing"])
+
+        m.keys("tab")
+        assert m.sees(["Access control tested", "Address looked up"])
+        m.keys("t")
+        assert m.sees(["Checklist of which target?", "app.acme.test"])
+        assert m.hides(["› 10.0.0.10"])
+        m.keys("esc tab ?")
+        assert m.sees(["Why it matters"])
+        m.keys("esc enter")
+        assert started().is_empty() && fake.NamesControl.asked().is_empty()
+        m.choose("Checklist")
+        m.keys("enter down down down down down enter")
+        assert m.sees(["› 22/tcp"])
+        m.stop()
+    }
+}
+
+test "the checklist in a small window" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        m.choose("Checklist")
+        m.keys("enter")
+        assert m.picture("checklist-web")
+        m.size(60, 20)
+        m.keys("down enter")
+        assert m.sees(["The first page shows what the app is"])
+        assert m.picture("checklist-item")
+        m.size(60, 20)
+        m.keys("esc s")
+        assert m.sees(["Why do you skip this?"])
+        m.stop()
+    }
+}

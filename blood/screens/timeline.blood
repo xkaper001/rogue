@@ -1,0 +1,274 @@
+namespace screens
+
+/// What happened, newest first, and what a scan saw differently.
+struct TimelineScreen {
+    data: app.Timeline = app.Timeline {}
+    error: str = ""
+    view: u64 = 0
+    who: u64 = 0
+    chosen: i64 = 0
+    top: u64 = 0
+    /// The scan to compare with, or 0 for the one before.
+    with: i64 = 0
+    /// In a small window: the right side is open.
+    details: bool = false
+    scroll: u64 = 0
+    filter: Filter = Filter {}
+}
+
+const TIMELINE_VIEWS: [str; 3] = ["Everything", "Changes", "Notes"]
+const EVERYONE: [str; 4] = ["Everyone", "you", "the agent", "Rogue"]
+
+fn Model.show_timeline(mut m: Model) needs { app.World } {
+    m.time = TimelineScreen {}
+    m.place = .Timeline
+    m.read_timeline()
+}
+
+/// Reads the log again. It happens when the screen opens and when the case changes.
+fn Model.read_timeline(mut m: Model) needs { app.World } {
+    m.time.error = ""
+    m.time.data = m.ws[0].timeline() catch { x => { m.time.error = app.sentence(x.why); return } }
+}
+
+fn TimelineScreen.list(t: TimelineScreen) -> Vec<app.Event> {
+    let out: Vec<app.Event> = []
+    for e in t.data.events {
+        if t.view == 1 && !e.changed || t.view == 2 && e.kind != app.NOTE_EVENT || t.who > 0 && e.by != EVERYONE[t.who] { continue }
+        if t.filter.matches("${e.text}\n${e.kind}\n${e.about}") { out.push(e.clone()) }
+    }
+    out
+}
+
+fn TimelineScreen.at(t: TimelineScreen, list: [app.Event]) -> u64 {
+    for i in 0..list.len() { if list[i].id == t.chosen { return i } }
+    0
+}
+
+fn TimelineScreen.choose(mut t: TimelineScreen, id: i64) { t.chosen = id; t.with = 0; t.scroll = 0 }
+
+fn Model.timeline_key(mut m: Model, k: Key) needs { app.World } {
+    if m.time.filter.on { m.time.filter.key(k); return }
+    match k.name {
+        "esc" => { if m.time.details { m.time.details = false } else if !m.time.filter.text().is_empty() { m.time.filter.clear() } else { m.show_work() }; return },
+        "tab" => { m.time.view = (m.time.view + 1) % 3; return },
+        "shift+tab" => { m.time.view = (m.time.view + 2) % 3; return },
+        "/" => { m.time.filter.start(); return },
+        "w" => { m.time.who = (m.time.who + 1) % 4; return },
+        "n" => { m.write_note(); return },
+        _ => (),
+    }
+    let list = m.time.list()
+    if list.is_empty() { return }
+    let at = m.time.at(list)
+    let e = list[at].clone()
+    match k.name {
+        "enter" => { if m.w < TWO_PANES && !m.time.details { m.time.choose(e.id); m.time.details = true } else { m.open_event(e) }; return },
+        "v" => { m.ask_earlier(e); return },
+        "pgdown" => { m.time.scroll += 5; return },
+        "pgup" => { m.time.scroll = less(m.time.scroll, 5); return },
+        _ => (),
+    }
+    if m.time.details { m.time.scroll = scroll_by(k, m.time.scroll); return }
+    if step(k, at, list.len()) is .Some(to) { if to != at { m.time.choose(list[to].id) } }
+}
+
+/// Shows what an event is about.
+fn Model.open_event(mut m: Model, e: app.Event) needs { app.World } {
+    if e.finding != 0 { m.act(.ShowFinding { number: e.finding, discarded: m.snap.findings.any(|x| finding_number(x) == e.finding && x.discarded) }) }
+    else if e.evidence != 0 { m.show_evidence(e.evidence) }
+    else if e.kind == "scope" { m.go_to(NAV_SCOPE) }
+    else if e.kind == app.SCAN_EVENT || e.kind == "action" { m.go_to(NAV_JOBS) }
+}
+
+/// Asks which earlier scan to compare with.
+fn Model.ask_earlier(mut m: Model, e: app.Event) needs { std.sys.Clock } {
+    let all = m.time.data.earlier(e.evidence)
+    if all.is_empty() { m.say("There is no earlier scan of the same host."); return }
+    let items = [MenuItem { label: "${s.id} ${s.title}", help: day_and_time(s.at, app.now()), then: .CompareWith { evidence: s.evidence } } for s in all[..std.num.min(10, all.len())]]
+    m.ask(menu("Compare ${e.about} with which earlier scan?", "", items))
+}
+
+/// Asks for a note and keeps it as evidence.
+fn Model.write_note(mut m: Model) needs { std.sys.Clock } {
+    let p = prompt("What do you want to note?", "It is saved as evidence, with the time. A password in it stays in the original only if Rogue knows it.", "save", field("", "The client says testing may go on this evening"), .SaveNote)
+    p.size = 90
+    m.ask(p)
+}
+
+fn Model.note_typed(mut m: Model) needs { app.World } {
+    let id = m.ws[0].save_note(m.typed_text()) catch { x => { m.wrong(x); return } }
+    m.pop()
+    if m.reload() { m.say("Saved as $id.") }
+}
+
+const WEEKDAYS: [str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+/// Names a day the way people do.
+fn day(t: i64, now: i64) -> str needs { std.sys.Clock } {
+    let (a, b) = (app.wall(t), app.wall(now))
+    if a.days == b.days { return "Today" }
+    if a.days + 1 == b.days { return "Yesterday" }
+    // 1970 began on a Thursday.
+    if a.year == b.year { "${WEEKDAYS[std.num.max(0, a.days + 3).to_u64() % 7]} ${a.day} ${app.month(a)}" } else { "${a.day} ${app.month(a)} ${a.year}" }
+}
+
+fn day_and_time(t: i64, now: i64) -> str needs { std.sys.Clock } {
+    let (d, a) = (day(t, now), app.wall(t))
+    if d == "Today" || d == "Yesterday" { d = std.text.lower(d) }
+    "$d, ${app.two(a.hour)}:${app.two(a.minute)}"
+}
+
+fn Model.draw_timeline(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World } {
+    let (l, list) = (m.look, m.time.list())
+    let right = plural(list.len(), "event", "events")
+    if w >= TWO_PANES { right = "${EVERYONE[m.time.who]}  $right" } else if m.time.who > 0 { right = EVERYONE[m.time.who].clone() }
+    let rows = m.work_header(w)
+    rows.append_move(l.tabs(w, "Timeline", TIMELINE_VIEWS, m.time.view, app.sentence(right)))
+    let body = h - rows.len() - 2
+    let s = split(w, if w < THREE_PANES { 38 } else { std.num.max(44, w * 3 / 10) }, m.time.details)
+    let left = if s.left > 0 { m.draw_events(list, s.left, body) } else { [] }
+    rows.append_move(l.join(body, s, left, if s.right > 0 { m.draw_event(list, s.right, body) } else { [] }))
+    let keys = [hint("↑↓", "move"), hint("enter", "open"), hint("tab", "view"), hint("n", "note"), hint("/", "filter"), hint("w", "who"), hint("v", "compare another")]
+    rows.append_move(l.footer(w, keys, [hint("^K", "search"), hint("?", "explain"), hint("esc", "back")]))
+    rows
+}
+
+fn Look.event(l: Look, kind: str) -> Span {
+    let ink = if kind == app.FINDING_EVENT { l.attention } else if kind == app.FIXED_EVENT { l.good } else if kind == app.NOTE_EVENT { l.key } else { l.dim }
+    if kind == app.NOTE_EVENT { ink.bold = false }
+    span(kind, ink)
+}
+
+fn Model.draw_events(mut m: Model, list: [app.Event], w: u64, h: u64) -> Vec<Line> needs { std.sys.Clock } {
+    let l = m.look
+    let foot: Vec<Line> = []
+    if h > 20 { foot.push(blank()); foot.append_move(framed(inset([paint(w - 4, NONE, [span("n", l.key), span(" write a note", l.dim)])], 1), FRAME)) }
+    let head: Vec<Line> = [blank()]
+    if m.time.filter.on || !m.time.filter.text().is_empty() { head.append_move([m.time.filter.draw(l, w, ""), blank()]) }
+    let room = h - head.len() - foot.len()
+    let out: Vec<Line> = []
+    if !m.time.error.is_empty() { out = wrap(m.time.error, w, l.danger) }
+    else if list.is_empty() {
+        let (title, help) = m.time.nothing()
+        out.push(line(title, l.bold))
+        out.append_move(wrap(help, w, l.dim))
+    } else { out = m.event_lines(list, w, room) }
+    head.append_move(block(out, w, room))
+    head.append_move(foot)
+    head
+}
+
+fn TimelineScreen.nothing(t: TimelineScreen) -> (str, str) {
+    if !t.filter.text().is_empty() || t.who > 0 { return ("Nothing matches", "Press w for everyone, or esc to clear the filter.") }
+    if t.view == 1 { return ("No changes yet", "A scan is listed here once it sees something else than the one before it of the same host.") }
+    if t.view == 2 { return ("No notes yet", "Press n to write down what no tool can know.") }
+    ("Nothing happened yet", "Everything you and the agent do appears here.")
+}
+
+/// Draws the events under the day they belong to.
+fn Model.event_lines(mut m: Model, list: [app.Event], w: u64, room: u64) -> Vec<Line> needs { std.sys.Clock } {
+    let (l, now, at, mine) = (m.look, app.now(), m.time.at(list), 0u64)
+    let out: Vec<Line> = []
+    // Only what is near the chosen one can be seen, so a long log stays quick.
+    let (from, to) = (less(at, 2 * room), std.num.min(list.len(), at + 2 * room))
+    let last = if from > 0 { day(list[from - 1].at, now) } else { "" }
+    for i in from..to {
+        let d = day(list[i].at, now)
+        if d != last {
+            if !last.is_empty() { out.push(blank()) }
+            let n: u64 = 0
+            for e in list { if day(e.at, now) == d { n += 1 } }
+            out.push(ends(w, NONE, [span(" $d", l.bold)], [span("${plural(n, "event", "events")} ", l.dim)]))
+            out.push(blank())
+            last = d
+        }
+        if i == at { mine = out.len() }
+        out.push(l.event_line(list[i], w, i == at))
+    }
+    if to == list.len() && m.time.data.cut { out.append_move([blank(), line("Older entries are still in the log of the workspace, but not listed here.", l.dim)]) }
+    m.time.top = window(m.time.top, mine, out.len(), room)
+    if from == 0 && mine <= 2 { m.time.top = 0 } // with the name of the first day
+    out[m.time.top..].to_vec()
+}
+
+fn Look.event_line(l: Look, e: app.Event, w: u64, chosen: bool) -> Line needs { std.sys.Clock } {
+    let (t, kind) = (app.wall(e.at), l.event(e.kind))
+    kind.text.push(spaces(std.num.max(1, less(10, cell_width(kind.text)))))
+    let right = [span("${e.about}${spaces(less(6, cell_width(e.about)))}", l.dim)].to_vec()
+    if w >= 70 {
+        let by = words.without_start(e.by, "the ")
+        right.insert(0, span("$by${spaces(less(8, cell_width(by)))}", l.dim)) catch { _ => () }
+    }
+    l.row(w, chosen, [span("${app.two(t.hour)}:${app.two(t.minute)}  ", l.dim), move kind, span(e.text, l.plain)], right)
+}
+
+/// The right side: what changed for a scan, and all the words of anything else.
+fn Model.draw_event(mut m: Model, list: [app.Event], w: u64, h: u64) -> Vec<Line> needs { std.sys.Clock } {
+    if list.is_empty() { return [] }
+    let (l, now, e) = (m.look, app.now(), list[m.time.at(list)].clone())
+    let compared = m.time.data.compare(e.evidence, m.time.with)
+    let out: Vec<Line> = [blank()]
+    let scan = e.kind == app.SCAN_EVENT
+    let keys = [hint("enter", if scan { "open scan" } else { "open it" })].to_vec()
+    if !compared.is_empty() {
+        keys.push(hint("v", "compare another"))
+        out.push(line("What changed", l.bold))
+        out.append_move(wrap(e.text, w, l.dim))
+        for i in 0..compared.len() {
+            if i > 0 { out.append_move([blank(), l.rule(w)]) }
+            if compared.len() > 1 { out.append_move([blank(), paint(w, NONE, [span(compared[i].host, l.bold)])]) }
+            out.append_move(l.comparison(compared[i], w, now))
+        }
+    } else {
+        out.append_move(wrap(app.sentence(e.kind), w, l.bold))
+        out.append_move(wrap(e.text, w, l.plain))
+        out.append_move([blank(), l.fact(w, "When", [span(day_and_time(e.at, now), l.plain)]), l.fact(w, "By", [span(e.by, l.plain)])])
+        if !e.about.is_empty() { out.push(l.fact(w, "Saved as", [span(e.about, l.plain)])) }
+        if scan && e.evidence != 0 { out.push(blank()); out.append_move(wrap("There is no earlier scan of the same host to compare with.", w, l.dim)) }
+    }
+    m.time.scroll = furthest(m.time.scroll, out.len(), h)
+    l.scrolled(out, m.time.scroll, w, h, keys)
+}
+
+/// How far down a text of so many lines can go.
+fn furthest(scroll: u64, count: u64, h: u64) -> u64 { std.num.min(scroll, less(count, std.num.max(1, less(h, 2)))) }
+
+/// A text that may be longer than its pane, with keys under it.
+fn Look.scrolled(l: Look, rows: [Line], from: u64, w: u64, h: u64, keys: [Hint]) -> Vec<Line> {
+    let room = std.num.max(1, less(h, 2))
+    let more = less(rows.len(), from + room)
+    let all = block(rows[from..].to_vec(), w, room)
+    if more > 0 { all[room - 1] = line("↓ $more more, pgdn", l.dim) }
+    all.append_move([l.rule(w), l.hints(w, keys, [])])
+    all
+}
+
+/// Two scans of a host, and the ports of both in groups.
+fn Look.comparison(l: Look, c: app.Comparison, w: u64, now: i64) -> Vec<Line> needs { std.sys.Clock } {
+    let out: Vec<Line> = [blank()]
+    for (label, s) in [("Before", c.before.clone()), ("After", c.after.clone())] { out.push(l.fact(w, "$label ${s.id}", [span(day_and_time(s.at, now), l.plain)])) }
+    if c.after.partial { out.append_move(wrap("! This scan was cut off, so it saw less than it was asked to.", w, l.attention)) }
+    if c.before.partial { out.append_move(wrap("! The earlier scan was cut off, so something may only look new.", w, l.attention)) }
+    let groups: [(str, Span, str); 5] = [
+        ("New", span("+  ", l.good), ""), ("Different", span("~  ", l.attention), ""), ("Not seen this time", span("–  ", l.attention), app.WHY_MISSING),
+        ("Not tested this time", span("!  ", l.attention), app.WHY_BLOCKED), ("The same", span("=  ", l.dim), "same versions as before"),
+    ]
+    for g in 0u64..5 {
+        let mine = [p.clone() for p in c.ports if group_of(p) == g]
+        if mine.is_empty() { continue }
+        let (title, mark, why) = groups[g].clone()
+        out.append_move([l.rule(w), line(title, l.bold)])
+        for p in mine {
+            out.push(paint(w, NONE, [mark.clone(), span("${p.port} ", l.plain), span(p.is_, l.plain)]))
+            if !p.was.is_empty() { out.append_move(under_port("was ${p.was}", w, l.dim)) }
+        }
+        if !why.is_empty() { out.append_move(under_port(why, w, l.dim)) }
+    }
+    if c.ports.is_empty() { out.append_move([l.rule(w), line("Neither scan saw an open port.", l.dim)]) }
+    out
+}
+
+fn group_of(p: app.Change) -> u64 { match p.what { .New => 0, .Different => 1, .Missing => 2, .NotTested => 3, .Same => 4 } }
+
+fn under_port(s: str, w: u64, ink: Ink) -> Vec<Line> { [line("   ${r.text()}", ink) for r in wrap(s, w - 3, ink)] }

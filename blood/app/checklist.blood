@@ -26,6 +26,9 @@ pub struct CheckGroup { pub title: str, pub items: Vec<CheckItem> }
 /// Every list for one target.
 pub struct Checklist { pub target: str = "", pub lists: Vec<(str, Vec<CheckGroup>)> = [] }
 
+/// The names of the lists.
+pub fn checklists() -> Vec<str> { [l.name.clone() for l in method.lists()] }
+
 /// The targets that can have a checklist: not a whole range, and nothing that must
 /// not be touched.
 pub fn Snapshot.checkable(s: Snapshot) -> Vec<Target> { [t.clone() for t in s.targets if t.kind != RANGE && t.state != EXCLUDED] }

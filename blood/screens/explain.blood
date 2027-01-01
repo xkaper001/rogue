@@ -25,6 +25,8 @@ fn Model.explain(mut m: Model) needs { app.World } {
         .Evidence => explain_nav(NAV_EVIDENCE),
         .Scope => explain_nav(NAV_SCOPE),
         .Jobs => explain_nav(NAV_JOBS),
+        .Timeline => explain_nav(NAV_TIMELINE),
+        .Checklist => m.explain_checklist(),
         .Lessons => explain_lessons(),
         .Lab => explain_lab(),
         .Settings => explain_settings(m.set.page),

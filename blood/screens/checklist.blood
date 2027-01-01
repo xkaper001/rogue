@@ -1,0 +1,186 @@
+namespace screens
+
+/// What is still to check on one target.
+struct ChecklistScreen {
+    target: str = ""
+    view: u64 = 0
+    data: app.Checklist = app.Checklist {}
+    error: str = ""
+    chosen: str = ""
+    top: u64 = 0
+    details: bool = false
+    scroll: u64 = 0
+}
+
+/// Opens the list of the chosen target, or of the first one.
+fn Model.show_checklist(mut m: Model) needs { app.World } {
+    let list = m.snap.checkable()
+    let want = if list.is_empty() { "" } else { list[0].name.clone() }
+    if m.about().target is .Some(now) { if list.any(|t| t.name == now.name) { want = now.name.clone() } }
+    m.place = .Checklist
+    m.check_on(want)
+}
+
+/// A name begins with the list for web apps.
+fn Model.check_on(mut m: Model, target: str) needs { app.World } {
+    m.todo = ChecklistScreen { target: target.clone(), view: if m.snap.targets.any(|t| t.name == target && t.kind == app.NAME) { 1 } else { 0 } }
+    m.read_checklist()
+}
+
+fn Model.read_checklist(mut m: Model) needs { app.World } {
+    if m.todo.target.is_empty() { return }
+    m.todo.error = ""
+    m.todo.data = m.ws[0].checklist(m.todo.target) catch { x => { m.todo.error = app.sentence(x.why); return } }
+}
+
+fn ChecklistScreen.groups(c: ChecklistScreen) -> Vec<app.CheckGroup> { if c.view < c.data.lists.len() { c.data.lists[c.view].1.clone() } else { [] } }
+
+fn ChecklistScreen.items(c: ChecklistScreen) -> Vec<app.CheckItem> {
+    let out: Vec<app.CheckItem> = []
+    for g in c.groups() { out.append_cloned(g.items) }
+    out
+}
+
+fn ChecklistScreen.at(c: ChecklistScreen, list: [app.CheckItem]) -> u64 {
+    for i in 0..list.len() { if list[i].id == c.chosen { return i } }
+    0
+}
+
+fn Model.checklist_key(mut m: Model, k: Key) needs { app.World } {
+    match k.name {
+        "esc" => { if m.todo.details { m.todo.details = false } else { m.show_work() }; return },
+        "tab" | "shift+tab" => { m.todo.view = 1 - m.todo.view; m.todo.top = 0; m.todo.scroll = 0; return },
+        "t" => { m.ask_checklist(); return },
+        "l" => { m.open_lessons(); return },
+        _ => (),
+    }
+    let list = m.todo.items()
+    if list.is_empty() { return }
+    let at = m.todo.at(list)
+    let i = list[at].clone()
+    match k.name {
+        "space" => { if i.done && i.by != "you" { m.say("Rogue ticked this from ${i.proof}.") } else { m.decide(i, false) }; return },
+        "s" => { m.decide(i, true); return },
+        "enter" => { if m.w < TWO_PANES && !m.todo.details { m.todo.chosen = i.id.clone(); m.todo.details = true } else { let (_, then) = m.goal_of(i); m.act(then) }; return },
+        "pgdown" => { m.todo.scroll += 5; return },
+        "pgup" => { m.todo.scroll = less(m.todo.scroll, 5); return },
+        _ => (),
+    }
+    if m.todo.details { m.todo.scroll = scroll_by(k, m.todo.scroll); return }
+    if step(k, at, list.len()) is .Some(to) { m.todo.chosen = list[to].id.clone(); m.todo.scroll = 0 }
+}
+
+/// Ticks or skips an item, or takes that back.
+fn Model.decide(mut m: Model, i: app.CheckItem, skip: bool) needs { app.World } {
+    if !i.reason.is_empty() && i.skipped == skip {
+        let r = try m.ws[0].untick_item(m.todo.target, i.id)
+        if m.changed(r) { m.say("Taken back.") }
+        return
+    }
+    let (title, does, example) = if skip { ("Why do you skip this?", "skip", "Not allowed by the client") } else { ("How did you check this?", "tick", "I compared the certificate by hand") }
+    let p = prompt(title, "It is saved with your tick, so that others can follow it.", does, field("", example), .Tick { item: i.id.clone(), skip })
+    p.size = 80
+    m.ask(p)
+}
+
+fn Model.tick_typed(mut m: Model, item: str, skip: bool) needs { app.World } {
+    let why = m.typed_text()
+    if why.is_empty() { m.wrong(words.problem("say why. Without a reason nobody can follow it later.")); return }
+    m.pop()
+    let r = try m.ws[0].tick_item(m.todo.target, item, skip, why)
+    let _ = m.changed(r)
+}
+
+fn Model.ask_checklist(mut m: Model) needs { std.sys.Clock } {
+    let items = [MenuItem { label: t.name.clone(), help: t.state.clone(), then: .CheckOn { target: t.name.clone() } } for t in m.snap.checkable()]
+    if items.is_empty() { m.say("There is no single target yet. A scan of the range finds some."); return }
+    m.ask(menu("Checklist of which target?", "", items))
+}
+
+/// Where enter leads for an item: its proof, or what is still to do.
+fn Model.goal_of(m: Model, i: app.CheckItem) -> (str, Do) {
+    if i.proof.starts_with("E-") { return ("open ${i.proof}", .ShowEvidence { number: number_of(i.proof) }) }
+    let id = if i.proof.is_empty() && !i.left.is_empty() { i.left[0].clone() } else { i.proof.clone() }
+    if id.starts_with("F-") { return ("open $id", .ShowFinding { number: number_of(id), discarded: false }) }
+    let port = words.before(id, " ")
+    for p in m.snap.ports { if p.name() == port && (p.host == m.todo.target || m.todo.view == 1) { return ("go to ${p.number}", .Show { target: p.host.clone(), port }) } }
+    ("", .Nothing)
+}
+
+fn Model.explain_checklist(m: Model) -> Explanation {
+    let list = m.todo.items()
+    if list.is_empty() { return explain_nav(NAV_CHECKLIST) }
+    let i = list[m.todo.at(list)].clone()
+    explanation(i.title, "checklist", i.means, how_ticked(i), if i.done || i.skipped { "Nothing is left to do here." } else { "Press space once you have checked it, or s to skip it with a reason." })
+}
+
+fn how_ticked(i: app.CheckItem) -> str {
+    if i.tick.is_empty() { "Only you can tick this. No saved fact can prove it." } else { "Rogue ticks this when ${i.tick}. You can also tick it yourself and say why." }
+}
+
+fn Model.draw_checklist(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World } {
+    let (l, list) = (m.look, m.todo.items())
+    let done = [i.done for i in list if i.done].len()
+    let right = "$done of ${list.len()}"
+    right = if w >= TWO_PANES { "${m.todo.target}  $right done" } else { let name = app.escape(m.todo.target); "${if cell_width(name) > 14 { cut(name, 14) } else { name }}  $right" }
+    let rows = m.work_header(w)
+    rows.append_move(l.tabs(w, "Checklist", app.checklists(), m.todo.view, right))
+    let body = h - rows.len() - 2
+    let s = split(w, if w < THREE_PANES { 40 } else { std.num.max(48, w * 2 / 5) }, m.todo.details)
+    let left = if s.left > 0 { m.draw_checks(s.left, body) } else { [] }
+    rows.append_move(l.join(body, s, left, if s.right > 0 { m.draw_check_item(list, s.right, body) } else { [] }))
+    let keys = [hint("↑↓", "move"), hint("space", "tick"), hint("s", "skip, with a reason"), hint("t", "change target"), hint("tab", "other list")]
+    rows.append_move(l.footer(w, keys, [hint("^K", "search"), hint("?", "explain"), hint("esc", "back")]))
+    rows
+}
+
+fn Look.tick(l: Look, i: app.CheckItem) -> Span { if i.skipped { span("– ", l.dim) } else if i.done { span("✓ ", l.good) } else { span("○ ", l.dim) } }
+
+fn Model.draw_checks(mut m: Model, w: u64, h: u64) -> Vec<Line> {
+    let (l, list) = (m.look, m.todo.items())
+    let out: Vec<Line> = []
+    if !m.todo.error.is_empty() { out.push(blank()); out.append_move(wrap(m.todo.error, w, l.danger)); return out }
+    if list.is_empty() {
+        out.append_move([blank(), line("No target yet", l.bold)])
+        out.append_move(wrap("Add a host or a name to the scope, or scan the range to find some. Each gets its own checklist.", w, l.dim))
+        return out
+    }
+    let (chosen, mine) = (list[m.todo.at(list)].id.clone(), 0u64)
+    for g in m.todo.groups() {
+        let done = [i.done for i in g.items if i.done].len()
+        out.append_move([blank(), ends(w, NONE, [span(" ${g.title}", l.bold)], [span("$done of ${g.items.len()} ", l.dim)])])
+        for i in g.items {
+            if i.id == chosen { mine = out.len() }
+            let right = if i.done { i.proof.clone() } else { i.now.clone() }
+            if !i.reason.is_empty() {
+                right = app.escape(if i.done { "you: ${i.reason}" } else { i.reason.clone() })
+                let room = less(w, cell_width(i.title) + 10)
+                if cell_width(right) > room { right = cut(right, std.num.max(4, room)) }
+            }
+            out.push(l.row(w, i.id == chosen, [l.tick(i), span(i.title, l.plain)], [span(right, l.dim)]))
+        }
+    }
+    m.todo.top = if mine <= 2 { 0 } else { window(m.todo.top, mine, out.len(), h) }
+    out[m.todo.top..].to_vec()
+}
+
+fn Model.draw_check_item(mut m: Model, list: [app.CheckItem], w: u64, h: u64) -> Vec<Line> {
+    if list.is_empty() { return [] }
+    let (l, i) = (m.look, list[m.todo.at(list)].clone())
+    let out: Vec<Line> = [blank()]
+    out.append_move(wrap(i.title, w, l.bold))
+    out.push(blank())
+    out.append_move(wrap(i.means, w, l.plain))
+    let parts: Vec<(str, str)> = []
+    if !i.reason.is_empty() { parts.push(("${if i.skipped { "Skipped" } else { "Ticked" }} by ${i.by}", i.reason.clone())) }
+    else if i.done { parts.push(("Ticked by ${i.by}", "The case proves it: ${i.proof}.")) }
+    else if !i.left.is_empty() { parts.push(("Still to do", std.text.join(i.left, "\n"))) }
+    parts.push(("How it gets ticked", how_ticked(i)))
+    for (title, text) in parts { out.append_move([l.rule(w), line(title, l.bold)]); out.append_move(wrap(text, w, l.plain)) }
+    let keys: Vec<Hint> = []
+    let (does, _) = m.goal_of(i)
+    if !does.is_empty() { keys.push(hint("enter", does)) }
+    if !i.reason.is_empty() { keys.push(hint(if i.skipped { "s" } else { "space" }, "take it back")) }
+    m.todo.scroll = furthest(m.todo.scroll, out.len(), h)
+    l.scrolled(out, m.todo.scroll, w, h, keys)
+}

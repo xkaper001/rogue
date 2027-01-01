@@ -1,0 +1,105 @@
+namespace screens
+
+fn scanned(at: i64, host: str, ports: [str]) -> str { fake.nmap_xml(host, ports).replace("<host>", "<host endtime=\"${at / 1000}\">") }
+
+test "the timeline" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        m.choose("Timeline")
+        assert m.sees(["What happened in this workspace"])
+        m.keys("enter")
+        assert m.sees(["Today", "Workspace created"])
+        m.keys("tab")
+        assert m.sees(["No changes yet"])
+        m.keys("tab")
+        assert m.sees(["No notes yet"])
+        m.keys("esc")
+        m.import_file(t.path(), scanned(app.now() - 3 * HOUR, "10.0.0.5", ["22 ssh OpenSSH", "80 http nginx", "3306 mysql MySQL"]))
+        m.keys("y")
+        m.later(DAY)
+        m.keys("esc")
+        m.import_file(t.path(), scanned(app.now() - HOUR, "10.0.0.5", ["22 ssh OpenSSH", "80 http Apache"]))
+        m.keys("y")
+        m.later(HOUR)
+        m.keys("esc")
+        m.import_file(t.path(), scanned(app.now(), "10.0.0.5", ["22 ssh OpenSSH", "80 http Apache", "8080 http Tomcat"]))
+        m.keys("y f")
+        m.answer("Old Tomcat")
+        m.keys("esc esc")
+
+        m.choose("Timeline")
+        m.keys("enter n")
+        assert m.sees(["What do you want to note?"])
+        m.answer("Client confirmed testing may go on this evening")
+        assert m.sees(["Saved as E-004.", "Client confirmed testing", "Yesterday"])
+        assert m.picture("timeline-note")
+
+        m.keys("tab")
+        assert m.sees(["What changed", "New", "8080/tcp Tomcat", "The same", "same versions as before"])
+        assert m.hides(["Client confirmed testing may"])
+        m.keys("v")
+        assert m.sees(["Compare E-003 with which earlier scan?", "E-002", "E-001"])
+        assert m.picture("timeline-compare")
+        m.keys("down enter")
+        assert m.sees(["Different", "was nginx", "Not seen this time", "3306/tcp MySQL", "This scan may not have looked. That doesn’t mean it’s closed."])
+        assert m.picture("timeline-changes")
+        m.keys("enter")
+        assert m.sees(["E-003 Imported scan"])
+
+        m.choose("Timeline")
+        m.keys("enter tab tab")
+        assert m.sees(["Client confirmed testing"])
+        m.keys("w w")
+        assert m.sees(["The agent", "Nothing matches"])
+        m.keys("w w tab /")
+        m.write("confirmed")
+        m.keys("enter")
+        assert m.sees(["1 event", "Client confirmed"])
+        assert m.hides(["Workspace created"])
+        m.keys("esc")
+        assert m.sees(["Workspace created"])
+        m.keys("?")
+        assert m.sees(["Why it matters"])
+        m.stop()
+    }
+}
+
+// In a small window the details are a screen of their own.
+test "the timeline in a small window" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        for (i, p) in [(0i64, "80 http nginx"), (1, "443 https nginx")] {
+            m.import_file(t.path(), scanned(app.now() + i * SECOND, "10.0.0.5", [p.clone()]))
+            m.keys("y esc")
+        }
+        m.choose("Timeline")
+        m.keys("enter")
+        m.size(60, 20)
+        m.keys("enter")
+        assert m.sees(["What changed", "New", "443/tcp"])
+        assert m.picture("timeline-small")
+        m.size(60, 20)
+        m.keys("down down down down down down down down down")
+        assert m.sees(["Not seen this time", "doesn’t mean it’s closed."])
+        m.keys("esc")
+        assert m.sees(["Today"])
+        m.stop()
+    }
+}
+
+test "days have names" {
+    provide { World } {
+        std.sys.Env.TestControl.set("TZ", "UTC")
+        let noon = 946_684_800_000 + 12 * HOUR + 100 * DAY // the 10th of April in 2000, a Monday
+        assert day(noon, noon + HOUR) == "Today"
+        assert day(noon, noon + DAY) == "Yesterday"
+        assert day(noon, noon + 5 * DAY) == "Monday 10 April"
+        assert day(noon, noon + 400 * DAY) == "10 April 2000"
+    }
+}

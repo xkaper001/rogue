@@ -83,6 +83,7 @@ fn Model.reload(mut m: Model) -> bool needs { app.World } {
     m.with_lesson()
     m.excerpt()
     if m.work.chats { m.read_chat(m.work.chat_of.clone()) }
+    if m.place is .Timeline { m.read_timeline() } else if m.place is .Checklist { m.read_checklist() }
     true
 }
 
@@ -310,6 +311,8 @@ fn Model.enter(mut m: Model, rows: [Row]) needs { app.World } {
 fn Model.go_to(mut m: Model, nav: str) needs { app.World } {
     if nav == NAV_FINDINGS { m.board = Board {}; m.place = .Findings }
     else if nav == NAV_EVIDENCE { m.show_evidence(0) }
+    else if nav == NAV_TIMELINE { m.show_timeline() }
+    else if nav == NAV_CHECKLIST { m.show_checklist() }
     else if nav == NAV_SCOPE { m.scope_ = ScopeScreen {}; m.place = .Scope }
     else if nav == NAV_JOBS { m.jobs = Jobs {}; m.place = .Jobs }
     else { m.say("$nav is not in this version yet.") }

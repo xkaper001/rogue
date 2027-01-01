@@ -12,7 +12,7 @@ pub struct Options {
 
 /// Which screen fills the window.
 @derive(Copy, Eq, Show)
-enum Place { Home, Splash, Form, Work, Scope, Jobs, Evidence, Findings, Settings, AiCheck, Chat, Lessons, Lab }
+enum Place { Home, Splash, Form, Work, Scope, Jobs, Evidence, Findings, Settings, AiCheck, Chat, Lessons, Lab, Timeline, Checklist }
 
 /// What the loop around the screens has to do, because it needs the terminal.
 @derive(Eq, Show)
@@ -118,6 +118,11 @@ enum Do {
     Lab
     RemoveLab
     Practise { folder: str }
+    // In the case.
+    SaveNote
+    CompareWith { evidence: i64 }
+    CheckOn { target: str }
+    Tick { item: str, skip: bool }
 }
 
 /// The whole program.
@@ -146,6 +151,8 @@ pub linear struct Model {
     priv talk: Talk = Talk {}
     priv lessons: Lessons = Lessons {}
     priv lab_: LabScreen = LabScreen {}
+    priv time: TimelineScreen = TimelineScreen {}
+    priv todo: ChecklistScreen = ChecklistScreen {}
     // What the boxes over the screen hold. Each of them is there only once.
     priv run: Run = Run {}
     priv search: Search = Search {}
@@ -321,6 +328,10 @@ fn Model.act(mut m: Model, then: Do) needs { app.World } {
         .Lab => m.open_lab(),
         .RemoveLab => m.remove_lab(),
         .Practise { folder } => m.practise_now(folder),
+        .SaveNote => m.note_typed(),
+        .CompareWith { evidence } => { m.time.with = evidence; m.time.scroll = 0 },
+        .CheckOn { target } => m.check_on(target),
+        .Tick { item, skip } => m.tick_typed(item, skip),
         .SaveEditor => { let r = try app.set_editor(m.typed_text()); m.saved_setting(r) },
     }
 }
@@ -341,6 +352,7 @@ fn Model.typing(m: Model) -> bool {
         .Scope => m.scope_.adding,
         .Evidence => m.ev.filter.on || m.ev.find.on,
         .Findings => m.board.filter.on,
+        .Timeline => m.time.filter.on,
         .Chat => true,
         _ => false,
     }
@@ -355,6 +367,7 @@ pub fn Model.paste(mut m: Model, text: str) needs { app.World } {
         .Scope => m.scope_.add.insert(text),
         .Evidence => if m.ev.filter.on { m.ev.filter.field.insert(text) } else { m.ev.find.field.insert(text) },
         .Findings => m.board.filter.field.insert(text),
+        .Timeline => m.time.filter.field.insert(text),
         .Chat => m.talk.field.insert(text),
         _ => (),
     }
@@ -385,6 +398,8 @@ fn Model.key(mut m: Model, k: Key) needs { app.World } {
         .Chat => m.chat_key(k),
         .Lessons => m.lessons_key(k),
         .Lab => m.lab_key(k),
+        .Timeline => m.timeline_key(k),
+        .Checklist => m.checklist_key(k),
     }
 }
 
@@ -541,6 +556,8 @@ fn Model.draw_place(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World
         .Chat => m.draw_chat(w, h),
         .Lessons => m.draw_lessons(w, h),
         .Lab => m.draw_lab(w, h),
+        .Timeline => m.draw_timeline(w, h),
+        .Checklist => m.draw_checklist(w, h),
     }
 }
 
