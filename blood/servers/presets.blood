@@ -1,0 +1,120 @@
+namespace servers
+
+/// The kinds of servers Rogue knows, in the order people see them. `OTHER` is any server
+/// it knows nothing about.
+pub const PRESETS: [str; 3] = [BURP, GHIDRA, OTHER]
+pub const BURP: str = "burp"
+pub const GHIDRA: str = "ghidra"
+pub const OTHER: str = "other"
+
+/// Where the target of a call is written. Without it, Rogue cannot tell what a call
+/// reaches.
+@derive(Copy, Eq, Show)
+pub enum Shape { None, Http1, Http2 }
+
+/// What Rogue knows about a kind of server.
+pub struct Spec {
+    pub title: str
+    pub about: str = ""
+    pub address: str = ""
+    pub command: Vec<str> = []
+}
+
+/// What Rogue knows about one tool.
+pub struct Known {
+    pub title: str = ""
+    pub label: str = ""
+    /// Allowed when the server is added.
+    pub on: bool = false
+    /// It sends something to a target, or is made to.
+    pub reaches: bool = false
+    /// The request has left when the call is over.
+    pub sends: bool = false
+    /// The agent never gets it, whatever the operator says.
+    pub never: bool = false
+    pub shape: Shape = .None
+}
+
+pub fn about(preset: str) -> Option<Spec> {
+    match preset {
+        "burp" => .Some(Spec { title: "Burp Suite", about: "Look at and send web requests", address: "http://127.0.0.1:9876/mcp" }),
+        "ghidra" => .Some(Spec { title: "Ghidra", about: "Read compiled programs", command: ["ghidra-mcp", "--ghidra-server", "http://127.0.0.1:8080/"] }),
+        "other" => .Some(Spec { title: "Another server", about: "You'll need its address or command" }),
+        _ => .None,
+    }
+}
+
+// Labels come from here or from the operator, never from a server.
+
+fn reads(title: str) -> Known { Known { title: title.clone(), label: action.PASSIVE, on: true } }
+
+fn sends(title: str, shape: Shape) -> Known { Known { title: title.clone(), label: action.ACTIVE, on: true, reaches: true, sends: true, shape } }
+
+fn opens(title: str, shape: Shape) -> Known { Known { title: title.clone(), label: action.ACTIVE, on: true, reaches: true, shape } }
+
+fn outside(title: str) -> Known { Known { title: title.clone(), label: action.ACTIVE, reaches: true } }
+
+fn never(title: str, label: str) -> Known { Known { title: title.clone(), label: label.clone(), never: true } }
+
+fn burp_tools() -> Vec<(str, Known)> {
+    [
+        ("get_proxy_http_history", reads("Read history")),
+        ("get_proxy_http_history_regex", reads("Search history")),
+        ("get_proxy_websocket_history", reads("Read WebSocket history")),
+        ("get_proxy_websocket_history_regex", reads("Search WebSocket history")),
+        ("get_organizer_items", reads("Read the organizer")),
+        ("get_organizer_items_regex", reads("Search the organizer")),
+        ("get_scanner_issues", reads("Read scanner issues")),
+        ("send_http1_request", sends("Send a request", .Http1)),
+        ("send_http2_request", sends("Send a request, HTTP/2", .Http2)),
+        ("create_repeater_tab", opens("Open a Repeater tab", .Http1)),
+        ("create_repeater_tab_http2", opens("Open a Repeater tab, HTTP/2", .Http2)),
+        ("send_to_intruder", Known { title: "Repeat with changes", label: action.INTRUSIVE, reaches: true, shape: .Http1 }),
+        ("generate_collaborator_payload", outside("Make a Collaborator address")),
+        ("get_collaborator_interactions", outside("Read Collaborator answers")),
+        ("url_encode", reads("Encode for a web address")),
+        ("url_decode", reads("Decode a web address")),
+        ("base64_encode", reads("Encode as Base64")),
+        ("base64_decode", reads("Decode Base64")),
+        ("generate_random_string", reads("Make a random text")),
+        ("output_project_options", never("Read project settings", action.ACTIVE)),
+        ("output_user_options", never("Read user settings", action.ACTIVE)),
+        ("set_project_options", never("Change project settings", action.INTRUSIVE)),
+        ("set_user_options", never("Change user settings", action.INTRUSIVE)),
+        ("set_task_execution_engine_state", never("Start or pause Burp's tasks", action.INTRUSIVE)),
+        ("set_proxy_intercept_state", never("Change intercept", action.INTRUSIVE)),
+        ("get_active_editor_contents", never("Read the open editor", action.ACTIVE)),
+        ("set_active_editor_contents", never("Change the open editor", action.INTRUSIVE)),
+    ]
+}
+
+/// The tools of github.com/LaurieWired/GhidraMCP 2.0.0 (Apache 2.0), as the Go app lists
+/// them.
+fn ghidra_tools() -> Vec<(str, Known)> {
+    let out: Vec<(str, Known)> = []
+    for n in [
+        "get_program_info", "list_functions", "list_methods", "search_functions_by_name", "list_classes", "list_namespaces", "list_segments", "list_imports", "list_exports", "list_data_items", "list_strings", "get_function_by_address",
+        "get_current_address", "get_current_function", "decompile_function", "decompile_function_by_address", "disassemble_function", "get_xrefs_to", "get_xrefs_from", "get_function_xrefs", "get_function_calls", "read_memory",
+    ] { out.push((n.clone(), reads(""))) }
+    for n in ["rename_function_by_address", "rename_function", "rename_data", "rename_variable", "set_function_prototype", "set_local_variable_type", "set_decompiler_comment", "set_disassembly_comment"] { out.push((n.clone(), Known { label: action.ACTIVE })) }
+    out
+}
+
+fn tools_of(preset: str) -> Vec<(str, Known)> {
+    match preset {
+        "burp" => burp_tools(),
+        "ghidra" => ghidra_tools(),
+        _ => [],
+    }
+}
+
+pub fn Server.known(s: Server, tool: str) -> Known {
+    for (name, k) in tools_of(s.preset) { if name == tool { return k.clone() } }
+    Known {}
+}
+
+/// A tool in plain words, if its kind of server is known.
+pub fn Server.title(s: Server, tool: str) -> str {
+    let t = s.known(tool).title
+    if t.is_empty() { tool.replace("_", " ") } else { t }
+}

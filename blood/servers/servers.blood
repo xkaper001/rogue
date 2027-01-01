@@ -1,0 +1,146 @@
+/// Knows the MCP servers the operator added: where each one is, which of its tools are
+/// allowed, and what each tool does to a target. It contacts nobody. Nothing a server
+/// says about itself changes a label here.
+namespace servers
+
+/// What the operator decided about one tool of a server.
+@derive(std.Json, Eq)
+pub struct Tool {
+    pub name: str
+    @std.Json(omit_empty) pub allowed: Option<bool> = .None
+    @std.Json(omit_empty) pub label: str = ""
+    /// Of its name, description and fields, as the operator last saw them.
+    pub hash: str = ""
+    @std.Json(omit_empty) pub changed: Option<bool> = .None
+}
+
+/// The label of a tool. One without a label counts as active.
+pub fn Tool.risk(t: Tool) -> str { if t.label == action.PASSIVE || t.label == action.INTRUSIVE { t.label.clone() } else { action.ACTIVE } }
+
+pub fn Tool.is_on(t: Tool) -> bool { t.allowed == .Some(true) }
+
+pub fn Tool.has_changed(t: Tool) -> bool { t.changed == .Some(true) }
+
+/// What the file holds for yes and no: Go leaves a no out.
+fn flag(on: bool) -> Option<bool> { if on { .Some(true) } else { .None } }
+
+/// One server the operator added, in the same file as the Go app keeps it.
+@derive(std.Json, Eq)
+pub struct Server {
+    pub id: str = ""
+    pub name: str = ""
+    pub preset: str = ""
+    @std.Json(omit_empty) pub address: str = ""
+    @std.Json(omit_empty) pub command: Vec<str> = []
+    /// Names its token in the keychain. This app has no keychain, so a server with one
+    /// cannot be reached.
+    @std.Json(omit_empty) pub token_id: str = ""
+    @std.Json(omit_empty) pub tools: Vec<Tool> = []
+    /// Its tools were listed before, so a new one is new.
+    @std.Json(omit_empty) pub seen: Option<bool> = .None
+    /// When it was last checked, or "".
+    @std.Json(omit_empty) pub checked: str = ""
+}
+
+const IN_NAMES: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 _.-"
+
+/// Fails with what is wrong with a server.
+pub fn Server.check(s: Server) needs { std.sys.Env, std.sys.Fs } fails { words.Problem } {
+    if s.id.is_empty() { fail words.problem("the server has no ID") }
+    if s.name.is_empty() || s.name.len() > 40 || !words.only(s.name, IN_NAMES) || words.only(s.name[..1], " _.-") || s.name.ends_with(" ") { fail words.problem("a name has up to 40 letters, digits, spaces, dots, - and _") }
+    if about(s.preset) is .None { fail words.problem("unknown kind of server ${words.quote(s.preset)}") }
+    if s.address.is_empty() == s.command.is_empty() { fail words.problem("a server has either an address or a command") }
+    if !s.command.is_empty() {
+        mcplink.check_command(s.command)?
+        return
+    }
+    if mcplink.check_address(s.address)? != s.address { fail words.problem("the address is not written as Rogue saves it") }
+    if s.preset == BURP && !mcplink.on_this_computer(s.address) { fail words.problem("this server must run on this computer. Type an address such as 127.0.0.1:9876") }
+}
+
+/// How to reach the server.
+pub fn Server.at(s: Server) -> mcplink.Server fails { words.Problem } {
+    if !s.token_id.is_empty() { fail words.problem("${s.name} needs its token, which is in the system's keychain. This version of Rogue cannot read the keychain") }
+    mcplink.Server { address: s.address.clone(), older: if s.preset == BURP { words.without_end(s.address, "mcp") } else { "" }, command: s.command.clone() }
+}
+
+/// The address or command, as people read it.
+pub fn Server.place(s: Server) -> str {
+    if !s.command.is_empty() { return std.text.join(s.command, " ") }
+    if s.preset == BURP { words.before(words.after(s.address, "://"), "/") } else { s.address.clone() }
+}
+
+/// Finds a tool by its exact name.
+pub fn Server.tool(s: Server, name: str) -> Option<Tool> {
+    for t in s.tools { if t.name == name { return .Some(t.clone()) } }
+    .None
+}
+
+fn Server.index(s: Server, name: str) -> u64 fails { words.Problem } {
+    for i in 0..s.tools.len() { if s.tools[i].name == name { return i } }
+    fail words.problem("${s.name} has no tool ${words.quote(name)}")
+}
+
+/// Why the agent may not use a tool, or none. `now` is the tool as the server describes
+/// it at this moment.
+pub fn Server.refuses(s: Server, now: mcplink.Tool) -> Option<str> {
+    let which = "${now.name} of ${s.name}"
+    if s.known(now.name).never { return .Some("$which changes its settings, and the agent never gets it") }
+    let .Some(t) = s.tool(now.name) else { return .Some("$which is new, so it is off until the operator allows it") }
+    if t.has_changed() || t.hash != now.hash { return .Some("$which changed since the operator allowed it, so it is off until they look at it again") }
+    if t.is_on() { .None } else { .Some("$which is off") }
+}
+
+/// Takes over the list of tools that a server has now. A tool that is new or changed is
+/// off, except for the ones its kind is known for, the first time. Returns whether
+/// anything is different.
+pub fn Server.learn(mut s: Server, now: [mcplink.Tool]) -> bool {
+    let out: Vec<Tool> = []
+    let first = s.seen != .Some(true)
+    for n in now {
+        let k = s.known(n.name)
+        let t = s.tool(n.name) ?? Tool { name: n.name.clone(), hash: n.hash.clone(), label: k.label.clone(), allowed: flag(first && k.on) }
+        if t.hash != n.hash {
+            t.hash = n.hash.clone()
+            t.allowed = .None
+            t.changed = .Some(true)
+        }
+        out.push(t.clone())
+    }
+    // The tools its kind is known for come first.
+    let list = [name.clone() for (name, _) in tools_of(s.preset)]
+    let sorted: Vec<Tool> = []
+    for name in list { for t in out { if t.name == name { sorted.push(t.clone()) } } }
+    for t in out { if !list.any(|n| n == t.name) { sorted.push(t.clone()) } }
+    let different = first || s.tools != sorted
+    s.tools = sorted
+    s.seen = .Some(true)
+    different
+}
+
+fn never_gets(name: str, s: Server) -> words.Problem { words.problem("$name changes how ${s.name} works, so the agent never gets it") }
+
+/// Switches a tool on or off. Only the operator does this.
+pub fn Server.allow(mut s: Server, name: str, on: bool) fails { words.Problem } {
+    let i = s.index(name)?
+    if on && s.known(name).never { fail never_gets(name, s) }
+    s.tools[i].allowed = flag(on)
+    s.tools[i].changed = .None
+}
+
+/// The code of the answer that a label would go down, which needs a second yes.
+pub const LOWER: str = "lower"
+
+fn rank(label: str) -> u64 { if label == action.PASSIVE { 0 } else if label == action.ACTIVE { 1 } else { 2 } }
+
+/// Changes what a tool counts as. Going down needs `sure`. A tool that is known to reach
+/// a target never becomes passive.
+pub fn Server.set_label(mut s: Server, name: str, to: str, sure: bool) fails { words.Problem } {
+    let i = s.index(name)?
+    if to != action.PASSIVE && to != action.ACTIVE && to != action.INTRUSIVE { fail words.problem("there is no label ${words.quote(to)}") }
+    let k = s.known(name)
+    if k.never { fail never_gets(name, s) }
+    if to == action.PASSIVE && k.reaches { fail words.problem("$name reaches a target, so it cannot be passive") }
+    if rank(to) < rank(s.tools[i].risk()) && !sure { fail words.Problem { why: "a lower label lets the agent use this with fewer questions", code: LOWER } }
+    s.tools[i].label = to.clone()
+}

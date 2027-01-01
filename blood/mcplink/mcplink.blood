@@ -218,3 +218,11 @@ pub fn check_command(line: [str]) needs { std.sys.Env, std.sys.Fs } fails { word
     for w in line { if words.has_any(w, "\0\n\r") { fail words.problem("a command has no line breaks") } }
     if files.find_program(line[0]) is .None { fail words.problem("there is no program ${words.quote(line[0])} on this computer") }
 }
+
+/// Whether an address leads to this computer.
+pub fn on_this_computer(address: str) -> bool {
+    let .Ok(u) = (try split(address)) else { return false }
+    if u.host == "localhost" { return true }
+    let .Ok(a) = (try scope.parse_addr(u.host)) else { return false }
+    a.is4() && a.octet(0) == 127 || a.hi == 0 && a.lo == 1
+}

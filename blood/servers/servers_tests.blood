@@ -1,0 +1,100 @@
+namespace servers
+
+layer World = { std.sys.SystemEnv, std.sys.SystemFs }
+
+fn burp_() -> Server { Server { id: "b", name: "Burp Suite", preset: BURP, address: "http://127.0.0.1:9876/mcp" } }
+
+fn list(names: [str], hash: str = "1") -> Vec<mcplink.Tool> { [mcplink.Tool { name: n.clone(), hash: hash.clone() } for n in names] }
+
+fn may(s: Server, name: str, hash: str = "1") -> bool { s.refuses(mcplink.Tool { name: name.clone(), hash: hash.clone() }) is .None }
+
+test "only known tools start on" {
+    let s = burp_()
+    let now = list(["something_new", "send_to_intruder", "set_user_options", "send_http1_request", "get_proxy_http_history", "generate_collaborator_payload"])
+    assert s.learn(now) && !s.learn(now)
+    for t in now { assert may(s, t.name) == (t.name == "get_proxy_http_history" || t.name == "send_http1_request") }
+    assert s.tools[0].name == "get_proxy_http_history" && s.tools[5].name == "something_new"
+    // One that is known, but that only appears later, is new.
+    now.push(mcplink.Tool { name: "url_encode", hash: "1" })
+    assert s.learn(now) && !may(s, "url_encode")
+    let o = Server { name: "x", preset: OTHER }
+    let _ = o.learn(list(["get_proxy_http_history"]))
+    assert !may(o, "get_proxy_http_history") && o.tools[0].risk() == action.ACTIVE
+}
+
+test "a changed tool is off" {
+    let s = burp_()
+    let name = "send_http1_request"
+    let _ = s.learn(list([name.clone()]))
+    assert may(s, name) && !may(s, name, "2") // before anybody looked
+    let _ = s.learn(list([name.clone()], "2"))
+    assert !may(s, name, "2") && s.tools[0].has_changed()
+    let _ = s.learn(list([name.clone()])) // back to what it was
+    assert !may(s, name)
+    s.allow(name, true)?
+    assert may(s, name)
+    let _ = s.learn([])
+    let _ = s.learn(list([name.clone()])) // gone, and back
+    assert !may(s, name)
+}
+
+test "the settings of Burp are never allowed" {
+    let never = ["output_project_options", "output_user_options", "set_project_options", "set_user_options", "set_task_execution_engine_state", "set_proxy_intercept_state", "get_active_editor_contents", "set_active_editor_contents"]
+    let s = burp_()
+    let _ = s.learn(list(never))
+    for n in never {
+        assert (try s.allow(n, true)) is .Err(_) && (try s.set_label(n, action.INTRUSIVE, true)) is .Err(_)
+        for i in 0..s.tools.len() { s.tools[i].allowed = .Some(true) } // as if somebody edited the file
+        assert !may(s, n)
+    }
+}
+
+/// How changing a label went: "", "lower" or "no".
+fn labelled(mut s: Server, name: str, to: str, sure: bool) -> str {
+    match try s.set_label(name, to, sure) {
+        .Ok(_) => "",
+        .Err(e) => if e.code == LOWER { LOWER } else { "no" },
+    }
+}
+
+test "labels" {
+    let s = burp_()
+    let _ = s.learn(list(["send_http1_request", "send_to_intruder", "something_new", "get_proxy_http_history", "create_repeater_tab"]))
+    for n in ["send_http1_request", "send_to_intruder", "create_repeater_tab"] { assert labelled(mut s, n, action.PASSIVE, true) == "no" }
+    assert labelled(mut s, "send_http1_request", action.INTRUSIVE, false) == ""
+    for (sure, want) in [(false, LOWER), (true, "")] {
+        assert labelled(mut s, "send_http1_request", action.ACTIVE, sure) == want
+        assert labelled(mut s, "something_new", action.PASSIVE, sure) == want
+    }
+    assert labelled(mut s, "get_proxy_http_history", "harmless", true) == "no" && labelled(mut s, "nothing", action.ACTIVE, true) == "no"
+    assert Tool { name: "x", label: "harmless" }.risk() == action.ACTIVE && Tool { name: "x" }.risk() == action.ACTIVE
+}
+
+test "what is wrong with a server" {
+    provide { World } {
+        for (address, ok) in [("http://127.0.0.1:9876/mcp", true), ("http://localhost:9876/mcp", true), ("http://[::1]:9876/mcp", true), ("http://10.0.0.5:9876/mcp", false), ("https://burp.example.com/mcp", false), ("http://127.0.0.1:9876/mcp ", false)] {
+            let s = burp_()
+            s.address = address.clone()
+            assert (try s.check()) is .Ok(_) == ok
+        }
+        let at = "https://a.test"
+        for s in [
+            Server {}, Server { id: "x", name: "x", preset: "nmap", address: at.clone() }, Server { id: "x", name: "\x1b[2J", preset: OTHER, address: at.clone() }, Server { id: "x", name: "x ", preset: OTHER, address: at.clone() }, Server { id: "x", name: " x", preset: OTHER, address: at.clone() },
+            Server { id: "x", name: "x", preset: OTHER }, Server { id: "x", name: "x", preset: OTHER, address: at.clone(), command: ["a"] },
+        ] { assert (try s.check()) is .Err(_) }
+        for p in PRESETS { assert about(p) is .Some(x) && !x.title.is_empty() && !x.about.is_empty() }
+    }
+}
+
+test "how to reach a server" {
+    let s = burp_()
+    assert s.at()?.older == "http://127.0.0.1:9876/" && s.place() == "127.0.0.1:9876"
+    s.token_id = "k" // from the Go app. It is never tried without its token
+    assert (try s.at()) is .Err(_)
+}
+
+// The same file as the Go app writes.
+test "the file" {
+    let text = "{\"id\":\"b\",\"name\":\"Burp Suite\",\"preset\":\"burp\",\"address\":\"http://127.0.0.1:9876/mcp\",\"token_id\":\"k\",\"tools\":[{\"name\":\"a\",\"allowed\":true,\"label\":\"passive\",\"hash\":\"1\"},{\"name\":\"b\",\"hash\":\"2\",\"changed\":true}],\"seen\":true,\"checked\":\"2026-12-31T10:00:00.123456789+01:00\"}"
+    assert std.json.encode(json.decode<Server>(text)?) == text
+}
