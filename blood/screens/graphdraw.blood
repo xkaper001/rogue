@@ -1,0 +1,251 @@
+namespace screens
+
+/// Below this, four columns do not fit.
+const MAP_WIDTH: u64 = 92
+/// Between two columns.
+const MAP_GAP: u64 = 6
+const GRAPH_VIEWS: [str; 2] = ["Map", "Path"]
+
+fn Model.draw_graph(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World } {
+    let (l, s, right) = (m.look, m.net.visible(), "")
+    if m.net.path { if w >= THREE_PANES { right = "Excluded assets are never part of a path" } } else {
+        let n: u64 = 0
+        for x in s.nodes { n += std.num.max(1, x.group) }
+        right = "$n of ${plural(m.net.data.items.len(), "item", "items")}"
+        if w >= TWO_PANES && m.net.filter.text().is_empty() { right = "Everything  $right" }
+    }
+    let rows = m.work_header(w)
+    rows.append_move(l.tabs(w, "Graph", GRAPH_VIEWS, if m.net.path { 1 } else { 0 }, right))
+    let body = h - rows.len() - 2
+    let keys: Vec<Hint> = []
+    if !m.net.error.is_empty() {
+        let out: Vec<Line> = [blank()]
+        out.append_move(wrap(m.net.error, w - 4, l.danger))
+        rows.append_move(inset(block(out, w - 4, body), 2))
+    } else if m.net.path {
+        rows.append_move(inset(block(m.draw_path(w - 4, body), w - 4, body), 2))
+        for (k, does) in [("←→", "step"), ("enter", "open"), ("e", "evidence"), ("+", "add to the report"), ("f", "from"), ("t", "to"), ("tab", "map")] { keys.push(hint(k, does)) }
+    } else {
+        m.net.keep_chosen(s)
+        rows.append_move(inset(block(m.draw_map(s, w - 2, body), w - 2, body), 1))
+        for (k, does) in [(if w < MAP_WIDTH { "↑↓" } else { "↑↓←→" }, "move"), ("enter", "open"), ("tab", "path"), ("f", "filter"), ("p", "pin")] { keys.push(hint(k, does)) }
+        if w >= MAP_WIDTH { keys.push(hint("l", if m.net.list { "as a map" } else { "as a list" })) }
+    }
+    rows.append_move(l.footer(w, keys, [hint("^K", "search"), hint("?", "explain"), hint("esc", "back")]))
+    rows
+}
+
+fn Model.draw_map(mut m: Model, s: Shown, w: u64, h: u64) -> Vec<Line> needs { std.sys.Clock } {
+    let (l, out, filtered) = (m.look, Vec.new<Line>(), !m.net.filter.text().is_empty())
+    if m.net.filter.on || filtered {
+        let f = Line { spans: [span(" ", l.plain)] }
+        f.spans.append_cloned(m.net.filter.draw(l, w - 2, "").spans)
+        out.append_move([blank(), move f])
+    }
+    if s.nodes.is_empty() {
+        out.append_move([blank(), line(if filtered { "Nothing matches" } else { "Nothing to draw yet" }, l.bold)])
+        out.append_move(wrap(if filtered { "Press esc to clear the filter." } else { "Add a host or a name to the scope, or run a scan. What Rogue sees appears here." }, w, l.dim))
+        return out
+    }
+    let foot = if h < 20 { 5 } else { 7 } // for what is chosen
+    let room = h - out.len() - foot
+    let drawn = if m.net.as_list(m.w) { m.net.draw_tree(l, s, w, room) } else { m.net.draw_columns(l, s, w, room) }
+    out.append_move(block(drawn, w, room))
+    out.append_move(m.draw_chosen(s, w, foot))
+    out
+}
+
+/// The sign for what the scope says. It never depends on colour.
+fn Look.scope_mark(l: Look, state: str) -> Span { if state == app.IN_SCOPE { span("●", l.good) } else if state == app.EXCLUDED { span("×", l.dim) } else { span("◌", l.attention) } }
+
+/// Both lines of a node.
+fn Look.node(l: Look, n: Node) -> (Vec<Span>, Vec<Span>) {
+    let title: Vec<Span> = [span(n.item.title, if n.item.state == app.EXCLUDED { l.dim } else { l.plain })]
+    if n.item.pinned { let ink = l.key; ink.bold = false; title.push(span(" pinned", ink)) }
+    let sub: Vec<Span> = []
+    if n.group > 0 { sub.push(span(n.item.sub, l.dim)) } else if n.item.column < 2 {
+        let mark = l.scope_mark(n.item.state)
+        let ink = mark.ink
+        sub.append_move([move mark, span(" ${n.item.state}", ink)])
+    } else if n.item.column == 2 {
+        sub.push(span(n.item.sub, l.dim))
+        if n.item.new { sub.push(span(", new", l.attention)) }
+    } else { sub.push(span(n.item.sub, if n.item.to_review { l.attention } else { l.info })) }
+    (title, sub)
+}
+
+// The four ways a line can leave a cell.
+const TO_LEFT: u8 = 1
+const TO_RIGHT: u8 = 2
+const TO_UP: u8 = 4
+const TO_DOWN: u8 = 8
+
+/// The sign for a cell, by the ways that lines leave it.
+const LINE_SIGNS: [str; 16] = [" ", "─", "─", "─", "│", "╯", "╰", "┴", "│", "╮", "╭", "┬", "│", "┤", "├", "┼"]
+
+/// The lines between the boxes, for the rows that can be seen.
+struct Canvas {
+    w: u64
+    top: u64
+    ways: Vec<u8>
+    /// It belongs to a line of what is chosen.
+    hot: Vec<bool>
+}
+
+fn Canvas.add(mut c: Canvas, x: u64, y: u64, ways: u8, hot: bool) {
+    let at = less(y, c.top) * c.w + x
+    if y < c.top || x >= c.w || at >= c.ways.len() { return }
+    c.ways[at] = c.ways[at] | ways
+    c.hot[at] = c.hot[at] || hot
+}
+
+/// Goes right to x = turn, up or down, and right again.
+fn Canvas.line(mut c: Canvas, from: (u64, u64), to: (u64, u64), hot: bool) {
+    let ((x1, y1), (x2, y2)) = (from, to)
+    let turn = x1 + 2
+    for x in x1..turn { c.add(x, y1, TO_LEFT | TO_RIGHT, hot) }
+    if y1 == y2 { c.add(turn, y1, TO_LEFT | TO_RIGHT, hot) } else {
+        let (away, back) = if y2 > y1 { (TO_DOWN, TO_UP) } else { (TO_UP, TO_DOWN) }
+        c.add(turn, y1, TO_LEFT | away, hot)
+        for y in std.num.min(y1, y2) + 1..std.num.max(y1, y2) { c.add(turn, y, TO_UP | TO_DOWN, hot) }
+        c.add(turn, y2, back | TO_RIGHT, hot)
+    }
+    for x in turn + 1..x2 { c.add(x, y2, TO_LEFT | TO_RIGHT, hot) }
+}
+
+fn Canvas.draw(c: Canvas, l: Look, y: u64, from: u64, to: u64) -> Vec<Span> {
+    let out: Vec<Span> = []
+    for x in from..to {
+        let at = (y - c.top) * c.w + x
+        let (sign, ink) = (LINE_SIGNS[c.ways[at].to_u64()], if c.hot[at] { l.ring } else { l.dim })
+        let n = out.len()
+        if n > 0 && out[n - 1].ink == ink { out[n - 1].text.push(sign) } else { out.push(span(sign, ink)) }
+    }
+    out
+}
+
+/// Draws the map: a box for each thing, or one line where the window is low.
+fn GraphScreen.draw_columns(mut g: GraphScreen, l: Look, s: Shown, w: u64, h: u64) -> Vec<Line> {
+    let a = s.arrange()
+    let (high, mid) = if h < 24 { (1u64, 0u64) } else { (4u64, 1u64) }
+    let columns = app.GRAPH_COLUMNS.len()
+    let size = (w - (columns - 1) * MAP_GAP) / columns
+    let each = size + MAP_GAP
+    let head = ""
+    for i in 0..columns { head.push(" ${app.GRAPH_COLUMNS[i]}"); if i + 1 < columns { head.push(spaces(each - 1 - cell_width(app.GRAPH_COLUMNS[i]))) } }
+    let out: Vec<Line> = [blank(), paint(w, NONE, [span(head, l.dim)])]
+    if h > 24 { out.push(blank()) }
+    let room = std.num.max(1, less(h, out.len()) / high)
+    g.top = window(g.top, a.row_of(g.chosen), a.rows, room)
+    let (from, to) = (g.top * high, std.num.min(a.rows, g.top + room) * high)
+
+    let taken: std.BTreeMap<u64, str> = std.BTreeMap.new() // by row and column
+    for n in s.nodes { taken.insert(a.row_of(n.item.id) * columns + n.item.column, n.item.id.clone()) }
+    let cells_ = w * (to - from)
+    let lines = Canvas { w, top: from, ways: [0u8 for _ in 0..cells_], hot: [false for _ in 0..cells_] }
+    let near: std.BTreeMap<str, bool> = std.BTreeMap.new()
+    for k in s.links {
+        if !s.at.contains(k.from) || !s.at.contains(k.to) { continue }
+        let (left, right) = (s.column(k.from), s.column(k.to))
+        if left >= right { continue }
+        let hot = k.from == g.chosen || k.to == g.chosen
+        if hot { near.insert(k.from.clone(), true); near.insert(k.to.clone(), true) }
+        let (row, free) = (a.row_of(k.to), true)
+        for c in left + 1..right { free = free && !taken.contains(row * columns + c) }
+        // Else it is only named below the map.
+        if free { lines.line((left * each + size, a.row_of(k.from) * high + mid), (right * each, row * high + mid), hot) }
+    }
+    for y in from..to {
+        let spans: Vec<Span> = []
+        for c in 0..columns {
+            let id = taken.get_cloned(y / high * columns + c) ?? ""
+            if s.node(id) is .Some(n) { spans.append_cloned(l.box_line(n, size, y % high, high, id == g.chosen, near.contains(id)).spans) }
+            else { spans.append_move(lines.draw(l, y, c * each, c * each + size)) }
+            if c + 1 < columns { spans.append_move(lines.draw(l, y, c * each + size, (c + 1) * each)) }
+        }
+        out.push(Line { spans })
+    }
+    let more = less(a.rows, g.top + room)
+    if more > 0 && out.len() < h { out.push(line(" ↓ ${plural(more, "more row", "more rows")}", l.dim)) }
+    out
+}
+
+/// One line of something in the map.
+fn Look.box_line(l: Look, n: Node, w: u64, part: u64, high: u64, chosen: bool, near: bool) -> Line {
+    let (title, sub) = l.node(n)
+    let scoped = n.item.column < 2 && n.group == 0
+    if high == 1 {
+        let text: Vec<Span> = if scoped { [sub[0].clone(), span(" ", l.dim)] } else { [] }
+        text.append_cloned(title)
+        if !scoped { text.push(span(" ", l.dim)); text.append_cloned(sub) }
+        return l.row(w, chosen, text, [])
+    }
+    let (edge, side, top) = (l.dim, "│", "─")
+    if chosen || near { edge = l.ring } else if scoped && n.item.state != app.IN_SCOPE {
+        side = "┆"
+        top = "╌"
+        if n.item.state != app.EXCLUDED { edge = l.attention }
+    }
+    if part == 0 { return Line { spans: [span("╭${top.repeat(w - 2)}╮", edge)] } }
+    if part == high - 1 { return Line { spans: [span("╰${top.repeat(w - 2)}╯", edge)] } }
+    let text: Vec<Span> = [span(if chosen && part == 1 { "›" } else { " " }, l.active)]
+    text.append_cloned(if part == 2 { sub } else { title })
+    let out = Line { spans: [span(side, edge)] }
+    out.spans.append_cloned(paint(w - 2, if chosen { l.selected } else { NONE }, text).spans)
+    out.spans.push(span(side, edge))
+    out
+}
+
+/// Draws the same as a list, with what a thing leads to below it.
+fn GraphScreen.draw_tree(mut g: GraphScreen, l: Look, s: Shown, w: u64, h: u64) -> Vec<Line> {
+    let (rows, mine) = (Vec.new<Line>(), 0u64)
+    for p in s.arrange().order {
+        let .Some(n) = s.node(p.id) else { continue }
+        let (title, sub) = l.node(n)
+        let chosen = p.id == g.chosen && !p.again
+        if chosen { mine = rows.len() }
+        let left: Vec<Span> = [span(if p.depth > 0 { "${"   ".repeat(p.depth - 1)} └ " } else { "  " }, l.dim)]
+        left.append_cloned(title)
+        if p.again { sub = [span("see above", l.dim)] }
+        if n.item.column < 2 || p.again { rows.push(l.row(w, chosen, left, sub)) } else {
+            left.push(span("  ", l.dim))
+            left.append_cloned(sub)
+            rows.push(l.row(w, chosen, left, []))
+        }
+    }
+    g.top = window(g.top, mine, rows.len(), less(h, 1))
+    let out: Vec<Line> = [blank()]
+    out.append_cloned(rows[g.top..].to_vec())
+    out
+}
+
+/// Says more about what is chosen, below the map.
+fn Model.draw_chosen(m: Model, s: Shown, w: u64, h: u64) -> Vec<Line> needs { std.sys.Clock } {
+    let l = m.look
+    let .Some(n) = s.node(m.net.chosen) else { return block([], w, h) }
+    let i = n.item.clone()
+    let head: Vec<Span> = [span(" ${i.title}", l.bold)]
+    if i.column == 3 { head.push(span(" ${i.sub}", l.plain)) }
+    if i.column >= 2 && !i.target.is_empty() { head.push(span(" on ${i.target}", l.dim)) }
+    let legend: Vec<Span> = if w < MAP_WIDTH { [] } else { [span("●", l.good), span(" in scope  ", l.dim), span("◌", l.attention), span(" needs review  ", l.dim), span("× excluded ", l.dim)] }
+    let facts: Vec<(str, str, Ink)> = []
+    if n.group > 0 { facts.push(("Nothing more is known about", "them", l.plain)) }
+    else if i.column < 2 { facts.push(("Scope", i.state.clone(), l.scope_mark(i.state).ink)) }
+    else if i.column == 2 {
+        facts.push(("Answers", i.sub.clone(), l.plain))
+        facts.push(("State", i.port.state.clone(), l.plain))
+        if i.port.seen_at != 0 { facts.push(("Seen", day_and_time(i.port.seen_at, app.now()), l.plain)) }
+    } else { facts.push(if i.to_review { ("State", "needs your review", l.attention) } else { ("State", i.state.clone(), l.good) }) }
+    if n.group == 0 && i.column >= 2 { facts.push(if i.evidence.is_empty() { ("Evidence", "none saved", l.attention) } else { ("Evidence", i.evidence.clone(), l.plain) }) }
+    let said: Vec<Span> = []
+    for (name, text, ink) in facts { if !text.is_empty() { said.append_move([span(" $name ", l.dim), span("$text  ", ink)]) } }
+    let out: Vec<Line> = [l.rule(w), ends(w, NONE, head, legend), paint(w, NONE, said)]
+    let with: Vec<str> = []
+    for k in m.net.data.links {
+        if k.from == m.net.chosen { with.push("${k.words} ${m.net.data.item(k.to).title}") } else if k.to == m.net.chosen { with.push("${k.back} ${m.net.data.item(k.from).title}") }
+    }
+    let text = if with.is_empty() { "Connected to nothing else." } else { app.sentence("${std.text.join(with, ", ")}.") }
+    for r in wrap(text, w - 2, l.dim) { out.push(line(" ${r.text()}", l.dim)) }
+    if out.len() > h { out.truncate(h - 1); out.push(line(" …", l.dim)) }
+    block(out, w, h)
+}

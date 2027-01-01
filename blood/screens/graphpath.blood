@@ -1,0 +1,175 @@
+namespace screens
+
+/// How one thing leads to another.
+struct Way {
+    from: str = ""
+    to: str = ""
+    step: u64 = 0
+    scroll: u64 = 0
+}
+
+/// Chooses both ends, if nobody did: what is chosen in the map, and the thing furthest
+/// left that leads there.
+fn GraphScreen.start_way(mut g: GraphScreen) {
+    let ends_ = g.ends()
+    if !ends_.contains(g.way.from) { g.way.from = "" }
+    if !ends_.contains(g.way.to) { g.way.to = "" }
+    if ends_.contains(g.chosen) && g.chosen != g.way.from { g.way.to = g.chosen.clone() }
+    if g.way.to.is_empty() && !ends_.is_empty() { g.way.to = ends_[ends_.len() - 1].clone() }
+    if g.route() is .None { for id in ends_ { if g.data.route(id, g.way.to) is .Some(_) { g.way.from = id.clone(); break } } }
+    g.way.step = 0
+    g.way.scroll = 0
+}
+
+fn GraphScreen.route(g: GraphScreen) -> Option<app.Route> { g.data.route(g.way.from, g.way.to) }
+
+/// What a path can start or end with.
+fn GraphScreen.ends(g: GraphScreen) -> Vec<str> { [i.id.clone() for i in g.data.items if i.state != app.EXCLUDED] }
+
+fn Model.path_key(mut m: Model, k: Key) needs { app.World } {
+    match k.name {
+        "esc" => { m.show_work(); return },
+        "f" | "t" => { m.pick_end(k.name == "f"); return },
+        _ => (),
+    }
+    let .Some(r) = m.net.route() else { return }
+    let last = r.steps.len() - 1
+    m.net.way.step = std.num.min(m.net.way.step, last)
+    let at = m.net.way.step
+    match k.name {
+        "left" => m.net.way.step = less(at, 1),
+        "right" => m.net.way.step = std.num.min(last, at + 1),
+        "enter" => m.open_item(r.items[at + 1]),
+        "e" => { let n = number_of(r.steps[at].evidence); if n != 0 { m.show_evidence(n) } else { m.say("Step ${at + 1} has no saved evidence.") } },
+        _ => m.net.way.scroll = scroll_by(k, m.net.way.scroll),
+    }
+}
+
+fn Model.pick_end(mut m: Model, from: bool) needs { std.sys.Clock } {
+    let items: Vec<MenuItem> = []
+    for i in m.net.data.items {
+        if i.state == app.EXCLUDED { continue }
+        items.push(MenuItem { label: called(i), help: if i.column < 2 { i.state.clone() } else { i.target.clone() }, then: .PathEnd { from, id: i.id.clone() } })
+    }
+    m.ask(pick(if from { "From where?" } else { "To where?" }, "part of a name, a port or a finding", items))
+}
+
+fn Model.path_end(mut m: Model, from: bool, id: str) {
+    if from { m.net.way.from = id.clone() } else { m.net.way.to = id.clone() }
+    m.net.way.step = 0
+    m.net.way.scroll = 0
+}
+
+fn called(i: app.GraphItem) -> str { if i.column > 1 { "${i.title} ${i.sub}" } else { i.title.clone() } }
+
+fn Model.draw_path(mut m: Model, w: u64, h: u64) -> Vec<Line> {
+    let (l, half) = (m.look, (w - 3) / 2)
+    let out: Vec<Line> = [blank(), paint(w, NONE, [span("From${spaces(half - 1)}", l.dim), span("To", l.dim)])]
+    let boxes = [framed(inset([paint(half - 4, NONE, [span(called(m.net.data.item(id)), l.plain)])], 1), l.dim.fg) for id in [m.net.way.from.clone(), m.net.way.to.clone()]]
+    for i in 0u64..3 {
+        let row = boxes[0][i].clone()
+        row.spans.push(span("   ", l.plain))
+        row.spans.append_cloned(boxes[1][i].spans)
+        out.push(row)
+    }
+    let .Some(r) = m.net.route() else {
+        out.append_move([blank(), line("No path", l.bold)])
+        out.append_move(wrap(if m.net.data.links.is_empty() { "Nothing in the case is connected yet. A scan or a DNS lookup shows the first links." } else { "The case shows no way from one to the other in eight steps or less. Press f or t to choose something else." }, w, l.dim))
+        return out
+    }
+    m.net.way.step = std.num.min(m.net.way.step, r.steps.len() - 1)
+    let body = l.chain(r, m.net.way.step, w)
+    body.append_move([blank(), line("What this shows", l.bold)])
+    body.append_move(wrap(r.shows, w, l.plain))
+    body.append_move([blank(), l.step_row(w, false, [span("Step", l.dim), span("Link", l.dim), span("How we know", l.dim), span("Evidence", l.dim)])])
+    for i in 0..r.steps.len() {
+        let s = r.steps[i].clone()
+        let saved = if s.evidence.is_empty() { span("none", l.attention) } else { span(s.evidence, l.plain) }
+        body.push(l.step_row(w, i == m.net.way.step, [span("${i + 1}", l.dim), span(s.words, l.plain), span(s.how, l.dim), saved]))
+    }
+    body.push(blank())
+    body.append_move(wrap(std.text.join(r.notes, " "), w, if r.whole() { l.dim } else { l.attention }))
+    let room = std.num.max(1, less(h, out.len()))
+    m.net.way.scroll = std.num.min(m.net.way.scroll, less(body.len(), room))
+    let more = less(body.len(), m.net.way.scroll + room)
+    let seen = block(body[m.net.way.scroll..].to_vec(), w, room)
+    if more > 0 { seen[room - 1] = line("↓ ${more + 1} more lines", l.dim) }
+    out.append_move(seen)
+    out
+}
+
+/// One line of the table of steps.
+fn Look.step_row(l: Look, w: u64, chosen: bool, texts: [Span]) -> Line {
+    // A small window has no room to say how.
+    if w < MAP_WIDTH { return l.row(w, chosen, [texts[0].clone(), span("  ", l.dim), texts[1].clone()], [texts[3].clone()]) }
+    l.row(w, chosen, cells(w - 6, [5, 0, 24, 10], texts), [])
+}
+
+/// Draws the things on the way beside each other, or below each other where there is no
+/// room.
+fn Look.chain(l: Look, r: app.Route, at: u64, w: u64) -> Vec<Line> {
+    let gap: u64 = 20
+    let size = less(w, gap * r.steps.len()) / r.items.len()
+    let out: Vec<Line> = [blank()]
+    if size < 18 {
+        for i in 0..r.items.len() {
+            let (title, sub) = l.node(Node { item: r.items[i].clone() })
+            title.push(span("  ", l.dim))
+            title.append_cloned(sub)
+            out.push(l.row(w, i == at + 1, title, []))
+            if i < r.steps.len() { out.push(paint(w, NONE, [span("    ↓ ${r.steps[i].link}  ", l.ring), span(r.steps[i].evidence, l.dim)])) }
+        }
+        return out
+    }
+    for part in 0u64..4 {
+        let row = Line {}
+        for i in 0..r.items.len() {
+            row.spans.append_cloned(l.box_line(Node { item: r.items[i].clone() }, size, part, 4, i == at + 1, i == at).spans)
+            if i == r.steps.len() { continue }
+            let s = r.steps[i].clone()
+            let (text, ink) = match part {
+                0 => (centred(s.link, gap), l.plain),
+                1 => ("${"─".repeat(gap - 1)}▸", if i == at { l.ring } else { l.dim }),
+                2 => if s.evidence.is_empty() { (centred("no evidence", gap), l.attention) } else { (centred(s.evidence, gap), l.dim) },
+                _ => ("", l.dim),
+            }
+            row.spans.append_cloned(paint(gap, NONE, [span(text, ink)]).spans)
+        }
+        out.push(row)
+    }
+    out
+}
+
+fn centred(s: str, w: u64) -> str { "${spaces(less(w, cell_width(s)) / 2)}$s" }
+
+// Choosing one of many things by typing a part of its name.
+
+fn pick(title: str, example: str, move items: Vec<MenuItem>) -> Popup { Popup { kind: .Pick, title: title.clone(), size: 80, field: field("", example), items: move items } }
+
+fn Popup.found(p: Popup) -> Vec<MenuItem> {
+    let wanted = words.fields(std.text.lower(p.field.value()))
+    [i.clone() for i in p.items if has_words(wanted, "${i.label} ${i.help}")]
+}
+
+fn Model.pick_key(mut m: Model, i: u64, k: Key) needs { app.World } {
+    let found = m.popups[i].found()
+    match k.name {
+        "esc" => m.pop(),
+        "up" | "down" | "pgup" | "pgdown" => if step(k, m.popups[i].at, found.len()) is .Some(at) { m.popups[i].at = at },
+        "enter" => { let at = m.popups[i].at; if at < found.len() { m.pop(); m.act(found[at].then) } },
+        _ => { m.popups[i].at = 0; m.popups[i].top = 0; m.popups[i].field.key(k) },
+    }
+}
+
+fn draw_pick(mut p: Popup, l: Look, w: u64, h: u64) -> Vec<Line> {
+    let found = p.found()
+    p.at = std.num.min(p.at, less(found.len(), 1))
+    let out: Vec<Line> = [line(p.title, l.bold)]
+    out.append_move(p.field.boxed(l, w, true))
+    let room = std.num.max(3, std.num.min(12, less(h, 14)))
+    p.top = window(p.top, p.at, found.len(), room)
+    for i in p.top..std.num.min(found.len(), p.top + room) { out.push(l.row(w, i == p.at, [span(found[i].label, l.plain)], [span(found[i].help, l.dim)])) }
+    if found.is_empty() { out.push(line("Nothing matches.", l.dim)) }
+    out.append_move([l.rule(w), l.hints(w, [hint("enter", "choose"), hint("↑↓", "move")], [hint("esc", "close")])])
+    out
+}

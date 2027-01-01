@@ -1,7 +1,7 @@
 namespace screens
 
 @derive(Copy, Eq)
-enum PopupKind { Question, Menu, Prompt, Run, Search, Explain, Reader, Step }
+enum PopupKind { Question, Menu, Prompt, Run, Search, Explain, Reader, Step, Pick }
 
 /// A box over the screen.
 struct Popup {
@@ -25,6 +25,7 @@ struct Popup {
     // A few answers. `then` of the chosen one follows, and `or_` if nothing is chosen.
     items: Vec<MenuItem> = []
     at: u64 = 0
+    top: u64 = 0
 
     // One line of text. `does` is what enter does with it.
     field: Field = Field {}
@@ -59,6 +60,7 @@ fn Model.popup_paste(mut m: Model, text: str) needs { app.World } {
         .Prompt => { m.popups[i].field.insert(text); m.popups[i].field.suggest() },
         .Run => m.run_paste(text),
         .Search => { m.search.field.insert(text); m.search_now() },
+        .Pick => m.popups[i].field.insert(text),
         _ => (),
     }
 }
@@ -74,6 +76,7 @@ fn Model.popup_key(mut m: Model, k: Key) needs { app.World } {
         .Explain => m.explain_key(k),
         .Reader => m.reader_key(k),
         .Step => m.step_box_key(k),
+        .Pick => m.pick_key(i, k),
     }
 }
 
@@ -114,7 +117,7 @@ fn Model.prompt_key(mut m: Model, i: u64, k: Key) needs { app.World } {
 
 /// Whether the box on top takes letters as text.
 fn Model.popup_typing(m: Model) -> bool {
-    match m.popups[m.popups.len() - 1].kind { .Prompt | .Search => true, .Run => m.run.own, _ => false }
+    match m.popups[m.popups.len() - 1].kind { .Prompt | .Search | .Pick => true, .Run => m.run.own, _ => false }
 }
 
 /// The text in the box on top.
@@ -129,6 +132,7 @@ fn Model.draw_popup(mut m: Model, i: u64, w: u64) -> Vec<Line> needs { app.World
         .Question => draw_question(m.popups[i], l, w),
         .Menu => draw_menu(m.popups[i], l, w),
         .Prompt => draw_prompt(mut m.popups[i], l, w),
+        .Pick => { let h = m.h; draw_pick(mut m.popups[i], l, w, h) },
         .Run => m.draw_run(w),
         .Search => m.draw_search(w),
         .Explain => m.draw_explain(w),

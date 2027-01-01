@@ -27,6 +27,7 @@ fn Model.explain(mut m: Model) needs { app.World } {
         .Jobs => explain_nav(NAV_JOBS),
         .Timeline => explain_nav(NAV_TIMELINE),
         .Checklist => m.explain_checklist(),
+        .Graph => if m.net.path { explanation("Path", "graph", "The shortest way from one thing to another, with at most eight steps, and the evidence for each. An excluded asset is never on it.", "It shows a client why a small problem matters: how somebody would get there", "Press e to check the evidence of each step.") } else { explain_nav(NAV_GRAPH) },
         .Lessons => explain_lessons(),
         .Lab => explain_lab(),
         .Settings => explain_settings(m.set.page),

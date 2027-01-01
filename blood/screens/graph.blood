@@ -1,0 +1,322 @@
+namespace screens
+
+/// How the things in the case are connected: as a map with a column for each kind of
+/// thing, as a list, and as the way from one to another.
+struct GraphScreen {
+    data: app.Graph = app.Graph {}
+    error: str = ""
+    path: bool = false
+    chosen: str = ""
+    /// As a tree, also where there is room for the map.
+    list: bool = false
+    top: u64 = 0
+    filter: Filter = Filter {}
+    /// Groups that show what is in them.
+    opened: Vec<str> = []
+    way: Way = Way {}
+}
+
+/// Something that is drawn: an item, or a group of items that say little.
+struct Node {
+    item: app.GraphItem
+    /// How many items it stands for, or 0.
+    group: u64 = 0
+}
+
+/// The part of the graph that is drawn.
+struct Shown {
+    nodes: Vec<Node> = []
+    links: Vec<app.GraphLink> = []
+    /// Where each node is.
+    at: std.BTreeMap<str, u64> = std.BTreeMap.new()
+    /// What each node leads to further right, in the order of the nodes.
+    leads: std.BTreeMap<str, Vec<str>> = std.BTreeMap.new()
+}
+
+/// More ports without a finding are drawn as one.
+const FEW_PORTS: u64 = 4
+const FEW_HOSTS: u64 = 3
+const HOSTS_GROUP: str = "group hosts"
+
+fn Model.show_graph(mut m: Model) needs { app.World } {
+    let a = m.about()
+    m.net = GraphScreen {}
+    if a.port.number != 0 { m.net.chosen = "service ${a.port.host} ${a.port.name()}" } else if a.target is .Some(t) { m.net.chosen = "${if t.kind == app.HOST { "host" } else { "domain" }} ${t.name}" }
+    m.place = .Graph
+    m.read_graph()
+    m.net.reveal()
+}
+
+fn Model.read_graph(mut m: Model) needs { app.World } {
+    m.net.error = ""
+    m.net.data = m.ws[0].graph() catch { x => { m.net.error = app.sentence(x.why); return } }
+}
+
+fn Shown.node(s: Shown, id: str) -> Option<Node> {
+    if s.at.get_cloned(id) is .Some(i) { .Some(s.nodes[i].clone()) } else { .None }
+}
+
+fn Shown.column(s: Shown, id: str) -> u64 { if s.at.get_cloned(id) is .Some(i) { s.nodes[i].item.column } else { 0 } }
+
+/// Makes a large graph quick to draw.
+fn Shown.index(mut s: Shown) {
+    for i in 0..s.nodes.len() { s.at.insert(s.nodes[i].item.id.clone(), i) }
+    let to: std.BTreeMap<str, Vec<(u64, u64)>> = std.BTreeMap.new()
+    for n in 0..s.links.len() {
+        let l = s.links[n].clone()
+        if !s.at.contains(l.from) { continue }
+        let .Some(there) = s.at.get_cloned(l.to) else { continue }
+        if s.column(l.to) <= s.column(l.from) { continue }
+        let list = to.remove(l.from) ?? []
+        list.push((there, n))
+        to.insert(l.from, list)
+    }
+    for (from, list) in to.entries_cloned() {
+        let sorted = list.clone()
+        sorted.sort()
+        s.leads.insert(from.clone(), [s.links[x.1].to.clone() for x in sorted])
+    }
+}
+
+/// Applies the filter, or puts what says little in groups.
+fn GraphScreen.visible(g: GraphScreen) -> Shown {
+    let s = Shown {}
+    if !g.filter.text().is_empty() {
+        let keep = g.around()
+        for i in g.data.items { if keep.contains(i.id) { s.nodes.push(Node { item: i.clone() }) } }
+        s.links = g.data.links.clone()
+        s.index()
+        return s
+    }
+    let (into, made) = (g.groups(), std.BTreeMap.new<str, u64>())
+    for i in g.data.items {
+        let .Some(id) = into.get_cloned(i.id) else { s.nodes.push(Node { item: i.clone() }); continue }
+        let ports = i.column == 2
+        let at = made.get_cloned(id) ?? s.nodes.len()
+        if at == s.nodes.len() {
+            made.insert(id.clone(), at)
+            s.nodes.push(Node { item: app.GraphItem { id, column: i.column, state: i.state.clone(), sub: "enter shows them", target: if ports { i.target.clone() } else { "" } } })
+        }
+        s.nodes[at].group += 1
+        let n = s.nodes[at].group
+        s.nodes[at].item.title = if ports { plural(n, "more port", "more ports") } else { plural(n, "quiet host", "quiet hosts") }
+    }
+    let seen: std.BTreeMap<str, bool> = std.BTreeMap.new()
+    for x in g.data.links {
+        let l = x.clone()
+        if into.get_cloned(l.to) is .Some(id) { l.to = id.clone() }
+        if into.get_cloned(l.from) is .Some(id) { l.from = id.clone() }
+        let pair = "${l.from}\n${l.to}"
+        if seen.contains(pair) { continue }
+        seen.insert(pair, true)
+        s.links.push(l)
+    }
+    s.index()
+    s
+}
+
+/// Says which items are drawn as one, and under which name: hosts that nothing is
+/// known about, and ports without a finding on a host with many.
+fn GraphScreen.groups(g: GraphScreen) -> std.BTreeMap<str, str> {
+    let linked: std.BTreeMap<str, bool> = std.BTreeMap.new()
+    let loud: std.BTreeMap<str, bool> = std.BTreeMap.new() // has a finding
+    for l in g.data.links {
+        linked.insert(l.from.clone(), true)
+        linked.insert(l.to.clone(), true)
+        if l.to.starts_with("finding ") { loud.insert(l.from.clone(), true) }
+    }
+    let in_: std.BTreeMap<str, Vec<str>> = std.BTreeMap.new()
+    for i in g.data.items {
+        if i.pinned || i.state == app.EXCLUDED && i.column < 2 { continue }
+        let id = if i.column == 1 && !linked.contains(i.id) { HOSTS_GROUP.clone() } else if i.column == 2 && !loud.contains(i.id) && !i.new { "group ports ${i.target}" } else { continue }
+        let list = in_.remove(id) ?? []
+        list.push(i.id.clone())
+        in_.insert(id, list)
+    }
+    let out: std.BTreeMap<str, str> = std.BTreeMap.new()
+    for (id, items) in in_.entries_cloned() {
+        let hosts = id == HOSTS_GROUP
+        if g.opened.contains(id) || items.len() <= (if hosts { FEW_HOSTS } else { FEW_PORTS }) { continue }
+        for i in items[if hosts { 0 } else { FEW_PORTS - 1 }..] { out.insert(i.clone(), id.clone()) }
+    }
+    out
+}
+
+/// What matches the filter, with everything left and right of it that it is connected
+/// to.
+fn GraphScreen.around(g: GraphScreen) -> std.BTreeMap<str, bool> {
+    let keep: std.BTreeMap<str, bool> = std.BTreeMap.new()
+    for right in [false, true] {
+        let ways: std.BTreeMap<str, Vec<str>> = std.BTreeMap.new()
+        for l in g.data.links {
+            let (from, to) = if right { (l.from.clone(), l.to.clone()) } else { (l.to.clone(), l.from.clone()) }
+            let list = ways.remove(from) ?? []
+            list.push(to)
+            ways.insert(from, list)
+        }
+        let seen: std.BTreeMap<str, bool> = std.BTreeMap.new()
+        let next: Vec<str> = []
+        for i in g.data.items { if g.filter.matches("${i.title}\n${i.sub}\n${i.target}\n${i.state}") { seen.insert(i.id.clone(), true); next.push(i.id.clone()) } }
+        let at: u64 = 0
+        while at < next.len() {
+            keep.insert(next[at].clone(), true)
+            for to in ways.get_cloned(next[at]) ?? [] { if !seen.contains(to) { seen.insert(to.clone(), true); next.push(to.clone()) } }
+            at += 1
+        }
+    }
+    keep
+}
+
+/// Where a node is drawn.
+struct Spot {
+    id: str
+    /// In the list.
+    depth: u64
+    /// In the list: it was already shown further up.
+    again: bool = false
+}
+
+/// A row for every node.
+struct Arranged {
+    order: Vec<Spot> = []
+    row: std.BTreeMap<str, u64> = std.BTreeMap.new()
+    rows: u64 = 0
+    /// It is pinned, or leads to something that is.
+    pinned: std.BTreeMap<str, bool> = std.BTreeMap.new()
+}
+
+fn Arranged.row_of(a: Arranged, id: str) -> u64 { a.row.get_cloned(id) ?? 0 }
+
+/// Pinned things come first, and the rest stays as it was.
+fn Arranged.sorted(a: Arranged, ids: [str]) -> Vec<str> {
+    let first = [id.clone() for id in ids if a.pinned.contains(id)]
+    for id in ids { if !a.pinned.contains(id) { first.push(id.clone()) } }
+    first
+}
+
+/// What a node leads to comes beside and below it, so most lines are short.
+fn Shown.arrange(s: Shown) -> Arranged {
+    let a = Arranged {}
+    let led: std.BTreeMap<str, bool> = std.BTreeMap.new()
+    // Lines go to the right only, so from the right it takes one look at each.
+    for back in 0u64..app.GRAPH_COLUMNS.len() {
+        for n in s.nodes {
+            if n.item.column != app.GRAPH_COLUMNS.len() - 1 - back { continue }
+            let next = s.leads.get_cloned(n.item.id) ?? []
+            if n.item.pinned || next.any(|id| a.pinned.contains(id)) { a.pinned.insert(n.item.id.clone(), true) }
+            for to in next { led.insert(to.clone(), true) }
+        }
+    }
+    let roots = [n.item.id.clone() for n in s.nodes if !led.contains(n.item.id)]
+    for id in a.sorted(roots) { let at = a.rows; a.rows = s.put(mut a, id, at, 0) }
+    a
+}
+
+/// Gives a node and what it leads to their rows, and returns the next free one.
+fn Shown.put(s: Shown, mut a: Arranged, id: str, at: u64, depth: u64) -> u64 {
+    let again = a.row.contains(id)
+    a.order.push(Spot { id: id.clone(), depth, again })
+    if again { return at }
+    a.row.insert(id.clone(), at)
+    let below = at
+    for to in a.sorted(s.leads.get_cloned(id) ?? []) { below = s.put(mut a, to, below, depth + 1) }
+    std.num.max(below, at + 1)
+}
+
+/// Whether the map is drawn as a tree.
+fn GraphScreen.as_list(g: GraphScreen, w: u64) -> bool { g.list || w < MAP_WIDTH }
+
+fn Model.graph_key(mut m: Model, k: Key) needs { app.World } {
+    if m.net.filter.on { m.net.filter.key(k); m.net.keep_chosen(m.net.visible()); return }
+    if k.name == "tab" || k.name == "shift+tab" { m.net.path = !m.net.path; if m.net.path { m.net.start_way() }; return }
+    if m.net.path { m.path_key(k); return }
+    match k.name {
+        "esc" => { if m.net.filter.text().is_empty() { m.show_work() } else { m.net.filter.clear(); m.net.reveal() }; return },
+        "f" | "/" => { m.net.filter.start(); return },
+        "l" => { m.net.list = !m.net.list; m.net.top = 0; return },
+        _ => (),
+    }
+    let s = m.net.visible()
+    if s.nodes.is_empty() { return }
+    m.net.keep_chosen(s)
+    let .Some(n) = s.node(m.net.chosen) else { return }
+    if k.name == "enter" { if n.group > 0 { m.net.open_group(n.item.id) } else { m.open_item(n.item) }; return }
+    if k.name == "p" {
+        if n.group > 0 { m.say("Press enter to see what is in here, then pin one."); return }
+        let r = try m.ws[0].pin_item(n.item.id, !n.item.pinned)
+        let _ = m.changed(r)
+        return
+    }
+    let a = s.arrange()
+    if m.net.as_list(m.w) {
+        let order = [p.id.clone() for p in a.order if !p.again]
+        if step(k, index_of(order, m.net.chosen), order.len()) is .Some(at) { m.net.chosen = order[at].clone() }
+        return
+    }
+    m.net.move_in(k, s, n, a)
+}
+
+fn index_of(list: [str], id: str) -> u64 {
+    for i in 0..list.len() { if list[i] == id { return i } }
+    0
+}
+
+/// Shows what is in a group, and chooses the first of it.
+fn GraphScreen.open_group(mut g: GraphScreen, id: str) {
+    let into = g.groups()
+    for i in g.data.items { if (into.get_cloned(i.id) ?? "") == id { g.chosen = i.id.clone(); break } }
+    g.opened.push(id.clone())
+}
+
+/// Moves in the map: up and down in a column, left and right along a line.
+fn GraphScreen.move_in(mut g: GraphScreen, k: Key, s: Shown, n: Node, a: Arranged) {
+    let side = k.name == "right"
+    if !side && k.name != "left" {
+        let column = [(a.row_of(x.item.id), x.item.id.clone()) for x in s.nodes if x.item.column == n.item.column]
+        column.sort()
+        let at: u64 = 0
+        for i in 0..column.len() { if column[i].1 == n.item.id { at = i } }
+        if step(k, at, column.len()) is .Some(to) { g.chosen = column[to].1.clone() }
+        return
+    }
+    let linked: Vec<str> = []
+    for l in s.links {
+        let (from, to) = if side { (l.from.clone(), l.to.clone()) } else { (l.to.clone(), l.from.clone()) }
+        if from == n.item.id && s.at.contains(to) && s.column(to) != n.item.column { linked.push(to) }
+    }
+    if g.nearest(linked, a) { return }
+    let c = n.item.column
+    while if side { c + 1 < app.GRAPH_COLUMNS.len() } else { c > 0 } {
+        c = if side { c + 1 } else { c - 1 }
+        if g.nearest([x.item.id.clone() for x in s.nodes if x.item.column == c], a) { return }
+    }
+}
+
+/// Chooses what is nearest to the row of what is chosen now. It says whether there was
+/// anything.
+fn GraphScreen.nearest(mut g: GraphScreen, ids: [str], a: Arranged) -> bool {
+    if ids.is_empty() { return false }
+    let here = a.row_of(g.chosen)
+    let (best, far) = (ids[0].clone(), a.rows + 1)
+    for id in ids {
+        let row = a.row_of(id)
+        let d = if row > here { row - here } else { here - row }
+        if d < far { far = d; best = id.clone() }
+    }
+    g.chosen = best
+    true
+}
+
+/// Opens the group that the chosen item is in.
+fn GraphScreen.reveal(mut g: GraphScreen) { if g.groups().get_cloned(g.chosen) is .Some(id) { g.opened.push(id.clone()) } }
+
+/// Keeps something chosen that is on the screen.
+fn GraphScreen.keep_chosen(mut g: GraphScreen, s: Shown) {
+    if s.at.contains(g.chosen) || s.nodes.is_empty() { return }
+    g.chosen = s.arrange().order[0].id.clone()
+}
+
+/// Goes to the screen that says more about something in the graph.
+fn Model.open_item(mut m: Model, i: app.GraphItem) needs { app.World } {
+    if i.finding != 0 { m.act(.ShowFinding { number: i.finding, discarded: false }) } else { m.show_target(i.target, if i.port.number != 0 { i.port.name() } else { "" }) }
+}
