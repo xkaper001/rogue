@@ -51,6 +51,10 @@ enum Do {
     NeedVpn
     AskNoVpn
     NoVpn
+    AddVpn { file: str }
+    AgainVpn
+    AskForgetVpn
+    ForgetVpn
     TakeOption { at: u64 }
     AddToScope { name: str }
     KeepPassword
@@ -330,6 +334,10 @@ fn Model.act(mut m: Model, then: Do) needs { app.World } {
         .NeedVpn => m.need_vpn(),
         .AskNoVpn => m.ask_no_vpn(),
         .NoVpn => m.no_vpn(),
+        .AddVpn { file } => m.add_vpn(file),
+        .AgainVpn => if !m.ws.is_empty() { m.ws[0].reconnect_vpn() },
+        .AskForgetVpn => m.ask_forget_vpn(),
+        .ForgetVpn => m.forget_vpn(),
         .TakeOption { at } => m.take_option(at),
         .AddToScope { name } => m.add_to_scope(name),
         .KeepPassword => m.keep_password(),

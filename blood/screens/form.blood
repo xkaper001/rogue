@@ -60,7 +60,7 @@ const BEGINS: str = "begin"
 
 /// What a form is about.
 @derive(Copy, Eq)
-enum FormKind { Setup, Workspace, Finding, Ai, Lab, Host, Server }
+enum FormKind { Setup, Workspace, Finding, Ai, Lab, Host, Server, Vpn }
 
 /// It asks one question at a time. Every answer is saved, so closing loses nothing.
 struct Form {
@@ -96,6 +96,7 @@ struct Form {
     models: Vec<providers.Model> = []
     host: app.HostDraft = app.HostDraft {}
     server: app.ServerDraft = no_server_draft()
+    vpn: VpnAnswers = VpnAnswers {}
     /// The machines that the SSH settings name.
     names: Vec<str> = []
     is_new: bool = false
@@ -120,6 +121,7 @@ fn Model.pages(m: Model) -> Vec<Page> needs { app.World } {
         .Lab => lab_pages(m.lab_),
         .Host => host_pages(m.form.names, m.form.host),
         .Server => server_pages(m.form.server),
+        .Vpn => vpn_pages(m.form.vpn),
     }
 }
 
@@ -132,6 +134,7 @@ fn Form.steps(f: Form) -> Vec<str> {
         .Lab => ["Where", "Practice lab"],
         .Host => HOST_STEPS.to_vec(),
         .Server => SERVER_STEPS.to_vec(),
+        .Vpn => ["VPN file", "Login"],
     }
 }
 
@@ -145,7 +148,7 @@ fn Model.form_save(mut m: Model, step_: str) needs { app.World } fails { words.P
         .Ai => if m.form.is_new { let d = m.form.ai.clone(); d.step = step_.clone(); app.save_ai_draft(d)? },
         .Host => { m.form.host.step = step_.clone(); app.save_host_draft(m.form.host)? },
         .Server => { m.form.server.step = step_.clone(); app.save_server_draft(m.form.server)? },
-        .Lab => (), // two short answers, which nobody misses
+        .Lab | .Vpn => (), // two short answers, which nobody misses
     }
 }
 
@@ -158,6 +161,7 @@ fn Model.form_set(mut m: Model, id: str, text: str) needs { app.World } fails { 
         .Ai => set_ai(mut m.form, id, text)?,
         .Host => set_host(mut m.form.host, id, text)?,
         .Server => set_server(mut m.form.server, id, text)?,
+        .Vpn => set_vpn(mut m.form.vpn, id, text)?,
         .Lab => { m.lab_.address = text.clone(); app.check_practice(text)? },
     }
 }
@@ -171,6 +175,7 @@ fn Model.form_pick(mut m: Model, id: str, value: str) -> str needs { app.World }
         .Ai => pick_ai(mut m.form, id, value)?,
         .Host => pick_host(mut m.form.host, value),
         .Server => pick_server(mut m.form.server, value)?,
+        .Vpn => "",
         .Lab => { m.lab_.at = value.clone(); if value == LAB_OWN { "address" } else { "done" } },
     }
 }
@@ -178,14 +183,14 @@ fn Model.form_pick(mut m: Model, id: str, value: str) -> str needs { app.World }
 /// Adds an item to a list. It may name the page to go to.
 fn Model.form_add(mut m: Model, id: str, text: str) -> str needs { app.World } fails { words.Problem } {
     match m.form.kind {
-        .Setup | .Finding | .Ai | .Lab | .Host | .Server => "",
+        .Setup | .Finding | .Ai | .Lab | .Host | .Server | .Vpn => "",
         .Workspace => add_workspace(mut m.form.draft, id, text)?,
     }
 }
 
 fn Model.form_remove(mut m: Model, id: str, i: u64) {
     match m.form.kind {
-        .Setup | .Finding | .Ai | .Lab | .Host | .Server => (),
+        .Setup | .Finding | .Ai | .Lab | .Host | .Server | .Vpn => (),
         .Workspace => if id == "targets" { m.form.draft.targets = without(m.form.draft.targets, i) } else { m.form.draft.excludes = without(m.form.draft.excludes, i) },
     }
 }
@@ -194,7 +199,7 @@ fn without(rules: [app.Rule], i: u64) -> Vec<app.Rule> { [rules[j].clone() for j
 
 fn Model.form_finish(mut m: Model) needs { app.World } {
     match m.form.kind {
-        .Setup | .Lab | .Host | .Server => (),
+        .Setup | .Lab | .Host | .Server | .Vpn => (),
         .Workspace => m.create_workspace(),
         .Finding => m.save_finding(),
         .Ai => m.check_ai(),
@@ -209,6 +214,7 @@ fn Model.form_done(mut m: Model) needs { app.World } {
         .Lab => m.lab_answered(),
         .Host => m.check_host(m.form.host.name.clone(), m.form.host.user.clone(), m.form.first),
         .Server => m.check_server(),
+        .Vpn => m.vpn_answered(),
         .Workspace | .Finding => (),
     }
 }
@@ -221,7 +227,7 @@ fn Model.form_leave(mut m: Model) needs { app.World } {
         .Ai => m.leave_ai(),
         .Lab => m.lab_back(),
         .Host => m.leave_host_form(),
-        .Server => m.place = m.form.from,
+        .Server | .Vpn => m.place = m.form.from,
     }
 }
 
@@ -304,7 +310,7 @@ fn Model.form_on(mut m: Model, to: str) needs { app.World } {
 
 fn Model.form_store(mut m: Model, step_: str) -> bool needs { app.World } {
     m.form_save(step_) catch { x => { m.form.error = "This could not be saved: ${x.why}"; return false } }
-    m.form.saved = !(m.form.kind is .Lab)
+    m.form.saved = !(m.form.kind is .Lab || m.form.kind is .Vpn)
     true
 }
 

@@ -10,3 +10,33 @@ pub fn Workspace.vpns(w: Workspace) -> Vec<(str, str)> needs { World } { [(t.nam
 pub fn Workspace.use_vpn(mut w: Workspace, address: str) needs { World } fails { words.Problem } { w.e.use_vpn(address)? }
 pub fn Workspace.need_vpn(mut w: Workspace) needs { World } fails { words.Problem } { w.e.need_vpn()? }
 pub fn Workspace.work_without_vpn(mut w: Workspace) needs { World } fails { words.Problem } { w.e.work_without_vpn()? }
+
+/// The host that connects a VPN file for this workspace, or "" if the tools run here.
+pub fn Workspace.vpn_host(w: Workspace) -> str { if w.e.remote() is .Some(r) { r.name.clone() } else { "" } }
+
+/// Reads a VPN file, and the files it names beside it. It contacts nobody.
+pub fn read_vpn_file(typed: str) -> vpnfile.Found needs { World } fails { words.Problem } {
+    let path = typed_path(typed)?
+    let text = small_text(path)?
+    let dir = words.without_end(path, base(path))
+    let beside: Map<str, str> = Map.new()
+    for name in vpnfile.wanted(text)? { if files.exists("$dir$name") { beside.insert(name.clone(), small_text("$dir$name")?) } }
+    vpnfile.read(text, beside)?
+}
+
+fn small_text(path: str) -> str needs { World } fails { words.Problem } {
+    let .Some(st) = files.about(path) else { fail words.problem("there is no file at $path") }
+    if !(st.kind is .File) { fail words.problem("$path is not a file") }
+    if st.len > 1 << 18 { fail words.problem("$path is too large for a VPN file") }
+    words.lossy(files.read(path)?)
+}
+
+/// Keeps the file for this workspace. A login that the file already has needs no answer.
+pub fn Workspace.add_vpn(mut w: Workspace, typed: str, user: str, password: str) -> Vec<str> needs { World } fails { words.Problem } {
+    let f = read_vpn_file(typed)?
+    w.e.keep_vpn(base(typed_path(typed)?), f, if user.is_empty() { f.user.clone() } else { user.clone() }, if password.is_empty() { f.password.clone() } else { password.clone() })?
+    f.removed
+}
+
+pub fn Workspace.reconnect_vpn(mut w: Workspace) needs { World } { w.e.connect_vpn() }
+pub fn Workspace.forget_vpn(mut w: Workspace) needs { World } fails { words.Problem } { w.e.forget_vpn()? }

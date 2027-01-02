@@ -7,6 +7,14 @@ const VPN_HELP: str = "Connect it outside Rogue first. Tools then run only while
 fn Model.vpn_status(m: Model) -> Option<(Span, bool)> {
     if m.ws.is_empty() { return .None }
     let v = m.ws[0].vpn()
+    if !v.file.is_empty() {
+        return .Some(match v.state {
+            "up" => (span(words.trim("VPN ${v.address}"), m.look.good), false),
+            "connecting" | "retrying" => (span("VPN connecting", m.look.attention), true),
+            "down" => (span("VPN failed", m.look.attention), true),
+            _ => (span("VPN not started", m.look.dim), false),
+        })
+    }
     if !v.needed { return .None }
     if v.up { return .Some((span("VPN ${v.address}", m.look.good), false)) }
     .Some((span(if v.address.is_empty() { "VPN not chosen" } else { "VPN down" }, m.look.attention), true))
@@ -16,6 +24,7 @@ fn Model.vpn_status(m: Model) -> Option<(Span, bool)> {
 fn Model.open_vpn(mut m: Model) needs { app.World } {
     if m.ws.is_empty() { return }
     let now = m.ws[0].vpn()
+    if !m.ws[0].vpn_host().is_empty() { m.open_far_vpn(m.ws[0].vpn_host()); return }
     let items: Vec<MenuItem> = []
     for (name, address) in m.ws[0].vpns() {
         let chosen = now.needed && now.address == address
@@ -37,3 +46,69 @@ fn Model.ask_no_vpn(mut m: Model) needs { std.sys.Clock } {
 }
 
 fn Model.no_vpn(mut m: Model) needs { app.World } { if m.changed(try m.ws[0].work_without_vpn()) { m.say("Tools use the normal network now.") } }
+
+/// The VPN that the tools host connects, and what can be done with it.
+fn Model.open_far_vpn(mut m: Model, host: str) needs { app.World } {
+    let now = m.ws[0].vpn()
+    let items: Vec<MenuItem> = []
+    let there = app.escape(host)
+    let help = "$there connects it when the first tool starts, and ends it after you close the workspace. If it drops, what runs goes on, and may use the normal network."
+    if now.file.is_empty() {
+        items.push(MenuItem { label: "Add a VPN file", help: "The .ovpn file of the lab or the client", then: .AddVpn { file: "" } })
+        items.push(MenuItem { label: "No VPN", help: "Tools use the network of $there", then: if now.needed { .AskNoVpn } else { .Nothing } })
+    } else {
+        if now.state == "down" { items.push(MenuItem { label: "Connect again", help: words.start_of(app.escape(now.reason), 120), then: .AgainVpn }) }
+        items.push(MenuItem { label: "Use another file", help: "Now it is ${app.escape(now.file)}", then: .AddVpn { file: "" } })
+        items.push(MenuItem { label: "Remove it", help: "Tools then use the network of $there", then: .AskForgetVpn })
+    }
+    m.ask(menu("VPN on $there", help, items))
+}
+
+fn Model.ask_forget_vpn(mut m: Model) needs { std.sys.Clock } {
+    m.ask(question("Remove the VPN file?", "Tools then use the normal network, where the same addresses can belong to somebody else. Your own copy of the file stays where it is.", "Yes, remove it", "No", .ForgetVpn))
+}
+
+fn Model.forget_vpn(mut m: Model) needs { app.World } { if m.changed(try m.ws[0].forget_vpn()) { m.say("The VPN file is removed.") } }
+
+/// The answers about a VPN file. The login is kept nowhere but in the keychain.
+struct VpnAnswers { file: str = "", login: bool = false, user: str = "", password: str = "" }
+
+fn vpn_page(id: str, next: str, value: str) -> Page {
+    Page { id: id.clone(), step: if next == "review" { "VPN" } else { "VPN file" }, hidden: next == "review", next: next.clone(), path: .File, title: "Where is the VPN file?", help: "The .ovpn file you got from the lab or the client."
+        placeholder: "~/Downloads/acme.ovpn", tip: "You can drop the file on this window. Its keys go into your keychain, never into the case.", value: value.clone() }
+}
+
+fn vpn_pages(a: VpnAnswers) -> Vec<Page> {
+    [
+        vpn_page("file", if a.login { "user" } else { "done" }, a.file),
+        Page { id: "user", step: "Login", title: "What is the user name for this VPN?", help: "Its server asks for a login.", value: a.user.clone() },
+        Page { id: "password", step: "Login", next: "done", secret: true, title: "And the password?", help: "It goes into your keychain.", value: a.password.clone() },
+    ]
+}
+
+fn set_vpn(mut a: VpnAnswers, id: str, text: str) needs { app.World } fails { words.Problem } {
+    match id {
+        "file" => { let f = app.read_vpn_file(text)?; a.file = text.clone(); a.login = f.login && f.user.is_empty() },
+        "user" => { if text.is_empty() { fail words.problem("type the user name") }; a.user = text.clone() },
+        _ => { if text.is_empty() { fail words.problem("type the password") }; a.password = text.clone() },
+    }
+}
+
+/// Adds a VPN file, and asks for what is missing.
+fn Model.add_vpn(mut m: Model, file: str) needs { app.World } {
+    if m.ws.is_empty() { return }
+    m.form = Form { kind: .Vpn, from: .Work }
+    if file.is_empty() { m.place = .Form; m.show_page("file"); return }
+    if (try set_vpn(mut m.form.vpn, "file", file)) is .Err(x) { m.problem(words.problem("the VPN file was not added: ${x.why}")); return }
+    if m.form.vpn.login { m.place = .Form; m.show_page("user") } else { m.vpn_answered() }
+}
+
+fn Model.vpn_answered(mut m: Model) needs { app.World } {
+    let a = m.form.vpn.clone()
+    m.form.vpn = VpnAnswers {}
+    m.place = .Work
+    match try m.ws[0].add_vpn(a.file, a.user, a.password) {
+        .Ok(left) => m.say("The VPN file is added.${if left.is_empty() { "" } else { " Left out, because Rogue does not use it: ${std.text.join(left, ", ")}." }} It connects when the first tool starts."),
+        .Err(x) => m.problem(words.problem("the VPN file was not added: ${x.why}")),
+    }
+}

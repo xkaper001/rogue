@@ -1,0 +1,76 @@
+namespace screens
+
+const LAB_VPN: str = "client\ndev tun\nremote vpn.lab.test 1194\nup /tmp/x\n<ca>\n-----BEGIN CERTIFICATE-----\nTWFkZSB1cA==\n-----END CERTIFICATE-----\n</ca>\n"
+
+fn put_file(path: str, text: str) needs { std.sys.Fs } { files.replace(path, words.to_bytes(text)) catch { _ => () } }
+
+test "adding a VPN file to a new workspace, for a tools host" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        fake.arrange(|mut s: fake.Station| { s.names = ["kali-cloud"]; s.is_ready() })
+        m.add_first_host("kali-cloud")
+        m.keys("enter enter down d esc")
+        put_file("${t.path()}/lab.ovpn", LAB_VPN)
+        m.keys("n")
+        m.answer("acme")
+        m.keys("enter enter enter")
+        m.answer("10.0.0.0/24")
+        m.keys("enter enter")
+        assert m.sees(["Does this work need a VPN?", "Add a VPN file", "kali-cloud connects it while you work here"])
+        m.keys("down enter")
+        assert m.sees(["Where is the VPN file?"])
+        m.answer("${t.path()}/no.ovpn")
+        assert m.sees(["There is no file at"])
+        m.keys("esc")
+        assert m.sees(["Does this work need a VPN?"])
+        m.keys("down enter ctrl+u")
+        m.answer("${t.path()}/lab.ovpn")
+        assert m.sees(["Ready to create", "lab.ovpn"])
+        m.keys("ctrl+s")
+        assert m.sees(["VPN not started", "The VPN file is added. Left out, because Rogue does not use it: up."])
+        m.choose("10.0.0.0/24")
+        m.keys("r y y enter")
+        m.later(1000)
+        assert m.sees(["VPN 10.10.14.7"])
+        let c = fake.Control.cloud()
+        assert c.vpns.len() == 1 && !c.vpns[0].config.contains("/tmp/x")
+        c.tell_vpn(runner.VpnNow { state: "down", reason: "no answer" })
+        fake.Control.set_cloud(c)
+        m.later(1000)
+        assert m.sees(["VPN failed"])
+        m.command("VPN")
+        assert m.sees(["VPN on kali-cloud", "Connect again", "no answer", "Use another file", "Now it is lab.ovpn", "Remove it"])
+        m.keys("enter")
+        m.later(1000)
+        assert m.sees(["VPN 10.10.14.7"])
+        m.stop()
+    }
+}
+
+test "a VPN with a login, and removing it" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.on_host()
+        put_file("${t.path()}/lab.ovpn", LAB_VPN.replace("up /tmp/x", "auth-user-pass"))
+        m.command("VPN")
+        assert m.sees(["Add a VPN file", "No VPN"])
+        m.keys("enter")
+        m.answer("${t.path()}/lab.ovpn")
+        assert m.sees(["What is the user name"])
+        m.answer("me")
+        m.write("hunter22")
+        assert m.sees(["And the password?"]) && m.hides(["hunter22"])
+        m.keys("enter")
+        assert m.sees(["The VPN file is added.", "VPN not started"])
+        m.command("VPN")
+        m.keys("down enter")
+        assert m.sees(["Remove the VPN file?"])
+        m.keys("y")
+        assert m.sees(["The VPN file is removed."]) && m.hides(["VPN not started"])
+        m.stop()
+    }
+}

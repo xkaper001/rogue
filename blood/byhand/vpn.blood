@@ -5,7 +5,8 @@ fn about_vpn() -> str {
         ("rogue vpn <workspace>", "Show it, and the VPNs that are connected now"),
         ("rogue vpn <workspace> use <address>", "Use the one where this computer has this address"),
         ("rogue vpn <workspace> needed", "Run nothing that reaches a target until one is chosen"),
-        ("rogue vpn <workspace> off", "Use the normal network"),
+        ("rogue vpn <workspace> add <file>", "Let the tools host connect this OpenVPN file while the workspace is open"),
+        ("rogue vpn <workspace> off", "Use the normal network, and forget the file"),
     ])}"
 }
 
@@ -13,7 +14,7 @@ fn about_vpn() -> str {
 struct VpnCard { name: str, address: str }
 
 @derive(std.Json)
-struct VpnState { needed: bool, address: str, connected: bool, available: Vec<VpnCard> }
+struct VpnState { needed: bool, file: str, address: str, connected: bool, available: Vec<VpnCard> }
 
 fn vpn(l: Line) needs { World } fails { words.Problem } {
     let e = open(l.words[0])?
@@ -27,7 +28,12 @@ fn vpn_in(mut e: engine.Engine, l: Line) needs { World } fails { words.Problem }
     let does = if n > 1 { l.words[1].clone() } else { "" }
     if does == "use" && n == 3 { e.use_vpn(l.words[2])? }
     else if does == "needed" && n == 2 { e.need_vpn()? }
-    else if does == "off" && n == 2 {
+    else if does == "add" && n == 3 {
+        let f = app.read_vpn_file(l.words[2])?
+        if f.login && f.user.is_empty() { fail words.problem("this VPN needs a user name and a password. Add it in Rogue's screens, which can ask for them") }
+        e.keep_vpn(app.base(l.words[2]), f, f.user, f.password)?
+    } else if does == "off" && n == 2 {
+        if !e.vpn().file.is_empty() { e.forget_vpn()? }
         if e.vpn().needed {
             if !terminal() { fail words.problem("working without the VPN needs a yes. $NOBODY") }
             if !yes("Let tools use the normal network, where the same addresses can belong to somebody else?")? { fail words.problem("nothing was changed") }
@@ -35,7 +41,8 @@ fn vpn_in(mut e: engine.Engine, l: Line) needs { World } fails { words.Problem }
         e.work_without_vpn()?
     } else if n > 1 && !(does == "status" && n == 2) { fail misuse("unknown command ${words.quote(does)} for \"rogue vpn\"") }
     let (v, list) = (e.vpn(), e.vpns())
-    if l.json { put_json(VpnState { needed: v.needed, address: v.address, connected: v.up, available: [VpnCard { name: t.name.clone(), address: t.addrs[0].text() } for t in list] }); return }
+    if !v.file.is_empty() && !l.json { put_line("VPN  ${app.escape(v.file)}, connected by ${app.escape(e.tools_host())} when the first tool starts"); return }
+    if l.json { put_json(VpnState { needed: v.needed, file: v.file, address: v.address, connected: v.up, available: [VpnCard { name: t.name.clone(), address: t.addrs[0].text() } for t in list] }); return }
     put_line("VPN  ${if !v.needed { "not needed" } else if v.address.is_empty() { "needed, and none is chosen yet" } else if v.up { "${v.address}, connected" } else { "${v.address}, not connected" }}")
     put_line(if list.is_empty() { "No VPN is connected on this computer." } else { "Connected on this computer:" })
     for t in list { put_line("  ${t.addrs[0].text()}  ${app.escape(t.name)}") }

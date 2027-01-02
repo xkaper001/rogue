@@ -35,6 +35,8 @@ pub struct Draft {
     pub excludes: Vec<Rule> = []
     /// Which one is chosen once the workspace is there. The Go app keeps a file here instead.
     @std.Json(omit_empty) pub needs_vpn: Option<bool> = .None
+    /// Where the VPN file is that the tools host will connect. It is read again then.
+    @std.Json(omit_empty) pub vpn_file: str = ""
 }
 
 /// One line of a draft's scope.

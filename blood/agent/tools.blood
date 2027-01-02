@@ -234,8 +234,14 @@ fn one_line(s: str) -> str {
     if out.len() > 300 { "${words.start_of(out, 300)}…" } else { out }
 }
 
+fn or_unknown(s: str) -> str { if s.is_empty() { "not known" } else { s.clone() } }
+
 fn about_vpn(v: engine.Vpn) -> str {
-    if !v.needed { "This workspace has no VPN." }
+    if !v.file.is_empty() {
+        if v.up { "The VPN is connected on the tools host. Its address there is ${or_unknown(v.address)}. Nothing keeps a tool inside it." }
+        else { "The VPN is ${v.state}${if v.reason.is_empty() { "" } else { ": ${v.reason}" }}. It connects when the first tool starts, and nothing that reaches a target starts without it." }
+    }
+    else if !v.needed { "This workspace has no VPN." }
     else if v.address.is_empty() { "This work needs a VPN, and the operator has not chosen one yet. Nothing that reaches a target runs until then." }
     else if v.up { "The VPN is connected. This computer has the address ${v.address} in it. An action whose traffic would leave another way is refused." }
     else { "The VPN is not connected. Nothing that reaches a target runs until the operator connects it again." }
