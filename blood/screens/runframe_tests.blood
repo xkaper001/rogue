@@ -1,0 +1,270 @@
+namespace screens
+
+/// The text inside the run dialog, and where the dialog is. It is drawn with the thin edge
+/// of a terminal without colours, which takes the same place as the flat box.
+fn Model.run_box(mut m: Model) -> (Vec<str>, str) needs { World } {
+    let few = m.o.few
+    m.o.few = true
+    let rows = m.draw()
+    m.o.few = few
+    let out: Vec<str> = []
+    let (x, end, top): (u64, u64, u64) = (0, 0, 0)
+    for i in 0..rows.len() {
+        let text = rows[i].text()
+        if end == 0 {
+            let .Some((before, rest)) = words.cut(text, "┌") else { continue }
+            x = cell_width(before)
+            end = x + 1 + cell_width(words.before(rest, "┐"))
+            top = i
+            continue
+        }
+        if rows[i].cells(x, x + 1).text() == "└" { return (out, "$x $top $end $i") }
+        out.push(words.trim(rows[i].cells(x + 1, end).text()))
+    }
+    let _ = dbg("there is no box:\n${m.text()}")
+    ([], "")
+}
+
+/// Sends a key and draws the screen before anything answers it.
+fn Model.raw(mut m: Model, k: str) needs { World } { m.press(key_of(k)); let _ = m.draw() }
+
+fn Model.run_on_name(mut m: Model) needs { World } {
+    fake.NamesControl.set("app.acme.test", ["10.0.0.5"], "")
+    m.create()
+    m.choose("app.acme.test")
+    m.keys("r y")
+    assert m.sees(["Run on app.acme.test"])
+}
+
+/// What is below the list and above the keys.
+fn Model.below(mut m: Model) -> Vec<str> needs { World } {
+    let (lines, _) = m.run_box()
+    let f = m.run.frame(m.h)
+    lines[1 + f.gap + f.list + 1..lines.len() - 2].to_vec()
+}
+
+fn Model.keeps(mut m: Model, first: str, what: str) -> Vec<str> needs { World } {
+    let (lines, at) = m.run_box()
+    let good = at == first && lines[0].starts_with("Run on app.acme.test") && lines[lines.len() - 1].ends_with("esc close")
+    if !good { let _ = dbg("$what: the box is at $at, not at $first, or its title or its keys moved:\n${m.text()}") }
+    assert good
+    let rows = m.draw()
+    assert rows.len() == m.h && rows.all(|r| r.width() == m.w)
+    lines
+}
+
+/// The line of each fact, or -1.
+fn facts(lines: [str]) -> Vec<i64> {
+    let out: Vec<i64> = []
+    for name in ["reaches", "runs on", "time"] {
+        let at: i64 = -1
+        for i in 0..lines.len() { if at < 0 && lines[i].starts_with(name) { at = i.to_i64() } }
+        out.push(at)
+    }
+    out
+}
+
+fn holds_still(dir: str, w: u64, h: u64) -> Result<(), words.Problem> needs { World } {
+    let m = world(dir)
+    m.run_on_name()
+    m.size(w, h)
+    let (_, first) = m.run_box()
+    let seen: Vec<i64> = []
+    let n = m.run.actions.len()
+    for i in 0..n {
+        let name = m.run.actions[i].title.clone()
+        let lines = m.keeps(first, name)
+        if m.run.check is .Some(_) {
+            if h > 20 {
+                let now = facts(lines)
+                let whole = now.all(|x| x >= 0) && (seen.is_empty() || seen == now)
+                if !whole { let _ = dbg("$name: the facts are at $now, not at $seen:\n${m.text()}") }
+                assert whole
+                seen = now
+            }
+            m.raw("e")
+            m.settle()
+            let _ = m.keeps(first, "editing $name")
+            assert m.sees([name.clone()])
+            m.raw("x")
+            let _ = m.keeps(first, "written in $name")
+            m.keys("enter")
+            let _ = m.keeps(first, "checked again $name")
+            m.keys("esc")
+            let _ = m.keeps(first, "back at $name")
+            assert m.run.at == i && !m.run.own
+        }
+        m.raw("down")
+        let _ = m.keeps(first, "just left $name")
+        m.settle()
+    }
+    m.keys("enter")
+    assert m.run.own
+    let _ = m.keeps(first, "an own command")
+    for c in "curl http://10.0.0.10/".chars() {
+        let s = ""
+        s.push_char(c)
+        m.raw(if s == " " { "space" } else { s })
+        let _ = m.keeps(first, "writing")
+    }
+    m.keys("enter")
+    let _ = m.keeps(first, "a refusal")
+    assert m.sees(["Blocked: 10.0.0.10 is excluded"])
+    m.keys("esc")
+    let _ = m.keeps(first, "back at the end")
+    assert m.run.at == n - 1 && started().is_empty()
+    m.stop()
+    .Ok(())
+}
+
+test "the run dialog holds still" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        holds_still(t.path(), 160, 45)?
+    }
+}
+test "the run dialog holds still in a medium window" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        holds_still(t.path(), 100, 30)?
+    }
+}
+test "the run dialog holds still in a small window" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        holds_still(t.path(), 60, 20)?
+    }
+}
+
+/// Whether nothing of an action stands below the list, except that it is being checked.
+fn Model.quiet(mut m: Model, checking: bool) -> bool needs { World } {
+    let good = m.below().all(|l| l.is_empty() || checking && l == "Checking…") && m.text().contains("Checking…") == checking
+    if !good { let _ = dbg("something stands there while the check runs:\n${m.text()}") }
+    good
+}
+
+// With a slow check, nothing of the action before may stand below the new one, and enter
+// must not run anything.
+test "an old check is never shown for a new action" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.run_on_name()
+        let .Some(c) = m.run.check else { assert false; return }
+        let old = c.command.clone()
+        assert m.sees([words.before(old, " "), "reaches"])
+        fake.NamesControl.hold(true)
+        m.raw("down")
+        assert m.quiet(false) && m.sees(["› ${m.run.actions[1].title}"])
+        m.raw("enter")
+        m.settle()
+        assert m.quiet(false)
+        m.later(149) // a quick check does not blink
+        assert m.quiet(false)
+        m.later(1)
+        assert m.quiet(true)
+        m.keys("enter enter")
+        assert m.quiet(true) && started().is_empty() && m.popups.len() == 1
+        // It came, but nobody saw it yet.
+        fake.NamesControl.hold(false)
+        assert m.listen(0) && m.run.check is .Some(c) && c.command != old
+        m.press(key_of("enter"))
+        assert m.popups.len() == 1 && !m.go_on() && started().is_empty()
+        let _ = m.draw()
+        m.keys("enter")
+        assert m.popups.len() == 2 || started().len() == 1
+        m.stop()
+    }
+}
+
+test "only the newest check goes on" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.run_on_name()
+        fake.NamesControl.hold(true)
+        let (asked, left) = (fake.NamesControl.begun(), fake.NamesControl.left())
+        for _ in 0..4 { for k in ["down", "up"] { m.raw(k); m.settle() } }
+        assert fake.NamesControl.begun() == asked + 8 && fake.NamesControl.left() == left + 7 && m.run.check is .None
+        // What is written makes the check invalid, and ends it.
+        fake.NamesControl.hold(false)
+        m.keys("down e")
+        fake.NamesControl.hold(true)
+        m.write("a")
+        m.keys("enter")
+        let left = fake.NamesControl.left()
+        m.raw("b")
+        m.settle()
+        assert m.run.check is .None && !m.run.checking && fake.NamesControl.left() == left + 1
+        m.keys("enter")
+        m.paste("y")
+        m.settle()
+        assert m.run.check is .None && !m.run.checking && fake.NamesControl.left() == left + 2
+        m.keys("enter esc esc")
+        assert m.popups.is_empty() && fake.NamesControl.left() == left + 4
+        // Its answer comes too late for anything.
+        fake.NamesControl.hold(false)
+        m.settle()
+        assert m.run.check is .None && started().is_empty()
+        m.stop()
+    }
+}
+
+test "the lower half scrolls" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        m.size(60, 20)
+        m.command("own com")
+        m.keys("y")
+        m.write("curl ${std.text.join(["http://10.0.0.${i + 20}/" for i in 0..40], " ")}")
+        m.keys("enter")
+        let (_, at) = m.run_box()
+        assert m.sees(["curl http", "read on"])
+        m.wheel(false, 20, 12)
+        assert m.sees(["lines 2–"])
+        m.wheel(false, 20, 3) // in a field there is nothing else to scroll
+        assert m.sees(["lines 3–"])
+        for _ in 0..3 { m.wheel(true, 20, 12) }
+        assert m.sees(["lines 1–"])
+        m.keys("pgdown")
+        assert m.hides(["lines 1–"])
+        for _ in 0..20 { m.keys("pgdown") }
+        assert m.sees(["time", "enter run"]) && m.run_box().1 == at
+        m.keys("esc")
+
+        m.size(100, 30)
+        m.keys("r")
+        m.wheel(false, 20, 6)
+        m.settle()
+        assert m.run.at == 1
+        m.wheel(false, 20, 20)
+        m.settle()
+        assert m.run.at == 1
+        m.stop()
+    }
+}
+
+test "the run dialog while it checks" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.run_on_name()
+        fake.NamesControl.hold(true)
+        m.keys("down")
+        m.later(1000)
+        assert m.picture("run-checking")
+        fake.NamesControl.hold(false)
+        m.keys("up down")
+        assert m.picture("run-checked")
+        m.stop()
+    }
+}

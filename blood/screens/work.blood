@@ -110,6 +110,7 @@ pub fn Model.listen(mut m: Model, wait: i32) -> bool needs { app.World } {
     let u = m.ws[0].next(wait)
     if m.try_.who is .Tools { any = m.try_on(u) || any }
     any = m.take_joined() || any
+    any = m.take_check() || any
     if u.agent { m.agent_says(m.ws[0].agent()); m.drafted() }
     if u.is_empty() { return any || u.agent }
     for (id, lines) in u.tails { m.work.tails = [x.clone() for x in m.work.tails if x.0 != id]; m.work.tails.push((id, lines.clone())) }

@@ -31,10 +31,18 @@ struct Run {
     call: i64 = 0
     actions: Vec<app.Action> = []
     at: u64 = 0
+    top: u64 = 0
     /// The operator writes the command.
     own: bool = false
+    /// The action that was chosen before that.
+    back: u64 = 0
     field: Field = Field {}
     check: Option<app.Check> = .None
+    /// It is on the screen. Enter takes no other.
+    drawn: bool = false
+    /// The newest check is not done yet, and since when.
+    checking: bool = false
+    asked: i64 = 0
     error: str = ""
     /// Of what is shown about the command, and how much of it fits.
     scroll: u64 = 0
@@ -45,6 +53,8 @@ struct Run {
 }
 
 const OWN_COMMAND: str = "nmap -sV 10.0.0.5"
+/// A check that takes longer says so, in milliseconds.
+const SLOW_CHECK: i64 = 150
 
 fn Model.run_menu(mut m: Model) needs { app.World } {
     let .Some(t) = m.about().target else { m.say("Choose a target first."); return }
@@ -123,25 +133,49 @@ fn Model.open_run(mut m: Model, what: What) needs { app.World } {
 
 fn action_own() -> str { app.OWN_COMMAND.clone() }
 
-/// Checks the chosen action once the box says so. Nothing runs.
-fn Model.look_again(mut m: Model) {
-    m.run.forget()
+/// Checks the chosen action. Nothing runs.
+fn Model.look_again(mut m: Model) needs { app.World } {
+    m.unchecked()
     let a = m.run.actions[m.run.at].clone()
-    if a.unavailable.is_empty() && (m.run.own || a.kind != app.OWN_COMMAND) { m.soon(.Look) }
+    if !a.unavailable.is_empty() || !m.run.own && a.kind == app.OWN_COMMAND { return }
+    m.run.checking = true
+    m.run.asked = app.now()
+    m.soon(.Look)
 }
 
-fn Run.forget(mut r: Run) { r.check = .None; r.error = ""; r.scroll = 0; r.more = false }
+/// Forgets what was checked, and ends the check that still runs.
+fn Model.unchecked(mut m: Model) needs { app.World } {
+    m.run.check = .None
+    m.run.error = ""
+    m.run.scroll = 0
+    m.run.more = false
+    m.run.drawn = false
+    m.run.checking = false
+    if m.ws.len() > 0 { m.ws[0].stop_check() }
+}
 
 fn Model.look_now(mut m: Model) needs { app.World } {
+    if !m.run.checking { return }
     let a = m.run.actions[m.run.at].clone()
-    let done = if m.run.call != 0 { try m.ws[0].check_call(m.run.call) } else if m.run.own { try m.ws[0].check(app.OWN_COMMAND, [], m.run.field.value()) } else { try m.ws[0].check(a.kind, a.fields, "") }
-    match done {
-        .Ok(c) => m.run.check = .Some(c.clone()),
-        .Err(x) => m.run.error = app.sentence(x.why),
-    }
+    let begun = if m.run.call != 0 { try m.ws[0].begin_check_call(m.run.call) } else if m.run.own { try m.ws[0].begin_check(app.OWN_COMMAND, [], m.run.field.value()) } else { try m.ws[0].begin_check(a.kind, a.fields, "") }
+    if begun is .Err(x) { m.run.checking = false; m.run.error = app.sentence(x.why); return }
+    let _ = m.take_check()
 }
 
-fn Model.run_paste(mut m: Model, text: str) { if m.run.own { m.run.field.insert(text); m.run.forget() } }
+/// Takes the newest check once it is done. It says whether anything changed.
+fn Model.take_check(mut m: Model) -> bool needs { app.World } {
+    if !m.run.checking || !m.later.is_empty() { return false }
+    // Nobody waits for it once the box is gone.
+    if m.ws.is_empty() || !m.popups.any(|p| p.kind is .Run) { m.unchecked(); return false }
+    match try m.ws[0].checked() {
+        .Ok(got) => { if got is .None { return false }; m.run.check = got.clone() },
+        .Err(x) => m.run.error = app.sentence(x.why),
+    }
+    m.run.checking = false
+    true
+}
+
+fn Model.run_paste(mut m: Model, text: str) needs { app.World } { if m.run.own { m.run.field.insert(text); m.unchecked() } }
 
 fn Model.run_key(mut m: Model, k: Key) needs { app.World } {
     let page = std.num.max(1, less(m.run.page, 1))
@@ -149,41 +183,47 @@ fn Model.run_key(mut m: Model, k: Key) needs { app.World } {
     if k.name == "pgup" { m.run.scroll = less(m.run.scroll, page); return }
     if m.run.own {
         match k.name {
-            "esc" => if m.run.actions.len() == 1 { m.pop() } else { m.run.own = false; m.look_again() },
-            "enter" => if m.run.check is .None { m.look_again() } else { m.run_it() },
+            "esc" => if m.run.actions.len() == 1 { m.close_run() } else { m.run.own = false; m.run.at = m.run.back; m.look_again() },
+            "enter" => if m.run.checking { } else if m.run.check is .None { m.look_again() } else { m.run_it() },
             "ctrl+o" => m.scope_from_run(),
             _ => {
                 let before = m.run.field.raw()
                 m.run.field.key(k)
                 // What was checked is no longer what is written.
-                if m.run.field.raw() != before { m.run.forget() }
+                if m.run.field.raw() != before { m.unchecked() }
             },
         }
         return
     }
     if step(k, m.run.at, m.run.actions.len()) is .Some(at) { if at != m.run.at { m.run.at = at; m.look_again() }; return }
     match k.name {
-        "esc" => m.pop(),
+        "esc" => m.close_run(),
         "e" => if m.run.call == 0 && m.run.check is .Some(c) { m.write_own(c.command.clone()) },
         "o" => if m.run.call == 0 { m.ask_option(0) },
         "s" => m.scope_from_run(),
         "enter" => if !m.too_early(m.run.since) {
-            if m.run.actions[m.run.at].kind == app.OWN_COMMAND { m.run.own = true; m.run.field = field("", OWN_COMMAND) } else { m.run_it() }
+            if m.run.actions[m.run.at].kind == app.OWN_COMMAND { m.open_field("", OWN_COMMAND) } else { m.run_it() }
         },
         _ => (),
     }
 }
 
-/// Puts a command in the field and checks it.
-fn Model.write_own(mut m: Model, command: str) {
-    m.run.field = field(command, "")
+/// Ends the dialog, and the check that nobody waits for any more.
+fn Model.close_run(mut m: Model) needs { app.World } { m.unchecked(); m.pop() }
+
+/// Opens a command for editing. The chosen action comes back afterwards.
+fn Model.open_field(mut m: Model, command: str, example: str) {
+    if !m.run.own { m.run.back = m.run.at }
     m.run.own = true
+    m.run.field = field(command, example)
     m.run.at = m.run.actions.len() - 1
-    m.look_again()
 }
 
+/// Puts a command in the field and checks it.
+fn Model.write_own(mut m: Model, command: str) needs { app.World } { m.open_field(command, ""); m.look_again() }
+
 /// Asks for each field of an action that has a default.
-fn Model.ask_option(mut m: Model, i: u64) needs { std.sys.Clock } {
+fn Model.ask_option(mut m: Model, i: u64) needs { app.World } {
     let a = m.run.actions[m.run.at].clone()
     let list = app.options(a.kind)
     if i >= list.len() { if i > 0 { m.look_again() }; return }
@@ -195,7 +235,7 @@ fn Model.ask_option(mut m: Model, i: u64) needs { std.sys.Clock } {
     m.ask(prompt(f.label, help, "next", box_, .TakeOption { at: i }))
 }
 
-fn Model.take_option(mut m: Model, i: u64) needs { std.sys.Clock } {
+fn Model.take_option(mut m: Model, i: u64) needs { app.World } {
     let (at, text) = (m.run.at, m.typed_text())
     let name = app.options(m.run.actions[at].kind)[i].name.clone()
     m.run.actions[at].fields = [(k.clone(), v.clone()) for (k, v) in m.run.actions[at].fields if k != name]
@@ -225,6 +265,7 @@ fn Model.add_to_scope(mut m: Model, name: str) needs { app.World } {
 /// Asks what is left to ask, then starts exactly what was shown.
 fn Model.run_it(mut m: Model) needs { app.World } {
     let .Some(c) = m.run.check else { return }
+    if !m.run.drawn { return } // nobody saw it yet
     if m.run.more { m.run.scroll += std.num.max(1, less(m.run.page, 1)); return }
     if c.answer is .Refuse {
         // It is checked and shown before it can run.
@@ -332,48 +373,123 @@ fn Model.begin_run(mut m: Model, typed: str) needs { app.World } {
 
 // Drawing.
 
-fn Model.draw_run(mut m: Model, w: u64) -> Vec<Line> needs { app.World } {
-    let (l, n) = (m.look, m.run.actions.len())
-    let out: Vec<Line> = [ends(w, NONE, [span(m.run.title, l.bold)], [span(m.run.about, l.dim)]), blank()]
-    if m.run.own { out.append_move(m.run.field.boxed(l, w, true)) } else if m.run.call == 0 {
-        let room = if m.h < 26 { 1 } else { std.num.max(3, less(m.h, 24)) }
-        let first = window(0, m.run.at, n, room)
-        for i in first..std.num.min(n, first + room) {
-            let a = m.run.actions[i].clone()
-            out.push(l.row(w, i == m.run.at, [span(a.title, if a.unavailable.is_empty() { l.plain } else { l.dim })], [span(a.risk, l.dim)]))
-            if i == m.run.at && room > 1 { out.push(l.under(w, true, a.help)) }
-        }
-        if n > room { out.push(line("   ${m.run.at + 1} of $n", l.dim)) }
+/// How the rows inside the dialog are shared out. It comes from the window and from what
+/// the dialog is for, never from what it shows, so that the box holds still.
+@derive(Copy)
+struct RunFrame {
+    /// Empty rows below the title.
+    gap: u64 = 0
+    /// The actions and the help for the chosen one, or the field.
+    list: u64 = 0
+    /// The command and what it reaches.
+    body: u64 = 0
+}
+
+/// Uses all of a small window, and leaves more around the box in a larger one.
+fn Run.frame(r: Run, h: u64) -> RunFrame {
+    let rows = std.num.max(16, std.num.min(less(h, 4), std.num.min(12 + h / 3, 26)))
+    let f = RunFrame { gap: if rows >= 20 { 1 } else { 0 } }
+    f.body = rows - 1 - f.gap - 2 // without the title, the last rule and the keys
+    if r.call == 0 {
+        f.list = std.num.max(3, std.num.min(r.actions.len() + 1, (rows - 6) / 3))
+        f.body -= f.list + 1
     }
-    if m.run.call == 0 { out.push(l.rule(w)) }
-    let a = m.run.actions[m.run.at].clone()
-    let left: Vec<Hint> = [hint("enter", "run"), hint("e", "edit command"), hint("o", "options"), hint("↑↓", "choose")]
-    if m.run.own { left = [hint("enter", if m.run.check is .None { "check" } else { "run" })] }
-    if m.run.call != 0 { left = [hint("enter", "run")] }
-    if !a.unavailable.is_empty() {
-        out.append_move(wrap("Not available: ${a.unavailable}.", w, l.attention))
-        left = [hint("↑↓", "choose")]
-    } else if !m.run.error.is_empty() { out.append_move(wrap(m.run.error, w, l.danger)) } else if m.run.check is .Some(c) {
-        out.append_move(m.draw_check(c.clone(), w, less(m.h, 7 + out.len())))
-        let key = if m.run.own { "^O" } else { "s" }
-        if c.answer is .Refuse {
-            left.push(hint(key, "open scope"))
-            if !c.instead.is_empty() { left[0].does = "show this instead" } else if !m.run.more { left = left[1..].to_vec() }
-        } else if c.answer is .TypeHost && c.names.len() == 1 { left.push(hint(key, "add to scope")) }
-        if m.run.more { left[0] = hint("enter", "read on") }
-    } else if a.kind == app.OWN_COMMAND {
-        out.append_move(wrap("Rogue shows what your command reaches before anything runs.", w, l.dim))
-        if !m.run.own { left = [hint("enter", "write it"), hint("↑↓", "choose")] }
-    } else { out.push(line("Checking…", l.dim)) }
-    out.push(l.rule(w))
-    out.push(l.hints(w, left, [hint("esc", "close")]))
+    f
+}
+
+/// Everything inside the box.
+fn RunFrame.rows(f: RunFrame) -> u64 { 1 + f.gap + f.body + 2 + if f.list > 0 { f.list + 1 } else { 0 } }
+
+/// Moves the choice over the list, and what is below it anywhere else.
+fn Model.run_wheel(mut m: Model, up: bool, y: u64) needs { app.World } {
+    let f = m.run.frame(m.h)
+    let top = middle(m.w, m.h, 92, f.rows() + 2).y + 1 + 1 + f.gap // the edge and the title
+    if !m.run.own && y >= top && y < top + f.list { m.run_key(Key { name: if up { "up" } else { "down" }, text: "" }); return }
+    m.run.scroll = if up { less(m.run.scroll, 1) } else { m.run.scroll + 1 } // drawing knows where the end is
+}
+
+fn Model.draw_run(mut m: Model, w: u64) -> Vec<Line> needs { app.World } {
+    let f = m.run.frame(m.h)
+    let out = m.run.draw_top(m.look, w, f)
+    let slow = m.run.checking && app.now() - m.run.asked >= SLOW_CHECK
+    out.append_move(block(m.draw_run_body(w, f.body, slow), w, f.body))
+    out.push(m.look.rule(w))
+    out.push(m.look.hints(w, m.run.keys(slow), [hint("esc", "close")]))
     out
+}
+
+/// The title, and below it the actions or the field in their place.
+fn Run.draw_top(mut r: Run, l: Look, w: u64, f: RunFrame) -> Vec<Line> {
+    let chosen = r.actions[if r.own { r.back } else { r.at }].clone()
+    let many = r.actions.len() > 1
+    // In a small window there is no row for the action that a command comes from.
+    let about = if r.own && f.list < 4 && many { chosen.title } else { r.about }
+    let out = block([ends(w, NONE, [span(r.title, l.bold)], [span(about, l.dim)])], w, 1 + f.gap)
+    if f.list == 0 { return out }
+    if r.own {
+        let above: Vec<Line> = []
+        if f.list > 3 && many { above.push(l.row(w, true, [span(chosen.title, l.plain)], [span(chosen.risk, l.dim)])) }
+        out.append_move(block(above, w, f.list - 3))
+        out.append_move(r.field.boxed(l, w, true))
+    } else { out.append_move(r.draw_list(l, w, f.list)) }
+    out.push(l.rule(w))
+    out
+}
+
+/// The actions. The help for the chosen one has its own place below them, so that it
+/// moves nothing.
+fn Run.draw_list(mut r: Run, l: Look, w: u64, h: u64) -> Vec<Line> {
+    let (n, room) = (r.actions.len(), h - 1)
+    r.top = window(r.top, r.at, n, room)
+    let rows: Vec<Line> = []
+    for i in r.top..std.num.min(n, r.top + room) {
+        let a = r.actions[i].clone()
+        rows.push(l.row(w, i == r.at, [span(a.title, if a.unavailable.is_empty() { l.plain } else { l.dim })], [span(a.risk, l.dim)]))
+    }
+    let of: Vec<Span> = []
+    if n > room { of.push(span("${r.at + 1} of $n ", l.dim)) }
+    let out = block(rows, w, room)
+    out.push(ends(w, NONE, [span("   ${r.actions[r.at].help}", l.dim)], of))
+    out
+}
+
+/// What is known about the chosen action. While a check runs it says nothing about the
+/// action before.
+fn Model.draw_run_body(mut m: Model, w: u64, h: u64, slow: bool) -> Vec<Line> needs { app.World } {
+    let (l, a) = (m.look, m.run.actions[m.run.at].clone())
+    if !a.unavailable.is_empty() { return wrap("Not available: ${a.unavailable}.", w, l.attention) }
+    if !m.run.error.is_empty() { return wrap(m.run.error, w, l.danger) }
+    if m.run.check is .Some(c) { return m.draw_check(c.clone(), w, h) }
+    if slow { return [line("Checking…", l.dim)] }
+    if !m.run.checking && a.kind == app.OWN_COMMAND { return wrap("Rogue shows what your command reaches before anything runs.", w, l.dim) }
+    []
+}
+
+/// The keys that work now.
+fn Run.keys(r: Run, slow: bool) -> Vec<Hint> {
+    let a = r.actions[r.at].clone()
+    if !a.unavailable.is_empty() { return [hint("↑↓", "choose")] }
+    let left: Vec<Hint> = [hint("enter", "run"), hint("e", "edit command"), hint("o", "options"), hint("↑↓", "choose")]
+    if r.call != 0 { left = [hint("enter", "run")] }
+    else if r.own { left = [hint("enter", if r.check is .None { "check" } else { "run" })] }
+    else if a.kind == app.OWN_COMMAND { return [hint("enter", "write it"), hint("↑↓", "choose")] }
+    if slow { return [x.clone() for x in left if x.key != "enter" && x.key != "e"] }
+    let .Some(c) = r.check else { return left }
+    let key = if r.own { "^O" } else { "s" }
+    if c.answer is .Refuse {
+        left.push(hint(key, "open scope"))
+        if !c.instead.is_empty() { left[0].does = "show this instead" } else if !r.more { left = left[1..].to_vec() }
+    } else if c.answer is .TypeHost && c.names.len() == 1 { left.push(hint(key, "add to scope")) }
+    if r.more { left[0] = hint("enter", "read on") }
+    left
 }
 
 /// The command and everything Rogue knows about it. If it does not fit, it scrolls,
 /// and enter shows the rest before it runs anything.
 fn Model.draw_check(mut m: Model, c: app.Check, w: u64, room: u64) -> Vec<Line> needs { app.World } {
-    let out = check_rows(m.look, c, m.host_now(), m.ws[0].leaving().1 * MINUTE, m.snap.mode == app.LEARN, w)
+    let (out, spare) = check_rows(m.look, c, m.host_now(), m.ws[0].leaving().1 * MINUTE, m.snap.mode == app.LEARN, w)
+    m.run.drawn = true
+    if spare && out.len() > room { out = [out[i].clone() for i in 0..out.len() if i != 1] }
     m.run.more = false
     if out.len() <= room { m.run.scroll = 0; m.run.page = room; return out }
     m.run.page = std.num.max(1, less(room, 1))
@@ -385,9 +501,13 @@ fn Model.draw_check(mut m: Model, c: app.Check, w: u64, room: u64) -> Vec<Line> 
     part
 }
 
-fn check_rows(l: Look, c: app.Check, host: app.HostState, most: i64, learns: bool, w: u64) -> Vec<Line> {
+fn check_rows(l: Look, c: app.Check, host: app.HostState, most: i64, learns: bool, w: u64) -> (Vec<Line>, bool) {
+    // Exactly what runs comes first. An empty row more, if it is short, keeps what is below
+    // it in its place. The second result says that it can go if there is no room.
     let out = if c.call is .Some(x) { l.call_rows(x, w, 14) } else { wrap_command(c.command, w, l.bold) }
     out.push(blank())
+    let spare = c.call is .None && out.len() < 3
+    if spare { out.push(blank()) }
     if c.answer is .Refuse {
         out.append_move(wrap("Blocked: ${c.reason}. Nothing was sent.", w, l.danger))
         if !c.instead.is_empty() {
@@ -400,7 +520,7 @@ fn check_rows(l: Look, c: app.Check, host: app.HostState, most: i64, learns: boo
         if learns && c.reaches.any(|x| !x.in_scope) {
             out.append_move(wrap("Why this matters: you may only test what somebody with the right to decide has allowed, and never what is excluded. Testing anything else can be a crime, even by mistake. Read the address again. If your permission does cover it, change your scope first.", w, l.plain))
         }
-    } else { for s in c.reasons { out.append_move(wrap("! ${app.sentence(s)}", w, l.attention)) } }
+    }
     for i in 0..c.reaches.len() {
         let x = c.reaches[i].clone()
         out.push(l.fact(w, if i == 0 { "Reaches" } else { "" }, [span("${x.name} ", l.plain), span("${reach_sign(x)} ${x.verdict}", if x.in_scope { l.good } else { l.attention })]))
@@ -410,11 +530,12 @@ fn check_rows(l: Look, c: app.Check, host: app.HostState, most: i64, learns: boo
     out.push(l.fact(w, where_, by))
     let limit = "stopped after ${clock(c.limit)}"
     out.push(l.fact(w, "Time", [span(if c.estimate > 0 { "about ${clock(c.estimate)}, $limit" } else { limit }, l.plain)]))
+    if !(c.answer is .Refuse) { for s in c.reasons { out.append_move(wrap("! ${app.sentence(s)}", w, l.attention)) } }
     if host.remote && c.call is .None && most >= 0 && c.limit > most {
         out.append_move(wrap("Without Rogue it goes on for at most ${long(most)}. To stop it from another computer:", w, l.dim))
         out.append_move(wrap_command(host.stop, w, l.dim))
     }
     if !c.not_tested.is_empty() { out.push(l.fact(w, "Not tested", [span(few(c.not_tested), l.plain)])) }
     for s in c.warnings { out.append_move(wrap(app.sentence(s), w, l.dim)) }
-    out
+    (out, spare)
 }

@@ -528,8 +528,9 @@ fn Model.close_case(mut m: Model) needs { app.World } {
 /// How the terminal should be while the screens are there.
 pub fn Model.wants_mouse(m: Model) -> bool { !app.on(m.prefs.no_mouse) }
 
-/// Turns the wheel one step, over this column.
-pub fn Model.wheel(mut m: Model, up: bool, x: u64) needs { app.World } {
+/// Turns the wheel one step, over this place.
+pub fn Model.wheel(mut m: Model, up: bool, x: u64, y: u64) needs { app.World } {
+    if m.popups.len() > 0 && m.popups[m.popups.len() - 1].kind is .Run && m.busy.is_empty() { m.run_wheel(up, y); return }
     if m.popups.is_empty() && m.busy.is_empty() {
         let at = m.layout(m.w, m.h)
         if m.place is .Work {
@@ -590,7 +591,7 @@ pub fn Model.tick(mut m: Model) -> bool needs { std.sys.Clock } {
 }
 
 /// Whether something turns or arrives by itself.
-pub fn Model.working(m: Model) -> bool { !m.busy.is_empty() || m.trying() || !m.fresh.is_empty() || m.work.agent.busy || m.judging() || m.lab_busy() || m.ws.len() > 0 && m.ws[0].busy() > 0 }
+pub fn Model.working(m: Model) -> bool { !m.busy.is_empty() || m.trying() || !m.fresh.is_empty() || m.work.agent.busy || m.judging() || m.lab_busy() || m.run.checking || m.ws.len() > 0 && m.ws[0].busy() > 0 }
 
 const SPINNER: [str; 4] = ["◐", "◓", "◑", "◒"]
 /// For terminals that cannot draw the other one.

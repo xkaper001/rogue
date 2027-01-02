@@ -211,7 +211,7 @@ test "the operator starts a suggested call" {
         m.keys("tab tab enter")
         assert m.sees(["without the gateway?"])
         m.keys("y")
-        assert m.sees(["Use a server", "\"to\": \"10.0.0.5\"", "outside Rogue’s firewall", "cannot tell what this tool of Helper would reach"]) && m.picture("run-call", ["gent stopped: the made-up model|gent stopped: the service refused", "│o more answers|│equest (400)", "│ore|│"])
+        assert m.sees(["Use a server", "\"to\": \"10.0.0.5\"", "outside Rogue’s firewall", "cannot tell what this tool of Helper would reach"]) && m.picture("run-call", ["gent stopped: the made-up model|gent stopped: the service refused", "     o more answers|     equest (400)", "                   ore\n|\n"])
         m.keys("e o") // there is no command to change
         m.keys("enter")
         assert m.sees(["Rogue is not sure what this reaches"]) && server_calls().is_empty()

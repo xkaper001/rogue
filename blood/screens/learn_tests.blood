@@ -69,7 +69,7 @@ test "the first lesson on the screen" {
         m.keys("enter")
         assert m.sees(["The scan of 10.0.0.5 found 8080/tcp open. It is saved as E-001.", "save the note"])
         // After a window gets narrower, the Go app leaves room at the end of the box.
-        assert m.picture("coach-note", ["│ 0/tcp open. It is saved as E-001.            │|│  found 8080/tcp open. It is saved as E-001.  │", "│ 0/tcp open. It is saved as E-001.                      │|│ f 10.0.0.5 found 8080/tcp open. It is saved as E-001.  │"])
+        assert m.picture("coach-note", ["│                          │ › 0/tcp open.|│                          │ ›  found 8080/tcp open.", "\n › 0/tcp open.|\n › f 10.0.0.5 found 8080/tcp open."])
         m.write(" lab?")
         m.keys("enter")
         assert m.sees(["finished", "You practised: finding open ports,", "Saved in this case: E-001, E-002."]) && m.picture("coach-done")

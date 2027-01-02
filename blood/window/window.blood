@@ -78,7 +78,7 @@ fn take(mut m: screens.Model, mut s: terminal.Screen, input: [u8]) -> bool needs
         match ev {
             .None => break,
             .Key { code, mods, kind, .. } => if kind != terminal.KEY_RELEASE { if key(code, mods) is .Some(k) { m.press(k) } },
-            .Mouse { kind, col, .. } => if kind == terminal.MOUSE_SCROLL_UP || kind == terminal.MOUSE_SCROLL_DOWN { m.wheel(kind == terminal.MOUSE_SCROLL_UP, col.to_u64()) },
+            .Mouse { kind, col, row, .. } => if kind == terminal.MOUSE_SCROLL_UP || kind == terminal.MOUSE_SCROLL_DOWN { m.wheel(kind == terminal.MOUSE_SCROLL_UP, col.to_u64(), row.to_u64()) },
             .Paste { span } => m.paste(words.lossy(s.rx.view_of()[span.off.to_u64()..(span.off + span.len).to_u64()])),
             _ => m.size(s.cols.to_u64(), s.rows.to_u64()),
         }
