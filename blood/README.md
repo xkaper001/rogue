@@ -21,6 +21,12 @@ blood build --release rogue.main -o rogue
 
 For a tools host with another system or processor than this computer, put a Blood build for it next to `rogue`, named `rogue-linux-amd64` or `rogue-linux-arm64`. The program uses the C library of the host, so build it on a system that is not newer.
 
+On a Mac, `./runner.sh` builds the one for ARM Linux. Run it again after each change to Rogue, so that both are the same. It needs a folder beside this repository, `linux-build`, or the one that `ROGUE_LINUX_KIT` names:
+
+- `bin/ld.lld`: a linker that can make Linux programs. The one of Homebrew works, and brings LLVM with it.
+- `sysroot`: the packages `libc6`, `libc6-dev`, `libgcc-12-dev`, `libgcc-s1`, `libcrypt-dev` and `linux-libc-dev` of Debian 12 for arm64, unpacked. Programs made with them also run on newer systems.
+- `sysroot/usr/bin/clang`: a script that runs `/usr/bin/clang` with `--target=aarch64-unknown-linux-gnu`, `--sysroot` and `--ld-path`. It has to be there, because Blood trusts the headers in `../include` beside its compiler.
+
 ## Test
 
 ```bash

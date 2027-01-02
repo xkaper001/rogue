@@ -12,4 +12,5 @@
 *.db-shm
 /blood/.blood/
 /blood/rogue
+/blood/rogue-linux-*
 /blood/compare/cells/
