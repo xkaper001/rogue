@@ -252,15 +252,23 @@ struct Layout {
     right: Rect = Rect {}
     one_pane: bool = false
     right_is_over: bool = false
+    // How wide these can be made now.
+    most_left: u64 = 0
+    most_right: u64 = 0
 }
 
-/// Splits the window. The header and the footer each have a line under or over them.
-fn lay_out(w: u64, h: u64, right: bool) -> Layout {
+/// Splits the window with the usual widths.
+fn lay_out(w: u64, h: u64, right: bool) -> Layout { Widths {}.lay_out(w, h, right) }
+
+/// Splits the window. The header and the footer each have a line under or over them. A wish
+/// that does not fit is squeezed, the left one last, and counts again once there is room.
+fn Widths.lay_out(s: Widths, w: u64, h: u64, right: bool) -> Layout {
     if w < MIN_WIDTH || h < MIN_HEIGHT { return Layout { too_small: true } }
     let body = Rect { x: 0, y: 2, w, h: h - 4 }
     let l = Layout { header: Rect { w, h: 2 }, footer: Rect { y: h - 2, w, h: 2 }, left: body, centre: body }
     if w < TWO_PANES { l.one_pane = true } else {
-        l.left.w = if w < THREE_PANES { 22 } else { 30 }
+        l.most_left = w - 1 - LEAST_CENTRE - (if right && w >= THREE_PANES { 1 + LEAST_RIGHT } else { 0 })
+        l.left.w = wished(s.left, if w < THREE_PANES { 22 } else { 30 }, LEAST_LEFT, l.most_left)
         // A line stands between them.
         l.centre.x = l.left.w + 1
         l.centre.w = w - l.left.w - 1
@@ -268,11 +276,15 @@ fn lay_out(w: u64, h: u64, right: bool) -> Layout {
     if !right { return l }
     l.right = body
     if w >= THREE_PANES {
-        l.right.w = std.num.max(38, w / 4)
+        l.most_right = less(l.centre.w, 1 + LEAST_CENTRE)
+        l.right.w = wished(s.right, std.num.max(38, w / 4), LEAST_RIGHT, l.most_right)
         l.centre.w = less(l.centre.w, l.right.w + 1)
     } else {
         l.right_is_over = true
-        l.right.w = if l.one_pane { w } else { 50 }
+        if !l.one_pane {
+            l.most_right = w - 1 - LEAST_BELOW
+            l.right.w = wished(s.right, 50, LEAST_RIGHT, l.most_right)
+        }
     }
     l.right.x = w - l.right.w
     l

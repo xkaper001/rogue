@@ -170,6 +170,7 @@ pub linear struct Model {
     /// The case as it was last read.
     priv snap: app.Snapshot = app.Snapshot {}
     priv work: Work = Work {}
+    priv panes: Panes = Panes {}
     priv scope_: ScopeScreen = ScopeScreen {}
     priv jobs: Jobs = Jobs {}
     priv ev: EvidenceScreen = EvidenceScreen { doc: no_document() }
@@ -247,6 +248,7 @@ pub fn Model.end(move m: Model) -> str needs { app.World } {
     for i in 0..m.dial.len() { m.dial[i].close() }
     m.lab_close()
     m.close_host()
+    m.keep_sizes() // the last key counts too
     m.close_workspace()
     let why = m.trouble.clone()
     let Model { ws, typed, .. } = move m
@@ -258,6 +260,7 @@ pub fn Model.end(move m: Model) -> str needs { app.World } {
 fn Model.load_prefs(mut m: Model) needs { std.sys.Env, std.sys.Fs } {
     m.prefs = app.settings() catch { _ => app.Settings {} }
     m.look = look(m.prefs.theme)
+    m.use_sizes()
 }
 
 fn Model.bare(m: Model) -> bool { m.o.no_emoji || app.on(m.prefs.no_symbols) }
@@ -408,7 +411,12 @@ fn Model.tried(mut m: Model, r: Result<(), words.Problem>) needs { app.World } {
     m.load_home()
 }
 
-pub fn Model.size(mut m: Model, w: u64, h: u64) { m.w = w; m.h = h }
+pub fn Model.size(mut m: Model, w: u64, h: u64) needs { app.World } {
+    if m.w == w && m.h == h { return }
+    m.end_drag()
+    m.w = w
+    m.h = h
+}
 
 fn Model.typing(m: Model) -> bool {
     if m.popups.len() > 0 { return m.popup_typing() }
@@ -444,6 +452,7 @@ pub fn Model.paste(mut m: Model, text: str) needs { app.World } {
 }
 
 pub fn Model.press(mut m: Model, k: Key) needs { app.World } {
+    m.end_drag()
     m.key(k)
     m.touched = app.now()
 }
@@ -454,6 +463,7 @@ fn Model.key(mut m: Model, k: Key) needs { app.World } {
     if m.popups.len() > 0 { m.popup_key(k); return }
     if k.name == "ctrl+k" { m.open_search(); return }
     if k.name == "?" && !m.typing() { m.explain(); return }
+    if m.resize(k.name) { return }
     match m.place {
         .Home => m.home_key(k),
         .Splash => m.splash_key(k),
@@ -542,7 +552,7 @@ pub fn Model.wheel(mut m: Model, up: bool, x: u64, y: u64) needs { app.World } {
             m.work.to_right = at.right.w > 0 && x >= at.right.x
             if !at.one_pane && !m.work.to_right { m.work.in_centre = x >= at.centre.x && !m.rows().is_empty() }
         }
-        if m.place is .Evidence && m.w >= TWO_PANES { m.ev.in_text = x > 38 }
+        if m.place is .Evidence && m.w >= TWO_PANES { m.ev.in_text = x > m.panes.wide.list_width(m.w).0 + 1 }
     }
     m.press(Key { name: if up { "up" } else { "down" }, text: "" })
 }
@@ -588,8 +598,8 @@ fn Model.opened(mut m: Model, folder: str) needs { app.World } {
 }
 
 /// The time goes on. It says whether the screen has to be drawn again.
-pub fn Model.tick(mut m: Model) -> bool needs { std.sys.Clock } {
-    let changed = false
+pub fn Model.tick(mut m: Model) -> bool needs { app.World } {
+    let changed = m.panes_tick()
     if !m.notice.is_empty() && app.now() >= m.notice_until { m.notice = ""; changed = true }
     if m.working() { if !m.still() { m.spin += 1 }; changed = true }
     changed
@@ -613,6 +623,7 @@ pub fn Model.draw(mut m: Model) -> Vec<Line> needs { app.World } {
         return block(wrap("Rogue needs a window of at least 60 by 20. This one is ${m.w} by ${m.h}.", w, m.look.plain), w, std.num.max(1, m.h))
     }
     m.look = m.look.on(m.bare(), m.o.few)
+    m.check_drag()
     let out = m.fit()
     let last = if app.on(m.prefs.less_spacing) || app.on(m.prefs.no_key_hints) { m.h - 1 } else { m.h - 2 }
     if !m.busy.is_empty() {

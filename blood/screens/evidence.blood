@@ -138,14 +138,21 @@ fn Model.finding_from_evidence(mut m: Model, list: [app.Evidence]) needs { app.W
     m.new_finding(about)
 }
 
+/// The line between the list and the text.
+fn Model.ev_edges(m: Model) -> Vec<Edge> {
+    if m.w < TWO_PANES { return [] }
+    let (now, most) = m.panes.wide.list_width(m.w)
+    [Edge { name: .List, x: now, top: 4, now, least: LEAST_LEFT, most, keys: !m.ev.in_text, other: m.ev.in_text }]
+}
+
 fn Model.draw_evidence(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World } {
     let (l, list) = (m.look, m.evidence_list())
     let rows = m.work_header(w)
     rows.append_move(l.tabs(w, "Evidence", m.ev.views(), m.ev.tab(), plural(m.snap.evidence.len(), "item", "items")))
     let body = h - rows.len() - 2
-    let s = if w < TWO_PANES { split(w, 0, m.ev.in_text) } else { split(w, w - 38, true) }
+    let s = if w < TWO_PANES { split(w, 0, m.ev.in_text) } else { split(w, w - 1 - m.panes.wide.list_width(w).0, true) }
     let left = if s.left > 0 { m.draw_evidence_list(list, s.left, body) } else { [] }
-    rows.append_move(l.join(body, s, left, if s.right > 0 { m.draw_evidence_text(list, s.right, body) } else { [] }))
+    rows.append_move(join_by(m.divider(.List), body, s, left, if s.right > 0 { m.draw_evidence_text(list, s.right, body) } else { [] }))
     let keys: Vec<Hint> = [hint("↑↓", "choose"), hint("enter", "read"), hint("tab", "view"), hint("f", "finding"), hint("i", "import"), hint("/", "filter")]
     if m.ev.in_text {
         keys = []

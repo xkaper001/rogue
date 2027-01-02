@@ -1,0 +1,191 @@
+namespace screens
+
+// What each pane keeps at least, whatever somebody wishes.
+const LEAST_LEFT: u64 = 18
+const LEAST_CENTRE: u64 = 40
+const LEAST_RIGHT: u64 = 30
+const LEAST_BELOW: u64 = 20 // of what the agent's pane lies over
+
+/// The widths somebody wished for. 0 means the usual width.
+@derive(Copy, Eq, Show)
+struct Widths {
+    // Of the main screen.
+    left: u64 = 0
+    right: u64 = 0
+    /// Beside the text of evidence.
+    list: u64 = 0
+}
+
+/// A width as somebody wants it, or the usual one, as far as it fits.
+fn wished(want: u64, usual: u64, least: u64, most: u64) -> u64 { std.num.max(least, std.num.min(if want == 0 { usual } else { want }, most)) }
+
+/// How wide the list beside a text is, and how wide it can be.
+fn Widths.list_width(s: Widths, w: u64) -> (u64, u64) { let most = less(w, 1 + LEAST_CENTRE); (wished(s.list, 37, LEAST_LEFT, most), most) }
+
+/// A line between two panes that can be moved, by the pane that it sets the width of.
+@derive(Copy, Eq, Show)
+enum EdgeName { None, Left, Right, List }
+
+@derive(Copy)
+struct Edge {
+    name: EdgeName
+    /// Its column, and the first row of the content.
+    x: u64
+    top: u64
+    // How wide its pane is, and may be.
+    now: u64
+    least: u64
+    most: u64
+    /// Its pane has the keys, or the one on the other side has them.
+    keys: bool = false
+    other: bool = false
+}
+
+/// How wide the panes are, and the line that is held.
+struct Panes {
+    wide: Widths = Widths {}
+    /// What the settings say, as far as Rogue knows.
+    kept: Widths = Widths {}
+    held: EdgeName = .None
+    /// The newest column of the pointer, and whether the line still has to go there.
+    at: u64 = 0
+    waits: bool = false
+    /// When the line moved last, and when a key changed a width.
+    moved: i64 = 0
+    changed: i64 = 0
+}
+
+const STEP: u64 = 2
+/// How often a held line moves at most, in milliseconds.
+const DRAG_FRAME: i64 = 16
+
+fn Widths.of(s: Widths, name: EdgeName) -> u64 { match name { .Left => s.left, .Right => s.right, _ => s.list } }
+fn Widths.put(mut s: Widths, name: EdgeName, n: u64) { match name { .Left => s.left = n, .Right => s.right = n, _ => s.list = n } }
+
+/// Takes the widths from the settings, but never over a newer wish.
+fn Model.use_sizes(mut m: Model) {
+    let saved = Widths { left: known(m.prefs.left_width, LEAST_LEFT), right: known(m.prefs.right_width, LEAST_RIGHT), list: known(m.prefs.list_width, LEAST_LEFT) }
+    if m.panes.wide == m.panes.kept && m.panes.held is .None { m.panes.wide = saved }
+    m.panes.kept = saved
+}
+
+fn known(w: Option<app.Width>, least: u64) -> u64 { if w is .Some(x) && x.n >= least { x.n } else { 0 } }
+
+/// Saves the widths if they changed.
+fn Model.keep_sizes(mut m: Model) needs { std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    if m.panes.wide == m.panes.kept { return }
+    let now = m.panes.wide
+    m.panes.kept = now // after an error too, or it would never end
+    let done = try app.change_settings(|mut s| {
+        s.left_width = app.width(now.left)
+        s.right_width = app.width(now.right)
+        s.list_width = app.width(now.list)
+    })
+    if done is .Err(x) { m.problem(x) }
+}
+
+/// The lines that can be moved now.
+fn Model.edges(m: Model) -> Vec<Edge> {
+    if !m.popups.is_empty() || !m.busy.is_empty() { return [] }
+    match m.place { .Work => m.work_edges(), .Evidence => m.ev_edges(), _ => [] }
+}
+
+/// The lines of the main screen. The middle gives and takes on its left first.
+fn Model.work_edges(m: Model) -> Vec<Edge> {
+    let l = m.layout(m.w, m.h)
+    if l.too_small || l.one_pane { return [] }
+    let (centre, agent) = (m.work.in_centre && !m.work.to_right, m.work.to_right)
+    let left = Edge { name: .Left, x: l.left.w, top: l.left.y, now: l.left.w, least: LEAST_LEFT, most: l.most_left, keys: !centre && !agent, other: centre }
+    if l.right.w == 0 { return [left] }
+    let right = Edge { name: .Right, x: l.right.x - 1, top: l.right.y, now: l.right.w, least: LEAST_RIGHT, most: l.most_right, keys: agent, other: centre }
+    if right.x <= left.x { [right] } else { [left, right] } // the agent's pane may lie over it
+}
+
+fn Model.edge(m: Model, name: EdgeName) -> Option<Edge> {
+    for e in m.edges() { if e.name == name { return .Some(e) } }
+    .None
+}
+
+/// The line between two panes. It lights up while it is held.
+fn Model.divider(m: Model, name: EdgeName) -> Ink { if m.panes.held == name { m.look.key } else { m.look.line } }
+
+/// The button of the mouse went down. That takes the line under the pointer, if there is
+/// one.
+pub fn Model.grab(mut m: Model, left: bool, x: u64, y: u64) needs { app.World } {
+    m.end_drag() // nobody said that the last one was let go
+    if !left { return }
+    let compact = app.on(m.prefs.less_spacing)
+    let bottom = if compact || app.on(m.prefs.no_key_hints) { m.h - 1 } else { m.h - 2 }
+    for e in m.edges() {
+        if x == e.x && y >= (if compact { e.top - 1 } else { e.top }) && y < bottom { m.panes.held = e.name; m.panes.at = x; m.touched = app.now() }
+    }
+}
+
+/// The pointer moved, with the button down or not. The line follows once for each frame,
+/// so of many motions only the newest counts. It says whether anything changed that shows.
+pub fn Model.drag(mut m: Model, down: bool, x: u64) -> bool needs { app.World } {
+    if m.panes.held is .None { return false }
+    if !down { m.end_drag(); return true }
+    m.panes.at = x
+    if app.now() - m.panes.moved < DRAG_FRAME { m.panes.waits = true; return false }
+    m.pull()
+    true
+}
+
+/// Whether the held line has to move soon.
+pub fn Model.pulling(m: Model) -> bool { m.panes.waits }
+
+/// Moves the held line to the pointer, as far as it goes.
+fn Model.pull(mut m: Model) needs { std.sys.Clock } {
+    m.panes.waits = false
+    m.panes.moved = app.now()
+    let .Some(e) = m.edge(m.panes.held) else { return }
+    let want = wished(if e.name is .Right { less(m.w, 1 + m.panes.at) } else { m.panes.at }, 1, e.least, e.most)
+    if want != e.now { m.panes.wide.put(e.name, want) }
+}
+
+/// The button went up.
+pub fn Model.let_go(mut m: Model, x: u64) needs { app.World } {
+    if m.panes.held is .None { return }
+    m.panes.at = x
+    m.pull()
+    m.end_drag()
+}
+
+/// Lets go of the line and saves where it is now.
+fn Model.end_drag(mut m: Model) needs { app.World } {
+    if m.panes.held is .None { return }
+    m.panes.held = .None
+    m.panes.waits = false
+    m.touched = app.now()
+    m.keep_sizes()
+}
+
+/// Ends a drag whose line is gone, for example under a popup.
+fn Model.check_drag(mut m: Model) needs { app.World } { if !(m.panes.held is .None) && m.edge(m.panes.held) is .None { m.end_drag() } }
+
+/// What the panes wait for. It says whether anything moved.
+fn Model.panes_tick(mut m: Model) -> bool needs { app.World } {
+    if m.panes.waits { m.pull(); return true }
+    // A key for the widths is saved once no other came for a moment.
+    if m.panes.held is .None && m.panes.wide != m.panes.kept && app.now() - m.panes.changed >= KEEP_AFTER { m.keep_sizes() }
+    false
+}
+
+/// The keys for the widths. They count only where there is a line to move, and never while
+/// somebody types. It says whether it used this one.
+fn Model.resize(mut m: Model, k: str) -> bool needs { app.World } {
+    if k != "<" && k != ">" && k != "=" || m.typing() { return false }
+    let list = m.edges()
+    if list.is_empty() { return false }
+    m.panes.changed = app.now()
+    if k == "=" { m.panes.wide = Widths {}; return true }
+    for e in list {
+        if !e.keys && !e.other { continue }
+        let n = if (k == ">") == e.keys { std.num.min(e.now + STEP, e.most) } else { std.num.max(e.least, less(e.now, STEP)) }
+        n = std.num.max(e.least, n)
+        if n != e.now { m.panes.wide.put(e.name, n); return true }
+    }
+    m.say(if k == "<" { "This pane is as narrow as it gets." } else { "There is no room to make this pane wider." })
+    true
+}

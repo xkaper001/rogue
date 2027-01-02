@@ -4,7 +4,7 @@ namespace screens
 fn Model.has_right(m: Model) -> bool { m.assists() || m.learns() || m.work.asked }
 
 /// The pane is there if it has room, or if it is asked for.
-fn Model.layout(m: Model, w: u64, h: u64) -> Layout { lay_out(w, h, m.has_right() && (w >= THREE_PANES || m.work.to_right)) }
+fn Model.layout(m: Model, w: u64, h: u64) -> Layout { m.panes.wide.lay_out(w, h, m.has_right() && (w >= THREE_PANES || m.work.to_right)) }
 
 /// A suggestion of the agent that nobody answered.
 fn Model.proposed(m: Model, id: i64) -> Option<app.Job> {

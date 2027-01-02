@@ -71,6 +71,9 @@ test "the first lesson on the screen" {
         // After a window gets narrower, the Go app leaves room at the end of the box.
         assert m.picture("coach-note", ["│                          │ › 0/tcp open.|│                          │ ›  found 8080/tcp open.", "\n › 0/tcp open.|\n › f 10.0.0.5 found 8080/tcp open."])
         m.write(" lab?")
+        let wide = m.panes.wide
+        m.write("<>=") // words in the box, and not the keys for the panes
+        assert m.sees(["lab?<>="]) && m.panes.wide == wide
         m.keys("enter")
         assert m.sees(["finished", "You practised: finding open ports,", "Saved in this case: E-001, E-002."]) && m.picture("coach-done")
         m.keys("l")

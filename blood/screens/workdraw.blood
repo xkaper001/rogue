@@ -45,14 +45,14 @@ fn Model.draw_work(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World 
     if at.one_pane && at.right.w > 0 { rows.append_move(m.draw_right(at.right.w, at.right.h)) } else if at.one_pane {
         rows.append_move(if m.work.in_centre { m.draw_centre(at.centre.w, at.centre.h) } else { m.draw_left(at.left.w, at.left.h) })
     } else {
-        rows.append_move(beside(l, m.draw_left(at.left.w, at.left.h), m.draw_centre(at.centre.w, at.centre.h)))
+        rows.append_move(beside(m.divider(.Left), m.draw_left(at.left.w, at.left.h), m.draw_centre(at.centre.w, at.centre.h)))
         if at.right.w > 0 {
             let first = rows.len() - at.right.h
             let pane = m.draw_right(at.right.w, at.right.h)
             for i in 0..pane.len() {
                 let row = rows[first + i].clone()
                 if at.right_is_over { row = row.cells(0, w - at.right.w - 1) }
-                row.spans.push(span("│", l.line))
+                row.spans.push(span("│", m.divider(.Right)))
                 row.spans.append_cloned(pane[i].spans)
                 rows[first + i] = row
             }
@@ -85,11 +85,11 @@ fn Model.draw_work(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World 
 }
 
 /// Two parts with a line between them.
-fn beside(l: Look, left: [Line], right: [Line]) -> Vec<Line> {
+fn beside(line: Ink, left: [Line], right: [Line]) -> Vec<Line> {
     let out: Vec<Line> = []
     for i in 0..left.len() {
         let row = left[i].clone()
-        row.spans.push(span("│", l.line))
+        row.spans.push(span("│", line))
         if i < right.len() { row.spans.append_cloned(right[i].spans) }
         out.push(row)
     }

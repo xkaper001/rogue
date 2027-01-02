@@ -67,7 +67,7 @@ fn Model.draw_writing(mut m: Model, d: app.Report, w: u64, h: u64) -> Vec<Line> 
         let left: u64 = 32
         let (a, s) = (inset(block(m.draw_sections(d, left - 2), left - 2, h), 1), split(w - left - 1, 44, false))
         let text = inset(block(m.draw_text(d, s.left - 2, h), s.left - 2, h), 1)
-        return beside(l, a, l.join(h, s, text, m.draw_before_sending(d, s.right, h)))
+        return beside(l.line, a, l.join(h, s, text, m.draw_before_sending(d, s.right, h)))
     }
     let s = split(w, w - 31, m.rep.aside || m.rep.writing)
     let left = if s.left > 0 { m.draw_sections(d, s.left) } else { [] }

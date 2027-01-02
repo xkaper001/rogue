@@ -76,11 +76,14 @@ fn split(w: u64, right: u64, only_right: bool) -> Split {
     if only_right { Split { right: w - 4 } } else { Split { left: w - 2 } }
 }
 
-fn Look.join(l: Look, h: u64, s: Split, move left: Vec<Line>, move right: Vec<Line>) -> Vec<Line> {
+fn Look.join(l: Look, h: u64, s: Split, move left: Vec<Line>, move right: Vec<Line>) -> Vec<Line> { join_by(l.line, h, s, move left, move right) }
+
+/// `join` with a line of its own look between the two.
+fn join_by(line: Ink, h: u64, s: Split, move left: Vec<Line>, move right: Vec<Line>) -> Vec<Line> {
     if s.left == 0 { return inset(block(right, s.right, h), 2) }
     let a = inset(block(left, s.left, h), 1)
     if s.right == 0 { return a }
-    beside(l, a, inset(block(right, s.right, h), 2))
+    beside(line, a, inset(block(right, s.right, h), 2))
 }
 
 fn Model.draw_jobs(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World } {

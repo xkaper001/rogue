@@ -1,0 +1,312 @@
+namespace screens
+
+/// Moves the pointer with the button down, and waits for the next frame.
+fn Model.pull_to(mut m: Model, x: u64) needs { World } { let _ = m.drag(true, x); m.later(DRAG_FRAME) }
+
+/// What the settings say about the panes: on the left, on the right, and the list.
+fn saved_widths() -> (u64, u64, u64) needs { World } {
+    let s = app.settings() catch { x => { let _ = dbg(x.why); app.Settings {} } }
+    (known(s.left_width, 0), known(s.right_width, 0), known(s.list_width, 0))
+}
+
+fn Model.now(m: Model) -> Layout { m.layout(m.w, m.h) }
+
+/// Whether the two panes are that wide, and the screen fills the window.
+fn Model.panes_are(mut m: Model, what: str, left: u64, right: u64) -> bool needs { World } {
+    let l = m.now()
+    if l.left.w != left || l.right.w != right { let _ = dbg("$what: ${l.left.w} and ${l.right.w}, not $left and $right"); return false }
+    m.exact(what)
+}
+
+test "wished widths stay in their limits" {
+    for w in MIN_WIDTH..221 {
+        for wish in [Widths {}, Widths { left: 1 }, Widths { left: 18 }, Widths { left: 55 }, Widths { left: 999 }, Widths { right: 30 }, Widths { right: 999 }, Widths { left: 999, right: 999 }, Widths { left: 18, right: 30 }, Widths { left: 60, right: 60 }] {
+            for right in [false, true] {
+                let (l, usual) = (wish.lay_out(w, 30, right), lay_out(w, 30, right))
+                let sum = l.centre.w
+                if !l.one_pane { sum += l.left.w + 1 }
+                if right && !l.right_is_over { sum += l.right.w + 1 }
+                assert sum == w && l.centre.w >= LEAST_CENTRE && l.left.w >= LEAST_LEFT
+                assert !right || l.right.w >= LEAST_RIGHT && l.right.x + l.right.w == w
+                // One pane has nothing to resize.
+                if l.one_pane { assert l.left.w == usual.left.w && l.right.w == usual.right.w && l.centre.w == usual.centre.w } else if right && l.right_is_over { assert w - l.right.w - 1 >= LEAST_BELOW }
+            }
+        }
+    }
+    // A wish that does not fit now counts again later.
+    for (w, left, right) in [(160u64, 50u64, 60u64), (130, 50, 38), (110, 38, 30), (90, 49, 60), (80, 39, 59), (160, 50, 60)] {
+        let l = Widths { left: 50, right: 60 }.lay_out(w, 30, true)
+        assert l.left.w == left && l.right.w == right
+    }
+}
+
+test "dragging the lines between panes" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.with_scan(t.path())
+        assert m.panes_are("at first", 30, 40)
+        // Clicks that do not hit a line, or not with the left button, do nothing.
+        for (left, x, y) in [(true, 29u64, 10u64), (true, 30, 1), (true, 30, 43), (false, 30, 10)] {
+            m.grab(left, x, y)
+            m.pull_to(50)
+            m.let_go(50)
+        }
+        m.grab(true, 30, 10) // held, and let go where it was
+        m.let_go(30)
+        assert m.panes_are("after clicks", 30, 40) && m.panes.wide == Widths {}
+
+        let plain = m.draw()
+        m.grab(true, 30, 10)
+        let held = m.draw()
+        assert held != plain && [r.text() for r in held] == [r.text() for r in plain] // it shows that it is held
+        m.pull_to(45)
+        assert m.panes_are("while dragging", 45, 40)
+        m.pull_to(2)
+        assert m.now().left.w == LEAST_LEFT
+        m.pull_to(150)
+        assert m.now().centre.w == LEAST_CENTRE && m.now().right.w == LEAST_RIGHT
+        m.pull_to(36)
+        assert saved_widths() == (0, 0, 0) // not while the line is held
+        m.let_go(36)
+        assert saved_widths() == (36, 0, 0) && m.panes_are("let go", 36, 40)
+
+        // It is saved once. What comes after that does not write again.
+        app.change_settings(|mut s| { s.left_width = app.width(77) }) catch { x => { let _ = dbg(x.why) } }
+        m.later(5000)
+        m.pull_to(60) // nothing is held any more
+        assert saved_widths() == (77, 0, 0)
+
+        // The line of the agent's pane, let go at the edge of the window.
+        m.grab(true, m.now().right.x - 1, 10)
+        m.pull_to(100)
+        assert m.now().right.w == 59
+        m.let_go(0)
+        assert m.now().right.w == 160 - 2 - 36 - LEAST_CENTRE && m.panes.held is .None
+        assert saved_widths().1 == m.now().right.w
+        m.stop()
+    }
+}
+
+// Of many motions within one frame only the newest moves the line, and the ones between
+// cost no picture.
+test "only the newest motion counts" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        assert !m.drag(true, 50) && !m.drag(false, 50) // nothing is held
+        m.grab(true, 30, 10)
+        for x in 31u64..61 {
+            assert m.drag(true, x) == (x == 31)
+            assert m.now().left.w == 31
+        }
+        assert m.pulling()
+        m.later(DRAG_FRAME)
+        assert m.now().left.w == 60 && !m.pulling()
+        m.let_go(61)
+        assert saved_widths().0 == 61
+        m.stop()
+    }
+}
+
+test "what interrupts a drag" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        for i in 0u64..6 {
+            let at = 31 + i
+            m.grab(true, at - 1, 10)
+            m.pull_to(at)
+            assert m.panes.held is .Left
+            match i {
+                0 => m.press(key_of("?")),
+                1 => m.ask(question("Really?", "", "Yes", "No", .Nothing)), // by itself
+                2 => m.size(150, 40),
+                3 => m.place = .Jobs,
+                4 => m.press(key_of("down")),
+                _ => { let _ = m.drag(false, 90) }, // the button is up
+            }
+            let _ = m.draw()
+            assert m.panes.held is .None
+            m.pull_to(70)
+            assert m.panes.wide.left == at && saved_widths().0 == at
+            m.popups = []
+            m.place = .Work
+            m.size(160, 45)
+        }
+        m.stop()
+    }
+}
+
+test "the keys for the widths" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.with_scan(t.path())
+        m.keys("> >")
+        assert m.panes_are("the list is wider", 34, 40)
+        m.keys("<")
+        assert m.panes_are("the list is narrower", 32, 40)
+        assert saved_widths().0 == 0 // not each step
+        m.later(KEEP_AFTER)
+        assert saved_widths().0 == 32
+        m.keys("tab")
+        assert m.work.in_centre
+        m.keys(">")
+        assert m.panes_are("the middle is wider", 30, 40)
+        m.keys("> > > > > > > >")
+        assert m.panes_are("the middle takes from the other side too", 18, 36)
+        m.keys("<")
+        assert m.panes_are("the middle is narrower", 20, 36)
+        m.keys("tab <")
+        assert m.panes_are("the agent is narrower", 20, 34)
+        m.keys("< < < < < < < < < <")
+        assert m.panes_are("the agent keeps something", 20, LEAST_RIGHT)
+        assert m.sees(["This pane is as narrow as it gets."])
+        m.keys("=")
+        assert m.panes_are("all as usual", 30, 40)
+        m.later(KEEP_AFTER)
+        assert saved_widths() == (0, 0, 0)
+
+        // The mouse can be off, and the keys still work.
+        m.prefs.no_mouse = .Some(true)
+        assert !m.wants_mouse()
+        m.keys(">")
+        assert m.panes_are("without a mouse", 30, 42)
+
+        // Not while somebody types.
+        m.keys("shift+tab shift+tab /")
+        m.write("<=>")
+        assert m.work.filter.text() == "<=>" && m.panes_are("typing", 30, 42)
+        m.keys("esc a")
+        m.write(">>")
+        assert m.panes_are("typing in a box", 30, 42)
+        m.keys("esc")
+
+        // Below 80 columns there is one pane.
+        m.size(70, 30)
+        let wish = m.panes.wide
+        m.keys("< > =")
+        m.grab(true, 30, 10)
+        m.pull_to(40)
+        assert m.panes.wide == wish && m.panes.held is .None
+        m.size(100, 30)
+        while !m.work.to_right { m.keys("tab") }
+        assert m.now().right_is_over && m.now().right.w == 42
+        m.grab(true, m.now().right.x - 1, 10)
+        m.pull_to(0)
+        m.let_go(0)
+        assert m.now().right.w == 100 - 1 - LEAST_BELOW && m.exact("a wide pane over the others")
+        m.stop()
+    }
+}
+
+// The last key counts even if Rogue closes right after it.
+test "widths are remembered" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        m.keys("> > >")
+        m = again(move m, t.path())
+        assert saved_widths().0 == 36
+        m.keys("enter")
+        assert m.now().left.w == 36
+        for (w, h) in [(90u64, 30u64), (60, 20), (110, 30), (160, 45)] { m.size(w, h); let _ = m.draw() }
+        assert m.now().left.w == 36 && m.panes.wide.left == 36
+        m.stop()
+    }
+}
+
+test "widths that make no sense" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        for bad in ["\"wide\"", "-4", "3", "99999999999999999999999", "31.5", "1e2", "null", "[30]", "{\"a\":1}", "true", "5000"] {
+            m.stop()
+            files.replace("${t.path()}/home/settings.json", words.to_bytes("{\"setup\":\"done\",\"no_symbols\":true,\"left_width\":$bad,\"right_width\":$bad,\"list_width\":$bad}")) catch { x => { let _ = dbg(x.why) } }
+            m = launch(t.path())
+            m.keys("enter")
+            if !(m.panes.wide == (Widths {})) || m.now().left.w != 30 || !app.on(m.prefs.no_symbols) { let _ = dbg("$bad counts as ${m.panes.wide.left}"); assert false }
+        }
+        m.stop()
+    }
+}
+
+test "every line fits at every width" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.with_scan(t.path())
+        m.import_file(t.path(), fake.nmap_xml("10.0.0.5", ["80 http ${"中文 ".repeat(40)}", "443 https nginx"]))
+        m.keys("y esc esc")
+        for w in [60u64, 79, 80, 81, 99, 109, 110, 111, 133, 160, 201] { for h in [20u64, 31] {
+            m.size(w, h)
+            for (left, right, list) in [(0u64, 0u64, 0u64), (18, 30, 18), (33, 41, 29), (52, 37, 44), (19, 85, 90), (900, 900, 900)] {
+                m.panes.wide = Widths { left, right, list }
+                for to_right in [false, true] { for compact in [false, true] {
+                    m.work.to_right = to_right
+                    m.prefs.less_spacing = app.flag(compact)
+                    m.place = .Work
+                    assert m.exact("the main screen at $w")
+                    m.place = .Evidence
+                    assert m.exact("evidence at $w")
+                } }
+            }
+        } }
+        m.panes.wide = Widths {}
+        m.stop()
+    }
+}
+
+test "the list beside evidence" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        m.import_file(t.path(), fake.nmap_xml("10.0.0.5", ["22 ssh OpenSSH"]))
+        m.keys("y")
+        m.grab(true, 37, 10)
+        m.pull_to(50)
+        m.let_go(50)
+        assert m.panes.wide.list_width(160).0 == 50 && saved_widths().2 == 50
+        m.keys(">") // the text has the keys
+        assert m.panes.wide.list_width(160).0 == 48
+        m.keys("esc >")
+        assert m.panes.wide.list_width(160).0 == 50
+        m.wheel(false, 45, 10)
+        assert !m.ev.in_text // the wheel is over the list
+        m.keys("=")
+        assert m.panes.wide.list_width(160).0 == 37
+        m.stop()
+    }
+}
+
+test "resized panes" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.with_scan(t.path())
+        m.grab(true, 30, 10)
+        m.pull_to(24)
+        m.let_go(24)
+        m.grab(true, m.now().right.x - 1, 10)
+        m.pull_to(99)
+        m.let_go(99)
+        m.keys("tab tab")
+        assert m.picture("panes")
+        m.stop()
+    }
+}

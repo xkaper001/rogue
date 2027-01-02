@@ -183,7 +183,7 @@ fn Model.draw_board(m: Model, list: [app.Finding], chosen: i64, w: u64, h: u64) 
         out.append_move(cards(l, mine, chosen, cw, h - 3, true))
         columns.push(block(out, cw, h))
     }
-    beside(l, beside(l, columns[0], columns[1]), columns[2])
+    beside(l.line, beside(l.line, columns[0], columns[1]), columns[2])
 }
 
 fn cards(l: Look, list: [app.Finding], chosen: i64, w: u64, h: u64, tall: bool) -> Vec<Line> {

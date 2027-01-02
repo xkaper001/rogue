@@ -8,6 +8,8 @@ pub layer World = { app.World, std.os.Libc, std.os.ExitCleanup, terminal.HostSys
 const MS: u64 = 1_000_000
 /// How often the mark that turns is drawn again.
 const FRAME: u64 = 120
+/// How long the line between two panes waits for a newer place of the pointer.
+const DRAG: u64 = 16
 
 /// Draws the screens until somebody quits. A workspace may be named to start in.
 pub fn run(open: str, own: [scope.Addr]) needs { World } fails { words.Problem } {
@@ -59,6 +61,7 @@ fn visit(mut m: screens.Model) -> bool needs { World } {
             if got < 0 { gone = true; break }
             s.keys_from_host(h)
             if take(mut m, mut s, input[0..got.to_u64()]) { break }
+            if m.pulling() { due = std.num.min(due, now + DRAG * MS) }
             if m.working() && m.listen(0) { break }
         }
     }
@@ -78,7 +81,7 @@ fn take(mut m: screens.Model, mut s: terminal.Screen, input: [u8]) -> bool needs
         match ev {
             .None => break,
             .Key { code, mods, kind, .. } => if kind != terminal.KEY_RELEASE { if key(code, mods) is .Some(k) { m.press(k) } },
-            .Mouse { kind, col, row, .. } => if kind == terminal.MOUSE_SCROLL_UP || kind == terminal.MOUSE_SCROLL_DOWN { m.wheel(kind == terminal.MOUSE_SCROLL_UP, col.to_u64(), row.to_u64()) },
+            .Mouse { kind, button, col, row, .. } => if !mouse(mut m, kind, button, col.to_u64(), row.to_u64()) { continue },
             .Paste { span } => m.paste(words.lossy(s.rx.view_of()[span.off.to_u64()..(span.off + span.len).to_u64()])),
             _ => m.size(s.cols.to_u64(), s.rows.to_u64()),
         }
@@ -87,6 +90,18 @@ fn take(mut m: screens.Model, mut s: terminal.Screen, input: [u8]) -> bool needs
         while m.go_on() {}
     }
     any
+}
+
+/// Hands on what the mouse did, and says whether that may show.
+pub fn mouse(mut m: screens.Model, kind: u8, button: u8, x: u64, y: u64) -> bool needs { World } {
+    match kind {
+        k if k == terminal.MOUSE_SCROLL_UP || k == terminal.MOUSE_SCROLL_DOWN => m.wheel(k == terminal.MOUSE_SCROLL_UP, x, y),
+        k if k == terminal.MOUSE_PRESS => m.grab(button == 0, x, y),
+        k if k == terminal.MOUSE_RELEASE => m.let_go(x),
+        k if k == terminal.MOUSE_DRAG || k == terminal.MOUSE_MOVE => return m.drag(k == terminal.MOUSE_DRAG, x),
+        _ => return false,
+    }
+    true
 }
 
 /// The name that the screens have for a key.
