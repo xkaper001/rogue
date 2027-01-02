@@ -1,0 +1,23 @@
+namespace compare
+
+/// Saves every setting and an AI service with every field, or saves again what is there.
+/// See MakeSettings and TouchSettings in _inside/app/compare.go.
+fn settings_file(how: str) needs { std.sys.Fs, std.sys.Env, vault.Keys } fails { words.Problem } {
+    if how == "touch" {
+        app.change_settings(|mut _s| {})?
+        return app.default_ai(app.ais()?[0].id)?
+    }
+    let yes: Option<bool> = .Some(true)
+    app.change_settings(|mut s| {
+        s = app.Settings {
+            theme: "Rose", away_minutes: .Some(-1), answers: "short", aliases: yes, share_without_asking: yes, mode: "Learn", setup: "done", open_last: yes, workspaces: "/w <ü>",
+            no_mouse: yes, no_key_hints: yes, editor: "vi & co", no_movement: yes, no_symbols: yes, less_spacing: yes, brief_minutes: .Some(90), brief_ai_cents: .Some(250),
+            left_width: app.width(31), right_width: app.width(44), list_width: app.width(27),
+        }
+    })?
+    app.save_ai(providers.Provider {
+        id: "a", address: "https://ai.example/v1", model: "x/\"ü\"", key_from: providers.IN_ENVIRONMENT.clone(), key_id: "a-1", variable: "AI_KEY", thinking: "high", window: 200_000, window_from: "the service",
+        most: .Some(8192), priced: true, in_: 0.1, out: 12.345, up_to: yes, price_from: "models.dev", price_at: "2026-12-31T23:59:59.5Z", job_limit: 0.01, month_limit: 40.0, job_tokens: 1_000_000,
+        limits: .Some(providers.Limits { requests: .Some(500), tokens: .Some(30_000), at: "2026-12-31T23:59:59Z" }), tested: "2027-01-01T00:00:00Z",
+    })?
+}

@@ -4,6 +4,7 @@ namespace compare
 
 fn main() needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Env, std.sys.Stdio, std.os.Libc } fails { std.sys.IoError, words.Problem, std.Malformed } {
     let args = std.os.args()
+    if args[0] == "case-settings" { provide { std.sys.SystemFs, vault.None } { return settings_file(args[1])? } }
     if args[0].starts_with("case-") { provide { digest.Sys } { return workspace(args[0], args[1], if args.len() > 2 { std.num.parse_i64(args[2]) ?? 0 } else { 0 })? } }
     let questions = std.sys.Fs.read_text(args[0])?
     let t = Tools { secrets: redact.Secrets.new()? }

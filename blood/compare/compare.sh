@@ -15,5 +15,6 @@ cp compare/_inside/compare/*.go "$work/go/blood/compare"
 blood build --release compare.main -o "$work/answer" >/dev/null
 (cd .. && "$work/compare" make "$work/inputs")
 ./compare/cases.sh "$work"
+./compare/settings.sh "$work"
 "$work/answer" "$work/inputs" "$work/answers"
 (cd .. && "$work/compare" check "$work/inputs" "$work/answers")
