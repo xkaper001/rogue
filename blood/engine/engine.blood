@@ -30,6 +30,8 @@ const BY_SCOPE: str = "the scope got smaller"
 
 /// Starts tools: see namespace runner.
 pub shareable service Tools {
+    /// The system of this computer: "linux" or "darwin".
+    fn system() -> str
     /// Whether that needs no password.
     fn free() -> bool
     /// Starts the runner. It may ask for a password, and then waits for it.
@@ -57,6 +59,7 @@ fn no_line() -> std.sync.Shared<std.sync.Mutex<Line>> { std.sync.Shared.new_mute
 
 pub layer ThisComputer(): Tools needs { runner.Root } {
     let line: std.sync.Shared<std.sync.Mutex<Line>> = no_line()
+    fn system() -> str { if std.os.linux() { "linux" } else { "darwin" } }
     fn free() -> bool { runner.without_password() }
     fn begin() fails { words.Problem } {
         let c = runner.connect(runner.sudo_command()?)?
@@ -114,11 +117,10 @@ fn in_plain_words(list: Vec<runner.Message>) -> Vec<runner.Message> {
     out
 }
 
-fn this_os() -> str { if std.os.linux() { "linux" } else { "darwin" } }
-
 /// The parts of the world that differ between computers.
 pub struct Options {
-    pub os: str = this_os()
+    /// The system that the tools run on, if it is not the one of this computer.
+    pub os: str = ""
     /// Of the tools host itself. A scan of them says little about the network.
     pub addresses: Vec<scope.Addr> = []
     /// Accepted nuclei templates.
@@ -235,9 +237,11 @@ pub fn open(dir: str, opts: Options) -> Engine needs { World } fails { words.Pro
     e
 }
 
-fn new(move c: casefile.Case, opts: Options) -> Engine {
+fn new(move c: casefile.Case, options: Options) -> Engine needs { Tools } {
+    let opts = options.clone()
+    if opts.os.is_empty() { opts.os = Tools.system() }
     let addresses = if opts.remote is .Some(r) { r.addresses.clone() } else { opts.addresses.clone() }
-    Engine { c: move c, opts: opts.clone(), up: false, installed: .None, jobs: [], runs: [], queue: [], replaced_: [], versions: std.BTreeMap.new(), events: [], addresses }
+    Engine { c: move c, opts, up: false, installed: .None, jobs: [], runs: [], queue: [], replaced_: [], versions: std.BTreeMap.new(), events: [], addresses }
 }
 
 const OUTPUT: str = "output-"

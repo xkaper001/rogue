@@ -277,6 +277,22 @@ test "the practice lab without Docker" {
     }
 }
 
+test "the practice lab without Docker on a Mac" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        fake.Control.set_system("darwin")
+        let m = world(t.path())
+        fake.Dock.off("docker: Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?")
+        m.keys("p enter")
+        assert m.sees(["The practice lab needs Docker", "not running", "Open the app that brings Docker, such as Docker Desktop"]) && m.hides(["sudo"])
+        fake.Dock.off("")
+        m.keys("enter")
+        assert m.sees(["Start the practice lab?"])
+        m.stop()
+    }
+}
+
 test "the practice lab from the first launch and the settings" {
     provide { World } {
         let t = std.r#test.TempDir.new()?

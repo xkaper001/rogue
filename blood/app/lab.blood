@@ -87,7 +87,7 @@ pub fn lab_places() -> LabPlaces needs { std.sys.Env, std.sys.Fs } fails { words
 
 /// The way to the practice lab on a computer. There is only one lab, so another computer
 /// has to wait until it is removed. It contacts nobody.
-pub fn open_lab(name: str) -> Lab needs { World } fails { words.Problem } { lab_at(name, !std.os.linux())? }
+pub fn open_lab(name: str) -> Lab needs { World } fails { words.Problem } { lab_at(name, engine.Tools.system() != "linux")? }
 
 fn lab_at(name: str, local: bool) -> Lab needs { World } fails { words.Problem } {
     let p = lab_places()?

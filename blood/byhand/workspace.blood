@@ -193,7 +193,7 @@ fn inventory(json: bool) needs { World } fails { words.Problem } {
     let tools = engine.inventory()?
     let out = Inventory { tools: [ToolLine { name: t.tool.name.clone(), path: t.tool.path.clone(), version: t.version.clone(), sha256: t.tool.sha256.clone() } for t in tools], unavailable: Map.new() }
     for k in action.KINDS {
-        let why = action.unavailable(k, action.Setup { os: if std.os.linux() { "linux" } else { "darwin" }, raw_sockets: std.os.linux() }, .Some([t.tool.name.clone() for t in tools]))
+        let why = action.unavailable(k, action.Setup { os: engine.Tools.system(), raw_sockets: engine.Tools.system() == "linux" }, .Some([t.tool.name.clone() for t in tools]))
         if !why.is_empty() { out.unavailable.insert(k.clone(), why) }
     }
     if json { put_json(out); return }

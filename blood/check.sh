@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 blood check
 blood lint
-blood test
+./compare/colours.sh # runs every test, and compares how the screens look
 ./compare/compare.sh
 ./web.sh
 ./live.sh

@@ -162,6 +162,25 @@ test "from a goal to done" {
     }
 }
 
+// A Mac gives a tool no raw sockets without root, so nmap looks in another way.
+test "a scan on a Mac" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        fake.Control.set_system("darwin")
+        let m = world(t.path())
+        m.with_scan(t.path())
+        fake.Model.does(["next_step", NEXT_SCAN])
+        fake.Model.does(["run_action", SCAN])
+        m.keys("g down enter")
+        m.answer("Enumerate the services on 10.0.0.5")
+        m.keys("y")
+        m.work_on()
+        assert m.sees(["RUN THIS?", "--unprivileged", "-sT"]) && m.hides(["--privileged", "-sS"])
+        m.stop()
+    }
+}
+
 test "denying and stopping" {
     provide { World } {
         let t = std.r#test.TempDir.new()?

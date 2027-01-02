@@ -24,7 +24,7 @@ pub struct Log {
     pub commands: Vec<str> = []
 }
 
-struct State { log: Log = Log {}, answers: Vec<(str, str)> = [], hold: bool = false, held: std.BTreeMap<str, str> = std.BTreeMap.new(), failing: str = "", does: str = "", says: Vec<runner.Message> = [], open: Vec<str> = [], gone: bool = false, greets: bool = false, cloud: Cloud = Cloud {} }
+struct State { system: str = "linux", log: Log = Log {}, answers: Vec<(str, str)> = [], hold: bool = false, held: std.BTreeMap<str, str> = std.BTreeMap.new(), failing: str = "", does: str = "", says: Vec<runner.Message> = [], open: Vec<str> = [], gone: bool = false, greets: bool = false, cloud: Cloud = Cloud {} }
 
 fn new_state() -> std.sync.Shared<std.sync.Mutex<State>> { std.sync.Shared.new_mutex<State>(State {}) }
 
@@ -32,6 +32,8 @@ pub shareable service Control {
     /// What tools do from now on: nothing special, "wait", "code 1", "time_limit",
     /// "too_much_output", "gone", "gap", or "say" with the pieces after it.
     fn does(what: str)
+    /// The system of this computer. It is Linux on every real one, unless a test says "darwin".
+    fn set_system(name: str)
     fn log() -> Log
     fn break_()
     /// Makes every command that holds `part` print `text`. The last one wins.
@@ -118,6 +120,8 @@ fn let_go(mut s: State) needs { digest.Sys } {
 
 pub layer Runner(): engine.Tools, Control needs { digest.Sys } {
     let st: std.sync.Shared<std.sync.Mutex<State>> = new_state()
+    fn system() -> str { std.sync.Shared.with_mutex<State, str>(st, |mut s: State| s.system.clone()) }
+    fn set_system(name: str) { std.sync.Shared.with_mutex<State, ()>(st, |mut s: State| { s.system = name.clone() }) }
     fn free() -> bool { std.sync.Shared.with_mutex<State, bool>(st, |mut s: State| !s.cloud.locked) }
     fn begin() fails { words.Problem } {
         let why = std.sync.Shared.with_mutex<State, str>(st, |mut s: State| { s.log.begun += 1; s.gone = false; s.failing.clone() })
