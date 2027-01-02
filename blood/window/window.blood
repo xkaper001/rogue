@@ -11,12 +11,15 @@ const FRAME: u64 = 120
 
 /// Draws the screens until somebody quits. A workspace may be named to start in.
 pub fn run(open: str, own: [scope.Addr]) needs { World } fails { words.Problem } {
-    let m = screens.start(screens.Options { open: open.clone(), own: own.to_vec(), no_emoji: std.sys.Env.var_non_empty("ROGUE_NO_EMOJI").is_some(), no_movement: std.sys.Env.var_non_empty("ROGUE_NO_ANIM").is_some() })
+    let m = screens.start(screens.Options { open: open.clone(), own: own.to_vec(), no_emoji: std.sys.Env.var_non_empty("ROGUE_NO_EMOJI").is_some(), no_movement: std.sys.Env.var_non_empty("ROGUE_NO_ANIM").is_some(), few: few_colors(terminal.caps_from_env().color) })
     let gone = false
     while !gone && !m.quit { gone = visit(mut m) }
     let why = m.end()
     if !why.is_empty() { fail words.problem(why) }
 }
+
+/// Whether a terminal cannot show the background of a flat box. NO_COLOR counts as none.
+pub fn few_colors(c: std.sys.ColorDepth) -> bool { c is .Mono || c is .C16 }
 
 /// Takes the terminal until the screens are done or need it to themselves. It says
 /// whether the terminal went away.
@@ -127,7 +130,7 @@ fn color(c: u32, usual: u32) -> terminal.Color {
 
 fn attributes(i: screens.Ink) -> terminal.Attr {
     let out = terminal.ATTR_NONE
-    for (on, a) in [(i.bold, terminal.ATTR_BOLD), (i.slanted, terminal.ATTR_ITALIC), (i.under, terminal.ATTR_UNDERLINE), (i.struck, terminal.ATTR_STRIKE)] { if on { out = terminal.Attr { bits: out.bits | a.bits } } }
+    for (on, a) in [(i.bold, terminal.ATTR_BOLD), (i.slanted, terminal.ATTR_ITALIC), (i.under, terminal.ATTR_UNDERLINE), (i.reversed, terminal.ATTR_REVERSE), (i.struck, terminal.ATTR_STRIKE)] { if on { out = terminal.Attr { bits: out.bits | a.bits } } }
     out
 }
 

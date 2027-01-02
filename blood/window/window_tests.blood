@@ -7,3 +7,30 @@ test "keys have the names the screens know" {
     ] { assert key(code, mods) == .Some(screens.Key { name: name.clone(), text: text.clone() }) }
     for code in [0u32, 27, 0x202e, 0x9b, 0xd800] { assert key(code, 0).is_none() || code == terminal.KEY_ESCAPE }
 }
+
+// A terminal with 16 colours shows the nearest ones, and the text must not end up in the
+// colour behind it or close to it.
+test "stamps are readable with few colours" {
+    let basic: [u32; 16] = [0x000000, 0xcd0000, 0x00cd00, 0xcdcd00, 0x0000ee, 0xcd00cd, 0x00cdcd, 0xe5e5e5, 0x7f7f7f, 0xff0000, 0x00ff00, 0xffff00, 0x5c5cff, 0xff00ff, 0x00ffff, 0xffffff]
+    for name in screens.theme_names() { for stamp in screens.stamps(name, true) {
+        let s = terminal.Screen.from_caps(terminal.caps_for("xterm", "", .None, .None), .Dark, 20, 1)
+        draw(mut s.grid, [stamp.clone()])
+        s.dirty = true
+        let n = s.present(0)
+        let (front, back, found) = (16i64, 16i64, false)
+        for part in std.text.split(words.lossy(s.out.view_of()[..n]), "\x1b[") {
+            let .Some((codes, text)) = words.cut(part, "m") else { continue }
+            for c in std.text.split(codes, ";") {
+                let i = std.num.parse_i64(c) ?? 99
+                if i == 0 { front = 16; back = 16 }
+                if i >= 30 && i < 38 { front = i - 30 } else if i >= 90 && i < 98 { front = i - 82 }
+                if i >= 40 && i < 48 { back = i - 40 } else if i >= 100 && i < 108 { back = i - 92 }
+            }
+            if !text.contains("PLAN") { continue }
+            found = true
+            assert front < 16 && back < 16 && screens.contrast(basic[front.to_u64()], basic[back.to_u64()]) >= 3.0
+        }
+        assert found
+    } }
+    for (c, few) in [(std.sys.ColorDepth.Mono, true), (std.sys.ColorDepth.C16, true), (std.sys.ColorDepth.C256, false), (std.sys.ColorDepth.Truecolor, false)] { assert few_colors(c) == few }
+}
