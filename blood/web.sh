@@ -35,6 +35,13 @@ class Service(BaseHTTPRequestHandler):
             if isinstance(self.connection, ssl.SSLSocket) and "Authorization" in self.headers:
                 keys.append(1)
             self.answer("".join(f"{k.lower()}: {v}\n" for k, v in self.headers.items()))
+        elif self.path.startswith("/limits"):
+            self.send_response(200 if self.path == "/limits" else 400)
+            self.send_header("x-ratelimit-limit-requests", "14400")
+            self.send_header("X-RateLimit-Limit-Tokens", "18,000")
+            self.send_header("x-ratelimit-reset-requests", "2m59.56s")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
         elif self.path == "/keys":
             self.answer(str(len(keys)))
         elif self.path == "/no":

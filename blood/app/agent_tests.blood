@@ -211,7 +211,7 @@ test "an AI is added, tested, changed and removed" {
         let models = ask_models(p)?
         assert models.listen(0) is .Models { list } && list.len() == 2 && list[0].window == 200_000
         let works = test_ai(p)?
-        assert works.listen(0) is .Works && fake.Model.tests() == 1 && fake.Model.sent().is_empty()
+        assert works.listen(0) is .Works { limits: .None } && fake.Model.tests() == 1 && fake.Model.sent().is_empty()
         assert spent()? == (0.02, 22)
         fake.Model.be(fake.Service { answers: true, tools: false })
         let fails_ = test_ai(p)?
@@ -234,6 +234,62 @@ test "an AI is added, tested, changed and removed" {
         assert ais()?.len() == 1 && kept_key(key).is_empty()
         remove_ai(q.id)?
         assert ais()?.is_empty()
+    }
+}
+
+// From the list of a service to a limit in dollars. Nothing but the list and the test
+// message is ever asked for.
+test "a price from the service limits the spending" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = with_agent(t.path())?
+        let done = try {
+            fake.Model.be(fake.Service {
+                lists: true, answers: true, tokens: 18_000
+                models: r#"{"data":[{"id":"dear","context_length":100000,"pricing":{"prompt":"0.001","completion":"0.002"},"top_provider":{"max_completion_tokens":4000}}]}"#
+            })
+            let p = providers.Provider { id: "one", address: "https://api.example.com/v1" }
+            set_key(mut p, "")?
+            let asking = ask_models(p)?
+            let .Models { list } = asking.listen(0) else { fail words.problem("there is no list") }
+            p.take(list[0], write_time(now()))
+            let test_ = test_ai(p)?
+            assert test_.listen(0) is .Works { limits: .Some(l) } && l == providers.Limits { tokens: .Some(18_000) }
+            assert fake.Model.lists() == 1 && fake.Model.tests() == 1 && fake.Model.sent().is_empty()
+            let (dollars, used) = spent()?
+            assert used == 22 && dollars == p.cost(20, 2) && dollars > 0.02 // 20 at $$1000 and 2 at $$2000 for a million
+            p.fill()
+            p.month_limit = 0.02
+            save_ai(p)?
+            w.settings_changed()
+            w.say("", "hello")?
+            let _ = w.until()
+            assert w.agent().problem.contains("for this month") && fake.Model.sent().is_empty()
+        }
+        w.close()?
+        done?
+    }
+}
+
+// A file from before Rogue kept where a price comes from.
+test "an old list of AIs" {
+    provide { fake.Whole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = with_agent(t.path())?
+        let done = try {
+            put("${home()?}/$AI_FILE", r#"[{"id":"A","address":"https://api.example.com/v1","model":"m","key_from":"none","window":64000,"priced":true,"in":3,"out":15,"job_limit":5,"month_limit":40,"job_tokens":1000000,"tested":"2026-12-01T10:00:00Z","default":true}]"#)?
+            let list = ais()?
+            assert list.len() == 1 && list[0].priced && list[0].in_ == 3.0 && list[0].window == 64_000 && list[0].price_from.is_empty() && list[0].limits is .None && list[0].most is .None
+            w.settings_changed()
+            fake.Model.says("Hello.")
+            w.say("", "hi")?
+            let _ = w.until()
+            assert w.agent().problem.is_empty() && spent()?.0 == 0.0045
+        }
+        w.close()?
+        done?
     }
 }
 

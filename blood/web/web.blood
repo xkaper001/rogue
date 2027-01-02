@@ -18,6 +18,9 @@ pub struct Order {
     /// Milliseconds until the service must have begun to answer, and until it must be done.
     pub begin: u64 = 30_000
     pub all: u64 = 30_000
+    /// Look for the limits of the key beside a good answer. Without this, nobody looks at
+    /// a header.
+    pub limits: bool = false
     /// Bytes of the answer.
     pub most: u64 = 8_388_608
 }
@@ -31,6 +34,8 @@ pub fn limit(values: [str]) -> i64 {
     std.num.parse_i64(values[0]) ?? 0
 }
 
+fn header(s: http.HttpStream, name: str) -> Vec<str> { [words.lossy(h.value) for h in s.headers().entries() if std.text.eq_ignore_ascii_case(h.name, name)] }
+
 /// Carries out an order, and tells each piece of the answer as it arrives. It never
 /// follows a redirect, because that could take the key and the case somewhere else.
 pub fn carry_out(o: Order, tell: helper.Piece -> ()) needs { Net } fails { words.Problem } {
@@ -42,15 +47,16 @@ pub fn carry_out(o: Order, tell: helper.Piece -> ()) needs { Net } fails { words
     if o.method == "POST" { r = r.with_json_body(o.body) }
     // Which addresses may do without encryption is decided when one is saved.
     let s = http.HttpStream.open(r, http.StreamConfig { allow_http: true, allow_private_ips: true, max_body_bytes: .Some(o.most) }) catch { e => fail words.problem(why(e)) }
-    let done = pass_on(mut s, tell)
+    let done = pass_on(mut s, o.limits, tell)
     s.close()
     if done is .Some(problem) { fail words.problem(problem) }
 }
 
 /// Why it stopped early, or None.
-fn pass_on(mut s: http.HttpStream, tell: helper.Piece -> ()) -> Option<str> needs { Net } {
+fn pass_on(mut s: http.HttpStream, limits: bool, tell: helper.Piece -> ()) -> Option<str> needs { Net } {
     if s.is_redirect() { return .Some(ELSEWHERE.clone()) }
     tell(.Status { code: s.status().to_i64() })
+    if limits && s.status() == 200 { tell(.Limits { requests: limit(header(s, "x-ratelimit-limit-requests")), tokens: limit(header(s, "x-ratelimit-limit-tokens")) }) }
     loop {
         let got = try s.next_chunk()
         if got is .Err(e) { return .Some(why(e)) }
@@ -98,6 +104,9 @@ pub fn helper_part() needs { std.os.Libc, Net, helper.Says } {
 pub struct Call {
     priv id: i64
     pub status: i64 = 0
+    /// What the key may use, if that was asked for and the service said it.
+    pub requests: i64 = 0
+    pub tokens: i64 = 0
     pub body: Vec<u8> = []
     /// Why it stopped, once it is over and did not work.
     pub problem: str = ""
@@ -114,6 +123,7 @@ pub fn Call.listen(mut c: Call, wait: i32) -> bool needs { helper.Helpers } {
     for p in got {
         match p {
             .Status { code } => { c.status = code },
+            .Limits { requests, tokens } => { c.requests = requests; c.tokens = tokens },
             .Data { bytes } => { for b in bytes { c.body.push(b) } },
             .Failed { why } => { c.problem = why.clone(); c.over = true },
             .Done => { c.over = true },

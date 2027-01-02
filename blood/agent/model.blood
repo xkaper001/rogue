@@ -52,6 +52,8 @@ pub struct Reply {
     pub out: i64 = 0
     /// It ran out of room.
     pub cut: bool = false
+    /// Only in the answer to a test.
+    pub limits: Option<providers.Limits> = .None
 }
 
 /// The service that is used, with its key, so that the key can be hidden.
@@ -80,13 +82,13 @@ pub struct Talk {
 }
 
 /// Sends a request to the model. Every text in it must be clean already.
-fn ask(ai: Ai, r: Request) -> Talk needs { helper.Helpers } fails { words.Problem } {
+fn ask(ai: Ai, r: Request, limits: bool = false) -> Talk needs { helper.Helpers } fails { words.Problem } {
     let p = ai.provider
     let address = providers.clean_address(p.address)?
     Talk {
         lines: http.SseParser.new(),
         call: web.start(web.Order {
-            method: "POST", url: "$address/chat/completions", key: ai.key.clone(), body: body(p, r), accept: "text/event-stream", begin: LONGEST_THOUGHT, all: LONGEST_ANSWER, most: 64 << 20,
+            method: "POST", url: "$address/chat/completions", key: ai.key.clone(), body: body(p, r), accept: "text/event-stream", begin: LONGEST_THOUGHT, all: LONGEST_ANSWER, limits, most: 64 << 20,
         })?,
     }
 }
@@ -102,7 +104,9 @@ fn body(p: providers.Provider, r: Request) -> str {
         for x in m.results { list.push(words.json_object([("role", "\"tool\""), ("tool_call_id", words.json_string(x.id)), ("content", words.json_string(x.text))])) }
     }
     let out: Vec<(str, str)> = [("model", words.json_string(p.model)), ("messages", "[${std.text.join(list, ",")}]"), ("stream", "true"), ("stream_options", "{\"include_usage\":true}")]
-    if r.most > 0 { out.push((if reasons(p.model) { "max_completion_tokens" } else { "max_tokens" }, "${r.most}")) }
+    let most = r.most
+    if p.most is .Some(n) { if n > 0 && most > n { most = n } } // the service would refuse more
+    if most > 0 { out.push((if reasons(p.model) { "max_completion_tokens" } else { "max_tokens" }, "$most")) }
     if !p.thinking.is_empty() { out.push(("reasoning_effort", words.json_string(p.thinking))) }
     if !r.tools.is_empty() { out.push(("tools", "[${std.text.join([t.json() for t in r.tools], ",")}]")) }
     words.json_object(out)
@@ -220,9 +224,10 @@ fn too_long(said: str) -> bool {
 }
 
 /// A short message with nothing about the operator's work in it. It also finds out
-/// whether the model can use tools.
+/// whether the model can use tools, and reads the limits that the service writes beside its
+/// answer.
 pub fn start_test(ai: Ai) -> Talk needs { helper.Helpers } fails { words.Problem } {
-    ask(ai, Request { messages: [Message { role: FROM_OPERATOR, text: "This is a connection test. Call the tool named ready." }], tools: [Tool { name: "ready", help: "Shows that you can use tools." }], most: 2000 })?
+    ask(ai, Request { messages: [Message { role: FROM_OPERATOR, text: "This is a connection test. Call the tool named ready." }], tools: [Tool { name: "ready", help: "Shows that you can use tools." }], most: 2000 }, true)?
 }
 
 /// What came of the test, or None while it goes on.
@@ -231,10 +236,13 @@ pub fn Talk.tested(mut t: Talk, wait: i32) -> Option<Result<Reply, words.Problem
     if !over { return .None }
     .Some(try {
         let r = t.finish()?
+        if t.call.requests > 0 || t.call.tokens > 0 { r.limits = .Some(providers.Limits { requests: said(t.call.requests), tokens: said(t.call.tokens) }) }
         if !r.calls.any(|c| c.tool == "ready") { fail words.Problem { code: NO_TOOLS, why: "the model answers, but it did not use the tool Rogue asked it to use. The agent needs that. Try another model" } }
         r
     })
 }
+
+fn said(n: i64) -> Option<i64> { if n > 0 { .Some(n) } else { .None } }
 
 pub fn Talk.give_up(mut t: Talk) needs { helper.Helpers } { t.stop() }
 

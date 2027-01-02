@@ -83,6 +83,7 @@ pub fn set_address(mut p: providers.Provider, typed: str) needs { std.sys.Env, s
     p.address = text
     p.model = ""
     p.tested = ""
+    p.limits = .None
 }
 
 /// Whether a key can be kept in the system's keychain.
@@ -168,7 +169,8 @@ pub struct Asking {
 pub enum Answer {
     Nothing
     Models { list: Vec<providers.Model> }
-    Works
+    /// With what the service wrote about limits beside its answer, if it did.
+    Works { limits: Option<providers.Limits> }
     SkillsAre
     Failed { why: words.Problem }
 }
@@ -198,7 +200,7 @@ pub fn Asking.listen(mut a: Asking, wait: i32) -> Answer needs { World } {
         let (in_, out) = (a.talk[0].reply.in_, a.talk[0].reply.out)
         let paid = try { let _ = providers.add(ledger()?, providers.month(), a.ai.cost(in_, out), in_ + out)? }
         if done is .Err(x) { return .Failed { why: x.clone() } }
-        return if paid is .Err(x) { .Failed { why: x.clone() } } else { .Works }
+        return if paid is .Err(x) { .Failed { why: x.clone() } } else { .Works { limits: if done is .Ok(r) { r.limits.clone() } else { .None } } }
     }
     if a.skills.len() > 0 {
         if !a.skills[0].listen(wait) { return .Nothing }

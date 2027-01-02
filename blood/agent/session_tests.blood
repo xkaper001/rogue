@@ -226,6 +226,54 @@ test "limits" {
     }
 }
 
+// A price that the service gave counts like one that was typed.
+test "limits with a price from the service" {
+    provide { Office_ } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let o = office(t)?
+        defer o.close()?
+        let p = providers.Provider { address: "https://ai.example/v1", key_from: providers.NO_KEY }
+        p.take(providers.Model { name: "m1", window: 100_000, price: providers.Price { known: true, in_: 1.0, out: 10.0, up_to: true } }, "2026-12-28T10:00:00Z")
+        p.fill()
+        p.job_limit = 0.01
+        p.check()?
+        o.a.choices.ai = .Some(Ai { provider: p.clone() })
+        for i in 0..20u64 { fake.Model.does(["list_ports", "{\"host\":\"10.0.0.$i\"}"]) }
+        o.a.set_goal(mut o.e, "", "look at 10.0.0.5")?
+        let _ = o.idle()?
+        let j = o.goal()?
+        assert j.state is .Paused && j.reason.starts_with(LIMIT_REACHED) && j.used.dollars > 0.0 && j.used.dollars <= 0.01 && j.limits.tokens == 0
+        p.month_limit = 0.001
+        o.a.choices.ai = .Some(Ai { provider: p.clone() })
+        o.a.say(mut o.e, "10.0.0.5", "hi")?
+        assert o.idle()?.contains("month")
+    }
+}
+
+// The longest answer of the model makes a request smaller, never larger.
+test "the longest answer bounds a request" {
+    provide { Office_ } {
+        for (window, longest, want) in [(128_000i64, 0i64, MOST_ANSWER), (128_000, 4096, 4096), (128_000, 1_000_000, MOST_ANSWER), (32_000, 0, 8000), (32_000, 16_000, 8000)] {
+            let t = std.r#test.TempDir.new()?
+            defer t.close_quiet()
+            let o = office(t)?
+            defer o.close()?
+            let p = priced()
+            p.window = window
+            p.most = if longest > 0 { .Some(longest) } else { .None }
+            p.job_limit = 1000.0
+            p.month_limit = 1000.0
+            o.a.choices.ai = .Some(Ai { provider: p })
+            fake.Model.says("hello")
+            o.a.say(mut o.e, "", "hi")?
+            let _ = o.idle()?
+            let sent = fake.Model.sent()
+            assert fake.body(sent[sent.len() - 1]).contains("\"max_tokens\":$want,")
+        }
+    }
+}
+
 test "going in circles" {
     provide { Office_ } {
         let t = std.r#test.TempDir.new()?

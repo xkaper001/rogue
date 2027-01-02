@@ -8,6 +8,8 @@ namespace helper
 pub enum Piece {
     /// The service answered with this code.
     Status { code: i64 }
+    /// How much a key may use, as the service wrote it beside its answer. 0 is not known.
+    Limits { requests: i64, tokens: i64 }
     Data { bytes: Vec<u8> }
     /// ssh or sudo wants to know something, as an `askpass.Question`.
     Question { json: str }
@@ -150,6 +152,10 @@ fn Child.piece(mut c: Child) -> Option<Piece> {
     c.have = rest
     .Some(match kind {
         's' => .Status { code: std.num.parse_i64(words.lossy(data)) ?? 0 },
+        'l' => {
+            let n = words.fields(words.lossy(data))
+            if n.len() == 2 { .Limits { requests: std.num.parse_i64(n[0]) ?? 0, tokens: std.num.parse_i64(n[1]) ?? 0 } } else { .Failed { why: CUT_OFF.clone() } }
+        },
         'd' => .Data { bytes: data },
         'q' => .Question { json: words.lossy(data) },
         'g' => .Gone,
@@ -184,6 +190,7 @@ pub layer Output(): Says needs { std.os.Libc } {
     fn say(p: Piece) {
         let (kind, data): (u8, Vec<u8>) = match p {
             .Status { code } => ('s', words.to_bytes("$code")),
+            .Limits { requests, tokens } => ('l', words.to_bytes("$requests $tokens")),
             .Data { bytes } => ('d', bytes.clone()),
             .Failed { why } => ('e', words.to_bytes(why)),
             .Question { json } => ('q', words.to_bytes(json)),

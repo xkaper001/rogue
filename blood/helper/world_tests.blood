@@ -1,9 +1,9 @@
 namespace fake
 
 /// What a made-up AI service does with one request: a code, and the events of its answer.
-struct Script { status: i64, events: Vec<str>, half: bool = false, plain: bool = false }
+struct Script { status: i64, events: Vec<str>, half: bool = false, plain: bool = false, limits: bool = false }
 
-struct Room { scripts: Vec<Script> = [], sent: Vec<str> = [], open: Vec<(i64, Script)> = [], stopped: u64 = 0, hold: bool = false, count: i64 = 0, service: Service = Service {}, tests: i64 = 0, errands: Vec<(i64, str)> = [], labs: Vec<(i64, str)> = [], far: Station = Station {}, plays: Vec<Play> = [], party: Party = Party {} }
+struct Room { scripts: Vec<Script> = [], sent: Vec<str> = [], open: Vec<(i64, Script)> = [], stopped: u64 = 0, hold: bool = false, count: i64 = 0, service: Service = Service {}, tests: i64 = 0, lists: i64 = 0, errands: Vec<(i64, str)> = [], labs: Vec<(i64, str)> = [], far: Station = Station {}, plays: Vec<Play> = [], party: Party = Party {} }
 
 /// How the service answers what no script is for.
 pub struct Service {
@@ -12,6 +12,11 @@ pub struct Service {
     /// It answers the connection test, and uses the tool of it.
     pub answers: bool = false
     pub tools: bool = true
+    /// What stands beside the answer to a test, for requests and tokens.
+    pub requests: i64 = 0
+    pub tokens: i64 = 0
+    /// The list of models as it answers it, if not the usual one.
+    pub models: str = ""
 }
 
 fn new_room() -> std.sync.Shared<std.sync.Mutex<Room>> { std.sync.Shared.new_mutex<Room>(Room {}) }
@@ -35,6 +40,8 @@ pub shareable service Model {
     fn be(s: Service)
     /// How many connection tests it answered by itself.
     fn tests() -> i64
+    /// How often it was asked for its models.
+    fn lists() -> i64
     /// What the helper for guides was asked to do, for a test to carry out.
     fn errands() -> Vec<(i64, str)>
     /// Ends one of them.
@@ -53,7 +60,7 @@ pub layer Ai(): helper.Helpers, Model, hosts.Ssh, Far, Parties needs { Control }
             r.count += 1
             if part == "skills" { r.errands.push((r.count, order.clone())); return r.count }
             if by_itself(r, order) is .Some(s) {
-                if !order.contains("/models\"") { r.tests += 1 }
+                if order.contains("/models\"") { r.lists += 1 } else { r.tests += 1 }
                 r.open.push((r.count, s.clone()))
                 return r.count
             }
@@ -122,6 +129,7 @@ pub layer Ai(): helper.Helpers, Model, hosts.Ssh, Far, Parties needs { Control }
                 if n != id { continue }
                 let out: Vec<helper.Piece> = [.Status { code: s.status }]
                 if s.status == 0 { return [if s.events[0].is_empty() { .Done } else { .Failed { why: s.events[0].clone() } }] }
+                if s.limits { out.push(.Limits { requests: r.service.requests, tokens: r.service.tokens }) }
                 for e in s.events { out.push(.Data { bytes: words.to_bytes(if s.plain { e.clone() } else { "data: $e\n\n" }) }) }
                 out.push(if s.half { .Failed { why: "the connection was cut off" } } else { .Done })
                 return out
@@ -142,7 +150,8 @@ pub layer Ai(): helper.Helpers, Model, hosts.Ssh, Far, Parties needs { Control }
     fn raw(events: [str], half: bool) { add(st, Script { status: 200, events: events.to_vec(), half }) }
     fn wait(on: bool) { std.sync.Shared.with_mutex<Room, ()>(st, |mut r: Room| { r.hold = on }) }
     fn sent() -> Vec<str> { std.sync.Shared.with_mutex<Room, Vec<str>>(st, |mut r: Room| r.sent.clone()) }
-    fn be(s: Service) { std.sync.Shared.with_mutex<Room, ()>(st, |mut r: Room| { r.service = Service { lists: s.lists, answers: s.answers, tools: s.tools } }) }
+    fn be(s: Service) { std.sync.Shared.with_mutex<Room, ()>(st, |mut r: Room| { r.service = Service { lists: s.lists, answers: s.answers, tools: s.tools, requests: s.requests, tokens: s.tokens, models: s.models.clone() } }) }
+    fn lists() -> i64 { std.sync.Shared.with_mutex<Room, i64>(st, |mut r: Room| r.lists) }
     fn tests() -> i64 { std.sync.Shared.with_mutex<Room, i64>(st, |mut r: Room| r.tests) }
     fn errands() -> Vec<(i64, str)> { std.sync.Shared.with_mutex<Room, Vec<(i64, str)>>(st, |mut r: Room| std.mem.replace(mut r.errands, [])) }
     fn carried_out(id: i64, why: str) { std.sync.Shared.with_mutex<Room, ()>(st, |mut r: Room| { r.open.push((id, Script { status: 0, events: [why.clone()] })) }) }
@@ -157,10 +166,10 @@ const MODELS: str = "{\"data\":[{\"id\":\"example-large\",\"context_length\":200
 const A_LITTLE: str = "{\"choices\":[],\"usage\":{\"prompt_tokens\":20,\"completion_tokens\":2}}"
 
 fn by_itself(r: Room, order: str) -> Option<Script> {
-    if order.contains("/models\"") { return if r.service.lists { .Some(Script { status: 200, events: [MODELS], plain: true }) } else { .Some(Script { status: 404, events: [] }) } }
+    if order.contains("/models\"") { return if r.service.lists { .Some(Script { status: 200, events: [if r.service.models.is_empty() { MODELS.clone() } else { r.service.models.clone() }], plain: true }) } else { .Some(Script { status: 404, events: [] }) } }
     if !r.service.answers || !order.contains("This is a connection test.") { return .None }
     let call = "\"tool_calls\":[{\"index\":0,\"id\":\"t\",\"type\":\"function\",\"function\":{\"name\":\"ready\",\"arguments\":\"{}\"}}]"
-    .Some(Script { status: 200, events: [if r.service.tools { chunk(call, "tool_calls") } else { chunk("\"content\":\"Hello\"", "stop") }, A_LITTLE, "[DONE]"] })
+    .Some(Script { status: 200, events: [if r.service.tools { chunk(call, "tool_calls") } else { chunk("\"content\":\"Hello\"", "stop") }, A_LITTLE, "[DONE]"], limits: order.contains("\"limits\":true") })
 }
 
 fn chunk(delta: str, why: str) -> str { "{\"id\":\"1\",\"choices\":[{\"index\":0,\"delta\":{$delta},\"finish_reason\":\"$why\"}]}" }

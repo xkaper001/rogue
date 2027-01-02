@@ -32,6 +32,17 @@ test "what a service gets, and what comes back" {
     }
 }
 
+test "the limits beside an answer" {
+    provide { Plain } {
+        if place().is_empty() { return }
+        for (path, asks, want) in [("limits", true, "14400 0"), ("limits", false, ""), ("limits-of-a-refusal", true, ""), ("headers", true, "0 0")] {
+            let got = ""
+            web.carry_out(web.Order { url: "http://127.0.0.1:18091/$path", limits: asks }, |p| { if p is .Limits { requests, tokens } { got = "$requests $tokens" } })?
+            assert got == want
+        }
+    }
+}
+
 test "an answer arrives piece by piece" {
     provide { Plain } {
         if place().is_empty() { return }

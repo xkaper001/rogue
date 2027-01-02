@@ -76,3 +76,39 @@ test "the connection test" {
         assert e.code == NO_TOOLS
     }
 }
+
+// The limits belong to the test message alone, and only two whole numbers of what stands
+// beside an answer are ever taken. What a header may say is in `web_live`.
+test "limits from the test" {
+    provide { Line } {
+        fake.Model.be(fake.Service { answers: true, requests: 14_400, tokens: 18_000 })
+        let t = start_test(made_up())?
+        let u = ask(made_up(), Request { messages: [Message { role: FROM_OPERATOR, text: "hello" }] })?
+        assert t.tested(0) is .Some(.Ok(r)) && r.limits == .Some(providers.Limits { requests: .Some(14_400), tokens: .Some(18_000) })
+        fake.Model.says("Hello")
+        let v = ask(made_up(), Request { messages: [Message { role: FROM_OPERATOR, text: "hello" }] })?
+        assert hear(mut v) is .Ok(r) && r.limits is .None
+        u.stop()
+        assert fake.Model.sent().all(|s| !s.contains("\"limits\":true")) // nobody looks at a header without a test
+        fake.Model.be(fake.Service { answers: true, tokens: 5 })
+        let w = start_test(made_up())?
+        assert w.tested(0) is .Some(.Ok(r)) && r.limits == .Some(providers.Limits { tokens: .Some(5) })
+        fake.Model.be(fake.Service { answers: true })
+        let x = start_test(made_up())?
+        assert x.tested(0) is .Some(.Ok(r)) && r.limits is .None
+    }
+}
+
+test "the longest answer is kept" {
+    provide { Line } {
+        for (most, want) in [(0i64, "2000"), (1024, "1024"), (64_000, "2000")] {
+            fake.Model.does(["ready", "{}"])
+            let ai = made_up()
+            ai.provider.most = if most > 0 { .Some(most) } else { .None }
+            let t = start_test(ai)?
+            let _ = t.tested(0)
+            let sent = fake.Model.sent()
+            assert fake.body(sent[sent.len() - 1]).contains("\"max_tokens\":$want,")
+        }
+    }
+}

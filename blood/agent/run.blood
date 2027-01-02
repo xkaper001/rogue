@@ -372,6 +372,7 @@ fn Agent.room(mut a: Agent, ai: Ai) -> i64 needs { World } fails { words.Problem
     let p = ai.provider
     let size = a.run.size
     let most = std.num.min(MOST_ANSWER, p.window / 4)
+    if p.most is .Some(n) { if n > 0 { most = std.num.min(most, n) } }
     let t = a.total()
     let l = a.run.limits
     let note = ""
@@ -390,7 +391,7 @@ fn Agent.room(mut a: Agent, ai: Ai) -> i64 needs { World } fails { words.Problem
         left -= p.cost(size, 0)
         if p.out > 0.0 { most = std.num.min(most, std.f64.min(left / p.out * 1_000_000.0, 1_000_000_000.0).to_i64()) } else if left <= 0.0 { most = 0 }
     }
-    if most < 200 { fail reached("the next request to the AI could cost more than is left for $what") }
+    if most < providers.SMALLEST_ANSWER { fail reached("the next request to the AI could cost more than is left for $what") }
     if !note.is_empty() { a.run.view.note = "It used 90% of the limit of $note" }
     most
 }
