@@ -162,6 +162,18 @@ test "from a goal to done" {
     }
 }
 
+test "the modes" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.with_scan(t.path())
+        m.keys("m")
+        assert m.picture("modes", [" ● this computer   firewall on|● this computer   not enforced", " firewall on|not enforced", "It works alone, inside limits you set first|Not here: this version has no firewall     "])
+        m.stop()
+    }
+}
+
 // A Mac gives a tool no raw sockets without root, so nmap looks in another way.
 test "a scan on a Mac" {
     provide { World } {

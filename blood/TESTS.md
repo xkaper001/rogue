@@ -59,10 +59,10 @@ Instead, tests check that nothing that reaches a target ever runs in Auto, that 
 
 # Pictures of the Go app that are not compared
 
-`internal/ui/testdata` has pictures of 162 screens in three sizes. The tests compare each one with the screen of this app, and `compare/colours.sh` compares the colours. Where this app says something else, such as "not enforced", the test names the two texts. These 28 are left out, and `compare/colours.go` fails if the list is wrong:
+`internal/ui/testdata` has pictures of 162 screens in three sizes. The tests compare each one with the screen of this app, and `compare/colours.sh` compares the colours. Where this app says something else, such as "not enforced", the test names the two texts. These 27 are left out, and `compare/colours.go` fails if the list is wrong:
 
 - **It has no VPN:** `new-review-vpn`, `new-vpn-file`, `vpn`, `vpn-dropped`, `vpn-file`, `vpn-first`, `vpn-password`, `vpn-review`.
-- **Auto cannot be started, so there is no brief and no limit for one:** `alone-old-brief`, `auto`, `away`, `brief`, `brief-allowed`, `brief-goal`, `brief-spend`, `brief-time`, `modes` (it shows the three modes with a firewall, where Auto can be chosen), `settings-away`, `settings-away-here`.
+- **Auto cannot be started, so there is no brief and no limit for one:** `alone-old-brief`, `auto`, `away`, `brief`, `brief-allowed`, `brief-goal`, `brief-spend`, `brief-time`, `settings-away`, `settings-away-here`.
 - **It has no firewall, so nothing on the network is blocked, and Burp only reads:** `job-blocked`, `server-old-settings`, `server-use`, `settings-server-tools`, `settings-servers`, `settings-servers-reading`, `step-call`, `step-call-open`, `work-servers`. The last ones show a request that goes through Burp; `run-call` and "a call waits for the operator" check the same card with another server.
 
 Where the colours differ on purpose:

@@ -56,7 +56,7 @@ Scope and exclusions, reading commands, the case with its log and evidence, the 
 | Left out | What you see instead |
 |---|---|
 | Network gateway, firewall, sandbox of tools, limits on how fast tools send | "not enforced", and a question before tools run |
-| Auto, its brief, unattended work and "While I'm away" limits | Auto is in the list of modes, greyed out with the reason |
+| Auto, its brief, unattended work and "While I'm away" limits | Auto is in the list of modes, with the reason why it is not here |
 | VPN | `rogue vpn` and the setup say that it is not available |
 | Sending through Burp Suite, and Burp's own settings | Burp can be connected and read. The tools that send are off: [docs/12](../docs/12-runner-protocol.md) says never without the gateway |
 | Keychain | see below |
@@ -71,7 +71,7 @@ Scope and exclusions, reading commands, the case with its log and evidence, the 
 - Without the firewall, commands get no rate limit and no raw sockets, so nmap connects in full and does not guess the system.
 - A tool can read every file that all users of this computer can read, as on a Mac.
 - JSON that is nested deeper than 128 levels counts as broken.
-- Names are looked up by Rogue's own small resolver. It uses UDP only and ignores search domains. The screen waits during a lookup.
+- Names are looked up by Rogue's own small resolver. It uses UDP only and ignores search domains. Checking a command in the run dialog does not wait for it, starting one does.
 - When the scope gets a new excluded name, the name is looked up before Rogue decides which actions to stop.
 
 ### Case files

@@ -94,7 +94,7 @@ func colours(theirs, ours string) error {
 // says something else. TESTS.md has the same list.
 var notDrawn = reasons(map[string]string{
 	"it has no VPN": "new-review-vpn new-vpn-file vpn vpn-dropped vpn-file vpn-first vpn-password vpn-review",
-	"it never works alone, so it has no brief and no limits for one": "alone-old-brief auto away brief brief-allowed brief-goal brief-spend brief-time modes settings-away settings-away-here",
+	"it never works alone, so it has no brief and no limits for one": "alone-old-brief auto away brief brief-allowed brief-goal brief-spend brief-time settings-away settings-away-here",
 	"it has no firewall, so nothing is blocked and Burp only reads":  "job-blocked server-old-settings server-use settings-server-tools settings-servers settings-servers-reading step-call step-call-open work-servers",
 })
 
