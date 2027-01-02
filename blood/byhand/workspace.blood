@@ -17,6 +17,7 @@ fn create(l: Line) needs { World } fails { words.Problem } {
     d.reference = l.flag("reference")
     d.last_day = l.flag("last-day")
     d.hours = l.flag("hours")
+    if l.has("needs-vpn") { d.needs_vpn = .Some(true) }
     if d.permission.is_empty() { questions(mut d, l)? } else { from_flags(mut d, l)? }
     let dir = app.create(d)?
     if l.has("without-gateway") {

@@ -40,5 +40,3 @@ fn mcp(l: Line) needs { World } fails { words.Problem } {
         if x.still_uses_traffic_proxy { put_line("  May still point at the firewall of Rogue's Go version. Open that one to give it its old settings back.") }
     }
 }
-
-const NO_VPN: str = "this version of Rogue has no VPN, because that needs its network gateway. The Go version has both"

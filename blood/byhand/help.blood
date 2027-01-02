@@ -28,6 +28,7 @@ fn commands() -> Vec<Command> {
             flags: [
                 Flag { name: "goal", help: "What you want to find out" },
                 Flag { name: "hours", help: "When testing is allowed each day, such as 22:00-06:00" },
+                Flag { name: "needs-vpn", help: "Run nothing until a VPN is chosen: see rogue vpn", switch: true },
                 Flag { name: "last-day", help: "The last day of testing, such as 2027-01-15" },
                 Flag { name: "never", help: "An address, range, name or page that must never be touched" },
                 Flag { name: "permission", help: "Who allowed this: own_lab, training, client or none" },
@@ -39,7 +40,7 @@ fn commands() -> Vec<Command> {
         Command { name: "open", use: "open <workspace>", help: "Open a workspace, or print what it holds if there is no terminal", least: 1, most: 1 },
         Command { name: "run", use: "run <workspace> <action> <target>", help: "Run one action", least: 3, most: 3, long: about_actions(), flags: [Flag { name: "set", help: "Set a field of a built-in action" }] },
         Command { name: "version", use: "version", help: "Show the version", least: 0, most: 0 },
-        Command { name: "vpn", use: "vpn", help: "Not available in this version", least: 0, most: 9, long: NO_VPN },
+        Command { name: "vpn", use: "vpn <workspace> [use <address> | needed | off]", help: "Show or choose the VPN that the work needs", least: 1, most: 3, long: about_vpn() },
     ]
 }
 
@@ -193,7 +194,7 @@ fn act(args: [str], own: [scope.Addr]) needs { World } fails { words.Problem } {
         "changes" => changes(l)?,
         "inventory" => inventory(l.json)?,
         "mcp" => mcp(l)?,
-        "vpn" => fail words.problem(NO_VPN),
+        "vpn" => vpn(l)?,
         "version" => version(l.json),
         _ => if l.words.is_empty() { put(help_text()) } else { show(l.words[0], l.json)? },
     }

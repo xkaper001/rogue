@@ -74,7 +74,24 @@ test "listing servers" {
         assert json.ok && has(json.out, ["\"name\": \"get_proxy_http_history\"", "\"label\": \"intrusive\"", "\"through_firewall\": false", "\"kind\": \"burp\""]) && !json.out.contains("set_user_options")
         for x in [text, json] { assert !x.out.contains("where-the-token-is") && !x.out.contains("\u{1b}") }
         assert rogue(["mcp"]).ok && !rogue(["mcp", "add"]).ok // only in the screens
-        let none = rogue(["vpn", "add", "acme"])
-        assert !none.ok && none.errs.contains("no VPN")
+    }
+}
+
+test "choosing a VPN by hand" {
+    provide { Shell } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        begin(t.path())
+        assert rogue(["new", "acme", "--permission", "own_lab", "--target", "10.0.0.0/24", "--without-gateway", "--needs-vpn"]).ok
+        assert has(rogue(["vpn", "acme", "status"]).out, ["needed, and none is chosen yet", "No VPN is connected"])
+        let no = rogue(["run", "acme", "service_scan", "10.0.0.5"])
+        assert !no.ok && no.errs.contains("none is chosen yet") && fake.Control.log().order.is_empty()
+        assert !rogue(["vpn", "acme", "use", "10.8.0.6"]).ok && !rogue(["vpn", "acme", "add"]).ok && !rogue(["vpn"]).ok
+        fake.WaysControl.connect("10.8.0.6", [])
+        assert has(rogue(["vpn", "acme", "use", "10.8.0.6"]).out, ["10.8.0.6, connected", "utun7"])
+        assert rogue(["run", "acme", "service_scan", "10.0.0.5"]).ok
+        assert has(rogue(["vpn", "acme", "--json"]).out, ["\"needed\": true", "\"connected\": true"])
+        // Nobody can say yes here.
+        assert !rogue(["vpn", "acme", "off"]).ok && rogue(["vpn", "acme"]).out.contains("10.8.0.6, connected")
     }
 }
