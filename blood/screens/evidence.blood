@@ -1,18 +1,25 @@
 namespace screens
 
-const EVIDENCE_VIEWS: [str; 3] = ["Reader", "Original", "What the AI sees"]
-
-/// Saved results: a readable view, and the original.
+/// Saved results: readable views, and the original.
 struct EvidenceScreen {
     chosen: i64 = 0
     /// Of the list.
     top: u64 = 0
     in_text: bool = false
-    /// One of EVIDENCE_VIEWS.
-    view: u64 = 0
+    /// The view that the operator chose.
+    wanted: str = ""
+    /// Of the last one that was read, so that no tab blinks.
+    has_laid: bool = false
+    parsed: bool = false
     /// The marked line.
     line: u64 = 0
     scroll: u64 = 0
+    /// Of the marked line, if it is taller than the screen.
+    row: u64 = 0
+    /// Rows of the first line that are above the screen.
+    skip: u64 = 0
+    room: u64 = 0
+    broken: Broken = Broken {}
     doc: app.Document
     error: str = ""
     /// What the AI would see, once that view is open.
@@ -35,9 +42,12 @@ fn Model.load_evidence(mut m: Model) needs { app.World } {
     m.ev.error = ""
     m.ev.line = 0
     m.ev.scroll = 0
+    m.ev.row = 0
+    m.ev.skip = 0
+    m.ev.broken = Broken {}
     if m.ev.chosen == 0 { return }
-    match try m.ws[0].read(m.ev.chosen) {
-        .Ok(d) => m.ev.doc = d.clone(),
+    match try m.ws[0].read_laid_out(m.ev.chosen) {
+        .Ok(d) => { m.ev.has_laid = !d.laid.is_empty(); m.ev.parsed = d.parsed; m.ev.doc = d.clone() },
         .Err(x) => m.ev.error = app.sentence(x.why),
     }
     m.look_as_ai()
@@ -46,7 +56,7 @@ fn Model.load_evidence(mut m: Model) needs { app.World } {
 /// Works out what the AI would see, once that view is open.
 fn Model.look_as_ai(mut m: Model) needs { app.World } {
     m.ev.sent = []
-    if m.ev.view != 2 || m.ev.chosen == 0 || !m.ev.error.is_empty() { return }
+    if m.ev.view() != AI_VIEW || m.ev.chosen == 0 || !m.ev.error.is_empty() { return }
     m.ev.sent = m.ws[0].evidence_for_ai(m.ev.chosen) catch { x => { m.problem(x); return } }
 }
 
@@ -57,12 +67,10 @@ fn EvidenceScreen.at(s: EvidenceScreen, list: [app.Evidence]) -> u64 {
     0
 }
 
-fn EvidenceScreen.text(s: EvidenceScreen) -> [str] from { s } { if s.view == 1 { s.doc.original[..] } else if s.view == 0 { s.doc.reader[..] } else { s.sent[..] } }
-
 fn EvidenceScreen.found(s: EvidenceScreen) -> Vec<u64> {
-    let (want, text) = (std.text.lower(s.find.text()), s.text())
+    let want = std.text.lower(s.find.text())
     if want.is_empty() { return [] }
-    [i for i in 0..text.len() if std.text.lower(text[i]).contains(want)]
+    [i for i in 0..s.count() if std.text.lower(s.line_at(i)).contains(want)]
 }
 
 /// Goes to the next match, or the one before.
@@ -75,6 +83,7 @@ fn EvidenceScreen.jump(mut s: EvidenceScreen, back: bool) {
         if !back && f > s.line { next = f; break }
     }
     s.line = next
+    s.to_hit()
 }
 
 fn Model.evidence_key(mut m: Model, k: Key) needs { app.World } {
@@ -87,24 +96,27 @@ fn Model.evidence_key(mut m: Model, k: Key) needs { app.World } {
     if m.ev.find.on {
         m.ev.find.key(k)
         let found = m.ev.found()
-        if !found.is_empty() { m.ev.line = found[0] }
+        if !found.is_empty() { m.ev.line = found[0]; m.ev.to_hit() }
         return
     }
     let list = m.evidence_list()
     match k.name {
         "esc" => { if !m.ev.find.text().is_empty() { m.ev.find.clear() } else if m.ev.in_text { m.ev.in_text = false } else if !m.ev.filter.text().is_empty() { m.ev.filter.clear() } else { m.show_work() }; return },
-        "tab" | "shift+tab" => { m.ev.view = (m.ev.view + (if k.name == "tab" { 1 } else { 2 })) % 3; m.ev.line = 0; m.ev.scroll = 0; m.look_as_ai(); return },
+        "tab" | "shift+tab" => { m.ev.turn(k.name != "tab"); m.look_as_ai(); return },
         "enter" | "right" => { m.ev.in_text = m.ev.chosen != 0; return },
         "left" => { m.ev.in_text = false; return },
         "/" => { if m.ev.in_text { m.ev.find.start() } else { m.ev.filter.start() }; return },
         "i" => { m.import_scan(); return },
         "a" => { m.ask_agent(); return },
         "f" => { m.finding_from_evidence(list); return },
-        "c" => if m.ev.in_text && m.ev.line < m.ev.text().len() { m.outside = .Copy { text: m.ev.text()[m.ev.line].clone() }; m.say("The line was sent to your clipboard."); return },
+        "c" => if m.ev.in_text && m.ev.line < m.ev.count() { m.outside = .Copy { text: m.ev.line_at(m.ev.line) }; m.say("The line was sent to your clipboard."); return },
         "n" | "N" => { if m.ev.in_text { m.ev.jump(k.name == "N") }; return },
         _ => (),
     }
-    if m.ev.in_text { if step(k, m.ev.line, m.ev.text().len()) is .Some(at) { m.ev.line = at } } else if step(k, m.ev.at(list), list.len()) is .Some(at) { if !list.is_empty() { m.choose_evidence(list[at].number) } }
+    if m.ev.in_text {
+        let .Some(at) = step(k, m.ev.line, m.ev.count()) else { return }
+        if k.name == "home" || k.name == "end" || !m.ev.within(k) { m.ev.line = at; m.ev.row = 0 }
+    } else if step(k, m.ev.at(list), list.len()) is .Some(at) { if !list.is_empty() { m.choose_evidence(list[at].number) } }
 }
 
 fn Model.choose_evidence(mut m: Model, n: i64) needs { app.World } { if n != m.ev.chosen { m.ev.chosen = n; m.load_evidence() } }
@@ -117,7 +129,7 @@ fn Model.finding_from_evidence(mut m: Model, list: [app.Evidence]) needs { app.W
     if x.deleted { m.tell("The content of ${x.id} was deleted, so it proves nothing.", true); return }
     let about = About { evidence: x.id.clone() }
     for t in m.snap.targets { if t.name == x.about { about.target = .Some(t.clone()) } }
-    if m.ev.in_text && m.ev.view == 0 && m.ev.line < m.ev.doc.reader.len() {
+    if m.ev.in_text && m.ev.view() == READER && m.ev.line < m.ev.doc.reader.len() {
         let host = if about.target is .Some(t) { t.name.clone() } else { "" }
         for i in 0..m.ev.line { for t in m.snap.targets { if t.name == m.ev.doc.reader[i] { host = t.name.clone(); about.target = .Some(t.clone()) } } }
         let word = words.before(m.ev.doc.reader[m.ev.line], " ")
@@ -129,7 +141,7 @@ fn Model.finding_from_evidence(mut m: Model, list: [app.Evidence]) needs { app.W
 fn Model.draw_evidence(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World } {
     let (l, list) = (m.look, m.evidence_list())
     let rows = m.work_header(w)
-    rows.append_move(l.tabs(w, "Evidence", EVIDENCE_VIEWS, m.ev.view, plural(m.snap.evidence.len(), "item", "items")))
+    rows.append_move(l.tabs(w, "Evidence", m.ev.views(), m.ev.tab(), plural(m.snap.evidence.len(), "item", "items")))
     let body = h - rows.len() - 2
     let s = if w < TWO_PANES { split(w, 0, m.ev.in_text) } else { split(w, w - 38, true) }
     let left = if s.left > 0 { m.draw_evidence_list(list, s.left, body) } else { [] }
@@ -183,30 +195,30 @@ fn Model.draw_evidence_text(mut m: Model, list: [app.Evidence], w: u64, h: u64) 
         row.spans.append_cloned(ends(20, NONE, [], [span(if found.is_empty() { "no match" } else { "match $nth of ${found.len()}" }, l.dim)]).spans)
         out.push(row)
     }
-    let (n, room) = (m.ev.text().len(), std.num.max(1, less(h, out.len() + 2)))
-    m.ev.scroll = window(m.ev.scroll, m.ev.line, n, room)
-    let (digits, want) = ("$n".len(), std.text.lower(m.ev.find.text()))
-    for i in m.ev.scroll..std.num.min(n, m.ev.scroll + room) {
-        let number = "${i + 1}"
-        out.push(l.text_line(w, "${spaces(digits - number.len())}$number ", m.ev.text()[i], want, m.ev.in_text && i == m.ev.line))
+    let (n, room, want) = (m.ev.count(), std.num.max(1, less(h, out.len() + 2)), std.text.lower(m.ev.find.text()))
+    let last = m.ev.scroll
+    if m.ev.is_laid() && n > 0 {
+        let (rows, end) = m.ev.draw_laid(l, w, room, want)
+        out.append_move(rows)
+        last = end
+    } else {
+        m.ev.scroll = window(m.ev.scroll, m.ev.line, n, room)
+        let digits = "$n".len()
+        for i in m.ev.scroll..std.num.min(n, m.ev.scroll + room) {
+            let number = "${i + 1}"
+            out.push(l.text_line(w, "${spaces(digits - number.len())}$number ", m.ev.line_at(i), want, m.ev.in_text && i == m.ev.line))
+        }
+        last = m.ev.scroll + room - 1
     }
     out = block(out, w, h - 2)
-    let state: Vec<Span> = if m.ev.view == 2 { [span("Word for word what the AI gets, if you share it", l.dim)] }
-        else if m.ev.doc.cut { [span("! Only the first part is shown. The saved file has all of it", l.attention)] }
-        else if m.ev.doc.hidden { [span("! A password is hidden here. The saved original has it", l.attention)] }
-        else if x.incomplete { [span("! Incomplete: this action was stopped or cut off", l.attention)] }
-        else { [span("✓ ", l.good), span("Original saved and unchanged", l.dim)] }
     out.push(l.rule(w))
-    out.push(ends(w, NONE, state, [span("lines ${std.num.min(n, m.ev.scroll + 1)}–${std.num.min(n, m.ev.scroll + room)} of $n", l.dim)]))
+    out.push(ends(w, NONE, m.ev.saved(l, x.incomplete), [span("lines ${std.num.min(n, m.ev.scroll + 1)}–${std.num.min(n, last + 1)} of $n", l.dim)]))
     out
 }
 
 /// A numbered line, with what was searched for marked.
 fn Look.text_line(l: Look, w: u64, number: str, text: str, want: str, marked: bool) -> Line {
     let spans: Vec<Span> = [if marked { span("›$number", l.key) } else { span(" $number", l.dim) }]
-    let hit = l.plain
-    hit.bg = l.attention.fg
-    hit.fg = l.line.fg
     let at: u64 = 0
     while !want.is_empty() {
         let .Ok(i) = (try std.text.find(std.text.lower(text[at..]), want)) else { break }
@@ -214,7 +226,7 @@ fn Look.text_line(l: Look, w: u64, number: str, text: str, want: str, marked: bo
         // A small letter may be longer than the capital it stands for.
         if end > text.len() || !std.text.is_char_boundary(text, from) || !std.text.is_char_boundary(text, end) { break }
         spans.push(span(text[at..from].clone(), l.plain))
-        spans.push(span(text[from..end].clone(), hit))
+        spans.push(span(text[from..end].clone(), l.hit()))
         at = end
     }
     spans.push(span(text[at..].clone(), l.plain))

@@ -1,0 +1,243 @@
+namespace screens
+
+// The views of evidence, by the names on their tabs.
+const READER: str = "Reader"
+const LAID_OUT: str = "Laid out"
+const ORIGINAL: str = "Original"
+const AI_VIEW: str = "What the AI sees"
+
+/// The tabs. There is one for the layout only if there is a layout.
+fn EvidenceScreen.views(s: EvidenceScreen) -> Vec<str> { if s.has_laid { [READER, LAID_OUT, ORIGINAL, AI_VIEW] } else { [READER, ORIGINAL, AI_VIEW] } }
+
+/// The one on the screen. Until the operator chooses, that is the one that is easiest to
+/// read.
+fn EvidenceScreen.view(s: EvidenceScreen) -> str {
+    if s.has_laid && (s.wanted == LAID_OUT || s.wanted.is_empty() && !s.parsed) { return LAID_OUT.clone() }
+    if s.wanted.is_empty() || s.wanted == LAID_OUT { READER.clone() } else { s.wanted.clone() }
+}
+
+fn EvidenceScreen.tab(s: EvidenceScreen) -> u64 {
+    let (all, now) = (s.views(), s.view())
+    for i in 0..all.len() { if all[i] == now { return i } }
+    0
+}
+
+/// Goes to the next view, or the one before.
+fn EvidenceScreen.turn(mut s: EvidenceScreen, back: bool) {
+    let all = s.views()
+    s.wanted = all[(s.tab() + (if back { all.len() - 1 } else { 1 })) % all.len()].clone()
+    s.line = 0
+    s.scroll = 0
+    s.row = 0
+    s.skip = 0
+}
+
+fn EvidenceScreen.is_laid(s: EvidenceScreen) -> bool { s.view() == LAID_OUT }
+
+fn EvidenceScreen.count(s: EvidenceScreen) -> u64 {
+    let v = s.view()
+    if v == LAID_OUT { s.doc.laid.len() } else if v == ORIGINAL { s.doc.original.len() } else if v == AI_VIEW { s.sent.len() } else { s.doc.reader.len() }
+}
+
+fn EvidenceScreen.line_at(s: EvidenceScreen, i: u64) -> str {
+    let v = s.view()
+    if v == LAID_OUT { s.doc.laid[i].text.clone() } else if v == ORIGINAL { s.doc.original[i].clone() } else if v == AI_VIEW { s.sent[i].clone() } else { s.doc.reader[i].clone() }
+}
+
+/// Where the rows of each long line end, for one width of the screen.
+struct Broken { width: u64 = 0, ends: std.BTreeMap<u64, Vec<u64>> = std.BTreeMap.new() }
+
+/// Where each row of a laid out line ends.
+fn EvidenceScreen.rows(mut s: EvidenceScreen, i: u64) -> Vec<u64> {
+    if s.broken.ends.get_cloned(i) is .Some(e) { return e }
+    let w = s.broken.width
+    let out = break_line(s.doc.laid[i].text, less(w, s.row_indent(i, 0)), less(w, s.row_indent(i, 1)))
+    s.broken.ends.insert(i, out.clone())
+    out
+}
+
+/// The space before a row. Rows after the first go a little further in, but at least half
+/// of the width is for text.
+fn EvidenceScreen.row_indent(s: EvidenceScreen, i: u64, row: u64) -> u64 { std.num.min(s.doc.laid[i].indent + (if row > 0 { 4 } else { 0 }), s.broken.width / 2) }
+
+/// Cuts text into rows and returns where each ends. Nothing is lost: a space at the end of
+/// a row stays there.
+fn break_line(text: str, first: u64, rest: u64) -> Vec<u64> {
+    let (out, at, w): (Vec<u64>, u64, u64) = ([], 0, std.num.max(1, first))
+    while at < text.len() {
+        let n = fitting(text[at..], w)
+        if at + n < text.len() {
+            let space = n
+            while space > 0 && text.byte(at + space - 1) != ' ' { space -= 1 }
+            if space > n / 2 { n = space }
+        }
+        at += n
+        out.push(at)
+        w = std.num.max(1, rest)
+    }
+    if out.is_empty() { out.push(0) }
+    out
+}
+
+/// How many bytes of a text fit in w cells, and at least one character.
+fn fitting(s: str, w: u64) -> u64 {
+    let plain: u64 = 0
+    while plain < s.len() && plain <= w && s.byte(plain) < 128 { plain += 1 }
+    if plain > w { return w }
+    if plain == s.len() { return plain }
+    let at = less(plain, 1) // the next character may belong to this one
+    while at < s.len() {
+        let end = at + words.rune_len(s, at)
+        // One that fits nowhere stands alone.
+        if cell_width(s[..end]) > w { return if at == 0 { end } else { at } }
+        at = end
+    }
+    s.len()
+}
+
+/// A row of a line.
+@derive(Copy)
+struct RowAt { line: u64 = 0, row: u64 = 0 }
+
+fn RowAt.before(p: RowAt, q: RowAt) -> bool { p.line < q.line || p.line == q.line && p.row < q.row }
+
+/// Goes so many rows up, as far as there are any.
+fn EvidenceScreen.back(mut s: EvidenceScreen, from: RowAt, n: u64) -> RowAt {
+    let (p, left) = (from, n)
+    while left > p.row {
+        if p.line == 0 { return RowAt {} }
+        left -= p.row + 1
+        p.line -= 1
+        p.row = s.rows(p.line).len() - 1
+    }
+    p.row -= left
+    p
+}
+
+/// Scrolls so that the marked line is on the screen, or the marked row of a line that is
+/// taller than that. It moves no more than it has to.
+fn EvidenceScreen.follow(mut s: EvidenceScreen) -> RowAt {
+    let rows = s.rows(s.line).len()
+    s.row = std.num.min(s.row, rows - 1)
+    let (from, to) = (RowAt { line: s.line }, RowAt { line: s.line, row: rows - 1 })
+    if rows > s.room { from.row = s.row; to.row = s.row }
+    let last = s.doc.laid.len() - 1
+    let top = RowAt { line: std.num.min(s.scroll, last), row: s.skip }
+    top.row = std.num.min(top.row, s.rows(top.line).len() - 1)
+    if from.before(top) { top = from }
+    let low_ = s.back(to, s.room - 1)
+    if top.before(low_) { top = low_ }
+    let end = s.back(RowAt { line: last, row: s.rows(last).len() - 1 }, s.room - 1)
+    if end.before(top) { top = end }
+    s.scroll = top.line
+    s.skip = top.row
+    top
+}
+
+/// Moves inside a line that is taller than the screen. It says no if the key leads out of
+/// it.
+fn EvidenceScreen.within(mut s: EvidenceScreen, k: Key) -> bool {
+    if !s.is_laid() || s.line >= s.doc.laid.len() || s.broken.width == 0 { return false }
+    let rows = s.rows(s.line).len()
+    if rows <= s.room { return false }
+    let to = step(k, s.row, rows) ?? s.row
+    if to == s.row { return false }
+    s.row = to
+    true
+}
+
+/// Draws the lines that fit, with a colour for each kind of part. The second result is the
+/// last line it drew.
+fn EvidenceScreen.draw_laid(mut s: EvidenceScreen, l: Look, w: u64, room: u64, want: str) -> (Vec<Line>, u64) {
+    let (n, out, last) = (s.doc.laid.len(), Vec.new<Line>(), 0u64)
+    let digits = "$n".len()
+    let wide = std.num.max(1, less(w, digits + 2))
+    if wide != s.broken.width { s.broken = Broken { width: wide } }
+    s.room = room
+    let p = s.follow()
+    while out.len() < room && p.line < n {
+        let ends_ = s.rows(p.line)
+        let number = if p.row > 0 { "" } else { "${p.line + 1}" }
+        let here = s.in_text && p.line == s.line && (if ends_.len() > room { p.row == s.row } else { p.row == 0 })
+        let mark = "${spaces(digits - number.len())}$number "
+        let spans: Vec<Span> = [if here { span("›$mark", l.key) } else { span(" $mark", l.dim) }, span(spaces(s.row_indent(p.line, p.row)), l.plain)]
+        spans.append_move(l.laid_spans(s.doc.laid[p.line], if p.row == 0 { 0 } else { ends_[p.row - 1] }, ends_[p.row], want))
+        out.push(exactly(w, spans))
+        last = p.line
+        p.row += 1
+        if p.row == ends_.len() { p = RowAt { line: p.line + 1 } }
+    }
+    (out, last)
+}
+
+/// `paint`, also for characters that take another width once they are cut apart.
+fn exactly(w: u64, spans: [Span]) -> Line {
+    let row = paint(w, NONE, spans)
+    if cell_width(row.text()) == w { row } else { paint(w, NONE, [span(std.text.join([s.text.clone() for s in spans], ""), Ink {})]) }
+}
+
+fn Look.laid_ink(l: Look, k: app.PartKind) -> Ink { match k { .Name => Ink { fg: l.key.fg }, .Field => l.info, .Value => l.plain, _ => l.dim } }
+
+/// A piece of a line in its colours, with what was searched for marked.
+fn Look.laid_spans(l: Look, x: app.LaidLine, from: u64, to: u64, want: str) -> Vec<Span> {
+    let (out, hits, start) = (Vec.new<Span>(), hits_in(x.text, from, to, want), 0u64)
+    for p in x.parts {
+        let (a, b) = (std.num.max(from, start), std.num.min(to, p.end))
+        start = p.end
+        while a < b {
+            let (end, ink) = (b, l.laid_ink(p.kind))
+            for h in hits {
+                if a >= h.0 && a < h.1 { end = std.num.min(end, h.1); ink = l.hit() } else if a < h.0 { end = std.num.min(end, h.0) }
+            }
+            out.push(Span { text: x.text[a..end].clone(), ink })
+            a = end
+        }
+    }
+    out
+}
+
+/// What was searched for.
+fn Look.hit(l: Look) -> Ink {
+    let out = l.plain
+    out.bg = l.attention.fg
+    out.fg = l.line.fg
+    out
+}
+
+/// Finds what was searched for in a piece of a line, also where it begins or ends in the
+/// row beside it.
+fn hits_in(text: str, from: u64, to: u64, want: str) -> Vec<(u64, u64)> {
+    if want.is_empty() { return [] }
+    let (a, b) = (less(from, want.len()), std.num.min(text.len(), to + want.len()))
+    while !std.text.is_char_boundary(text, a) { a -= 1 }
+    while !std.text.is_char_boundary(text, b) { b += 1 }
+    let low_ = std.text.lower(text[a..b])
+    if low_.len() != b - a { return [] } // the places would not fit the text
+    let (out, at) = (Vec.new<(u64, u64)>(), 0u64)
+    loop {
+        let .Ok(i) = (try std.text.find(low_[at..], want)) else { break }
+        at += i + want.len()
+        out.push((a + at - want.len(), a + at))
+    }
+    out
+}
+
+/// Marks the row of a tall line that holds what was searched for.
+fn EvidenceScreen.to_hit(mut s: EvidenceScreen) {
+    s.row = 0
+    if !s.is_laid() || s.broken.width == 0 || s.line >= s.doc.laid.len() { return }
+    let .Ok(at) = (try std.text.find(std.text.lower(s.line_at(s.line)), std.text.lower(s.find.text()))) else { return }
+    let all = s.rows(s.line)
+    for i in 0..all.len() { if at < all[i] { s.row = i; return } }
+}
+
+/// How what is shown differs from the file.
+fn EvidenceScreen.saved(s: EvidenceScreen, l: Look, incomplete: bool) -> Vec<Span> {
+    let laid = s.is_laid()
+    if s.view() == AI_VIEW { return [span("Word for word what the AI gets, if you share it", l.dim)] }
+    if s.doc.cut { return [span("! Only the first part is shown. The saved file has all of it", l.attention)] }
+    if s.doc.hidden { return [span(if laid { "! Laid out, and a password is hidden. The saved original has it" } else { "! A password is hidden here. The saved original has it" }, l.attention)] }
+    if incomplete { return [span("! Incomplete: this action was stopped or cut off", l.attention)] }
+    if laid { return [span("Only the layout was changed", l.dim)] }
+    [span("✓ ", l.good), span("Original saved and unchanged", l.dim)]
+}

@@ -1,0 +1,156 @@
+namespace screens
+
+/// Runs a command of the operator that prints text, and opens what it saved. Rogue does
+/// not know the format of such output.
+fn Model.own_output(mut m: Model, command: str, text: str) needs { World } {
+    fake.Control.answer("curl", text)
+    m.keys("ctrl+k")
+    m.write("own com")
+    m.keys("enter y")
+    m.answer(command)
+    m.keys("enter")
+    for _ in 0..6 { if m.popups.len() > 0 { m.keys("y") } }
+    m.later(1000)
+    m.show_evidence(m.snap.evidence[0].number)
+    m.settle()
+    assert m.place is .Evidence
+}
+
+const FINDING: str = "{\"template-id\":\"tomcat-manager\",\"info\":{\"name\":\"Tomcat Manager\",\"severity\":\"info\",\"tags\":[\"apache\",\"tomcat\"]},\"matched-at\":\"http://10.0.0.5:8080/manager/html\",\"status\":401,\"size\":12345678901234567890}"
+
+/// Whether every line is as wide as the screen.
+fn Model.exact(mut m: Model, what: str) -> bool needs { World } {
+    let rows = m.draw()
+    if rows.len() == m.h && rows.all(|r| r.width() == m.w) { return true }
+    let _ = dbg("$what: ${rows.len()} lines\n${m.text()}")
+    false
+}
+
+test "xml laid out" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        m.import_file(t.path(), fake.nmap_xml("10.0.0.5", ["22 ssh OpenSSH", "8080 http Apache Tomcat"]).replace("<nmaprun scanner=\"nmap\"", "<nmaprun scanner=\"nmap\" args=\"nmap -sV -sC --exclude 10.0.0.10 --max-rate 300 -oX - 10.0.0.0/24 app.acme.test\" version=\"7.95\""))
+        m.keys("y")
+        assert m.ev.view() == READER && m.ev.views() == [READER, LAID_OUT, ORIGINAL, AI_VIEW]
+        m.keys("tab")
+        assert m.sees(["<address addr=\"10.0.0.5\" addrtype=\"ipv4\"/>", "Only the layout was changed", "tcp", "Apache Tomcat"])
+        assert m.hides(["Original saved and unchanged"])
+        m.keys("down down down")
+        assert m.picture("evidence-xml")
+
+        // Search, the marked line, and copying.
+        m.keys("/")
+        m.answer("APACHE tom")
+        assert m.sees(["match 1 of 1"])
+        assert m.ev.line_at(m.ev.line) == "<service name=\"http\" product=\"Apache Tomcat\"/>"
+        m.keys("c")
+        assert m.sees(["The line was sent to your clipboard."])
+        m.keys("esc f")
+        assert m.sees(["What’s the problem?"])
+        m.stop()
+    }
+}
+
+test "json laid out" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        m.own_output("curl http://10.0.0.5/findings", "$FINDING\n{\"template-id\":\"tech-detect\"}\n")
+        // Rogue did not understand it, so the layout is what helps most.
+        assert m.ev.view() == LAID_OUT
+        assert m.sees(["\"template-id\": \"tomcat-manager\",", "\"severity\": \"info\",", "\"size\": 12345678901234567890", "\"template-id\": \"tech-detect\""])
+        assert m.picture("evidence-json")
+        m.keys("tab")
+        assert m.sees(["{\"template-id\":\"tomcat-manager\",\"info\"", "Original saved and unchanged"])
+        assert m.ev.doc.original == [FINDING, "{\"template-id\":\"tech-detect\"}"]
+        m.keys("tab")
+        assert m.sees(["Word for word what the AI gets"])
+        // The choice stays for the next item, also where nothing is laid out.
+        m.keys("tab tab")
+        assert m.ev.view() == LAID_OUT
+        m.import_file(t.path(), "Gobuster v3.6\n/admin (Status: 200) [Size: 10]\n")
+        m.keys("esc")
+        m.stop()
+    }
+}
+
+test "no view for what is no document" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        m.own_output("curl http://10.0.0.5/", FINDING[..80].clone())
+        assert m.ev.view() == READER && !m.ev.views().contains(LAID_OUT)
+        assert m.sees(["{\"template-id\":\"tomcat-manager\"", "Original saved and unchanged"])
+        assert m.hides([LAID_OUT])
+        for want in [ORIGINAL, AI_VIEW, READER] { m.keys("tab"); assert m.ev.view() == want }
+        for want in [AI_VIEW, ORIGINAL] { m.keys("shift+tab"); assert m.ev.view() == want }
+        m.stop()
+    }
+}
+
+// Every part of a line that is taller than the screen can be reached, and nothing in it can
+// do anything to the terminal.
+test "a long line loses nothing" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        let all = ["word$i" for i in 0..900]
+        let long = "${std.text.join(all, " ")} needle \u{202e} \u{4e2d}\u{6587}${"\u{4e2d}".repeat(700)} the end"
+        m.own_output("curl http://10.0.0.5/long", "{\"a\":1,\"long\":\"$long\",\"z\":\"${"e\u{301} \u{1F480} ".repeat(300)}\"}")
+        assert m.safe("laid out")
+        m.size(100, 30)
+        m.keys("down down")
+        let seen = ""
+        for _ in 0..400 {
+            seen.push(m.text().replace("│", " "))
+            if m.ev.line != 2 { break }
+            m.keys("down")
+        }
+        assert m.ev.line == 3
+        let got = " ${one_line(seen)} "
+        for i in 1..all.len() { if !got.contains(" ${all[i]} ") { let _ = dbg("${all[i]} was never on the screen"); assert false } }
+        for w in ["\"word0", "needle", "\\u202e", "end\","] { assert got.contains(" $w ") }
+        assert m.safe("further down")
+        m.size(100, 30)
+        m.keys("up pgdown pgdown")
+        assert m.ev.line == 2 && m.ev.row == 20
+        m.keys("end")
+        assert m.exact("at the end") && m.ev.line == 4
+        m.keys("home /")
+        m.answer("needle")
+        assert m.sees(["needle", "match 1 of 1"])
+        assert m.exact("after a search")
+        m.keys("n N")
+        assert m.sees(["needle"])
+        m.stop()
+    }
+}
+
+test "break a line" {
+    for (text, first, rest, want) in [
+        ("", 5u64, 5u64, ""), ("abc", 5, 5, "abc"), ("abcdefgh", 5, 2, "abcde|fg|h"), ("aaa bbb ccc", 8, 8, "aaa bbb |ccc"),
+        ("a bcdefghij", 6, 6, "a bcde|fghij"), ("中文中文", 5, 5, "中文|中文"), ("ab中文", 3, 3, "ab|中|文"), ("abe\u{301}cd", 3, 3, "abe\u{301}|cd"),
+    ] {
+        let (got, from): (Vec<str>, u64) = ([], 0)
+        for end in break_line(text, first, rest) { got.push(text[from..end].clone()); from = end }
+        if std.text.join(got, "|") != want { let _ = dbg("$text: ${std.text.join(got, "|")}"); assert false }
+    }
+}
+
+test "find in a piece of a line" {
+    let text = "Éa needle NEEDLE"
+    assert hits_in(text, 0, text.len(), "needle") == [(4, 10), (11, 17)]
+    assert hits_in(text, 6, 8, "needle") == [(4, 10)]
+    assert hits_in(text, 12, 17, "needle") == [(11, 17)]
+    let x = app.LaidLine { indent: 0, text: "needle", parts: [app.Part { end: 3, kind: .Name }, app.Part { end: 6, kind: .Value }] }
+    assert std.text.join([s.text.clone() for s in look("Rose").laid_spans(x, 0, 6, "edl")], "|") == "ne|e|dl|e"
+}
