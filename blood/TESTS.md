@@ -32,7 +32,7 @@ Instead, tests check that nothing that reaches a target ever runs in Auto, that 
 - **app:** `TestTheUsualLimitsOnlyFillInTheBrief`, `TestAnUnattendedJobAndItsResults`, `TestABriefIsForOneScope`, `TestBriefDrafts`, `TestStoppingEverything`.
 - **ui:** `TestTheUsualLimits`, `TestABriefFromQuestionsToResults`, `TestTakingOver`, `TestStoppingAndChangingTheBrief`, `TestResultsAreShownAfterOpeningAgain`, `TestTheFlagInAuto`.
 
-## There is no keychain
+## It sends no tokens to MCP servers
 
 - **mcp:** `TestTheTokenGoesAlong`. **servers:** `TestToken`. **app:** `TestATokenStaysWithItsServer`. A server with a token is refused with the reason, and a token is dropped from the settings when the place of the server changes.
 

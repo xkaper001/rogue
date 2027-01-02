@@ -51,7 +51,7 @@ Every test uses made-up data and its own temporary folder. [TESTS.md](TESTS.md) 
 
 ## Where things are
 
-The folders have the names of the packages in `../internal`. `screens` is `ui`, `byhand` is `cmd/rogue`, and `mcplink` is `mcp`. Some are new, because Blood has no library for it: `shell` reads commands like bash, `dns` looks up names, `helper` and `web` do slow work in a second process, `vault` is the place of the missing keychain, and `tunnel` looks at VPNs, and `digest`, `files`, `text` and `window` are small. `screens` talks only to `app`, `app` to the engine, and only the engine writes to a case. `compare/` is the comparison with Go.
+The folders have the names of the packages in `../internal`. `screens` is `ui`, `byhand` is `cmd/rogue`, and `mcplink` is `mcp`. Some are new, because Blood has no library for it: `shell` reads commands like bash, `dns` looks up names, `helper` and `web` do slow work in a second process, `vault` asks the keychain of a Mac, and `tunnel` looks at VPNs, and `digest`, `files`, `text` and `window` are small. `screens` talks only to `app`, `app` to the engine, and only the engine writes to a case. `compare/` is the comparison with Go.
 
 ## What is done
 
@@ -65,10 +65,14 @@ Scope and exclusions, reading commands, the case with its log and evidence, the 
 | Auto, its brief, unattended work and "While I'm away" limits | Auto is in the list of modes, with the reason why it is not here |
 | Connecting a VPN, with its file and login | You connect it yourself, and Rogue watches it: see [VPN](#vpn) |
 | Sending through Burp Suite, and Burp's own settings | Burp can be connected and read. The tools that send are off: [docs/12](../docs/12-runner-protocol.md) says never without the gateway |
-| Keychain | see below |
+| Keychain on Linux, and tokens of MCP servers | see below |
 | `rogue version --licences`, shell completion | nothing |
 
-**There is no keychain.** Blood has no library for it, and the docs forbid keys in files. So the key of an AI service has to be in a variable of the environment, and you give Rogue its name. A password in a command cannot be turned into a placeholder; it runs as it is, and every saved copy says `[hidden]`. An MCP server that needs a token does not work. If a case from the Go app has a credential in the keychain, Rogue cannot know what to hide, so it refuses to send text of that case to an AI or to export it.
+**The keychain works on a Mac only.** Blood has no library for it, so Rogue asks the `security` command of macOS, in the same way and under the same names as the Go app. Values go to it through a pipe, never in its arguments, and Rogue reads each one back to see that it was kept. As with the Go app, other programs that you run can ask `security` for them too. If the keychain is locked, macOS asks for its password, and Rogue waits for up to a minute.
+
+On Linux there is none, and the docs forbid keys in files. So the key of an AI service has to be in a variable of the environment there, and you give Rogue its name. A password in a command cannot be turned into a placeholder; it runs as it is, and every saved copy says `[hidden]`. If a case from the Go app has a credential in the keychain, Rogue cannot know what to hide, so it refuses to send text of that case to an AI or to export it.
+
+An MCP server that needs a token does not work yet, on a Mac either.
 
 ## VPN
 
