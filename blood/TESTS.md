@@ -2,7 +2,9 @@
 
 The Go app has close to 800 tests and fuzz tests. The ones of this list are not in the Blood app, or only in part. Every other one is, often under the same name in plain words: `TestScopeIsCheckedAgainBeforeRunning` is "the scope is checked again before running". Some of them share one test here. Fuzz tests became tests with made-up input, and for what Go and Blood must agree on, `compare/` gives both the same input.
 
-## They need the gateway, the sandbox or a VPN, which this app does not have
+## They need the gateway, the sandbox or a VPN that Rogue connects itself, which this app does not have
+
+The guard of a VPN that you connected yourself has its own tests, in `engine/vpn_tests.blood`, `tunnel/tunnel_tests.blood` and `screens/vpn_tests.blood`.
 
 - **All of** `internal/runner/gateway`, `internal/proxy` and `internal/vpn`, 52 tests.
 - **scope:** `TestGatewayFollowsTheScope`, `TestGatewayNames`.
@@ -61,7 +63,7 @@ Instead, tests check that nothing that reaches a target ever runs in Auto, that 
 
 `internal/ui/testdata` has pictures of 162 screens in three sizes. The tests compare each one with the screen of this app, and `compare/colours.sh` compares the colours. Where this app says something else, such as "not enforced", the test names the two texts. These 27 are left out, and `compare/colours.go` fails if the list is wrong:
 
-- **It has no VPN:** `new-review-vpn`, `new-vpn-file`, `vpn`, `vpn-dropped`, `vpn-file`, `vpn-first`, `vpn-password`, `vpn-review`.
+- **You connect the VPN yourself, so there is no file and no password for one:** `new-review-vpn`, `new-vpn-file`, `vpn`, `vpn-dropped`, `vpn-file`, `vpn-first`, `vpn-password`, `vpn-review`.
 - **Auto cannot be started, so there is no brief and no limit for one:** `alone-old-brief`, `auto`, `away`, `brief`, `brief-allowed`, `brief-goal`, `brief-spend`, `brief-time`, `settings-away`, `settings-away-here`.
 - **It has no firewall, so nothing on the network is blocked, and Burp only reads:** `job-blocked`, `server-old-settings`, `server-use`, `settings-server-tools`, `settings-servers`, `settings-servers-reading`, `step-call`, `step-call-open`, `work-servers`. The last ones show a request that goes through Burp; `run-call` and "a call waits for the operator" check the same card with another server.
 

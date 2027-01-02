@@ -45,7 +45,7 @@ Every test uses made-up data and its own temporary folder. [TESTS.md](TESTS.md) 
 
 ## Where things are
 
-The folders have the names of the packages in `../internal`. `screens` is `ui`, `byhand` is `cmd/rogue`, and `mcplink` is `mcp`. Some are new, because Blood has no library for it: `shell` reads commands like bash, `dns` looks up names, `helper` and `web` do slow work in a second process, `vault` is the place of the missing keychain, and `digest`, `files`, `text` and `window` are small. `screens` talks only to `app`, `app` to the engine, and only the engine writes to a case. `compare/` is the comparison with Go.
+The folders have the names of the packages in `../internal`. `screens` is `ui`, `byhand` is `cmd/rogue`, and `mcplink` is `mcp`. Some are new, because Blood has no library for it: `shell` reads commands like bash, `dns` looks up names, `helper` and `web` do slow work in a second process, `vault` is the place of the missing keychain, and `tunnel` looks at VPNs, and `digest`, `files`, `text` and `window` are small. `screens` talks only to `app`, `app` to the engine, and only the engine writes to a case. `compare/` is the comparison with Go.
 
 ## What is done
 
@@ -57,12 +57,24 @@ Scope and exclusions, reading commands, the case with its log and evidence, the 
 |---|---|
 | Network gateway, firewall, sandbox of tools, limits on how fast tools send | "not enforced", and a question before tools run |
 | Auto, its brief, unattended work and "While I'm away" limits | Auto is in the list of modes, with the reason why it is not here |
-| VPN | `rogue vpn` and the setup say that it is not available |
+| Connecting a VPN, with its file and login | You connect it yourself, and Rogue watches it: see [VPN](#vpn) |
 | Sending through Burp Suite, and Burp's own settings | Burp can be connected and read. The tools that send are off: [docs/12](../docs/12-runner-protocol.md) says never without the gateway |
 | Keychain | see below |
 | `rogue version --licences`, shell completion | nothing |
 
 **There is no keychain.** Blood has no library for it, and the docs forbid keys in files. So the key of an AI service has to be in a variable of the environment, and you give Rogue its name. A password in a command cannot be turned into a placeholder; it runs as it is, and every saved copy says `[hidden]`. An MCP server that needs a token does not work. If a case from the Go app has a credential in the keychain, Rogue cannot know what to hide, so it refuses to send text of that case to an AI or to export it.
+
+## VPN
+
+Connect the VPN outside Rogue, for example with OpenVPN Connect. Then choose it: **VPN** in the search, or `rogue vpn <workspace> use <address>`. Setting up a workspace asks whether it needs one, `rogue new` has `--needs-vpn` for it, and a workspace that needs one in the Go app needs one here too.
+
+- **Before a run** Rogue asks the system which way traffic to every address would leave. That sends nothing. If one address would not go through the chosen VPN, nothing starts.
+- **During a run** it looks again every half a second, at up to 64 of the addresses. If the VPN dropped or the way changed, the tool is stopped, and what arrived is marked incomplete.
+- **The VPN is known by this computer's address in it**, because names such as `utun4` change. If it gets another address, nothing runs until you choose it again. Another VPN, such as one for privacy, does not count.
+- **What Rogue cannot tell is refused:** a command it cannot read, a name that leads nowhere, more than 65,536 addresses, `nmap -e`, and masscan, which does not always take the way that the system chose.
+- **Only on this computer.** With tools on a remote host nothing runs until you say that the work needs no VPN.
+
+This is weaker than in the Go app, where the gateway lets nothing leave another way. Here a few packets can leave on the normal network before Rogue notices a drop, and so can the name lookups of tools and of Rogue. Two clients can also give you the same address, and Rogue cannot tell their VPNs apart.
 
 ## Differences from the docs
 
@@ -119,7 +131,7 @@ Scope and exclusions, reading commands, the case with its log and evidence, the 
 - After a window gets narrower, a text field moves its text at once. In the Go app it does so with the next key.
 - A note at the bottom has up to five lines, in the Go app four.
 - The goal **Get the flag** is in Plan, Learn and the search. Auto has no goals, because it cannot be started.
-- Texts about the gateway, VPN, Auto, the keychain and tokens say what this version can do.
+- Texts about the gateway, Auto, the keychain and tokens say what this version can do.
 - Help on the command line is plain text. Ctrl-C at a question ends Rogue.
 - An unknown time zone counts as UTC.
 - A custom word list must be UTF-8.
