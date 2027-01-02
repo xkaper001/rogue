@@ -1,0 +1,53 @@
+namespace vpnfile
+
+const CA: str = "-----BEGIN CERTIFICATE-----\nTWFkZSB1cA==\n-----END CERTIFICATE-----\n"
+const KEY: str = "-----BEGIN PRIVATE KEY-----\nTm8ga2V5\n-----END PRIVATE KEY-----\n"
+
+fn lab(more: str) -> str { "client\ndev tun\nproto udp\nremote vpn.lab.test 1337\nremote-cert-tls server\n$more\n<ca>\nText before it\n$CA</ca>\n<cert>\n$CA</cert>\n<key>\n$KEY</key>\n" }
+
+fn problem(text: str) -> str { if (try read(text, Map.new())) is .Err(x) { x.why.clone() } else { "" } }
+
+test "the file of a lab" {
+    let f = read(lab("nobind\npersist-tun\nresolv-retry infinite\nverb 3\ndata-ciphers-fallback AES-128-CBC\ntls-cipher \"DEFAULT:@SECLEVEL=0\"\nroute 10.10.0.0 255.255.0.0 # the lab"), Map.new())?
+    assert f.text == "dev tun\nclient\nremote-cert-tls \"server\"\ndata-ciphers-fallback \"AES-128-CBC\"\ntls-cipher \"DEFAULT:@SECLEVEL=0\"\nremote vpn.lab.test 1337 udp\nroute 10.10.0.0 255.255.0.0\n<ca>\n$CA</ca>\n<cert>\n$CA</cert>\n<key>\n$KEY</key>\n"
+    assert f.removed.is_empty() && !f.login
+    assert !check(f.text)?
+}
+
+test "nothing in the file can run a program or name a file" {
+    for line in ["up /tmp/x", "--up /tmp/x", "down x", "route-up \"/bin/sh -c id\"", "plugin /tmp/x.so", "tls-verify x", "ipchange x", "iproute /tmp/ip", "log /etc/passwd", "writepid /etc/x", "cd /tmp",
+        "config /tmp/more", "management 127.0.0.1 1", "engine x", "setenv opt up /tmp/x", "chroot /tmp", "auth-user-pass-verify x via-env", "tmp-dir /tmp", "cipher \"a\\\" up x\"", "<up>\nid\n</up>"] {
+        let f = read(lab(line), Map.new())?
+        assert f.removed.len() == 1 && !f.text.contains("/tmp") && f.text == read(lab(""), Map.new())?.text
+        assert (try check("$line\n${f.text}")) is .Err(_)
+    }
+    assert read(lab("script-security 2"), Map.new())?.text == read(lab(""), Map.new())?.text
+    assert (try check("script-security 2\n${read(lab(""), Map.new())?.text}")) is .Err(_)
+}
+
+test "what cannot work is refused with the reason" {
+    for (text, why) in [
+        (lab("redirect-gateway def1"), "all traffic"), (lab("route 0.0.0.0 0.0.0.0"), "all traffic"), (lab("route 128.0.0.0 128.0.0.0"), "all traffic"), (lab("route-ipv6 ::/0"), "all traffic"),
+        (lab("http-proxy x 1"), "a proxy"), (lab("dev tap"), "(tap)"), (lab("server 10.0.0.0 255.0.0.0"), "for the server"), (lab("remote x 99999"), "a port"), (lab("remote -x 1"), "makes no sense"),
+        (lab("").replace("client\n", ""), "\"client\""), (lab("").replace("<ca>", "<xx>").replace("</ca>", "</xx>"), "(ca)"), (lab("").replace("remote vpn.lab.test 1337\n", ""), "no server"),
+        (lab("").replace("BEGIN PRIVATE", "BEGIN ENCRYPTED PRIVATE").replace("END PRIVATE", "END ENCRYPTED PRIVATE"), "protected with a password"),
+        (lab("").replace("</key>", ""), "in the middle of <key>"), ("hello", "not an OpenVPN file"), ("\u{1}", "more than text"), (lab("").replace("Tm8ga2V5", "<up>"), "damaged"),
+    ] { assert problem(text).contains(why) }
+}
+
+test "logins, files beside it and several servers" {
+    let text = "client\ndev tun\nremote a.test\nremote ::1 443 tcp\n<connection>\nremote b.test\nport 99\nproto tcp\n</connection>\nca ca.crt\ntls-auth ./ta.key 1\nauth-user-pass login.txt\n"
+    assert wanted(text)? == ["ca.crt", "ta.key", "login.txt"]
+    for bad in ["ca /etc/passwd", "ca ../x", "key .ssh", "cert a/b"] { assert (try wanted(bad)) is .Err(_) }
+    let files: Map<str, str> = Map.new()
+    files.insert("ca.crt", CA.clone())
+    assert (try read(text, files)) is .Err(_)
+    files.insert("ta.key", "-----BEGIN OpenVPN Static key V1-----\n00ff\n-----END OpenVPN Static key V1-----\n")
+    let f = read(text, files)?
+    assert f.login && f.user.is_empty()
+    assert f.text.contains("key-direction \"1\"\nremote a.test 1194 udp\nremote ::1 443 tcp\nremote b.test 99 tcp\nauth-user-pass\n")
+    assert check(f.text)?
+    files.insert("login.txt", "me\nsecret word\n")
+    let g = read(text, files)?
+    assert g.user == "me" && g.password == "secret word" && g.text == f.text
+}

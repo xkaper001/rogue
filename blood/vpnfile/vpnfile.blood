@@ -1,0 +1,340 @@
+/// Reads the OpenVPN file of a client or a lab, and writes it afresh with only what Rogue
+/// knows. It comes from somebody else, and OpenVPN runs as root: nothing in it may start a
+/// program, name a file or change more than the routes of that VPN.
+///
+/// What `read` writes, `read` leaves as it is. The runner checks that, because it cannot
+/// know who sent it.
+namespace vpnfile
+
+const MOST: u64 = 60_000 // bytes. All of it has to fit in a pipe
+
+@derive(Eq, Show)
+pub struct Found {
+    /// The new file. It holds keys.
+    pub text: str = ""
+    /// It asks for a user name and a password.
+    pub login: bool = false
+    /// What the file already had of them.
+    pub user: str = ""
+    pub password: str = ""
+    /// The first word of each line that was left out.
+    pub removed: Vec<str> = []
+}
+
+@derive(Copy, Eq)
+enum Form { Nothing, Number, Word, List, Phrase }
+
+const LETTERS: str = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+/// Every option that is passed on, with how many words may follow it.
+const ACCEPTED: [(str, u64, u64, Form); 48] = [
+    ("client", 0, 0, .Nothing), ("tls-client", 0, 0, .Nothing), ("pull", 0, 0, .Nothing), ("float", 0, 0, .Nothing),
+    ("remote-random", 0, 0, .Nothing), ("ncp-disable", 0, 0, .Nothing), ("mute-replay-warnings", 0, 0, .Nothing),
+    ("cipher", 1, 1, .Word), ("auth", 1, 1, .Word), ("data-ciphers", 1, 1, .List), ("ncp-ciphers", 1, 1, .List), ("data-ciphers-fallback", 1, 1, .Word),
+    ("comp-lzo", 0, 1, .Word), ("compress", 0, 1, .Word), ("allow-compression", 1, 1, .Word),
+    ("key-direction", 1, 1, .Number), ("remote-cert-tls", 1, 1, .Word), ("ns-cert-type", 1, 1, .Word), ("remote-cert-ku", 0, 8, .Word), ("remote-cert-eku", 1, 1, .Phrase),
+    ("verify-x509-name", 1, 2, .Phrase), ("verify-hash", 1, 2, .Word),
+    ("tls-version-min", 1, 2, .Word), ("tls-version-max", 1, 1, .Word), ("tls-cipher", 1, 1, .List), ("tls-ciphersuites", 1, 1, .List), ("tls-cert-profile", 1, 1, .Word), ("tls-groups", 1, 1, .List), ("ecdh-curve", 1, 1, .Word),
+    ("reneg-sec", 1, 2, .Number), ("reneg-bytes", 1, 1, .Number), ("reneg-pkts", 1, 1, .Number), ("hand-window", 1, 1, .Number), ("tran-window", 1, 1, .Number), ("replay-window", 1, 2, .Number),
+    ("tun-mtu", 1, 1, .Number), ("fragment", 1, 1, .Number), ("mssfix", 0, 1, .Number), ("sndbuf", 1, 1, .Number), ("rcvbuf", 1, 1, .Number),
+    ("ping", 1, 1, .Number), ("ping-restart", 1, 1, .Number), ("keepalive", 2, 2, .Number), ("explicit-exit-notify", 0, 1, .Number),
+    ("connect-timeout", 1, 1, .Number), ("server-poll-timeout", 1, 1, .Number), ("key-method", 1, 1, .Number), ("topology", 1, 1, .Word),
+]
+
+/// What Rogue sets itself, or has no use for. Leaving it out is not worth a word.
+const OWN: [str; 35] = ["nobind", "bind", "lport", "local", "proto-force", "persist-key", "persist-tun", "persist-remote-ip", "persist-local-ip", "resolv-retry", "connect-retry", "connect-retry-max",
+    "verb", "mute", "auth-nocache", "auth-retry", "user", "group", "route-nopull", "route-metric", "route-delay", "route-gateway", "route-method", "block-outside-dns", "register-dns",
+    "setenv", "setenv-safe", "ignore-unknown-option", "disable-dco", "tun-ipv6", "redirect-private", "script-security", "suppress-timestamps", "pull-filter", "status"]
+
+const ALL_TRAFFIC: str = "it sends all traffic of the tools host through the VPN, which could cut off Rogue itself. Ask for one that reaches only the networks you test"
+
+/// What a file cannot work without, and Rogue does not have.
+const NEEDED: [(str, str); 14] = [
+    ("redirect-gateway", ALL_TRAFFIC), ("secret", "it uses one fixed key and no certificates, which OpenVPN itself gives up"),
+    ("http-proxy", "it connects through a proxy"), ("socks-proxy", "it connects through a proxy"),
+    ("pkcs12", "its key is in a PKCS #12 file. Ask for one with the key and certificates as text"), ("pkcs11-id", "its key is on a smart card"), ("pkcs11-providers", "its key is on a smart card"),
+    ("cryptoapicert", "its key is in the keychain of a Windows computer"), ("management-external-key", "its key is in another program"),
+    ("server", FOR_SERVER), ("tls-server", FOR_SERVER), ("server-bridge", FOR_SERVER), ("mode", FOR_SERVER), ("askpass", LOCKED),
+]
+const FOR_SERVER: str = "it is for the server, not for you"
+const LOCKED: str = "its key is protected with a password. Ask for one that is not: Rogue keeps it in the keychain"
+
+/// Options whose argument is a file, and what must be in it.
+const FILES: [(str, str); 8] = [("ca", "CERTIFICATE"), ("cert", "CERTIFICATE"), ("crl-verify", "X509 CRL"), ("extra-certs", "CERTIFICATE"), ("key", "PRIVATE KEY"),
+    ("tls-auth", "OpenVPN Static key V1"), ("tls-crypt", "OpenVPN Static key V1"), ("tls-crypt-v2", "OpenVPN tls-crypt-v2 client key")]
+
+const LOGIN: str = "auth-user-pass"
+
+fn unusable(why: str) -> words.Problem { words.problem("this VPN file cannot be used here: $why") }
+
+struct Server { host: str, port: str, tcp: Option<bool> }
+
+/// The files that a VPN file names. They must lie beside it: a file from somebody else may
+/// not make Rogue read anything else.
+pub fn wanted(text: str) -> Vec<str> fails { words.Problem } {
+    let out: Vec<str> = []
+    let inside = ""
+    for line in std.text.split(plain(text)?, "\n") {
+        let t = words.trim(line)
+        if !inside.is_empty() { if t == "</$inside>" { inside = "" }; continue }
+        if block(t) is .Some(name) { if name != "connection" { inside = name }; continue }
+        if t.starts_with("</") { continue }
+        let w = split(line)?
+        if w.len() < 2 { continue }
+        let name = words.without_start(w[0], "--")
+        if name != LOGIN && !FILES.any(|f| f.0 == name) { continue }
+        let file = words.without_start(w[1], "./")
+        if file == "[inline]" { continue }
+        if file.is_empty() || file.starts_with(".") || words.has_any(file, "/\\") { fail words.problem("the VPN file needs ${w[1]}. Copy it to the folder of the VPN file, and name it there without a path") }
+        if !out.contains(file) { out.push(file) }
+    }
+    out
+}
+
+/// Reads a file. `beside` has what `wanted` asked for, as far as it is there.
+pub fn read(text: str, beside: Map<str, str>) -> Found fails { words.Problem } {
+    let lines = std.text.split(plain(text)?, "\n")
+    let out = Found {}
+    let options: Vec<str> = []
+    let routes: Vec<str> = []
+    let servers: Vec<Server> = []
+    let blocks: std.BTreeMap<str, str> = std.BTreeMap.new()
+    let (tun, client, usual_port, usual_tcp) = (false, false, "1194", false)
+    // Options inside <connection> belong to the servers in it.
+    let inside: Option<u64> = .None
+    let (inner_port, inner_tcp): (str, Option<bool>) = ("", .None)
+    let i: u64 = 0
+    while i < lines.len() {
+        let line = lines[i].clone()
+        i += 1
+        let t = words.trim(line)
+        if t == "<connection>" { inside = .Some(servers.len()); inner_port = ""; inner_tcp = .None; continue }
+        if t == "</connection>" {
+            for j in (inside ?? servers.len())..servers.len() {
+                if servers[j].port.is_empty() { servers[j].port = inner_port.clone() }
+                if servers[j].tcp is .None { servers[j].tcp = inner_tcp }
+            }
+            inside = .None
+            continue
+        }
+        let (name, args, content) = ("", Vec.new<str>(), "")
+        let in_block = false
+        if block(t) is .Some(b) {
+            name = b
+            in_block = true
+            let closed = false
+            while i < lines.len() && !closed {
+                if words.trim(lines[i]) == "</$name>" { closed = true } else { content.push(lines[i]); content.push("\n") }
+                i += 1
+            }
+            if !closed { fail words.problem("the VPN file ends in the middle of <$name>") }
+        } else {
+            args = split(line)?
+            if args.is_empty() { continue }
+            if args.len() > 2 && args[0] == "setenv" && args[1] == "opt" { args = args[2..].to_vec() } // optional for older versions
+            name = words.without_start(args[0], "--")
+            args = args[1..].to_vec()
+        }
+        for (n, why) in NEEDED { if n == name && !(name == "mode" && args == ["p2p"]) { fail unusable(why) } }
+        if kind_of(name) is .Some(kind) {
+            if !in_block {
+                if args.is_empty() { fail words.problem("the VPN file does not say which file holds its $name") }
+                if args[0] == "[inline]" { continue }
+                let .Some(there) = beside.get_cloned(words.without_start(args[0], "./")) else { fail words.problem("the VPN file needs ${args[0]}, which is not beside it") }
+                content = there
+                if name == "tls-auth" && args.len() > 1 { add_option(mut options, ["key-direction", args[1].clone()]) }
+            }
+            let good = armoured(content, kind) catch { x => fail words.problem("$name: ${x.why}") }
+            let before = blocks.get_cloned(name) ?? ""
+            if !before.is_empty() && kind != "CERTIFICATE" { fail words.problem("the VPN file holds two entries for $name") }
+            blocks.insert(name.clone(), "$before$good")
+            continue
+        }
+        if name == LOGIN {
+            out.login = true
+            if !in_block && !args.is_empty() { content = beside.get_cloned(words.without_start(args[0], "./")) ?? "" }
+            if words.cut(words.trim(content), "\n") is .Some((u, p)) { out.user = words.trim(u); out.password = words.trim(p) }
+            continue
+        }
+        if in_block { leave_out(mut out.removed, "<$name>"); continue }
+        match name {
+            "dev" | "dev-type" => {
+                if args.len() != 1 || !args[0].starts_with("tun") { fail unusable("it joins two networks (tap) instead of passing on addresses (tun)") }
+                tun = true
+            },
+            "remote" => {
+                if args.is_empty() || args.len() > 3 { fail words.problem("the VPN file names a server that makes no sense") }
+                let host = words.without_end(words.without_start(args[0], "["), "]")
+                if host.is_empty() || host.len() > 253 || host.starts_with("-") || !words.only(host, "$LETTERS.:-_") { fail words.problem("the VPN file names a server that makes no sense") }
+                servers.push(Server { host, port: if args.len() > 1 { port(args[1])? } else { "" }, tcp: if args.len() > 2 { .Some(args[2].starts_with("tcp")) } else { .None } })
+            },
+            "proto" => if args.len() == 1 { if inside is .Some(_) { inner_tcp = .Some(args[0].starts_with("tcp")) } else { usual_tcp = args[0].starts_with("tcp") } },
+            "port" | "rport" => if args.len() == 1 { if inside is .Some(_) { inner_port = port(args[0])? } else { usual_port = port(args[0])? } },
+            "route" | "route-ipv6" => {
+                let .Some(r) = route(name, args) else { leave_out(mut out.removed, name); continue }
+                if takes_all(r) { fail unusable(ALL_TRAFFIC) }
+                if !routes.contains(r) { routes.push(r) }
+            },
+            _ => {
+                let all: Vec<str> = [name.clone()]
+                all.append_move(args.clone())
+                if name == "client" { client = true }
+                if !add_option(mut options, all) && !OWN.any(|o| o == name) { leave_out(mut out.removed, name) }
+            },
+        }
+    }
+    if !tun && servers.is_empty() { fail words.problem("this is not an OpenVPN file") }
+    if servers.is_empty() { fail words.problem("the VPN file names no server to connect to") }
+    if !client { fail unusable("it does not say \"client\", so it is not for a person who connects") }
+    if !blocks.contains("ca") { fail unusable("it has no certificate (ca) to check the server with, so anyone could pretend to be it") }
+    let b = "dev tun\n"
+    for o in options { b.push(o); b.push("\n") }
+    let seen: Vec<str> = []
+    for s in servers {
+        let r = "remote ${s.host} ${if s.port.is_empty() { usual_port } else { s.port }} ${if s.tcp ?? usual_tcp { "tcp" } else { "udp" }}\n"
+        if !seen.contains(r) { seen.push(r.clone()); b.push(r) }
+    }
+    for r in routes { b.push(r); b.push("\n") }
+    if out.login { b.push("$LOGIN\n") }
+    for (name, _) in FILES { if blocks.get_cloned(name) is .Some(x) { b.push("<$name>\n$x</$name>\n") } }
+    if b.len() > MOST { fail words.problem("this VPN file is too large") }
+    out.text = b
+    out
+}
+
+/// Whether a file is as `read` writes it, and whether it asks for a login.
+pub fn check(text: str) -> bool fails { words.Problem } {
+    let f = read(text, Map.new())?
+    if f.text != text || !f.removed.is_empty() || !f.user.is_empty() { fail words.problem("the VPN file holds something that is not on Rogue's list") }
+    f.login
+}
+
+fn leave_out(mut list: Vec<str>, name: str) {
+    let short = if words.only(words.without_end(words.without_start(name, "<"), ">"), "$LETTERS-_") && name.len() <= 40 { name.clone() } else { "a line that makes no sense" }
+    if !list.contains(short) { list.push(short) }
+}
+
+fn plain(text: str) -> str fails { words.Problem } {
+    if text.len() > 4 * MOST { fail words.problem("this file is too large for a VPN file") }
+    let s = words.without_start(text, "\u{FEFF}").replace("\r\n", "\n")
+    for b in std.bytes.of_str(s) { if b < 32 && b != 10 && b != 9 || b == 127 { fail words.problem("this is not a VPN file: it holds more than text") } }
+    s
+}
+
+/// The name in "<name>".
+fn block(line: str) -> Option<str> {
+    if !line.starts_with("<") || !line.ends_with(">") || line.len() < 3 { return .None }
+    let name = line[1..line.len() - 1].clone()
+    if words.only(name, "abcdefghijklmnopqrstuvwxyz0123456789-") { .Some(name) } else { .None }
+}
+
+fn kind_of(name: str) -> Option<str> {
+    for (f, kind) in FILES { if f == name { return .Some(kind.clone()) } }
+    .None
+}
+
+fn port(s: str) -> str fails { words.Problem } {
+    let n = if words.only(s, "0123456789") { std.num.parse_u64(s) ?? 0 } else { 0 }
+    if n == 0 || n > 65535 { fail words.problem("the VPN file names a port that makes no sense") }
+    "$n"
+}
+
+/// Cuts a line into words, the way OpenVPN does.
+fn split(line: str) -> Vec<str> fails { words.Problem } {
+    let out: Vec<str> = []
+    let word: Vec<u8> = []
+    let (in_, quote, escaped) = (false, 0u8, false)
+    for b in std.bytes.of_str(line) {
+        if escaped { word.push(b); escaped = false }
+        else if b == '\\' && quote != '\'' { in_ = true; escaped = true }
+        else if quote != 0 { if b == quote { quote = 0 } else { word.push(b) } }
+        else if b == '"' || b == '\'' { in_ = true; quote = b }
+        else if b == ' ' || b == '\t' { if in_ { out.push(words.lossy(word)); word.clear(); in_ = false } }
+        else if (b == '#' || b == ';') && !in_ { return out }
+        else { in_ = true; word.push(b) }
+    }
+    if quote != 0 || escaped { fail words.problem("a line of the VPN file does not end") }
+    if in_ { out.push(words.lossy(word)) }
+    out
+}
+
+/// Adds an option that is on the list, once. Returns whether it is on the list.
+fn add_option(mut options: Vec<str>, all: [str]) -> bool {
+    for (name, least, most, form) in ACCEPTED {
+        if name != all[0] { continue }
+        let n = all.len() - 1
+        if n < least || n > most { return false }
+        let line = name.clone()
+        for i in 1..all.len() {
+            if !fits(all[i], form) { return false }
+            line.push(" \"${all[i]}\"")
+        }
+        if !options.contains(line) { options.push(line) }
+        return true
+    }
+    false
+}
+
+fn fits(s: str, form: Form) -> bool {
+    if s.is_empty() { return false }
+    match form {
+        .Nothing => false,
+        .Number => s.len() <= 10 && words.only(s, "0123456789"),
+        .Word => s.len() <= 200 && words.only(s, "$LETTERS._:+@-"),
+        .List => s.len() <= 1000 && words.only(s, "$LETTERS._:+@?!=-"),
+        // Nothing that ends or escapes a word in quotes.
+        .Phrase => s.len() <= 500 && words.only(s, "$LETTERS ._:+@,=/*()'&-"),
+    }
+}
+
+fn route(name: str, args: [str]) -> Option<str> {
+    if args.is_empty() || args[0].len() > 60 { return .None }
+    if name == "route-ipv6" {
+        let .Some((a, bits)) = words.cut(args[0], "/") else { return .None }
+        let .Ok(x) = (try scope.parse_plain(a)) else { return .None }
+        let n = if words.only(bits, "0123456789") { std.num.parse_u64(bits) ?? 999 } else { 999 }
+        return if x.is4() || n > 128 { .None } else { .Some("route-ipv6 ${x.text()}/$n") }
+    }
+    let mask = if args.len() > 1 && args[1] != "default" { args[1].clone() } else { "255.255.255.255" }
+    let (.Ok(a), .Ok(m)) = (try scope.parse_plain(args[0]), try scope.parse_plain(mask)) else { return .None }
+    if !a.is4() || !m.is4() { return .None }
+    .Some("route ${a.text()} ${m.text()}")
+}
+
+/// Whether a route takes half of all addresses, or more.
+fn takes_all(route: str) -> bool {
+    let w = words.fields(route)
+    if w[0] == "route" { return w[2] == "0.0.0.0" || w[2] == "128.0.0.0" }
+    (std.num.parse_u64((words.cut(w[1], "/") ?? ("", "0")).1) ?? 0) <= 3
+}
+
+/// Takes out the parts of the kind that is wanted, and writes them afresh, so that nothing
+/// else can hide between them.
+fn armoured(text: str, kind: str) -> str fails { words.Problem } {
+    let out = ""
+    let inside = ""
+    let body: Vec<str> = []
+    for line in std.text.split(text, "\n") {
+        let t = words.trim(line)
+        if t.starts_with("-----BEGIN ") && t.ends_with("-----") {
+            inside = t[11..t.len() - 5].clone()
+            body.clear()
+            continue
+        }
+        if inside.is_empty() { continue }
+        if t != "-----END $inside-----" {
+            if t.contains("ENCRYPTED") { fail words.problem(LOCKED) }
+            if !t.is_empty() && !t.starts_with("#") { body.push(t) }
+            continue
+        }
+        let wanted = inside == kind || kind == "PRIVATE KEY" && inside.ends_with(" PRIVATE KEY")
+        if wanted {
+            if inside.starts_with("ENCRYPTED") { fail words.problem(LOCKED) }
+            if body.is_empty() || !words.only(inside, "$LETTERS -") || body.any(|b| !words.only(b, "$LETTERS+/=")) { fail words.problem("what it holds is damaged") }
+            out.push("-----BEGIN $inside-----\n${std.text.join(body, "\n")}\n-----END $inside-----\n")
+        }
+        inside = ""
+    }
+    if out.is_empty() { fail words.problem("what it needs is not in it") }
+    out
+}
