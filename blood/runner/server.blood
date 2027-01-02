@@ -39,6 +39,7 @@ struct Server {
     left: bool = false // Rogue said goodbye
     stopped: bool = false // by the emergency stop, or because it ends
     ending: bool = false
+    vpn: Tunnel = Tunnel {}
 }
 
 /// `problem` is set if it never ran.
@@ -98,6 +99,8 @@ fn Server.answer(mut s: Server, m: Message) needs { Root } fails { words.Problem
         "delete" => s.delete(m.action),
         "fetch" => s.fetch(m),
         "follow" => s.follow(m.action),
+        "vpn" => s.connect_vpn(m),
+        "vpn_off" => s.disconnect_vpn(VPN_OFF, ""),
         "ping" => s.tell(Message { type: "pong" }),
         "bye" => { s.left = true; s.drop_link() },
         "inventory" => s.tell(Message { type: "inventory", tools: s.inventory() }),
@@ -360,13 +363,17 @@ fn Server.turn(mut s: Server, mut input: i32, mut output: i32, wait: i32) needs 
     for i in 0..s.running.len() {
         for k in 0..2u64 { if room { fds.items[2 + i * 2 + k] = std.os.PollFd { fd: s.running[i].streams[k].pipe, events: READABLE, revents: 0 } } }
     }
-    let _ = Own.poll(mut fds, 2 + s.running.len() * 2, if s.running.is_empty() { wait } else { std.num.min(if wait < 0 { TICK } else { wait }, TICK) })
+    let last = 2 + s.running.len() * 2
+    fds.items[last] = std.os.PollFd { fd: s.vpn.out, events: READABLE, revents: 0 }
+    let _ = Own.poll(mut fds, last + 1, if s.running.is_empty() && s.vpn.pid == 0 { wait } else { std.num.min(if wait < 0 { TICK } else { wait }, TICK) })
     for i in 0..s.running.len() {
         for k in 0..2u64 {
             if fds.items[2 + i * 2 + k].revents != 0 && !s.collect(i, k) { closed(mut s.running[i].streams[k].pipe) }
         }
     }
+    if fds.items[last].revents != 0 { s.hear_vpn() }
     s.tick()
+    s.watch_vpn()
     if fds.items[0].revents != 0 {
         let buf = Vec.filled(PIECE, 0u8)
         let n = try { std.os.Libc.read(input, mut buf[..])? } catch { e => if interrupted(e) { return } else { 0 } }
@@ -391,6 +398,7 @@ fn Server.finish(mut s: Server) needs { Root } {
     s.end_all(CANCELLED)
     let (input, output) = (-1i32, -1i32)
     while !s.running.is_empty() { s.turn(mut input, mut output, TICK) ?? () }
+    s.vpn.end()
     std.sys.Fs.remove_tree(s.root) ?? ()
 }
 

@@ -121,6 +121,7 @@ fn Server.welcome(mut s: Server, i: u64, line: [u8]) -> bool needs { Root } {
     if m.type == "stop" {
         s.stopped = true // first, so that nothing starts behind it
         s.end_all(STOPPED)
+        s.disconnect_vpn(VPN_DOWN, "someone stopped everything on the tools host")
         s.knocks[i].stops = true
         return true
     }
@@ -197,6 +198,7 @@ fn Server.end_stay(mut s: Server) needs { Root } {
         s.turn(mut from, mut to, TICK) ?? ()
         if from < 0 || to < 0 { s.drop_link() }
     }
+    s.vpn.end() // after the last tool that used it
     if s.link >= 0 { write_all(s.link, s.out.view_of()) ?? () } // the last words
     s.drop_link()
     while !s.knocks.is_empty() { s.turn_away(0) }

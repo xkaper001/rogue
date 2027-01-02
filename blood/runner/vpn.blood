@@ -1,0 +1,189 @@
+/// The VPN of a workspace, on its tools host. The runner starts OpenVPN when Rogue asks
+/// and ends it when the workspace is closed and nothing runs any more. Nothing here keeps a
+/// tool inside the VPN: the whole tools host can use it.
+namespace runner
+
+const FIRST_TRY: u64 = 120_000_000_000
+const LATER_TRY: u64 = 600_000_000_000
+
+/// What Rogue adds to the file. Level 1 lets OpenVPN run `ip` and nothing else. A server
+/// may not take over all traffic, because Rogue's own connection goes that way.
+const OWN_LINES: str = "script-security 1\nnobind\npersist-tun\npersist-key\nauth-retry none\nconnect-retry 2 60\nverb 3\nsuppress-timestamps\npull-filter ignore \"redirect-gateway\"\npull-filter ignore \"redirect-private\"\npull-filter ignore \"route 0.0.0.0\"\npull-filter ignore \"route 128.0.0.0\"\npull-filter ignore \"route-ipv6 ::/\"\npull-filter ignore \"route-ipv6 2000::/\"\npull-filter ignore \"route-ipv6 8000::/\"\n"
+
+const WHOLE: str = "its server wants all traffic of the tools host, which could cut off Rogue itself. Ask for a VPN file that reaches only the networks you test"
+
+struct Tunnel {
+    pid: i32 = 0
+    out: i32 = -1
+    lines: Lines = Lines {}
+    order: VpnOrder = VpnOrder { config: "" }
+    now: VpnNow = VpnNow { state: VPN_OFF }
+    /// Since when it is not up.
+    since: u64 = 0
+    address: str = ""
+    /// The last thing it said, in case it ends.
+    last: str = ""
+}
+
+fn Server.say_vpn(mut s: Server) { if s.link >= 0 || s.workspace.is_empty() { s.tell(Message { type: "vpn_state", vpn_state: .Some(s.vpn.now.clone()) }) } }
+
+fn Server.set_vpn(mut s: Server, now: VpnNow) needs { std.sys.Clock } {
+    if s.vpn.now == now { return }
+    if s.vpn.now.state == VPN_UP { s.vpn.since = std.sys.Clock.now() }
+    s.vpn.now = now.clone()
+    s.say_vpn()
+}
+
+fn Server.connect_vpn(mut s: Server, m: Message) needs { Root } {
+    let .Some(o) = m.vpn else { s.fail_("", "refused", "there is no VPN file"); return }
+    // The same one goes on, for example after the connection to Rogue was lost.
+    if s.vpn.pid > 0 && s.vpn.order == o { s.say_vpn(); return }
+    s.vpn.end()
+    s.vpn = Tunnel { order: o.clone(), since: std.sys.Clock.now(), now: VpnNow { state: VPN_CONNECTING } }
+    if (try s.start_vpn(o)) is .Err(x) { s.vpn.now = VpnNow { state: VPN_DOWN, reason: x.why.clone() } }
+    s.say_vpn()
+}
+
+fn Server.disconnect_vpn(mut s: Server, state: str, reason: str) needs { Root } {
+    if s.vpn.pid == 0 && state != VPN_OFF { return }
+    s.vpn.end()
+    s.set_vpn(VpnNow { state: state.clone(), reason: reason.clone() })
+}
+
+fn Server.start_vpn(mut s: Server, o: VpnOrder) needs { Root } fails { words.Problem } {
+    if s.stopped { fail words.problem("someone stopped everything on this host. Close Rogue and open it again to go on") }
+    let login = vpnfile.check(o.config)?
+    if login && (o.user.is_empty() || o.password.is_empty()) { fail words.problem("it needs a user name and a password") }
+    if words.has_any("${o.user}${o.password}", "\r\n\0") || o.user.len() + o.password.len() > 4000 { fail words.problem("the user name or the password makes no sense") }
+    let .Some((tool, _)) = s.find("openvpn") else { fail words.problem("OpenVPN is not installed on the tools host. Install it there: sudo apt install openvpn") }
+    // Neither the keys nor the login are ever in a file or an argument.
+    let first: i32 = if s.nobody { 3 } else { 4 }
+    let text = o.config.clone()
+    if login { text = text.replace("\nauth-user-pass\n", "\nauth-user-pass /dev/fd/${first + 1}\n") }
+    let argv = ["openvpn", "--config", "/dev/fd/$first"]
+    let theirs: Vec<i32> = []
+    defer { close_all(theirs) }
+    let config = pipe()?
+    theirs.push(config.read)
+    let to_config = config.write
+    defer closed(mut to_config)
+    let keys = pipe()?
+    theirs.push(keys.read)
+    let to_keys = keys.write
+    defer closed(mut to_keys)
+    // All of it fits, so this does not wait for a reader.
+    write_all(to_config, words.to_bytes("$OWN_LINES$text"))?
+    closed(mut to_config)
+    write_all(to_keys, words.to_bytes("${o.user}\n${o.password}\n"))?
+    closed(mut to_keys)
+    let out = pipe()?
+    theirs.push(out.write)
+    let heard = out.read
+    let pid = try { if s.nobody { spawn([tool.path.clone(), argv[1].clone(), argv[2].clone()], [], [out.write, out.write, out.write, config.read, keys.read], std.sys.SPAWN_SETSID)? }
+        else { spawn_as_tool(Order { uid: .None, raw: false, home: "/", path: tool.path.clone(), argv: argv.to_vec(), env: Map.new() }, out.write, [config.read, keys.read])? } }
+    if pid is .Err(_) { closed(mut heard) }
+    s.vpn.pid = pid?
+    s.vpn.out = heard
+}
+
+/// Lets a second copy of this program become another one, as root, which then ends with the
+/// runner. It gets more files from number 4 on.
+fn spawn_as_tool(o: Order, out: i32, more: [i32]) -> i32 needs { Root } fails { words.Problem } {
+    let (give, said) = (pipe()?, pipe()?)
+    let (theirs, mine) = ([give.read, said.write], [give.write, said.read])
+    let pid = try {
+        let fds: Vec<i32> = [give.read, out, out, said.write]
+        for f in more { fds.push(f) }
+        spawn_self(["runner", "tool"], fds)?
+    }
+    close_all(theirs)
+    let why = ""
+    if (try write_all(mine[0], words.to_bytes(std.json.encode(o)))) is .Err(x) { why = x.why.clone() }
+    let _ = Own.close(mine[0])
+    if why.is_empty() { why = try { words.lossy(read_all(mine[1], 10_000)?) } catch { e => e.why } }
+    let _ = Own.close(mine[1])
+    let n = pid?
+    if !why.is_empty() {
+        let _ = std.sys.ProcSys.kill(n, SIGKILL)
+        let status = std.sys.SpawnStatus { value: 0 }
+        let _ = std.sys.ProcSys.wait(n, mut status, 0) ?? 0
+        fail words.problem(why)
+    }
+    n
+}
+
+/// Ends OpenVPN and waits for that. Its network card and its routes go with it.
+fn Tunnel.end(mut t: Tunnel) needs { Root } {
+    if t.pid > 0 {
+        let status = std.sys.SpawnStatus { value: 0 }
+        let _ = std.sys.ProcSys.kill(t.pid, SIGTERM)
+        let begin = std.sys.Clock.now()
+        while (std.sys.ProcSys.wait(t.pid, mut status, std.sys.WNOHANG) ?? t.pid) != t.pid {
+            if std.sys.Clock.now() - begin > GENTLE {
+                let _ = std.sys.ProcSys.kill(t.pid, SIGKILL)
+                let _ = std.sys.ProcSys.wait(t.pid, mut status, 0) ?? 0
+                break
+            }
+            std.sys.Clock.sleep(std.time.millis(20))
+        }
+    }
+    t.pid = 0
+    closed(mut t.out)
+}
+
+/// Takes what OpenVPN wrote.
+fn Server.hear_vpn(mut s: Server) needs { Root } {
+    let buf = Vec.filled(PIECE, 0u8)
+    let n = try { std.os.Libc.read(s.vpn.out, mut buf[..])? } catch { e => if interrupted(e) { return } else { 0 } }
+    if n <= 0 { closed(mut s.vpn.out); return }
+    s.vpn.lines.add(buf.view_of()[..n.to_u64()])
+    while (s.vpn.lines.next() ?? .None) is .Some(line) {
+        let .Some(now) = s.vpn.hears(words.lossy(line)) else { continue }
+        if now.state == VPN_DOWN { s.disconnect_vpn(VPN_DOWN, now.reason); return }
+        s.set_vpn(now)
+    }
+}
+
+/// What a line of OpenVPN changes, if anything.
+fn Tunnel.hears(mut t: Tunnel, line: str) -> Option<VpnNow> {
+    let text = words.trim(line)
+    if text.is_empty() { return .None }
+    if text.contains("PUSH_REPLY,") {
+        for part in std.text.split(words.before(words.after(text, "PUSH_REPLY,"), "'"), ",") {
+            let w = words.fields(part)
+            if w.is_empty() { continue }
+            let all = w[0] == "redirect-gateway" || w.len() > 1 && (w[0] == "route" && (w[1] == "0.0.0.0" || w[1] == "128.0.0.0") || w[0] == "route-ipv6" && ["::/", "2000::/", "8000::/"].any(|x| w[1].starts_with(x)))
+            if all { return .Some(VpnNow { state: VPN_DOWN, reason: WHOLE }) }
+            if w[0] == "ifconfig" && w.len() > 1 && (try scope.parse_plain(w[1])) is .Ok(a) { t.address = a.text() }
+        }
+        return .None
+    }
+    if text.contains("AUTH_FAILED") { return .Some(VpnNow { state: VPN_DOWN, reason: "the server did not accept the login or the certificate. The VPN file may be out of date" }) }
+    if text.contains("Initialization Sequence Completed") { return .Some(VpnNow { state: VPN_UP, address: t.address.clone() }) }
+    if text.contains("process restarting") || text.contains("Restart pause") {
+        return if t.now.state == VPN_UP { .Some(VpnNow { state: VPN_RETRYING, reason: "the connection was lost" }) } else { .None }
+    }
+    if !text.starts_with("SIG") && !text.contains("process exiting") && !text.starts_with("Exiting") && !text.starts_with("Use --help") { t.last = words.start_of(text, 200) }
+    .None
+}
+
+/// Notices when OpenVPN ended, or does not get through.
+fn Server.watch_vpn(mut s: Server) needs { Root } {
+    if s.vpn.pid == 0 { return }
+    let status = std.sys.SpawnStatus { value: 0 }
+    if (std.sys.ProcSys.wait(s.vpn.pid, mut status, std.sys.WNOHANG) ?? s.vpn.pid) == s.vpn.pid {
+        s.vpn.pid = 0
+        while s.vpn.out >= 0 { // what it said last
+            let fds = Fds.one(s.vpn.out)
+            let _ = Own.poll(mut fds, 1, 0)
+            if !fds.ready() { break }
+            s.hear_vpn()
+        }
+        closed(mut s.vpn.out)
+        if s.vpn.now.state != VPN_DOWN { s.set_vpn(VpnNow { state: VPN_DOWN, reason: if s.vpn.last.is_empty() { "OpenVPN ended" } else { "OpenVPN ended: ${s.vpn.last}" } }) }
+        return
+    }
+    if s.vpn.now.state == VPN_UP { return }
+    let most = if s.vpn.now.state == VPN_RETRYING { LATER_TRY } else { FIRST_TRY }
+    if std.sys.Clock.now() - s.vpn.since > most { s.disconnect_vpn(VPN_DOWN, "the server of the VPN does not answer") }
+}

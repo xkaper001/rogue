@@ -1,0 +1,102 @@
+namespace runner
+
+const PEM: str = "-----BEGIN CERTIFICATE-----\nTWFkZSB1cA==\n-----END CERTIFICATE-----\n"
+
+fn a_file(more: str) -> str fails { words.Problem } { vpnfile.read("client\ndev tun\nremote vpn.lab.test 1194\n$more\n<ca>\n$PEM</ca>\n", Map.new())?.text }
+
+/// A program in place of OpenVPN. It keeps what it was given.
+fn openvpn(dir: str, script: str) needs { Here } fails { words.Problem } {
+    files.make_dirs("$dir/bin")?
+    std.sys.Fs.write("$dir/bin/openvpn", words.to_bytes("#!/bin/sh\ncat \"$$2\" > $dir/config\ncat /dev/fd/4 > $dir/login\necho $$$$ > $dir/pid\n$script\n")) catch { e => fail files.fault(e) }
+    let _ = Own.chmod(for_c("$dir/bin/openvpn"), 0o755) catch { e => fail errno("x", e) }
+}
+
+fn order(config: str) -> Message { Message { type: "vpn", vpn: .Some(VpnOrder { config: config.clone() }) } }
+
+fn now(m: Message) -> (str, str, str) {
+    let n = m.vpn_state ?? VpnNow { state: "nothing: ${m.type} ${m.text}" }
+    (n.state.clone(), n.address.clone(), n.reason.clone())
+}
+
+fn alive(dir: str) -> bool needs { Here } fails { words.Problem } {
+    let pid = (std.num.parse_i64(words.trim(words.lossy(files.read("$dir/pid")?))) ?? 0).to_i32()
+    assert pid > 1
+    std.sys.ProcSys.kill(pid, 0) == 0
+}
+
+const UP_LINES: str = "echo \"PUSH: Received control message: 'PUSH_REPLY,route 10.10.0.0 255.255.0.0,topology subnet,ifconfig 10.10.14.7 255.255.254.0'\"\necho 'Initialization Sequence Completed'\n"
+
+test "vpn: it comes up, drops, comes back, and ends with the workspace" {
+    provide { Here } {
+        let t = short()?
+        defer t.close_quiet()
+        let s = staying(t.path())?
+        s.path = ["${t.path()}/bin"]
+        openvpn(t.path(), "${UP_LINES}while [ ! -e ${t.path()}/go ]; do sleep 0.02; done\necho 'SIGUSR1[soft,ping-restart] received, process restarting'\nsleep 0.1\necho 'Initialization Sequence Completed'\nexec sleep 100")?
+        let f = joined(t.path(), mut s)
+        let config = a_file("")?
+        assert now(f.asks(mut s, order(config))) == ("connecting", "", "")
+        assert now(f.hears(mut s)) == ("up", "10.10.14.7", "")
+        let given = words.lossy(files.read("${t.path()}/config")?)
+        assert given == "$OWN_LINES$config" && given.contains("pull-filter ignore \"redirect-gateway\"")
+        // Asking for the same one again changes nothing.
+        let pid = s.vpn.pid
+        assert now(f.asks(mut s, order(config))).0 == "up" && s.vpn.pid == pid
+        std.sys.Fs.write("${t.path()}/go", []) ?? ()
+        assert now(f.hears(mut s)).0 == "retrying"
+        assert now(f.hears(mut s)) == ("up", "10.10.14.7", "")
+        assert alive(t.path())?
+        // It stays as long as a tool runs after Rogue has closed.
+        pretend(mut s, "a-1", 0, "")?
+        f.says(Message { type: "bye" })
+        assert f.hears(mut s).type == ""
+        assert !s.over(Moment.now()) && alive(t.path())?
+        s.running[0].end_for(CANCELLED)
+        for _ in 0..200u64 { if !s.running.is_empty() { s.round() } }
+        assert s.over(Moment.now())
+        s.end_stay()
+        assert !alive(t.path())? && s.vpn.pid == 0
+    }
+}
+
+test "vpn: why it does not come up" {
+    provide { Here } {
+        let t = short()?
+        defer t.close_quiet()
+        let s = staying(t.path())?
+        let f = joined(t.path(), mut s)
+        assert now(f.asks(mut s, order(a_file("")?))).2.contains("sudo apt install openvpn")
+        s.path = ["${t.path()}/bin"]
+        // Nothing that vpnfile did not write gets as far as a program.
+        for bad in ["up /tmp/x\n${a_file("")?}", "", "client"] { assert now(f.asks(mut s, order(bad))).0 == "down" }
+        assert now(f.asks(mut s, order(a_file("auth-user-pass")?))).2.contains("a user name and a password")
+        for (script, why) in [
+            ("echo 'AUTH: Received control message: AUTH_FAILED'; exec sleep 100", "did not accept"),
+            ("echo \"PUSH: 'PUSH_REPLY,redirect-gateway def1,ifconfig 10.0.0.2 255.0.0.0'\"; exec sleep 100", "all traffic"),
+            ("echo \"PUSH: 'PUSH_REPLY,route 0.0.0.0 128.0.0.0'\"; exec sleep 100", "all traffic"),
+            ("echo 'Options error: no such thing'; echo 'Use --help for more information.'; exit 1", "OpenVPN ended: Options error: no such thing"),
+        ] {
+            openvpn(t.path(), script)?
+            assert now(f.asks(mut s, order(a_file("")?))).0 == "connecting"
+            let (state, _, reason) = now(f.hears(mut s))
+            assert state == "down" && reason.contains(why) && s.vpn.pid == 0 && !alive(t.path())?
+        }
+        // A server that never answers.
+        openvpn(t.path(), "exec sleep 100")?
+        let m = order(a_file("auth-user-pass")?)
+        m.vpn = .Some(VpnOrder { config: a_file("auth-user-pass")?, user: "me", password: "my secret" })
+        assert now(f.asks(mut s, m)).0 == "connecting"
+        for _ in 0..100u64 { if !files.exists("${t.path()}/pid") || words.lossy(files.read("${t.path()}/login")?) != "me\nmy secret\n" { s.round() } }
+        assert words.lossy(files.read("${t.path()}/login")?) == "me\nmy secret\n"
+        assert words.lossy(files.read("${t.path()}/config")?).contains("auth-user-pass /dev/fd/4\n")
+        s.vpn.since -= FIRST_TRY + 1
+        assert now(f.hears(mut s)).2.contains("does not answer")
+        assert now(f.asks(mut s, Message { type: "vpn_off" })).0 == "off"
+        // The emergency stop ends it too.
+        assert now(f.asks(mut s, m)).0 == "connecting"
+        let g = far(t.path())
+        g.says(Message { type: "stop" })
+        assert now(f.hears(mut s)).2.contains("stopped everything") && s.vpn.pid == 0
+        assert now(f.asks(mut s, m)).2.contains("stopped everything")
+    }
+}

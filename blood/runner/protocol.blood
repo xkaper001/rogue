@@ -7,7 +7,7 @@
 namespace runner
 
 /// The version of the messages. Both sides must match.
-pub const VERSION: i64 = 5
+pub const VERSION: i64 = 6
 
 const MAX_MESSAGE: u64 = 8 << 20
 const PIECE: u64 = 64 << 10
@@ -48,6 +48,8 @@ pub struct Message {
     @std.Json(omit_empty) position: Option<u64> = .None
     @std.Json(omit_empty) data: str = "" // in base64
     @std.Json(omit_empty) end: Option<End> = .None
+    @std.Json(omit_empty) vpn: Option<VpnOrder> = .None
+    @std.Json(omit_empty) vpn_state: Option<VpnNow> = .None
     @std.Json(omit_empty) code: str = "" // error
     @std.Json(omit_empty) text: str = ""
 }
@@ -87,6 +89,24 @@ pub struct End { reason: str, exit: i64 = -1, output: Map<str, Sums> = Map.new()
 @derive(std.Json, Show, Eq)
 @std.Json(deny_unknown_fields)
 pub struct Sums { size: u64, sha256: str }
+
+/// Asks a runner that stays to connect a VPN. `config` is what namespace vpnfile wrote.
+@derive(std.Json, Show, Eq)
+@std.Json(deny_unknown_fields)
+pub struct VpnOrder { config: str, @std.Json(omit_empty) user: str = "", @std.Json(omit_empty) password: str = "" }
+
+/// How it is: one of the words below, this side's address once it is up, and why not.
+@derive(std.Json, Show, Eq)
+@std.Json(deny_unknown_fields)
+pub struct VpnNow { state: str, @std.Json(omit_empty) address: str = "", @std.Json(omit_empty) reason: str = "" }
+
+pub const VPN_OFF: str = "off"
+pub const VPN_CONNECTING: str = "connecting"
+pub const VPN_UP: str = "up"
+/// It was up, and tries to come back.
+pub const VPN_RETRYING: str = "retrying"
+/// It gave up, and the reason says why.
+pub const VPN_DOWN: str = "down"
 
 /// An action the runner has seen. It has no end while it runs.
 @derive(std.Json, Show, Eq)

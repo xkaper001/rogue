@@ -69,7 +69,7 @@ test "hostile messages end the connection" {
 
 test "answers without tools" {
     provide { runner.Root } {
-        let got = answers(r#"{"type":"hello","version":5}
+        let got = answers(r#"{"type":"hello","version":6}
 {"type":"start","action":"a","start":{"argv":["nmap"],"time_limit":1000}}
 {"type":"start","action":"b","start":{"argv":["nmap"],"time_limit":1000,"unprotected":true}}
 {"type":"start","action":"d","start":{"argv":["nmap"],"time_limit":1000,"unprotected":true,"ends_at":"2020-01-01T00:00:00Z"}}
