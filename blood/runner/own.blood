@@ -34,6 +34,8 @@ pub const SIGKILL: i32 = 9
 const SIGPIPE: i32 = 13
 const SIGTERM: i32 = 15
 const SIGSTOP: i32 = if std.os.linux() { 19 } else { 17 }
+/// Mac only: a program that is started gets no file that it was not given.
+const CLOSE_OTHERS: i16 = 0x4000
 const CAP_NET_RAW: u64 = 13
 
 pub fn closed(mut fd: i32) needs { Own } {
@@ -54,11 +56,21 @@ fn interrupted(e: std.os.Errno) -> bool { e.code == 4 }
 
 fn would_block(e: std.os.Errno) -> bool { e.code == if std.os.linux() { 11i32 } else { 35i32 } }
 
-/// A pipe whose ends no tool inherits by accident.
+/// A pipe whose ends no tool inherits by accident. A Mac cannot make one in a
+/// single call. There `spawn` also closes every file that it was not given.
 pub fn pipe() -> std.sys.PipePair needs { Own, std.sys.ProcSys, std.os.Libc } fails { words.Problem } {
     let p = std.sys.PipePair { read: -1, write: -1 }
-    std.sys.ProcSys.pipe2(mut p, std.os.O_CLOEXEC) catch { e => fail errno("making a pipe", e) }
+    make_pipe(mut p) catch { e => fail errno("making a pipe", e) }
     p
+}
+
+fn make_pipe(mut p: std.sys.PipePair) needs { std.sys.ProcSys, std.os.Libc } fails { std.os.Errno } {
+    if std.os.linux() {
+        let _ = std.sys.ProcSys.pipe2(mut p, std.os.O_CLOEXEC)?
+        return
+    }
+    let _ = std.sys.ProcSys.pipe(mut p)?
+    for f in [p.read, p.write] { let _ = std.os.Libc.fcntl(f, 2, 1)? }
 }
 
 /// Starts this program again, in a session of its own: no terminal to read from,
@@ -84,7 +96,7 @@ fn spawn(argv: Vec<str>, env: Vec<str>, fds: [i32], flags: i16) -> i32 needs { O
     let attrs = std.sys.SpawnAttrs { words: [0; 48] }
     let _ = std.sys.ProcSys.attrs_init(mut attrs)
     defer { let _ = std.sys.ProcSys.attrs_destroy(mut attrs) }
-    let _ = std.sys.ProcSys.attrs_flags(mut attrs, flags)
+    let _ = std.sys.ProcSys.attrs_flags(mut attrs, if std.os.linux() { flags } else { flags | CLOSE_OTHERS })
     let pid = std.sys.SpawnPid { value: 0 }
     let code = std.sys.ProcSys.spawn_attrs(mut pid, argv[0], .Some(actions), .Some(attrs), argv, env) catch { e => fail errno("starting ${argv[0]}", e) }
     if code != 0 { fail errno("starting ${argv[0]}", std.os.Errno { code }) }
