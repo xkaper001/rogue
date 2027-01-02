@@ -1,0 +1,30 @@
+  💀 ROGUE                                                   ✓ SERVICE   ✓ KEY   3 MODEL   4 CHECK
+                                                             ─────────   ─────   ━━━━━━━   ───────
+  Which model?
+  Type a few letters to find one your key can use.          Acme: Jolly Large, long
+                                                            acme/jolly-large-long
+
+  › LARGE jolly                                             ↓ in          $2.50
+                                                            ↑ out         $15.00
+   2 of 431                                                 for a million tokens. These are the
+                                                            highest, such as for long requests
+     acme/jolly-large                   ↓$3     ↑$15
+   › acme/jolly-large-long              ↓$2.50  ↑$15        reads         1,048,576 tokens
+     Type a name                  if yours isn’t listed     writes        65,536 tokens
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ✓ Saved. You can leave and finish later.
+
+
+  enter save and continue   ↑↓ choose                                                    esc clear

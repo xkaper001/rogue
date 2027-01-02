@@ -8,18 +8,18 @@
                                                  │  address       https://api.example.com/v1
   › example-large                        in use  │  key           saved in your system keychain
     api.example.com                              │  tested        just now
-                                                 │  reads at once 200,000 tokens
                                                  │  thinking      as the service decides
+                                                 │  reads at once 200,000 tokens
+                                                 │  rate limits   not known
                                                  │
                                                  │  price         $3.00 in, $15.00 out
+                                                 │                typed just now
                                                  │  job limit     $5.00
                                                  │  month limit   $40.00
                                                  │  $0.0001 used this month, in all workspaces
                                                  │
                                                  │  Your key stays on this computer. A separate
                                                  │  key with its own limit is safest.
-                                                 │
-                                                 │
                                                  │
                                                  │
                                                  │

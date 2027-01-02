@@ -44,7 +44,7 @@ func TestAddingAnAI(t *testing.T) {
 			t.Fatal("the service was contacted too early")
 		}
 		d.press("enter")
-		d.sees("Which model?", "reads 200,000 tokens", "Type a name")
+		d.sees("Which model?", "200,000 tokens", "Type a name")
 		d.picture("ai-model")
 		d.press("enter")
 		d.sees("Your AI is ready", "nothing about your work", "200,000 tokens", "saved in your system keychain", "not known", "1,000,000 tokens")

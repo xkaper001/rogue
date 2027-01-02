@@ -11,6 +11,7 @@ import (
 
 	"github.com/xkaper001/rogue/internal/action"
 	"github.com/xkaper001/rogue/internal/casefile"
+	"github.com/xkaper001/rogue/internal/providers"
 )
 
 type shareAnswer struct{ yes, always bool }
@@ -351,6 +352,9 @@ func reached(format string, a ...any) error { return pause(LimitReached+format, 
 // one passes a limit.
 func (r *run) room(ai AI, size int64) (int64, error) {
 	most := min(int64(mostAnswer), int64(ai.Window)/4)
+	if ai.Most > 0 {
+		most = min(most, int64(ai.Most))
+	}
 	t, l := r.total(), r.limits
 	near := ""
 	check := func(used, limit float64, what string) error {
@@ -396,7 +400,7 @@ func (r *run) room(ai AI, size int64) (int64, error) {
 			most = 0
 		}
 	}
-	if most < 200 {
+	if most < providers.SmallestAnswer {
 		return 0, reached("the next request to the AI could cost more than is left for %s", what)
 	}
 	if near != "" && r.view.Note != near {

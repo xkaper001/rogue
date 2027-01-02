@@ -1,0 +1,45 @@
+  💀 ROGUE                                                                                                               ✓ SERVICE   ✓ KEY   ✓ MODEL   4 CHECK
+                                                                                                                         ─────────   ─────   ───────   ━━━━━━━
+
+
+
+
+
+
+
+
+
+
+
+                                          Your AI is ready
+                                          We sent a short test message, with nothing about your work in it.
+
+                                          service       api.example.com
+                                          model         acme/jolly-large
+                                          reads at once 200,000 tokens
+                                          writes        at most 64,000 tokens
+                                          key           saved in your system keychain
+                                          price         $3.00 in, $15.00 out, from the service
+                                          job limit     $5.00
+                                          month limit   $40.00
+                                          rate limits   14,400 requests, 18,000 tokens at a time, read just now
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  enter yes, use it   p change the price   t test again   c change                                                                        ? explain   esc back

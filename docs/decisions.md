@@ -242,5 +242,16 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 236 | In an own lab or on a training platform Rogue suggests the goal "Get the flag", and nowhere else | It is what people do there, and at a client's it would be the wrong thing to suggest |
 | 237 | The operator sees the whole suggested goal and sets it with Enter. Plan and Auto then work on it as on any other goal | A suggestion is not a permission, and a lab is no reason to skip one |
 | 238 | The suggested goal names a target only if it is chosen or the only one, and never an excluded one | Rogue should not guess what to attack |
+| 239 | Prices, context and longest answer come from the service's own list of models, or from the operator. Rogue holds no price list and asks no third service | A list in Rogue would be wrong soon, and nobody else should learn which model is used |
+| 240 | A price counts only in a shape whose documentation gives the unit. Anything else is not known, also when a number looks likely | The spending limit counts with it. A price that is a million times too low would switch the limit off without a word |
+| 241 | Where a price depends on the length or the hour, the highest one counts, shown as "up to". A discount is not counted | The limit is then reached too early rather than too late |
+| 242 | A price of 0 counts as free only where the service documents a mark for free models. A fee that Rogue does not count makes the price not known | Both would make a limit in dollars useless |
+| 243 | A typed price or context window stays when the same model is chosen again. A price from the service is replaced when the model page opens and the service has another one. Rogue says both, and never looks in the background | The operator may know better, such as their own contract. Prices change, and a new one must not come unseen |
+| 244 | Rate limits are read only from the answer to the test message, and shown without a time | The headers do not say for how long they count, and services differ. A guess would mislead |
+| 245 | In a list with a search every letter goes into the field, so `?` explains nothing there | Model names are typed, and a letter that sometimes moves instead is worse than one missing explanation |
+| 246 | A context window of exactly 128,000 tokens from before Rogue kept where it came from counts as Rogue's own start value, not as typed | It is what every model got whose service did not say. If the service says something else now, Rogue takes it and says so |
+| 247 | The list of models shows only the name and a rounded price with `↓` and `↑`. How much a model reads, the exact price and the rest stand in a box beside it | The owner asked for it. A line with four facts is hard to compare, and the box has room for all of them |
+| 248 | Prices for a million tokens are read where the name of the field says that unit, as Experiential Labs writes them | The unit is certain then, also without a page that documents it |
+| 249 | Rogue shows what a service says a model can do, but blocks nothing because of it. "Uncensored" is red | A service can be wrong, and the test with a tool decides. The operator should see at once that a model has no restraint of its own |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

@@ -345,7 +345,7 @@ func (s *settings) explain(*Model) explanation {
 	case lookPage:
 		return explanation{title: "Appearance", kind: "settings", text: "How much moves, which symbols are drawn and how close the lines are. A change shows at once.", next: "Choose a line, then press enter to change it."}
 	case aiPage:
-		return explanation{title: "AI providers", kind: "settings", text: "The service whose model plans, explains and answers your questions. It only sees what Rogue sends it, without passwords and excluded systems.",
+		return explanation{title: "AI providers", kind: "settings", text: "The service whose model plans, explains and answers your questions. It only sees what Rogue sends it, without passwords and excluded systems. " + aboutLimits,
 			matters: "Client data that goes to a service leaves your hands", next: "Press n to add one. An AI on this computer keeps everything here."}
 	case privacyPage:
 		return explanation{title: "Privacy", kind: "settings", text: "What leaves this computer when you use an AI. Passwords, keys, pictures and excluded systems never go, whatever you choose here.",

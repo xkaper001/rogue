@@ -1,0 +1,30 @@
+  💀 ROGUE                                                   ✓ SERVICE   ✓ KEY   3 MODEL   4 CHECK
+                                                             ─────────   ─────   ━━━━━━━   ───────
+  Which model?
+  Type a few letters to find one your key can use.          A model that isn’t listed
+
+                                                            Rogue then knows neither its price
+  › acme/jolly-new                                          nor how much it reads. You can add
+                                                            both on the last page.
+   0 of 431
+
+   Nothing matches
+   Try fewer letters, or take what you typed as it is:
+   › Type a name                  if yours isn’t listed
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ✓ Saved. You can leave and finish later.
+
+
+  enter save and continue   ↑↓ choose                                                    esc clear

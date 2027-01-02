@@ -6,12 +6,12 @@ A main AI model plans and explains. Plain code enforces the limits. People confi
 
 - One session per target, plus one for the whole engagement. Save every turn and tool call, so a restart loses nothing. An action interrupted by a crash is marked interrupted and never re-run automatically.
 - A goal is worked on in visible, short [steps](#plans), planned one at a time. The operator can pause, stop, redirect or take over at any time.
-- Set limits for each goal: requests, time and money. Warn at 90%, then stop and report when one is reached. The usual limits are 100 requests to the AI, 2 hours of work and $5. Time spent waiting for the operator does not count. A question outside a goal has the same limits. A limit is checked before each request, so a tool that is already running may finish. Before a request, the length of the answer is cut to what the money that is left can pay.
+- Set limits for each goal: requests, time and money. Warn at 90%, then stop and report when one is reached. The usual limits are 100 requests to the AI, 2 hours of work and $5. Time spent waiting for the operator does not count. A question outside a goal has the same limits. A limit is checked before each request, so a tool that is already running may finish. Before a request, the length of the answer is cut to what the money that is left can pay, and to the most that the model writes, if the service says it.
 - The operator can let a goal that reached a limit use as much again.
 - A goal needs Plan or Auto, and is worked on in the chat about the whole engagement. In Learn the agent coaches, and anything it wants to run is only a suggestion.
 - In a workspace for an own lab or a training platform Rogue can suggest the goal "Get the flag". The operator reads the whole text, can change it, and sets it. From then on it is a goal like any other, with the same steps, limits and approvals. The coach never brings it up.
 - One goal at a time in a workspace, and the agent does one thing at a time. A message written while it works is read before its next step.
-- Limit AI spending per job and per month. Count retries and compaction too. A money limit needs the model's price, so ask for it when the provider does not give one. Without a price, use a limit of 1 million tokens per job, which can be changed.
+- Limit AI spending per job and per month. Count retries and compaction too. A money limit needs the model's price. Take it from the service's own list of models where that is certain, and ask for it otherwise, see [What a service says about a model](#what-a-service-says-about-a-model). Without a price, use a limit of 1 million tokens per job, which can be changed.
 - Notice repetition with plain rules, such as the same action on the same target with no new result. Then pause and say so. The rules are under [Plans](#plans).
 - Do not retry a refused or declined action in a different form. Rogue [enforces this](02-safety.md#agent), rather than only asking the model.
 - If the AI service is busy, try again up to three times, with a longer wait each time.
@@ -40,9 +40,39 @@ Evidence in a format Rogue reads, such as an nmap scan, is given only as those r
 
 **Who pays for AI:** the first version includes no free AI. People use their own key or a local model, and Learn's built-in lessons and hints work without either. When setting up an online service, suggest setting a spending limit with that provider.
 
-**Providers:** custom base URL, model list with manual entry, key from an environment variable, keychain or none, context window, and reasoning level. "Test connection" sends only synthetic data, and checks that the model can use tools. The address must use https, unless it is this computer or a private address, and redirects are not followed, so neither the key nor the case can end up elsewhere. Changing provider or model asks what earlier context to share: the chat so far, or nothing. What an earlier AI was not shown stays hidden from the next one.
+**Providers:** custom base URL, model list with a search and manual entry, key from an environment variable, keychain or none, context window, and reasoning level. "Test connection" sends only synthetic data, and checks that the model can use tools. The address must use https, unless it is this computer or a private address, and redirects are not followed, so neither the key nor the case can end up elsewhere. What the service says about price and size is [taken over where it is certain](#what-a-service-says-about-a-model). Changing provider or model asks what earlier context to share: the chat so far, or nothing. What an earlier AI was not shown stays hidden from the next one.
 
 **What counts as a secret:** private keys, authorisation and cookie headers, bearer tokens, passwords and API keys in `name=value` form, common cloud and code-host key formats, JWTs, password hashes and email addresses. Pseudonyms are off until the operator turns them on. They stay the same within a workspace, longer names are replaced before shorter ones, and replies are turned back into real names only on the operator's screen.
+
+### What a service says about a model
+
+Rogue asks a service for its list of models when the operator chooses one, and reads from the same answer what a model costs, how much it reads and how much it writes at most. It asks nobody else: there is no price list in Rogue, and no third service learns which model is used.
+
+The spending limit counts with the price, so **a wrong price is worse than none**:
+
+- The unit comes from the service's documentation of that shape, or from the name of the field if that says it, never from how large a number is. In any other shape the price is not known.
+- Both prices must be there, as a plain decimal number. Where the unit is one token, only as text. Below zero, not a number, or over $10,000 for a million tokens means not known. So does 0, unless the service marks the model as free in a way it documents.
+- If the price depends on the length of a request or on the time of day, the highest one counts and the screens say "up to". The limit is then reached too early rather than too late. A discount is not counted either.
+- If the service also charges for something that Rogue does not count, such as a fee for each request, the price is not known, and Rogue says why. Prices for what Rogue never asks for do not matter: pictures, sound, web searches and keeping a text for later.
+- Two different entries for one model mean that neither is certain.
+- **What the operator typed wins.** The same model or a new list never replaces a typed price or context window, and Rogue says so when the service says something else. Another model starts with its own.
+- Each price is kept with where it came from and when. Rogue never refreshes one in the background. When the model page opens again and the service has another price for a model whose price came from it, Rogue takes the new one and says so.
+- One strange entry or field counts as missing and spoils nothing else.
+
+| Service | What Rogue reads | Where its documentation says so, on 28 December 2026 |
+|---|---|---|
+| OpenRouter | `pricing.prompt`, `completion` and `internal_reasoning` in dollars for one token, `overrides` for long requests and hours of the day, `request`, `-1` for a price that varies, `:free` for free models, `context_length`, `top_provider`, `name` | its API description in [OpenRouterTeam/typescript-sdk](https://github.com/OpenRouterTeam/typescript-sdk/blob/main/.speakeasy/in.openapi.yaml), and [Models](https://openrouter.ai/docs/guides/overview/models) |
+| Vercel AI Gateway | `pricing.input` and `output` in dollars for one token, `input_tiers` and `output_tiers`, `context_window`, `max_tokens`, `name` | [REST API](https://vercel.com/docs/ai-gateway/sdks-and-apis/rest-api) |
+| Groq | `context_window`, `max_completion_tokens`, `name`, `supported_features`, and `pricing` in the shape of OpenRouter | [API reference](https://console.groq.com/docs/api-reference) for the first. The rest is from its real list on that day, where the prices are those of [its page of models](https://console.groq.com/docs/models) |
+| Experiential Labs | `input_cost_per_million_tokens_usd` and `output_cost_per_million_tokens_usd`, the same in billionths of a dollar in `pricing` with `long_context`, `context_window_tokens`, `maximum_output_tokens`, `uncensored`, `supports_…`, `data_policy` | its real list on that day. The name of each field says its unit |
+| Together | the bare list, `context_length`, `display_name`. Its prices are numbers without a documented unit, so they are not read | [togethercomputer/together-py](https://github.com/togethercomputer/together-py) |
+| Mistral | `max_context_length`, `name`. It gives no price | [Models](https://docs.mistral.ai/api/endpoint/models) |
+| DeepInfra | `metadata.context_length`. Its prices are not read, because the documentation does not describe them | [Models](https://docs.deepinfra.com/api-reference/models/openai-models) |
+| vLLM | `max_model_len` | [vllm-project/vllm](https://github.com/vllm-project/vllm) |
+
+**What a model can do** also comes from that list, where a service says it: whether it chats, uses tools, thinks and reads pictures, whether the service marks it as uncensored, whether what is sent is kept, and whether it may train a model. This only informs. It never blocks a choice, because a service can be wrong, and the test with a tool decides. Silence is not a no, so Rogue then shows nothing.
+
+**Rate limits** are not in that list. Some services write them beside an answer, in `x-ratelimit-limit-requests` and `x-ratelimit-limit-tokens`. Rogue reads these two from the answer to its own test message and sends nothing more for them. Only whole positive numbers count. The headers do not say for how long a limit counts, and it differs: [Groq](https://console.groq.com/docs/rate-limits) counts requests for a day and tokens for a minute, others count both for a minute. So Rogue never names a time. The limits only inform and change nothing the agent does.
 
 ## Plans
 

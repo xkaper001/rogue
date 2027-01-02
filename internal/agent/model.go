@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"charm.land/fantasy"
@@ -65,6 +66,8 @@ type Reply struct {
 	Calls   []Call
 	In, Out int64 // tokens
 	Cut     bool  // it ran out of room
+
+	Limits providers.Limits // only in the answer to a test
 }
 
 // Model is an AI model.
@@ -79,6 +82,7 @@ var ErrBusy = errors.New("the AI service is busy")
 type service struct {
 	model    fantasy.LanguageModel
 	thinking string
+	most     int64 // tokens it writes at most, or 0
 }
 
 // Connect makes the model of a provider. It sends nothing yet.
@@ -96,7 +100,7 @@ func Connect(p providers.Provider) (Model, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &service{m, p.Thinking}, nil
+	return &service{m, p.Thinking, int64(p.Most)}, nil
 }
 
 // plainClient sends only the headers Rogue means to send. The library reads keys
@@ -112,11 +116,40 @@ func (c plainClient) Do(r *http.Request) (*http.Response, error) {
 	if c.key != "" {
 		r.Header.Set("Authorization", "Bearer "+c.key)
 	}
-	return c.Client.Do(r)
+	res, err := c.Client.Do(r)
+	if w, ok := r.Context().Value(watching{}).(*watch); ok && err == nil && res.StatusCode == http.StatusOK {
+		w.see(providers.ReadLimits(res.Header))
+	}
+	return res, err
+}
+
+// watch notes the limits in the answer to one request. It travels with that
+// request, so others at the same time have nothing to do with it, and without
+// it nobody looks at a header.
+type watch struct {
+	mu   sync.Mutex
+	seen providers.Limits
+}
+
+type watching struct{}
+
+func (w *watch) see(l providers.Limits) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.seen = l
+}
+
+func (w *watch) limits() providers.Limits {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.seen
 }
 
 func (s *service) Send(ctx context.Context, r Request, onText func(string)) (Reply, error) {
 	call := fantasy.Call{Prompt: prompt(r.Messages)}
+	if s.most > 0 && r.Most > s.most {
+		r.Most = s.most // the service would refuse more
+	}
 	if r.Most > 0 {
 		call.MaxOutputTokens = &r.Most
 	}
@@ -225,12 +258,17 @@ func Plain(err error) string {
 }
 
 // Test sends one short message with nothing about the operator's work in it. It
-// also makes sure that the model can use tools.
+// also makes sure that the model can use tools, and reads the limits that the
+// service writes beside its answer.
 func Test(ctx context.Context, m Model) (Reply, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	r, err := m.Send(ctx, Request{Messages: []Message{{Role: FromOperator, Text: "This is a connection test. Call the tool named ready."}},
+	w := &watch{}
+	r, err := m.Send(context.WithValue(ctx, watching{}, w), Request{Messages: []Message{{Role: FromOperator, Text: "This is a connection test. Call the tool named ready."}},
 		Tools: []Tool{{Name: "ready", Help: "Shows that you can use tools."}}, Most: 2000}, nil)
+	if l := w.limits(); l.Known() {
+		r.Limits = l
+	}
 	if err != nil {
 		return r, errors.New(Plain(err))
 	}

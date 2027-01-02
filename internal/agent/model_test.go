@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/xkaper001/rogue/internal/providers"
@@ -156,5 +157,67 @@ func TestConnectionTest(t *testing.T) {
 	tools = false
 	if _, err := Test(context.Background(), m); !errors.Is(err, ErrNoTools) {
 		t.Error(err)
+	}
+}
+
+// The limits belong to the test message alone, and only two whole numbers of
+// what stands beside an answer are ever taken.
+func TestLimitsFromTheTest(t *testing.T) {
+	requests, tokens, status := "14400", "18000", http.StatusOK
+	p := server(t, func(w http.ResponseWriter, _ string, _ *http.Request) {
+		w.Header().Set("x-ratelimit-limit-requests", requests)
+		w.Header().Set("x-ratelimit-limit-tokens", tokens)
+		w.Header().Set("x-ratelimit-reset-requests", "2m59.56s")
+		if status != http.StatusOK {
+			w.WriteHeader(status)
+			return
+		}
+		stream(w, `{"id":"1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"ready","arguments":"{}"}}]}}]}`,
+			`{"id":"1","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`, usage, "[DONE]")
+	})
+	m, err := Connect(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all sync.WaitGroup
+	for range 8 { // several at once, half of them no test
+		all.Go(func() {
+			if r, err := Test(t.Context(), m); err != nil || r.Limits != (providers.Limits{Requests: 14400, Tokens: 18000}) {
+				t.Errorf("%+v %v", r, err)
+			}
+		})
+		all.Go(func() {
+			if r, err := m.Send(t.Context(), Request{Messages: []Message{{Role: FromOperator, Text: "hello"}}}, nil); err != nil || r.Limits.Known() {
+				t.Errorf("%+v %v", r, err)
+			}
+		})
+	}
+	all.Wait()
+	requests, tokens = "many per minute", "-1"
+	if r, err := Test(t.Context(), m); err != nil || r.Limits.Known() {
+		t.Errorf("%+v %v", r, err)
+	}
+	requests, status = "5", http.StatusBadRequest
+	if r, err := Test(t.Context(), m); err == nil || r.Limits.Known() {
+		t.Errorf("%+v %v", r, err)
+	}
+}
+
+func TestTheLongestAnswerIsKept(t *testing.T) {
+	var body string
+	p := server(t, func(w http.ResponseWriter, b string, _ *http.Request) {
+		body = strings.ReplaceAll(b, `": `, `":`)
+		stream(w, `{"id":"1","choices":[{"index":0,"delta":{"content":"Hello"},"finish_reason":"stop"}]}`, usage, "[DONE]")
+	})
+	for most, want := range map[int]string{0: "2000", 1024: "1024", 64000: "2000"} {
+		p.Most = most
+		m, err := Connect(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = Test(t.Context(), m) // it uses no tool here
+		if !strings.Contains(body, `tokens":`+want+`,`) && !strings.Contains(body, `tokens":`+want+`}`) {
+			t.Errorf("with at most %d: %s", most, body)
+		}
 	}
 }
