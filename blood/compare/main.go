@@ -3,6 +3,7 @@
 //
 //	compare make FILE          writes the inputs
 //	compare check FILE ANSWERS compares the answers of the Blood program
+//	compare colours GO BLOOD   compares how the screens look
 //	compare case-... DIR       works with a made-up workspace, see cases.go
 package main
 
@@ -44,6 +45,8 @@ func main() {
 		err = makeInputs(os.Args[2])
 	case strings.HasPrefix(os.Args[1], "case-"):
 		err = workspace(os.Args[1], os.Args[2], os.Args[3:])
+	case os.Args[1] == "colours" && len(os.Args) == 4:
+		err = colours(os.Args[2], os.Args[3])
 	case os.Args[1] == "check" && len(os.Args) == 4:
 		err = check(os.Args[2], os.Args[3])
 	default:

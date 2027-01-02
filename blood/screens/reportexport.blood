@@ -29,14 +29,14 @@ fn Model.choose_export(mut m: Model) needs { std.sys.Clock } {
 /// Returns the rows, and which one the cursor is on.
 fn Exporting.draw(x: Exporting, l: Look, w: u64, active: bool) -> (Vec<Line>, u64) {
     let (out, cursor) = (Vec.new<Line>(), 0u64)
-    let names = ["${if i == x.format { "(•)" } else { "( )" }} ${EXPORT_FILES[i].1}" for i in 0..4u64]
-    names.push("${if x.secrets { "[ ]" } else { "[x]" }} Hide passwords and keys")
-    names.push("${if x.aliases { "[x]" } else { "[ ]" }} Replace names with aliases")
+    let names = [(if i == x.format { "(•) " } else { "( ) " }, EXPORT_FILES[i].1.clone()) for i in 0..4u64]
+    names.push((if x.secrets { "[ ] " } else { "[x] " }, "Hide passwords and keys"))
+    names.push((if x.aliases { "[x] " } else { "[ ] " }, "Replace names with aliases"))
     for i in 0..EXPORT_ROWS {
         if i == 0 { out.push(l.label("Export as")) }
         if i == 4 { out.append_move([blank(), l.label("Privacy")]) }
         if active && i == x.at { cursor = out.len() }
-        out.push(l.row(w, active && i == x.at, [span(names[i], l.plain)], []))
+        out.push(l.row(w, active && i == x.at, [span(names[i].0, l.plain), span(names[i].1, l.plain)], []))
         if i == 4 && x.secrets { out.append_move(wrap("Every password and key will be readable.", w, l.danger)) }
         if i == 5 && x.aliases { out.append_move(wrap(app.ALIAS_NOTE, w, l.dim)) }
     }

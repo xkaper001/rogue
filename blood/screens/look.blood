@@ -23,6 +23,7 @@ const LINES: u32 = 0x2e2e35
 const RAISED: u32 = 0x191817 // a flat box: a popup or a card
 const FIELD_BACK: u32 = 0x2a2826 // a text field, also in a flat box
 const WHITE: u32 = 0xffffff // on a stamp
+const CURSOR: u32 = 0xc0c0c0
 const BEHIND: u32 = 0x52525b // what lies under a popup
 
 /// The ready-made looks of a theme.

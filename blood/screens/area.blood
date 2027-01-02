@@ -144,7 +144,7 @@ fn Area.boxed(mut a: Area, l: Look, w: u64, h: u64) -> Vec<Line> {
         if i != y { out.push(line(a.text[from..to], l.plain)); continue }
         let next = if a.at < to { std.text.next_grapheme(a.text, a.at) } else { a.at }
         out.push(Line { spans: [
-            span(app.escape(a.text[from..a.at]), l.plain), span(if next > a.at { app.escape(a.text[a.at..next]) } else { " " }, Ink { fg: BACKGROUND, bg: 0xc0c0c0 }), span(app.escape(a.text[next..to]), l.plain),
+            span(app.escape(a.text[from..a.at]), l.plain), span(if next > a.at { app.escape(a.text[a.at..next]) } else { " " }, Ink { fg: FIELD_BACK, bg: CURSOR }), span(app.escape(a.text[next..to]), l.plain),
         ] })
     }
     l.flat_box(block(out, a.wide, a.high), 2, FIELD_BACK)

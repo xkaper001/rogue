@@ -134,7 +134,7 @@ fn Model.stop_after(mut m: Model, minutes: i64) needs { app.World } {
 
 fn Model.draw_away(m: Model, w: u64, room: u64) -> Vec<Line> needs { std.sys.Env, std.sys.Fs } {
     let l = m.look
-    let rest: Vec<Line> = [blank(), line("The agent on its own", l.bold)]
+    let rest: Vec<Line> = [blank(), l.label("The agent on its own")]
     rest.append_move(wrap("It never works alone here, because this version of Rogue has no firewall. So there are no limits to fill in for that.", w, l.dim))
     rest.append_move([blank(), line("Always", l.bold)])
     for (name, value) in [("The agent", "stops when Rogue closes, and waits for you to go on"), ("New scans", "none start until Rogue is connected"), ("Scans", "each one’s own time limit and your agreed hours still hold"), ("AI key, case", "never sent to the tools host"), ("Results", "removed there once they are copied here")] { rest.push(l.fact(w, name, [span(value, l.plain)])) }

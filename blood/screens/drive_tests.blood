@@ -124,11 +124,13 @@ fn Model.mode(mut m: Model, want: str) -> bool needs { World } {
     same
 }
 
+const SIZES: [(str, u64, u64); 3] = [("wide", 160, 45), ("medium", 100, 30), ("small", 60, 20)]
+
 /// Compares the screen with the pictures of the Go app, at every size. `but` replaces
 /// what is meant to differ, as "theirs|ours".
 fn Model.picture(mut m: Model, name: str, but: [str] = [], not_small: bool = false) -> bool needs { World } {
     let same = true
-    for (size, w, h) in [("wide", 160u64, 45u64), ("medium", 100, 30), ("small", 60, 20)] {
+    for (size, w, h) in SIZES {
         // There, a longer text makes the whole box higher.
         if not_small && h == 20 { continue }
         m.size(w, h)
@@ -147,6 +149,7 @@ fn Model.picture(mut m: Model, name: str, but: [str] = [], not_small: bool = fal
             if x != y { let _ = dbg("${i + 1} theirs: $x"); let _ = dbg("${i + 1} ours  : $y") }
         }
     }
+    if files.exists(CELLS) { m.cells(name) }
     m.size(160, 45)
     same
 }

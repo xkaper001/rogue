@@ -1,0 +1,42 @@
+namespace screens
+
+/// The screens that are also drawn in every theme and with few colours. The Go app has the
+/// same list in compare/_inside/ui/cells_test.go.
+const IN_EVERY_LOOK: [str; 11] = ["home", "main", "plan-step", "run", "ai-models-search", "ai-models-uncensored", "settings-general", "settings-appearance", "settings-ai-service", "goal-flag", "evidence-json"]
+
+/// It is there while compare/colours.sh runs, which compares what is written to it.
+const CELLS: str = "compare/cells"
+
+/// Writes how every cell of a screen looks, as that file does for the Go app.
+fn Model.cells(mut m: Model, name: str) needs { World } {
+    let (out, before, few) = ("", m.look, m.o.few)
+    m.add_cells("as it is", mut out)
+    if IN_EVERY_LOOK.any(|n| n == name) {
+        for t in THEMES {
+            m.look = look(t.name)
+            m.o.few = false
+            m.add_cells(t.name, mut out)
+            m.o.few = true
+            m.add_cells("${t.name} with few colours", mut out)
+        }
+    }
+    m.look = before
+    m.o.few = few
+    files.replace("$CELLS/$name", std.bytes.of_str(out)) catch { x => { let _ = dbg(x.why) } }
+}
+
+fn Model.add_cells(mut m: Model, how: str, mut out: str) needs { World } {
+    for (size, w, h) in SIZES {
+        m.size(w, h)
+        out.push("\u{1d}$size, $how\n")
+        for r in m.draw() { out.push("${std.text.join([cells_of(s) for s in r.spans if !s.text.is_empty()], "\u{1f}")}\n") }
+    }
+}
+
+fn cells_of(s: Span) -> str {
+    let (i, flags) = (s.ink, "")
+    for (on, letter) in [(i.bold, "b"), (i.slanted, "i"), (i.under, "u"), (i.reversed, "r"), (i.struck, "s")] { if on { flags.push(letter) } }
+    "${colour_text(i.fg)} ${colour_text(i.bg)} $flags\u{1e}${s.text}"
+}
+
+fn colour_text(c: u32) -> str { if c == NONE { "-" } else { "${words.hex([(c >> 16).to_u8(), (c >> 8 & 255).to_u8(), (c & 255).to_u8()])}" } }

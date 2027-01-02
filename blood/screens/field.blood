@@ -133,7 +133,7 @@ fn Field.scroll(mut f: Field, w: u64) {
 
 /// Draws only the text, with a cell for the cursor after the last letter.
 fn Field.line(mut f: Field, l: Look, w: u64, focused: bool) -> Line {
-    let under = Ink { fg: BACKGROUND, bg: 0xc0c0c0 }
+    let under = Ink { fg: FIELD_BACK, bg: CURSOR }
     if f.letters.is_empty() && !f.placeholder.is_empty() {
         let first = std.text.next_grapheme(f.placeholder, 0)
         let t = starts(f.placeholder[first..], less(w, 1))

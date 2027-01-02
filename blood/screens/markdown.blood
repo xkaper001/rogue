@@ -204,7 +204,7 @@ fn Drawing.put(mut d: Drawing, rows: [Line]) {
     d.leave_gap()
     // Where the margins left no room, the signs get a line of their own.
     if d.room() == d.w && d.before.any(|m| !m.used) {
-        for t in wrapped(std.text.join([m.first.clone() for m in d.before if !m.used], ""), d.w) { d.out.push(line(t, d.l.dim)) }
+        for t in wrapped(std.text.join([m.first.clone() for m in d.before if !m.used], ""), d.w) { d.out.push(line(t, d.l.plain)) }
         for i in 0..d.before.len() { d.before[i].used = true }
     }
     for r in rows {
@@ -226,7 +226,7 @@ fn Drawing.lead(mut d: Drawing, empty: bool) -> Vec<Span> {
     for i in 0..d.before.len() {
         let first = !d.before[i].used && !empty
         if first { d.before[i].used = true }
-        out.push(span(if first { d.before[i].first } else { d.before[i].rest }, d.l.dim))
+        out.push(span(if first { d.before[i].first } else { d.before[i].rest }, d.l.plain))
     }
     out
 }

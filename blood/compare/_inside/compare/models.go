@@ -94,7 +94,9 @@ func modelLists(m *maker) [][]string {
 		}
 		return object(fields...)
 	}
-	million := func() string { return pick([]string{"0.225", "0.9", "2", "10", "0", "0.0", "1e1", "10000", "10001", "-1", `"3"`, "null"}) }
+	million := func() string {
+		return pick([]string{"0.225", "0.9", "2", "10", "0", "0.0", "1e1", "10000", "10001", "-1", `"3"`, "null"})
+	}
 	nano := func() string {
 		fields := []string{}
 		for range m.rnd.IntN(4) {

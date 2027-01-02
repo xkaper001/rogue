@@ -49,6 +49,11 @@ test "adding Burp" {
         assert m.sees(["Which tool do you want to connect?", "Look at and send web requests"]) && m.picture("server-choice")
         m.keys("enter")
         assert m.sees(["Get Burp Suite ready", "Leave “Enable tools that can edit your config” off", "Rogue looks for Burp at 127.0.0.1:9876"])
+        m.later(NOTICE_TIME)
+        assert m.picture("server-prepare", [
+            "Turn on “Enable tools that can edit your config”|Leave “Enable tools that can edit your config” off", "Lets Rogue send Burp’s traffic through its firewall|This version of Rogue only reads what Burp has saved"
+            "Allow the hosts you’re testing|Let Rogue read the history"
+        ])
         m.keys("e")
         assert m.sees(["Where is Burp Suite?"])
         m.keys("ctrl+u")
@@ -66,7 +71,10 @@ test "adding Burp" {
         assert m.picture("server-failed", ["traffic       through Rogue’s firewall|traffic       none, it can only be read here"])
         fake.invite(|mut p: fake.Party| { p.away = "" })
         m.keys("t")
-        assert m.sees(["Burp Suite is connected", "Read history", "looks at what’s already saved", "none, it can only be read here", "The agent never gets them"])
+        assert m.sees(["Burp Suite is connected", "Read history", "looks at what’s already saved", "none, it can only be read here", "The agent never gets them"]) && m.picture("server-check", [
+            "traffic       through Rogue’s firewall|traffic       none, it can only be read here", "reaches a target|needs the firewall, so not here"
+            "Everything Burp sends goes through Rogue’s firewall, including your own|The agent can only read what Burp has saved. To send anything, Burp needs", "browsing in it. One workspace at a time.|Rogue’s firewall, which this version does not have."
+        ])
 
         m.keys("l")
         assert m.sees(["What does “Read history” do?"])
