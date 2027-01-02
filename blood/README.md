@@ -21,7 +21,7 @@ blood build --release rogue.main -o rogue
 
 For a tools host with another system or processor than this computer, put a Blood build for it next to `rogue`, named `rogue-linux-amd64` or `rogue-linux-arm64`. The program uses the C library of the host, so build it on a system that is not newer.
 
-On a Mac, `./runner.sh` builds the one for ARM Linux. Run it again after each change to Rogue, so that both are the same. It needs a folder beside this repository, `linux-build`, or the one that `ROGUE_LINUX_KIT` names:
+On a Mac, `./runner.sh` builds Rogue and the one for ARM Linux together. Use it after each change, because both have to be the same version. It needs a folder beside this repository, `linux-build`, or the one that `ROGUE_LINUX_KIT` names:
 
 - `bin/ld.lld`: a linker that can make Linux programs. The one of Homebrew works, and brings LLVM with it.
 - `sysroot`: the packages `libc6`, `libc6-dev`, `libgcc-12-dev`, `libgcc-s1`, `libcrypt-dev` and `linux-libc-dev` of Debian 12 for arm64, unpacked. Programs made with them also run on newer systems.
@@ -51,7 +51,7 @@ Every test uses made-up data and its own temporary folder. [TESTS.md](TESTS.md) 
 
 ## Where things are
 
-The folders have the names of the packages in `../internal`. `screens` is `ui`, `byhand` is `cmd/rogue`, and `mcplink` is `mcp`. Some are new, because Blood has no library for it: `shell` reads commands like bash, `dns` looks up names, `helper` and `web` do slow work in a second process, `vault` asks the keychain of a Mac, and `tunnel` looks at VPNs, and `digest`, `files`, `text` and `window` are small. `screens` talks only to `app`, `app` to the engine, and only the engine writes to a case. `compare/` is the comparison with Go.
+The folders have the names of the packages in `../internal`. `screens` is `ui`, `byhand` is `cmd/rogue`, and `mcplink` is `mcp`. Some are new, because Blood has no library for it: `shell` reads commands like bash, `dns` looks up names, `helper` and `web` do slow work in a second process, `vault` asks the keychain of a Mac, `tunnel` looks at VPNs, `vpnfile` reads their files, and `digest`, `files`, `text` and `window` are small. `screens` talks only to `app`, `app` to the engine, and only the engine writes to a case. `compare/` is the comparison with Go.
 
 ## What is done
 
@@ -63,7 +63,7 @@ Scope and exclusions, reading commands, the case with its log and evidence, the 
 |---|---|
 | Network gateway, firewall, sandbox of tools, limits on how fast tools send | "not enforced", and a question before tools run |
 | Auto, its brief, unattended work and "While I'm away" limits | Auto is in the list of modes, with the reason why it is not here |
-| Connecting a VPN, with its file and login | You connect it yourself, and Rogue watches it: see [VPN](#vpn) |
+| Connecting a VPN for tools on this computer, and WireGuard files | You connect it yourself, and Rogue watches it: see [VPN](#vpn). A tools host connects OpenVPN files |
 | Sending through Burp Suite, and Burp's own settings | Burp can be connected and read. The tools that send are off: [docs/12](../docs/12-runner-protocol.md) says never without the gateway |
 | Keychain on Linux, and tokens of MCP servers | see below |
 | `rogue version --licences`, shell completion | nothing |
@@ -76,13 +76,24 @@ An MCP server that needs a token does not work yet, on a Mac either.
 
 ## VPN
 
+### On a tools host
+
+Give Rogue the `.ovpn` file: when a new workspace asks about a VPN, later with **VPN** in the search, or with `rogue vpn <workspace> add <file>`. The runner on the tools host connects it with the `openvpn` that is installed there.
+
+- **When:** it connects as soon as Rogue is connected to the host, which is when the first tool starts. Tools wait for it. It ends once the workspace is closed and no tool runs any more, or when Rogue was away for 30 minutes.
+- **The file** is written afresh with only the options on Rogue's list (`vpnfile`), so nothing in it can run a program as root. The runner checks that again. Rogue names what it left out. The file and the login are in the keychain, and reach OpenVPN through pipes.
+- **Nothing keeps tools inside the VPN.** It belongs to the whole tools host. If it drops, what runs goes on, and may use the normal network. Nothing new starts until it is back.
+- **All traffic:** a VPN that wants all traffic of the tools host is refused, because that could cut off Rogue itself.
+- **Names** inside the client's network are not looked up through the VPN. Use addresses, or `/etc/hosts` on the tools host.
+
+### On this computer
+
 Connect the VPN outside Rogue, for example with OpenVPN Connect. Then choose it: **VPN** in the search, or `rogue vpn <workspace> use <address>`. Setting up a workspace asks whether it needs one, `rogue new` has `--needs-vpn` for it, and a workspace that needs one in the Go app needs one here too.
 
 - **Before a run** Rogue asks the system which way traffic to every address would leave. That sends nothing. If one address would not go through the chosen VPN, nothing starts.
 - **During a run** it looks again every half a second, at up to 64 of the addresses. If the VPN dropped or the way changed, the tool is stopped, and what arrived is marked incomplete.
 - **The VPN is known by this computer's address in it**, because names such as `utun4` change. If it gets another address, nothing runs until you choose it again. Another VPN, such as one for privacy, does not count.
 - **What Rogue cannot tell is refused:** a command it cannot read, a name that leads nowhere, more than 65,536 addresses, `nmap -e`, and masscan, which does not always take the way that the system chose.
-- **Only on this computer.** With tools on a remote host nothing runs until you say that the work needs no VPN.
 
 This is weaker than in the Go app, where the gateway lets nothing leave another way. Here a few packets can leave on the normal network before Rogue notices a drop, and so can the name lookups of tools and of Rogue. Two clients can also give you the same address, and Rogue cannot tell their VPNs apart.
 
