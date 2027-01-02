@@ -362,6 +362,20 @@ test "the folder for workspaces" {
     }
 }
 
+test "the widths of the panes are a setting of the person" {
+    provide { fake.StillWhole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        fresh(t.path())
+        change_settings(|mut s| { s.left_width = width(44); s.right_width = width(61) })?
+        set_editor("")? // another setting keeps them
+        let s = settings()?
+        assert s.left_width == width(44) && s.right_width == width(61) && s.list_width is .None
+        let text = words.lossy(files.read("${home()?}/settings.json")?)
+        assert text.contains("\"left_width\": 44") && !text.contains("list_width")
+    }
+}
+
 test "the editor from the settings comes first" {
     provide { fake.Whole } {
         let t = std.r#test.TempDir.new()?

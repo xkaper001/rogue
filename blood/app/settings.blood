@@ -27,6 +27,35 @@ pub struct Settings {
     /// Both fill in the brief of a case that works alone, which only the Go app starts.
     @std.Json(omit_empty) pub brief_minutes: Option<i64> = .None
     @std.Json(omit_empty) pub brief_ai_cents: Option<i64> = .None
+    // How wide somebody made the panes. None is the usual width.
+    @std.Json(omit_empty) pub left_width: Option<Width> = .None
+    @std.Json(omit_empty) pub right_width: Option<Width> = .None
+    /// Beside the text of evidence.
+    @std.Json(omit_empty) pub list_width: Option<Width> = .None
+}
+
+/// The width of a pane. Something else in the file, such as a word or a width that no
+/// window has, counts as 0, and never costs the other settings.
+@derive(Copy, Eq, Show)
+pub struct Width { pub n: u64 = 0 }
+
+/// More than any window has.
+const WIDEST: u64 = 1000
+
+/// How the file keeps a width. The usual one is not in it.
+pub fn width(n: u64) -> Option<Width> { if n == 0 { .None } else { .Some(Width { n }) } }
+
+impl std.Json for Width {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(x.n, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Width fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0u64)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Width fails { std.json.Bad } {
+        let from = std.json.skip_ws(bytes, at)
+        at = from
+        std.json.skip_value_at(bytes, mut at, depth)?
+        let n = std.num.parse_u64(words.lossy(bytes[from..at])) ?? 0
+        Width { n: if n > WIDEST { 0 } else { n } }
+    }
+    fn absent() -> Width fails { std.json.Bad } { Width {} }
 }
 
 /// Why this was chosen or not, as a plain yes or no.
