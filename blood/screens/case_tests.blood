@@ -255,7 +255,7 @@ test "review an address" {
         fake.Control.answer("dig", "app.acme.test. 60 IN A 203.0.113.9\n")
         fake.NamesControl.set("app.acme.test", ["203.0.113.9"], "")
         m.choose("app.acme.test")
-        m.keys("r y")
+        m.keys("R y")
         assert m.sees(["DNS lookup"])
         m.keys("enter")
         if m.popups.len() > 0 { m.keys("y") } // Rogue asks, because the address is new

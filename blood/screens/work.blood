@@ -286,6 +286,7 @@ fn Model.work_key(mut m: Model, k: Key) needs { app.World } {
         "/" => { m.work.in_centre = false; m.work.filter.start(); return },
         "enter" => { m.enter(rows); return },
         "r" => { m.run_menu(); return },
+        "R" => { m.run_tool(); return },
         "f" => { m.new_finding(m.about()); return },
         "x" => { m.ask_stop(m.busy_jobs()); return },
         "i" => { m.import_scan(); return },

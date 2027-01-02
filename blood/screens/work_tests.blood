@@ -14,7 +14,7 @@ test "from an empty Home to a confirmed finding" {
         fake.Control.answer("-sn", "<?xml version=\"1.0\"?><nmaprun scanner=\"nmap\" start=\"1\"><host><status state=\"up\"/><address addr=\"10.0.0.5\" addrtype=\"ipv4\"/></host><runstats><finished time=\"2\"/></runstats></nmaprun>")
         fake.Control.answer("-sV", fake.nmap_xml("10.0.0.5", ["22 ssh OpenSSH", "80 http nginx", "8080 http Apache Tomcat"]))
         m.choose("10.0.0.0/24")
-        m.keys("r")
+        m.keys("R")
         assert m.sees(["Run tools in this workspace without the gateway?"])
         assert m.picture("gateway", [
             "scope is not running: it needs Linux. Without it|scope is not running: this version has none. Without",
@@ -32,7 +32,7 @@ test "from an empty Home to a confirmed finding" {
         m.keys("enter")
         assert started().len() == 1
         m.choose("10.0.0.5")
-        m.keys("r")
+        m.keys("R")
         assert m.sees(["Run on 10.0.0.5", "Service scan"])
         m.keys("enter")
         assert m.sees(["22/tcp", "80/tcp", "8080/tcp", "Apache Tomcat"])
@@ -80,7 +80,7 @@ test "stopping and quitting ask first" {
         fake.Control.answer("nothing at all", "")
         fake.Control.hold(true)
         m.choose("10.0.0.0/24")
-        m.keys("r y enter enter")
+        m.keys("R y enter enter")
         m.later(3000)
         assert m.sees(["x stop"])
         assert m.picture("main-running")

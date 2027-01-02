@@ -5,6 +5,8 @@ namespace screens
 enum What {
     /// An action on what is selected.
     Selection
+    /// An action on it that belongs to a phase of a test.
+    Tools { phase: str }
     Own { command: str }
     /// What a step of a lesson offers.
     Offer { target: str, kind: str, fields: Vec<(str, str)> }
@@ -56,10 +58,59 @@ const OWN_COMMAND: str = "nmap -sV 10.0.0.5"
 /// A check that takes longer says so, in milliseconds.
 const SLOW_CHECK: i64 = 150
 
+/// The target that is chosen, unless nothing may run on it.
+fn Model.run_target(mut m: Model) -> Option<app.Target> needs { app.World } {
+    let .Some(t) = m.about().target else { m.say("Choose a target first."); return .None }
+    if t.state == app.EXCLUDED { m.tell("${t.name} is excluded, so nothing may touch it. Exclusions apply to you as well.", true); return .None }
+    .Some(t.clone())
+}
+
+/// Offers the single tools.
+fn Model.run_tool(mut m: Model) needs { app.World } { if m.run_target() is .Some(_) { m.before_run(.Selection) } }
+
+/// Offers the phases of a test. In Plan the agent works on one. Without an AI each one shows
+/// its tools.
 fn Model.run_menu(mut m: Model) needs { app.World } {
-    let .Some(t) = m.about().target else { m.say("Choose a target first."); return }
-    if t.state == app.EXCLUDED { m.tell("${t.name} is excluded, so nothing may touch it. Exclusions apply to you as well.", true); return }
-    m.before_run(.Selection)
+    let .Some(t) = m.run_target() else { return }
+    if m.snap.mode != app.PLAN { m.run_tool(); return }
+    let all = m.ws[0].phases(t) catch { x => { m.problem(x); return } }
+    let next = app.next_phase(all, t)
+    let items: Vec<MenuItem> = []
+    for i in 0..all.len() {
+        let p = all[i].clone()
+        let state = if p.open { "In progress. " } else if p.done { "Done. " } else if i == next { "Next. " } else if p.begun { "Stopped. " } else { "" }
+        items.push(MenuItem { label: p.title.clone(), help: "$state${p.help}", then: .Phase { target: t.name.clone(), title: p.title.clone() } })
+    }
+    items.push(MenuItem { label: "Report", help: "${if next == all.len() { "Next. " } else { "" }}Your words, with the findings that you confirmed", then: .Nav { to: NAV_REPORT } })
+    items.push(MenuItem { label: "Run one tool", help: "You choose it yourself. R also opens this", then: .RunTool })
+    let p = menu("What should happen on ${app.escape(t.name)}?", if m.snap.has_ai { "The agent works on it and asks you before each tool." } else { "There is no AI, so you choose the tools of each phase yourself." }, items)
+    p.at = next
+    m.ask(p)
+}
+
+/// Begins a phase, or goes on with it.
+fn Model.start_phase(mut m: Model, target: str, title: str, sure: bool) needs { app.World } {
+    let .Some(t) = m.run_target() else { return }
+    if t.name != target { return }
+    let all = m.ws[0].phases(t) catch { x => { m.problem(x); return } }
+    let .Some(p) = all.find(|p| p.title == title) else { return }
+    if !m.snap.has_ai { m.before_run(.Tools { phase: p.title.clone() }); return }
+    if p.open {
+        m.work.to_right = true
+        if !m.work.agent.busy { m.continue_goal() }
+        return
+    }
+    if !sure {
+        let nothing = app.is_exploitation(p) && !m.snap.findings.any(|f| f.text.host == t.name && !f.discarded)
+        let why: Vec<str> = []
+        if nothing { why.push("There is no finding on ${app.escape(t.name)} yet, so there may be nothing to exploit.") }
+        if m.goal() is .Some(_) { why.push("This ends the goal there is now. What was found stays.") }
+        if !why.is_empty() {
+            m.ask(question("Start ${std.text.ascii_lower_str(p.title)}?", std.text.join(why, " "), "Start", "No", .PhaseSure { target: target.clone(), title: title.clone() }))
+            return
+        }
+    }
+    m.before_run(.Order { o: .Goal { goal: p.goal.clone() } })
 }
 
 /// Asks, once for each workspace, whether tools may run without the gateway.
@@ -85,7 +136,7 @@ fn Model.ask_host(mut m: Model, what: What) needs { app.World } {
 /// Goes on once it is known whether tools may run.
 fn Model.follow(mut m: Model, what: What) needs { app.World } {
     match what {
-        .Selection | .Own { .. } | .Instead { .. } | .Offer { .. } | .Call { .. } => m.open_run(what),
+        .Selection | .Tools { .. } | .Own { .. } | .Instead { .. } | .Offer { .. } | .Call { .. } => m.open_run(what),
         .Nothing => (),
         .Order { o } => if o is .Say { .. } { m.send(o) } else { m.get_ready(.Send { o: o.clone() }, "The agent did not start.") },
         .Step { id, typed, agreed } => m.get_ready(.ApproveStep { id, typed: typed.clone(), agreed }, NOTHING_RUN),
@@ -98,10 +149,15 @@ const NOTHING_RUN: str = "Nothing was run."
 fn Model.open_run(mut m: Model, what: What) needs { app.World } {
     let r = Run { since: app.now() }
     match what {
-        .Selection => {
+        .Selection | .Tools { .. } => {
             let a = m.about()
             let .Some(t) = a.target else { return }
             r.actions = m.ws[0].actions(t, a.port) catch { x => { m.problem(x); return } }
+            if what is .Tools { phase } {
+                let kinds: Vec<str> = []
+                for p in m.ws[0].phases(t) catch { x => { m.problem(x); return } } { if p.title == phase { kinds = p.kinds.clone() } }
+                r.actions = [x.clone() for x in r.actions if x.kind == app.OWN_COMMAND || kinds.contains(x.kind)]
+            }
             r.title = "Run on ${if a.port.number == 0 { t.name.clone() } else { a.port.place() }}"
             if a.port.number != 0 { r.about = words.trim("${a.port.service()} ${a.port.product}") }
         },

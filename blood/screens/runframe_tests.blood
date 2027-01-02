@@ -32,7 +32,7 @@ fn Model.run_on_name(mut m: Model) needs { World } {
     fake.NamesControl.set("app.acme.test", ["10.0.0.5"], "")
     m.create()
     m.choose("app.acme.test")
-    m.keys("r y")
+    m.keys("R y")
     assert m.sees(["Run on app.acme.test"])
 }
 
@@ -241,7 +241,7 @@ test "the lower half scrolls" {
         m.keys("esc")
 
         m.size(100, 30)
-        m.keys("r")
+        m.keys("R")
         m.wheel(false, 20, 6)
         m.settle()
         assert m.run.at == 1

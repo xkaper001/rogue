@@ -142,7 +142,8 @@ fn Model.agent_top(m: Model, n: u64) -> (Vec<Line>, u64) needs { std.sys.Clock }
         out.push(line("✓ Done", l.good))
         out.append_move(wrap(x.reason, n, l.plain))
         out.push(blank())
-        out.append_move(l.help("Press g for a new goal.", n))
+        let next = app.after_phase(x.goal)
+        out.append_move(l.help(if next.is_empty() { "Press g for a new goal." } else { "Press r for what comes next: $next." }, n))
     } else if x.state is .Stopped { out.append_move(l.help("You ended this goal. Press g for a new one.", n)) } else {
         out.append_move(m.last_words(n))
         if !x.reason.is_empty() { out.append_move(wrap("Stands still: ${x.reason}", n, l.attention)) }

@@ -1,0 +1,73 @@
+namespace screens
+
+test "the phases of a test" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.with_scan(t.path())
+        m.later(10_000)
+        m.keys("r")
+        assert m.sees(["What should happen on 10.0.0.5?", "asks you before each tool", "Passive recon", "Active recon", "Next. Finds open ports", "Find weaknesses", "Exploitation", "Report", "Run one tool"])
+        assert m.no_goal()
+        for (w, h) in [(60u64, 20u64), (100, 30), (160, 45)] { m.size(w, h); assert m.exact("the phases") }
+
+        // The one that comes next is chosen, and nothing runs before a yes.
+        fake.Model.does(["next_step", NEXT_SCAN])
+        fake.Model.does(["run_action", SCAN])
+        m.keys("enter")
+        assert m.sees(["without the gateway?"]) && fake.Model.sent().is_empty()
+        m.keys("y")
+        m.work_on()
+        assert m.goal() is .Some(g) && g.goal.starts_with("Active recon on 10.0.0.5: ")
+        assert told().contains("This goal is one phase of a test") && told().contains("Find weaknesses")
+        assert m.sees(["I want to run nmap on 10.0.0.5."]) && !reached("10.0.0.5")
+
+        // Another phase would end this one.
+        m.keys("r")
+        assert m.sees(["In progress. Finds open ports"])
+        m.keys("down enter")
+        assert m.sees(["Start find weaknesses?", "This ends the goal there is now."])
+        m.keys("n")
+        assert m.goal() is .Some(g) && g.goal.starts_with("Active recon")
+        m.place = .Work
+        while !m.work.to_right { m.keys("tab") }
+        fake.Control.answer("nmap", fake.nmap_xml("10.0.0.5", ["22 ssh OpenSSH"]))
+        fake.Model.does(["finish_step", "{\"state\":\"done\",\"result\":\"SSH is open, E-002\"}"])
+        fake.Model.does(["finish_goal", "{\"summary\":\"SSH is open, E-002.\"}"])
+        m.later(1000)
+        m.keys("enter")
+        m.work_on()
+        assert reached("10.0.0.5")
+        assert m.sees(["✓ Done", "press r for what comes next: Find"])
+        m.keys("esc r")
+        assert m.sees(["Done. Finds open ports", "Next. Checks what was found"])
+
+        // There is nothing to exploit yet, and Rogue says so.
+        m.keys("down enter")
+        assert m.sees(["Start exploitation?", "There is no finding on 10.0.0.5 yet"])
+        m.keys("n")
+        m.keys("r down down enter")
+        assert m.place is .Report
+        m.stop()
+    }
+}
+
+test "the phases without an AI" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        m.choose("10.0.0.0/24")
+        m.keys("r")
+        assert m.sees(["There is no AI", "Active recon", "Run one tool"])
+        m.keys("enter y")
+        assert m.sees(["Find live hosts", "Service scan", "Write my own command"])
+        m.keys("esc r down enter")
+        assert m.sees(["Write my own command"]) && m.hides(["Find live hosts"])
+        m.keys("esc R")
+        assert m.sees(["Find live hosts"])
+        m.stop()
+    }
+}

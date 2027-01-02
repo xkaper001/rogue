@@ -41,7 +41,7 @@ test "running without the VPN" {
         m.command("VPN")
         m.keys("down enter") // needed, but not connected yet
         assert m.sees(["VPN not chosen"])
-        m.keys("r")
+        m.keys("R")
         if m.sees(["without the gateway?"]) { m.keys("y") }
         assert m.sees(["Blocked:", "none is chosen yet", "enter check again", "Press ^K and type VPN"]) && m.hides(["Exclusions apply", "open scope"])
         m.keys("enter")
@@ -54,7 +54,7 @@ test "running without the VPN" {
         fake.WaysControl.drop()
         m.later(1000)
         assert m.sees(["VPN down", "The VPN dropped."])
-        m.keys("r")
+        m.keys("R")
         assert m.sees(["Blocked:", "is not connected"])
         // It comes back while the box is open.
         fake.WaysControl.connect("10.8.0.6", [])

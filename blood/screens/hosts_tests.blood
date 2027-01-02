@@ -34,7 +34,7 @@ fn Asks.login(w: Asks) -> fake.Login needs { World } { let s = fake.Far.station(
 /// Gets as far as the start of a scan, which nothing needs an answer for.
 fn Model.scan(mut m: Model) needs { World } {
     m.choose("10.0.0.0/24")
-    m.keys("r")
+    m.keys("R")
     assert m.sees(["without the gateway"])
     m.keys("y enter enter") // the same scan without the excluded address
 }
@@ -462,7 +462,7 @@ test "working on a tools host" {
         m.on_host()
         assert m.sees(["kali-cloud", "not enforced"])
         m.choose("10.0.0.0/24")
-        m.keys("r")
+        m.keys("R")
         assert m.sees(["without the gateway"]) // there is none on a tools host either
         m.keys("y")
         assert m.sees(["Run the tools of this workspace on kali-cloud?", "pass through kali-cloud"])

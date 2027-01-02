@@ -34,7 +34,7 @@ test "adding a VPN file to a new workspace, for a tools host" {
         assert m.sees(["VPN 10.10.14.7", "The VPN file is added. Left out, because Rogue does not use it: up."])
         assert fake.Control.cloud().vpns.len() == 1 // and no tool has started
         m.choose("10.0.0.0/24")
-        m.keys("r y y enter")
+        m.keys("R y y enter")
         m.later(500)
         m.later(500)
         assert m.sees(["VPN 10.10.14.7"])

@@ -79,6 +79,9 @@ enum Do {
     ShowFinding { number: i64, discarded: bool }
     Nav { to: str }
     RunMenu
+    RunTool
+    Phase { target: str, title: str }
+    PhaseSure { target: str, title: str }
     OwnCommand
     NewFinding
     ImportScan
@@ -361,6 +364,9 @@ fn Model.act(mut m: Model, then: Do) needs { app.World } {
         .ShowFinding { number, discarded } => { m.board = Board { chosen: number, discarded }; m.place = .Findings },
         .Nav { to } => if to == TARGETS { m.show_work() } else { m.go_to(to) },
         .RunMenu => m.run_menu(),
+        .RunTool => m.run_tool(),
+        .Phase { target, title } => m.start_phase(target, title, false),
+        .PhaseSure { target, title } => m.start_phase(target, title, true),
         .OwnCommand => m.before_run(.Own { command: "" }),
         .NewFinding => m.new_finding(m.about()),
         .ImportScan => m.import_scan(),

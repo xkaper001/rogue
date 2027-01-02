@@ -6,7 +6,7 @@ fn Model.network(mut m: Model, dir: str) needs { World } {
     fake.Control.answer("dig", "app.acme.test. 300 IN A 10.0.0.5\n")
     m.create()
     m.choose("app.acme.test")
-    m.keys("r y")
+    m.keys("R y")
     assert m.sees(["DNS lookup"])
     m.keys("enter enter")
     assert m.sees(["DNS lookup on app.acme.test is done"])

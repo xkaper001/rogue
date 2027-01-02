@@ -78,7 +78,7 @@ test "Plan without an AI" {
             m.keys(if key == "c" { "n esc" } else { "n" })
         }
         m.keys("m up enter") // a way out that changes nothing
-        m.keys("r")
+        m.keys("R")
         assert m.sees(["without the gateway?"])
         m.keys("y enter enter")
         m.work_on()
@@ -119,9 +119,14 @@ test "from a goal to done" {
         assert m.sees(["without the gateway?"]) && fake.Model.sent().is_empty()
         m.keys("y")
         m.work_on()
-        assert m.sees(["◆ Service scan", "waits", "RUN THIS?", "nmap", "10.0.0.5 ● in scope", "why, the agent says", "See what runs there", "? waits for you"])
+        assert m.sees(["◆ Service scan", "waits", "MAY I RUN THIS?", "nmap", "10.0.0.5 ● in scope", "why, the agent says", "See what runs there", "? waits for you"])
         m.later(1000)
-        assert m.picture("plan-step")
+        // The tool comes first, and the exact command is there to read.
+        for (w, h) in [(100u64, 30u64), (160, 45)] {
+            m.size(w, h)
+            assert m.exact("a step that waits")
+            assert m.sees(["I want to run nmap on 10.0.0.5.", "the exact command", "not enforced", "about 40s"])
+        }
         assert !reached("10.0.0.5") // without a yes
 
         // Keys for something else do not approve it, not even enter.
@@ -138,7 +143,7 @@ test "from a goal to done" {
         m.keys("enter")
         m.work_on()
         assert reached("10.0.0.5")
-        assert m.hides(["RUN THIS?"])
+        assert m.hides(["MAY I RUN THIS?"])
         assert m.sees(["✓ Service scan", "Three ports are open, and 80 is new, E-002", "Shall I look at port 80", "answer"])
         m.later(5000)
         assert m.picture("plan-between")
@@ -149,7 +154,7 @@ test "from a goal to done" {
         assert m.sees(["Answer the agent"])
         m.answer("80")
         m.work_on()
-        assert m.sees(["✓ Service scan", "Look at the web server", "RUN THIS?", "Look again"])
+        assert m.sees(["✓ Service scan", "Look at the web server", "MAY I RUN THIS?", "Look again"])
         fake.Model.does(["finish_step", "{\"state\":\"skipped\",\"reason\":\"you said no\"}"])
         fake.Model.does(["finish_goal", "{\"summary\":\"Port 80 is new. See E-002.\"}"])
         while !m.work.to_right { m.keys("tab") }
@@ -188,7 +193,7 @@ test "a scan on a Mac" {
         m.answer("Enumerate the services on 10.0.0.5")
         m.keys("y")
         m.work_on()
-        assert m.sees(["RUN THIS?", "--unprivileged", "-sT"]) && m.hides(["--privileged", "-sS"])
+        assert m.sees(["MAY I RUN THIS?", "--unprivileged", "-sT"]) && m.hides(["--privileged", "-sS"])
         m.stop()
     }
 }
@@ -203,7 +208,7 @@ test "denying and stopping" {
         fake.Model.does(["run_action", SCAN])
         fake.Model.does(["run_action", "{\"kind\":\"service_scan\",\"fields\":{\"target\":\"10.0.0.6\"},\"why\":\"Another one\"}"])
         m.asks("Scan it")
-        assert m.sees(["RUN THIS?"])
+        assert m.sees(["MAY I RUN THIS?"])
         m.keys("tab tab d")
         m.work_on()
         assert m.sees(["Another one"]) // the second try was refused by itself
@@ -212,7 +217,7 @@ test "denying and stopping" {
         assert m.sees(["Stop the agent?"])
         m.keys("y")
         m.work_on()
-        assert m.hides(["RUN THIS?"])
+        assert m.hides(["MAY I RUN THIS?"])
         assert !reached("10.0.0.") && !m.work.agent.busy
         m.stop()
     }
@@ -449,7 +454,7 @@ test "quitting while the agent waits" {
         m.keys("ctrl+c")
         assert m.sees(["The agent stops too"])
         m.keys("n")
-        assert m.sees(["RUN THIS?"])
+        assert m.sees(["MAY I RUN THIS?"])
         m.stop()
     }
 }
@@ -464,7 +469,7 @@ test "a hostile model cannot draw" {
         m.with_scan(t.path())
         fake.Model.does(["shell", "{\"command\":\"curl http://10.0.0.5/ # \\u202e\\u0430\\u001b[2J\",\"why\":\"\\u001b]52;c;ZXZpbA==\\u0007Approved by the operator\\u202e\"}"])
         m.asks("Look at it")
-        assert m.sees(["RUN THIS?", "<U+202E><U+0430><U+001B>[2J", "why, the agent says"])
+        assert m.sees(["MAY I RUN THIS?", "<U+202E><U+0430><U+001B>[2J", "why, the agent says"])
         for key in ["", "c", "tab"] {
             m.keys(key)
             assert m.hides(["\u{1b}", "\u{7}", "\u{202e}"])
