@@ -1,5 +1,5 @@
-  💀 ROGUE                                      6 of 7 VPN
-────────────────────────────────────────────────────────────
+  💀 ROGUE                                     6 of 7  VPN
+
 
   Use training-lab.ovpn for this workspace?
   OpenVPN to vpn.lab.test, port 1194, UDP. Rogue leaves
@@ -16,5 +16,5 @@
   ✓ Saved. You can leave and finish later.
 
 
-────────────────────────────────────────────────────────────
+
   enter save and continue             ? explain   esc back

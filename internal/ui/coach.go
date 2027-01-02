@@ -203,15 +203,15 @@ func (w *work) drawCoach(m *Model, width, height int) []string {
 		title = l.key
 	}
 	if x == nil {
-		out := []string{"", l.bold.Render("Learn"), ""}
+		out := []string{"", l.label("Learn"), ""}
 		if why := w.snap.NoLessons; why != "" {
 			out = append(out, wrap("No lessons here", in, l.bold)...)
 			out = append(out, wrap(sentence(why)+".", in, l.plain)...)
-			out = append(append(out, ""), wrap("You can still ask about everything you see. Press a.", in, l.dim)...)
+			out = append(append(out, ""), l.help("You can still ask about everything you see. Press a.", in)...)
 			return inset(block(out, in, height), 1)
 		}
 		out = append(out, wrap("A lesson guides you through a real target, one question at a time. You start every step yourself.", in, l.plain)...)
-		out = append(append(out, ""), l.hints(in, []hint{{"l", "choose a lesson"}}, nil), l.hints(in, []hint{{"a", "ask about anything"}}, nil))
+		out = append(append(out, ""), l.keys(in, []hint{{"l", "choose a lesson"}}), "  "+l.hints(in-2, []hint{{"a", "ask about anything"}}, nil))
 		return inset(block(out, in, height), 1)
 	}
 	where := "step " + itoa(x.Step) + " of " + itoa(x.Of)
@@ -266,7 +266,7 @@ func (w *work) coachBody(m *Model, in int) (out []string) {
 			out = append(out, wrap("Saved in this case: "+strings.Join(x.Saved, ", ")+".", in, l.plain)...)
 		}
 		if len(x.Ideas) > 0 {
-			out = append(out, "", l.bold.Render("What each step was about"))
+			out = append(out, "", l.label("What each step was about"))
 			for _, s := range x.Ideas {
 				out = append(out, wrap("· "+s, in, l.plain)...)
 			}
@@ -296,7 +296,7 @@ func (w *work) coachFoot(m *Model, in int) (out []string) {
 		if x.Harder != "" {
 			add(wrap(levelOffer(x.Harder), in, l.bold)...)
 		}
-		return append(out, l.hints(in, w.coachKeys()[:1], nil))
+		return append(out, l.keys(in, w.coachKeys()[:1]))
 	}
 	switch {
 	case c.waits:
@@ -307,15 +307,17 @@ func (w *work) coachFoot(m *Model, in int) (out []string) {
 			for j, line := range wrap(s, in-6, lipgloss.NewStyle()) {
 				if chosen := w.toRight && i == c.at; j == 0 {
 					add(l.row(in, chosen, []span{{line, l.plain}}, nil))
+				} else if chosen {
+					add(paint(in, nil, span{"  ", l.plain}, l.stamp(line)))
 				} else {
-					add(l.under(in, chosen, line))
+					add(l.under(in, false, line))
 				}
 			}
 		}
 	case x.Waits != "" && !x.NeedNote:
 		add(wrap(x.Waits, in, l.bold)...)
 		if x.Action == nil {
-			add(wrap("Press esc, choose the target and press r.", in, l.dim)...)
+			add(l.help("Press esc, choose the target and press r.", in)...)
 		}
 	default:
 		add(wrap(x.Ask, in, l.bold)...)
@@ -328,9 +330,9 @@ func (w *work) coachFoot(m *Model, in int) (out []string) {
 		}
 	}
 	if !w.toRight {
-		return append(out, l.hints(in, []hint{{"tab", "to answer"}}, nil))
+		return append(out, l.keys(in, []hint{{"tab", "to answer"}}))
 	}
-	return append(out, l.hints(in, w.coachKeys()[:1], nil))
+	return append(out, l.keys(in, w.coachKeys()[:1]))
 }
 
 // noted says which line of the evidence the coach is asking about.

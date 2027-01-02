@@ -89,7 +89,7 @@ func TestStartingWhereYouLeft(t *testing.T) {
 		d.sees("ls -l")
 		d.exit()
 		d.launch("")
-		d.sees("acme-external", "Targets")
+		d.sees("acme-external", "TARGETS")
 	})
 }
 
@@ -124,7 +124,7 @@ func TestAppearance(t *testing.T) {
 	drive(t, func(t *testing.T, d *driver) {
 		d.create()
 		d.setting("Movement")
-		d.sees("Preview", "ROGUE_NO_ANIM switches it off for this start") // tests start like that
+		d.sees("PREVIEW", "ROGUE_NO_ANIM switches it off for this start") // tests start like that
 		d.picture("settings-appearance")
 		d.press("down", "enter")
 		d.sees("◉ ROGUE")
@@ -193,7 +193,7 @@ func TestTheUsualLimits(t *testing.T) {
 		d.press("w")
 		d.sees("Longest run in acme-external")
 		d.press("up", "up", "enter")
-		d.sees("Only in acme-external", "1 hour", "8 hours")
+		d.sees("ONLY IN acme-external", "1 hour", "8 hours")
 		d.later()
 		d.picture("settings-away-here")
 		d.press("esc")
@@ -203,6 +203,6 @@ func TestTheUsualLimits(t *testing.T) {
 		d.press("esc", "esc")
 		d.setting("Longest run")
 		d.press("w", "down", "down", "down", "down", "enter")
-		d.hides("Only in acme-external")
+		d.hides("ONLY IN acme-external")
 	})
 }

@@ -1,32 +1,30 @@
-  💀 ROGUE  acme-external                                                                                                 ● this computer   firewall on   Auto
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                                                                                  ● this computer   firewall on   PLAN   LEARN   AUTO
+                                                                                                                                           ────   ─────   ━━━━
                               │                                                                                        │
-  Targets                     │  Running now                                                  0 jobs on this computer  │ Brief
-   ● 10.0.0.5               3 │  No tool runs just now.                                                                │ Map all in-scope hosts
-   ● 10.0.0.0/24              │                                                                                        │
-   ● app.acme.test            │  ────────────────────────────────────────────────────────────────────────────────────  │ Time          1h 20m of 1h 30m
-   × 10.0.0.10       excluded │  Findings to review                                          you confirm what is real  │ AI tokens     8,800 of 1,000,000
-                              │  F-001 SSH accepts passwords                                                           │
-  Case                        │        10.0.0.5:22 · E-002 · suggested severity: low                                   │ ✓ Service scan                   E-002
- › Overview                   │             ╭──────────────────────────────────────────────────────────────────────╮   │   SSH and a web server E-002
-   Findings                 1 │  ───────────│  While you were away                                         7h 20m  │─  │ – Try the logins               skipped
-   Evidence                 2 │  Recent acti│  The agent finished its brief at 11:44. It used 1h 20m and 8,800     │   │   not allowed
-   Timeline                   │  11:44  Serv│  tokens.                                                             │2  │
-   Graph                      │  10:24  Skip│                                                                      │…  │ ✓ Done
-   Checklist                  │             │   › 1 finding to review                                              │   │ Port 80 is new.
-   Report                     │             │     1 low                                                            │   │
-   Scope                      │             │     1 new service                                                    │   │ Press b for a new brief.
-   Jobs                       │             │     10.0.0.5:80                                                      │   │
-                              │             │     1 skipped step for you to decide                                 │   │ Skipped for you to decide
-                              │             │     hydra -l root -P words.txt ssh://10.0.0.5                        │   │  › hydra -l root -P words.txt ssh:/…
-                              │             │     1 blocked connection                                             │   │    The brief does not allow password
-                              │             │     10.0.0.10 ports 1-1000/tcp                                       │   │    guessing
-                              │             │                                                                      │   │
-                              │             │  Everything is saved on this computer.                               │   │ Anything outside the brief is skipped,
-                              │             │                                                                      │   │ never tried.
-                              │             │  enter review   ↑↓ choose                                 esc close  │   │
-                              │             ╰──────────────────────────────────────────────────────────────────────╯   │
-                              │                                                                                        │
+  TARGETS                     │  BRIEF   Map all in-scope hosts                                                        │ BRIEF
+   ● 10.0.0.5               3 │                                                                                        │ Map all in-scope hosts
+   ● 10.0.0.0/24              │  time          ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓╱╱╱  1h 20m of 1h 30m                              │
+   ● app.acme.test            │  ai tokens     ▓╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱  8,800 of 1,000,000                            │ time          1h 20m of 1h 30m
+   × 10.0.0.10       excluded │                                                                                        │ ai tokens     8,800 of 1,000,000
+                              │  ●━━━━━━━━━━━━━━━━━━━━━━━–                                                             │
+  CASE                        │  Service scan            Try the logins                                                │ ● Service scan                   E-002
+ › Overview                   │                                                                                        │ │ SSH and a web server E-002
+   Findings                 1 │   1 TO REVIE   WHILE YOU WERE AWAY                                         7h 20m      │ – Try the logins               skipped
+   Evidence                 2 │  1 step skip   The agent finished its brief at 11:44. It used 1h 20m and 8,800         │   not allowed
+   Timeline                   │                tokens.                                                                 │
+   Graph                      │  RUNNING NOW                                                                        r  │ ✓ Done
+   Checklist                  │  No tool run    › 1 finding to review                                                  │ Port 80 is new.
+   Report                     │                   1 low                                                                │
+   Scope                      │  FINDINGS TO      1 new service                                                     l  │ ▸ press b for a new brief.
+   Jobs                       │  F-001 SSH a      10.0.0.5:80                                                          │
+                              │        10.0.      1 skipped step for you to decide                                     │ SKIPPED FOR YOU TO DECIDE
+                              │                   hydra -l root -P words.txt ssh://10.0.0.5                            │  › hydra -l root -P words.txt ssh:/…
+                              │  RECENT ACTI      1 blocked connection                                                 │    The brief does not allow password
+                              │  11:44  Serv      10.0.0.10 ports 1-1000/tcp                                        2  │    guessing
+                              │  10:24  Skip                                                                        …  │
+                              │                Everything is saved on this computer.                                   │ Anything outside the brief is skipped,
+                              │                                                                                        │ never tried.
+                              │                enter review   ↑↓ choose                                 esc close      │
                               │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │
@@ -41,5 +39,7 @@
                               │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                              │                                                                                        │
+                              │                                                                                        │
+
   b write a brief   enter try it yourself   ↑↓ choose   tab next pane   m mode                                                           ^K search   ? explain

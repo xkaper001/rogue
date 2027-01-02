@@ -1,12 +1,12 @@
   💀 ROGUE  Settings                    applies everywhere
-────────────────────────────────────────────────────────────
-  ‹  Tools hosts   While I’m away   Privacy   Skills   MC…
-────────────────────────────────────────────────────────────
+
+  ‹ TOOLS HOSTS   WHILE I’M AWAY   PRIVACY   SKILLS   MCP…
+    ───────────   ──────────────   ───────   ━━━━━━   ────
 
  Short guides the agent reads when it needs them.
 
  No skills yet
- The agent works without them. Press u to look for some.
+ The agent works without them. ▸ press u to look for some.
 
 
 

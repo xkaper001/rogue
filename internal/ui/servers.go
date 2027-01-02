@@ -278,7 +278,7 @@ func (s *serverList) draw(m *Model, open bool, w, h int) []string {
 	}
 	if len(s.list) == 0 {
 		out = append(out, l.bold.Render("No servers yet"))
-		return append(out, wrap("Rogue works without them. Press n to connect Burp Suite, Ghidra or another MCP server.", w, l.dim)...)
+		return append(out, l.help("Rogue works without them. Press n to connect Burp Suite, Ghidra or another MCP server.", w)...)
 	}
 	room := max(1, (h-len(out)-1)/2)
 	s.top = window(s.top, s.at, len(s.list), room)
@@ -331,7 +331,7 @@ func (s *serverList) drawOne(m *Model, open bool, w, h int) []string {
 			add(l.fact(w, "Refused", span{few(m.work.snap.ProxyBlocked), l.plain}))
 		}
 	}
-	add("", l.dim.Render("What each tool may do"))
+	add("", l.label("What each tool may do"))
 	var rules []string
 	for _, r := range serverRules(x) {
 		rules = append(rules, wrap(r, w, l.dim)...)
@@ -344,7 +344,7 @@ func (s *serverList) drawOne(m *Model, open bool, w, h int) []string {
 	}
 	add(s.tools.draw(m, x, w, room, open)...)
 	if rules != nil {
-		add("", l.bold.Render("Always applies"))
+		add("", l.label("Always applies"))
 		add(rules...)
 	}
 	return out
@@ -371,13 +371,13 @@ func serverTrouble(m *Model, u app.ServerUse, w int) (out []string) {
 // drawServers is the middle while the servers of the workspace are chosen.
 func (w *work) drawServers(m *Model, width int) []string {
 	l := m.look
-	out := []string{l.bold.Render("MCP servers"), ""}
+	out := []string{l.label("MCP servers"), ""}
 	for _, u := range w.snap.Servers {
 		out = append(out, ends(width, nil, []span{{u.Name, l.plain}}, []span{serverMark(l, u, true)}), l.fact(width, "Traffic", traffic(l, u.Covered)))
 		out = append(append(out, serverTrouble(m, u, width)...), "")
 	}
 	if len(w.snap.ProxyBlocked) > 0 {
-		out = append(out, l.dim.Render("Refused by Rogue’s firewall"))
+		out = append(out, l.label("Refused by Rogue’s firewall"))
 		for i, b := range w.snap.ProxyBlocked {
 			if i == 6 {
 				break

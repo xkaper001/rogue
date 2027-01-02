@@ -1,20 +1,20 @@
-  💀 ROGUE  acme-external              not enforced   Plan
-────────────────────────────────────────────────────────────
-  Timeline   Everything   Changes   Notes         4 events
-────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external              not enforced   PLAN
 
-  What changed
+  TIMELINE   EVERYTHING   CHANGES   NOTES         4 events
+             ━━━━━━━━━━   ───────   ─────
+
+  WHAT CHANGED
   Imported scan of 10.0.0.5, 1 new service, 1 not seen
   this time
 
-  Before E-001  today, 10:24
-  After E-002   today, 10:24
-  ────────────────────────────────────────────────────────
-  New
+  before E-001  today, 10:24
+  after E-002   today, 10:24
+
+  NEW
   +  443/tcp nginx
-  ────────────────────────────────────────────────────────
+
   ↓ 3 more, pgdn
-  ────────────────────────────────────────────────────────
+
   enter open scan   v compare another
-────────────────────────────────────────────────────────────
+
   ↑↓ move   enter open    ^K search   ? explain   esc back

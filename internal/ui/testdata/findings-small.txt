@@ -1,7 +1,7 @@
-  💀 ROGUE  acme-external              not enforced   Plan
-────────────────────────────────────────────────────────────
-  Findings   Board   Discarded      1 finding, 1 to review
-────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external              not enforced   PLAN
+
+  FINDINGS   BOARD   DISCARDED      1 finding, 1 to review
+             ━━━━━   ─────────
 
   › F-001 Admin page can be reached                   high
     10.0.0.5:8080  needs review

@@ -1,5 +1,5 @@
-  💀 ROGUE                ✓ Name  ✓ Goal  ✓ Permission  ✓ Targets  ✓ Never touch  6 VPN  7 Review
-────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE           ✓ NAME   ✓ GOAL   ✓ PERMISSION   ✓ TARGETS   ✓ NEVER TOUCH   6 VPN   7 REVIEW
+                     ──────   ──────   ────────────   ─────────   ─────────────   ━━━━━   ────────
 
 
 
@@ -26,5 +26,5 @@
 
 
 
-────────────────────────────────────────────────────────────────────────────────────────────────────
+
   enter save and continue   ↑↓ choose                                         ? explain   esc back

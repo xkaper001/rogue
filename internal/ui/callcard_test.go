@@ -29,7 +29,7 @@ func TestACallWaitsForTheOperator(t *testing.T) {
 		d.press("a")
 		d.answer("Look at the admin page")
 		d.soon()
-		d.sees("Approve this step?", "Burp Suite", "Send a request", `GET /admin HTTP/1.1\r\n`, `Host: 10.0.0.5\r\n`, "10.0.0.5 in scope", "through Rogue’s firewall")
+		d.sees("RUN THIS?", "Burp Suite", "Send a request", `GET /admin HTTP/1.1\r\n`, `Host: 10.0.0.5\r\n`, "10.0.0.5 ● in scope", "through Rogue’s firewall")
 		d.picture("step-call")
 		if d.sent() > 0 {
 			t.Fatal("it was sent without a yes")
@@ -60,7 +60,7 @@ func TestTheOperatorStartsASuggestedCall(t *testing.T) {
 		d.press("a")
 		d.answer("Look at it")
 		d.soon()
-		d.sees("It suggests", "Helper: send")
+		d.sees("IT SUGGESTS", "Helper: send")
 		if len(d.world.Server.Calls()) > 0 {
 			t.Fatal("a suggestion ran by itself")
 		}

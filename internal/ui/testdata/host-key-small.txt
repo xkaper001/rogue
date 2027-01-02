@@ -1,12 +1,12 @@
-  💀 ROGUE                                    3 of 3 Check
-────────────────────────────────────────────────────────────
+  💀 ROGUE                                   3 of 3  CHECK
+
 
   Is this the machine you meant?
   Every machine has its own key. Rogue never signs in
   where it is another one.
 
-  Machine       kali-cloud
-  Key           ED25519
+  machine       kali-cloud
+  key           ED25519
   SHA256:7hQ2mZbXw1nTq0Vt5sLkE8rYpGd3uJcFo6iNaBvX9kT
 
   You have not seen this key before. Compare it with what
@@ -16,5 +16,5 @@
 
 
 
-────────────────────────────────────────────────────────────
+
   enter yes, this is it               ? explain   esc back

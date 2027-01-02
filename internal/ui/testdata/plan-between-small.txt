@@ -1,10 +1,10 @@
-  💀 ROGUE  acme-external              not enforced   Plan
-────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external              not enforced   PLAN
 
- Plan
+
+ PLAN
  Enumerate the services on 10.0.0.5
 
- ✓ Service scan                                       E-002
+ ● Service scan                                       E-002
    Three ports are open, and 80 is new, E-002
 
  Shall I look at port 80 or at 8080 first?

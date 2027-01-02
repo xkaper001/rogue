@@ -1,10 +1,10 @@
   💀 ROGUE  Settings                                                            applies everywhere
-────────────────────────────────────────────────────────────────────────────────────────────────────
-     General   Appearance   AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP …
-────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  GENERAL   APPEARANCE   AI PROVIDERS   TOOLS HOSTS   WHILE I’M AWAY   PRIVACY   SKILLS   MCP SER…
+  ───────   ──────────   ────────────   ━━━━━━━━━━━   ──────────────   ───────   ──────   ────────
                                                  │
  Where your tools run. Any Linux machine you can │  this computer
- reach over SSH.                                 │  Firewall      none, it needs Linux
+ reach over SSH.                                 │  firewall      none, it needs Linux
                                                  │  Rogue checks each command, but nothing on the
   › this computer                                │  network stops a tool that goes elsewhere. A
     no SSH needed, default                       │  Linux machine does.
@@ -26,5 +26,5 @@
                                                  │
                                                  │
                                                  │
-────────────────────────────────────────────────────────────────────────────────────────────────────
+
   n add host   d make default   tab next page   / find a setting                         esc close

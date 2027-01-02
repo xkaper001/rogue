@@ -111,7 +111,7 @@ func (r *reportScreen) drawWrite(m *Model, w, h int) []string {
 
 func (r *reportScreen) drawSections(m *Model, w int) []string {
 	l := m.look
-	out := []string{l.dim.Render("Sections")}
+	out := []string{l.label("Sections")}
 	for i, name := range app.ReportSections {
 		n := r.data.Filled(i)
 		if s := app.ReportSection(&r.text, i); s != nil && i != 2 {
@@ -124,9 +124,9 @@ func (r *reportScreen) drawSections(m *Model, w int) []string {
 		case n == 0:
 			right = span{"empty", l.attention}
 		}
-		out = append(out, l.row(w, i == r.section && !r.aside, []span{{name, l.plain}}, []span{right}))
+		out = append(out, l.rowIn(w, i == r.section, !r.aside && r.area == nil, []span{{name, l.plain}}, []span{right}))
 	}
-	out = append(out, "", l.dim.Render("Saved versions"))
+	out = append(out, "", l.label("Saved versions"))
 	for i, v := range r.data.Versions {
 		if i == 5 {
 			break
@@ -159,9 +159,9 @@ func (r *reportScreen) drawText(m *Model, w, h int) []string {
 	case strings.TrimSpace(*text) != "":
 		out = append(out, wrap(*text, w, l.plain)...)
 	case r.section == 2:
-		out = append(out, l.dim.Render("Press enter to write something above the table."))
+		out = append(out, l.help("Press enter to write something above the table.", w)...)
 	default:
-		out = append(out, wrap(sectionHelp[r.section], w, l.dim)...)
+		out = append(out, l.help(sectionHelp[r.section], w)...)
 	}
 	switch r.section {
 	case 1:
@@ -190,7 +190,7 @@ var sectionHelp = map[int]string{
 
 func (r *reportScreen) drawChecks(m *Model, w int) []string {
 	l := m.look
-	out := []string{l.bold.Render("Before you send it")}
+	out := []string{l.label("Before you send it")}
 	for _, c := range r.data.Checks {
 		mark := span{"✓ ", l.good}
 		if c.Serious {
@@ -279,7 +279,7 @@ func drawDoc(l look, doc []app.Block, w int, written func(string) []string) (out
 			}
 		case app.FactsBlock:
 			for _, r := range b.Rows {
-				out = append(out, l.factWrap(w, r[0], r[1], l.plain)...)
+				out = append(out, l.factAs(w, r[0], r[1], l.plain)...)
 			}
 		case app.TableBlock:
 			out = append(out, l.table(b, w)...)

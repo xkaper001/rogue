@@ -68,9 +68,9 @@ func (*splash) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 func (*splash) draw(m *Model, w, h int) []string {
 	l, bw := m.look, min(64, w-4)
 	rows := append(l.brand(w >= 80 && h >= 30 && !m.bare()), "", "")
-	rows = append(rows, l.bold.Render("A workspace for authorised security testing."), "")
+	rows = append(rows, l.promise(bw), "")
 	rows = append(rows, wrap("Learn by doing, work by hand, or hand the job to an agent. Your scope, evidence and findings stay together in one place.", bw, l.plain)...)
-	rows = append(rows, "", l.dim.Render("Setup takes about a minute."), "", l.button.Render(" Enter ")+l.bold.Render(" Begin setup"))
+	rows = append(rows, "", l.dim.Render("Setup takes about a minute."), "", l.todo("", "press enter to begin setup", bw)[0])
 	at := middle(w, h, bw, len(rows))
 	return block(append(block(nil, w, at.Y), center(rows, w)...), w, h)
 }

@@ -1,20 +1,20 @@
-  💀 ROGUE  acme-external              not enforced   Plan
-────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external              not enforced   PLAN
 
-  Targets
- ╭────────────────────────────────────────────────────────╮
- │  This looks like an nmap scan. Import it?              │
- │  Nothing is added until you say so.                    │
- │  Hosts: 1. Open ports: 2, of which 2 are new.          │
- │                                                        │
- │   No     Import                                        │
- │                                                        │
- │  y yes   n no   ←→ choose                   esc close  │
- ╰────────────────────────────────────────────────────────╯
+
+  TARGETS
+
+    This looks like an nmap scan. Import it?
+    Nothing is added until you say so.
+    Hosts: 1. Open ports: 2, of which 2 are new.
+
+    › No     Import
+
+    y yes   n no   ←→ choose                   esc close
+
    Checklist
    Report
    Scope
    Jobs
 
-────────────────────────────────────────────────────────────
+
   enter open   r run   a ask         ^K search   ? explain

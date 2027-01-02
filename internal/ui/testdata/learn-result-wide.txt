@@ -1,18 +1,18 @@
-  💀 ROGUE  home-lab                                                                                          ● this computer   not enforced   Learn · Coached
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  home-lab                                                                            ● this computer   not enforced   PLAN   LEARN · COACHED   AUTO
+                                                                                                                                 ────   ━━━━━━━━━━━━━━━   ────
                               │                                                                                        │
-  Targets                     │  10.0.0.5 in scope                                                 Last scan just now  │ Agent
+  TARGETS                     │  10.0.0.5 ● in scope                                               last scan just now  │ AGENT
  › ● 10.0.0.5               1 │                                                                                        │ I want to learn on 10.0.0.5. Tell me
-                              │     Port       Service     Product                      State             Evidence     │ in a sentence what the case shows
-  Case                        │     22/tcp     ssh         OpenSSH                      open              E-001        │ about it, then ask me what I would do
+                              │     port       service     product                      state             evidence     │ in a sentence what the case shows
+  CASE                        │     22/tcp     ssh         OpenSSH                      open              E-001        │ about it, then ask me what I would do
    Findings                 0 │                                                                                        │ here, and why.
-   Evidence                 1 │  ────────────────────────────────────────────────────────────────────────────────────  │
-   Timeline                   │  22 OpenSSH                                                                            │ The case holds nothing about this
-   Graph                      │  First seen    10:24 (E-001)                                                           │ machine yet. What would you do here
+   Evidence                 1 │  22 OpenSSH                                                                            │
+   Timeline                   │  first seen    10:24 (E-001)                                                           │ The case holds nothing about this
+   Graph                      │                                                                                        │ machine yet. What would you do here
    Checklist                  │                                                                                        │ first, and why?
    Report                     │                                                                                        │
-   Scope                      │                                                                                        │ New result    E-001
-   Jobs                       │                                                                                        │ t talk about it
+   Scope                      │                                                                                        │ new result    E-001
+   Jobs                       │                                                                                        │ ▸ t talk about it
                               │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │

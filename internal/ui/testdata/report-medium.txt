@@ -1,15 +1,15 @@
-  💀 ROGUE  acme-external                                    ● this computer   not enforced   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────
-  Report   Write   Preview   Versions                                    Version 1  saved just now
-────────────────────────────────────────────────────────────────────────────────────────────────────
- Sections                     │  Security test of Acme's public systems
+  💀 ROGUE  acme-external                     ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                               ━━━━   ─────   ────
+  REPORT   WRITE   PREVIEW   VERSIONS                                    Version 1  saved just now
+           ━━━━━   ───────   ────────
+ SECTIONS                     │  Security test of Acme's public systems
     Summary                   │  Prepared for Acme, 1 January 2000
     Scope and method   empty  │
   › Findings               1  │  Findings
-    What went well     empty  │  Press enter to write something above the table.
+    What went well     empty  │  ▸ press enter to write something above the table.
     Evidence list          1  │
                               │  Finding  What we found      Severity  Status
- Saved versions               │  F-002    Weak SSH settings  medium    open
+ SAVED VERSIONS               │  F-002    Weak SSH settings  medium    open
    Version 1            10:24 │
                               │  Left out, because nobody has confirmed it yet: F-001.
                               │
@@ -26,5 +26,5 @@
                               │  ask the agent for a first draft.
                               │
                               │
-────────────────────────────────────────────────────────────────────────────────────────────────────
+
   tab next pane   enter edit   a ask for a draft                  ^K search   ? explain   esc back

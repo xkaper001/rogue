@@ -1,22 +1,22 @@
-  💀 ROGUE  acme-external                                                                                                ● this computer   not enforced   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  Report   Write   Preview   Versions                                                                                                     Draft  kept just now
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                                                                                 ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                                                                                           ━━━━   ─────   ────
+  REPORT   WRITE   PREVIEW   VERSIONS                                                                                                     Draft  kept just now
+           ─────   ───────   ━━━━━━━━
                                                                │
   › Version 1  by the agent                             10:24  │  Version 1  today, 10:24
                                                                │  The agent wrote this. It is not exported until you go on from it and save it as yours.
-                                                               │  ────────────────────────────────────────────────────────────────────────────────────────────
+                                                               │
                                                                │  Security test: acme-external
                                                                │
                                                                │  1 January 2000
                                                                │
                                                                │  Summary
-                                                               │  ────────────────────────────────────────────────────────────────────────────────────────────
+                                                               │
                                                                │
                                                                │  Its <b>words
                                                                │
                                                                │  Scope and method
-                                                               │  ────────────────────────────────────────────────────────────────────────────────────────────
+                                                               │
                                                                │
                                                                │  It looked at two ports.
                                                                │
@@ -30,16 +30,16 @@
                                                                │  10.0.0.10      must not be touched
                                                                │
                                                                │  Findings
-                                                               │  ────────────────────────────────────────────────────────────────────────────────────────────
+                                                               │
                                                                │
                                                                │  No finding was confirmed.
                                                                │
                                                                │  What went well
-                                                               │  ────────────────────────────────────────────────────────────────────────────────────────────
+                                                               │
                                                                │
                                                                │  Nothing was written here.
                                                                │
                                                                │  Evidence list
-                                                               │  ────────────────────────────────────────────────────────────────────────────────────────────
+                                                               │
   ✓ The agent wrote version 1. Press v to read it. Your text is as you left it.
   ↑↓ move   u go on from this one   pgdn scroll   v write                                                                     ^K search   ? explain   esc back

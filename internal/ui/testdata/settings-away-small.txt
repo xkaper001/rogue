@@ -1,20 +1,20 @@
   💀 ROGUE  Settings                    applies everywhere
-────────────────────────────────────────────────────────────
-  ‹  AI providers   Tools hosts   While I’m away   Privac…
-────────────────────────────────────────────────────────────
-  The agent on its own
+
+  ‹ AI PROVIDERS   TOOLS HOSTS   WHILE I’M AWAY   PRIVACY
+    ────────────   ───────────   ━━━━━━━━━━━━━━   ───────
+  THE AGENT ON ITS OWN
      Longest run                                  4 hours
      AI budget per job                              $5.00
-  If Rogue closes or this computer disconnects
+  IF ROGUE CLOSES OR THIS COMPUTER DISCONNECTS
    › Stop scans                             after 2 hours
      On another machine. Tools on this computer always st…
 
-  Always
-  The agent     stops when Rogue closes, and waits for yo…
-  New scans     none start until Rogue is connected
-  Scans         each one’s own time limit and your agreed…
-  AI key, case  never sent to the tools host
-  Results       removed there once they are copied here
+  ALWAYS
+  the agent     stops when Rogue closes, and waits for yo…
+  new scans     none start until Rogue is connected
+  scans         each one’s own time limit and your agreed…
+  ai key, case  never sent to the tools host
+  results       removed there once they are copied here
 
-────────────────────────────────────────────────────────────
+
   enter change   ↑↓ choose   tab next page       esc close

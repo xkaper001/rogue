@@ -1,20 +1,20 @@
-  💀 ROGUE  ? waits for you             firewall on   Plan
-────────────────────────────────────────────────────────────
+  💀 ROGUE   ? waits for you            firewall on   PLAN
 
- Agent                                                   2s
+
+ AGENT                                                   2s
  Look at the admin page
 
  ○ Use server tool
- ──────────────────────────────────────────────────────────
- Approve this step?                                  active
- Server      Burp Suite
- Tool        Send a request
+
+  RUN THIS?                                          active
+ server      Burp Suite
+ tool        Send a request
              send_http1_request
- Sends exactly this
+ sends exactly this
  "content": "GET /admin HTTP/1.1\r\n
  Host: 10.0.0.5\r\n
  \r\n",
  lines 1–7 of 15
- enter read on   d deny
+ ▸ enter read on   d deny
   ✓ Burp Suite is connected.
   enter read on   d deny             ^K search   ? explain

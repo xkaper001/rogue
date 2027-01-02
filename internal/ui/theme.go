@@ -28,7 +28,8 @@ var Themes = []Theme{
 // The colours every theme shares.
 const (
 	background = "#0b0b0e"
-	raised     = "#131318" // behind a popup
+	raised     = "#191817" // a flat box: a popup or a card
+	fieldBack  = "#2a2826" // a text field, also in a flat box
 	text       = "#f4f4f5"
 	secondary  = "#a1a1aa"
 	lines      = "#2e2e35"
@@ -37,16 +38,41 @@ const (
 	danger     = "#f87171"
 	info       = "#38bdf8"
 	bone       = "#ece6da"
+	white      = "#ffffff" // on a stamp
 )
 
 // look holds the ready-made styles of a theme.
 type look struct {
 	Theme
-	plain, dim, bold, line                 lipgloss.Style
-	good, attention, danger, info          lipgloss.Style
-	mark, key, skull, ring, button, active lipgloss.Style
-	selected                               color.Color
-	selectedText                           string
+	plain, dim, bold, line         lipgloss.Style
+	good, attention, danger, info  lipgloss.Style
+	mark, key, skull, ring, active lipgloss.Style
+	accent, ref                    lipgloss.Style // signs and lines, and evidence numbers
+	stamped, waiting               lipgloss.Style // filled blocks: what is chosen, and what waits
+	selected                       color.Color    // behind a line of text that is pointed at
+	selectedText                   string
+	bare                           bool // only signs that every font has
+	few                            bool // too few colours for a flat box
+}
+
+// stamp is the colour behind white text. White is hard to read on the primary
+// colour of every theme but Rose.
+func (t Theme) stamp() string {
+	if t.Name == "Rose" {
+		return t.Primary
+	}
+	return t.Deep
+}
+
+// on sets the look for what a terminal can show. With few colours the nearest ones
+// can be hard to read on each other, so a stamp is then its own text turned over,
+// which also works without any colour.
+func (l look) on(bare, few bool) look {
+	l = newLook(l.Theme)
+	if l.bare, l.few = bare, few; few {
+		l.stamped = lipgloss.NewStyle().Bold(true).Reverse(true)
+	}
+	return l
 }
 
 func newLook(t Theme) look {
@@ -55,7 +81,9 @@ func newLook(t Theme) look {
 		Theme: t, plain: fg(text), dim: fg(secondary), bold: fg(text).Bold(true), line: fg(lines),
 		good: fg(good), attention: fg(attention), danger: fg(danger), info: fg(info),
 		mark: fg(t.Bright).Bold(true), key: fg(t.Soft).Bold(true), skull: fg(bone), ring: fg(t.Primary),
-		button:       fg(t.OnTop).Background(lipgloss.Color(t.Primary)).Bold(true),
+		accent: fg(t.Primary), ref: fg(t.Bright),
+		stamped:      fg(white).Background(lipgloss.Color(t.stamp())).Bold(true),
+		waiting:      fg(background).Background(lipgloss.Color(attention)).Bold(true),
 		selectedText: "#ffe4e6",
 	}
 	if t.Name == "Rose" {

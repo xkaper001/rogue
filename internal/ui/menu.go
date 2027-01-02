@@ -4,6 +4,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
 // menu is a popup with a few answers.
@@ -18,6 +19,14 @@ type menu struct {
 type menuItem struct {
 	label, help string
 	then        func(*Model) tea.Cmd
+}
+
+// style sets a name apart from the help under it.
+func (x menuItem) style(l look) lipgloss.Style {
+	if x.help == "" {
+		return l.plain
+	}
+	return l.bold
 }
 
 func (p *menu) typing() bool { return false }
@@ -51,7 +60,7 @@ func (p *menu) draw(m *Model, w int) []string {
 	}
 	out = append(out, "")
 	for i, x := range p.items {
-		out = append(out, l.row(w, i == p.at, []span{{x.label, l.plain}}, nil))
+		out = append(out, l.row(w, i == p.at, []span{{x.label, x.style(l)}}, nil))
 		if x.help != "" {
 			out = append(out, l.under(w, i == p.at, x.help))
 		}

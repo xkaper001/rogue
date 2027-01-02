@@ -1,10 +1,10 @@
   💀 ROGUE  Settings                                                                                                                        applies everywhere
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-     General   Appearance   AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP servers   Learning
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  GENERAL   APPEARANCE   AI PROVIDERS   TOOLS HOSTS   WHILE I’M AWAY   PRIVACY   SKILLS   MCP SERVERS   LEARNING
+  ───────   ──────────   ────────────   ━━━━━━━━━━━   ──────────────   ───────   ──────   ───────────   ────────
                                                                                │
  Where your tools run. Any Linux machine you can reach over SSH.               │  this computer
-                                                                               │  Firewall      none, it needs Linux
+                                                                               │  firewall      none, it needs Linux
   › this computer                                                              │  Rogue checks each command, but nothing on the network stops a tool that goes
     no SSH needed, default                                                     │  elsewhere. A Linux machine does.
                                                                                │
@@ -41,5 +41,5 @@
                                                                                │
                                                                                │
                                                                                │
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
   n add host   d make default   tab next page   / find a setting                                                                                     esc close

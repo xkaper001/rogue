@@ -21,7 +21,7 @@ func TestChecklist(t *testing.T) {
 		d.press("space")
 		d.sees("Rogue ticked this from E-001.")
 		d.press("down", "down", "down", "down", "down")
-		d.sees("Still to do", "22/tcp OpenSSH", "8080/tcp Tomcat", "Rogue ticks this when each open port has its own evidence.", "go to 22")
+		d.sees("STILL TO DO", "22/tcp OpenSSH", "8080/tcp Tomcat", "Rogue ticks this when each open port has its own evidence.", "go to 22")
 
 		// A person says why.
 		d.press("end", "up", "space")
@@ -29,11 +29,11 @@ func TestChecklist(t *testing.T) {
 		d.press("enter")
 		d.sees("Say why. Without a reason nobody can follow it later.")
 		d.answer("Nothing was created")
-		d.sees("3 of 13 done", "you: Nothing was created", "Ticked by you", "take it back")
+		d.sees("3 of 13 done", "you: Nothing was created", "TICKED BY YOU", "take it back")
 		d.press("up", "up", "s")
 		d.sees("Why do you skip this?")
 		d.answer("Not allowed by the client")
-		d.sees("– Password testing", "Skipped by you", "Only you can tick this. No saved fact can prove it.")
+		d.sees("– Password testing", "SKIPPED BY YOU", "Only you can tick this. No saved fact can prove it.")
 		d.picture("checklist")
 		d.press("s")
 		d.sees("Taken back.", "○ Password testing")
@@ -44,7 +44,7 @@ func TestChecklist(t *testing.T) {
 		d.sees("Checklist of which target?", "app.acme.test")
 		d.hides("› 10.0.0.10")
 		d.press("esc", "tab", "?")
-		d.sees("Why it matters")
+		d.sees("WHY IT MATTERS")
 		d.press("esc", "enter")
 		if got := append(d.world.Started(), d.world.Lookups()...); len(got) != 0 {
 			d.t.Fatalf("the checklist started something: %q", got)

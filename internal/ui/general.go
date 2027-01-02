@@ -31,7 +31,7 @@ func (l look) drawChoices(list []choice, at, w, room int) []string {
 			if all {
 				out = append(out, "")
 			}
-			out = append(out, l.bold.Render(c.part))
+			out = append(out, l.label(c.part))
 		}
 		value := cutFront(c.value, w-cellWidth(c.label)-6) // the mark, both edges and a gap
 		out = append(out, l.row(w, i == at, []span{{c.label, l.plain}}, []span{{value, l.good}}))
@@ -187,8 +187,8 @@ func lookChoices(m *Model) []choice {
 
 func (m *Model) drawPreview(w int) []string {
 	l := m.look
-	out := []string{"", l.bold.Render("Preview"), ""}
-	head := l.header(w, !m.bare(), []span{{"acme-external", l.bold}}, []span{{"Plan", l.plain}})
+	out := []string{"", l.label("Preview"), ""}
+	head := l.header(w, !m.bare(), []span{{"acme-external", l.bold}}, []span{{"PLAN", l.plain}})
 	if out = append(out, "  "+head[0][2:]); !m.prefs.Compact {
 		out = append(out, head[1])
 	}

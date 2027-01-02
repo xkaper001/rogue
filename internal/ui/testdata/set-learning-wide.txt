@@ -1,17 +1,17 @@
   💀 ROGUE  Settings                                                                                                                        applies everywhere
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-     General   Appearance   AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP servers   Learning
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  GENERAL   APPEARANCE   AI PROVIDERS   TOOLS HOSTS   WHILE I’M AWAY   PRIVACY   SKILLS   MCP SERVERS   LEARNING
+  ───────   ──────────   ────────────   ───────────   ──────────────   ───────   ──────   ───────────   ━━━━━━━━
                                                                                │
- How I want to learn                                                           │  What I’ve learned
+ HOW I WANT TO LEARN                                                           │  WHAT I’VE LEARNED
   › Level                                                              Guided  │  Finding open ports                                                introduced
     Explains terms and helps build commands                                    │  Reading services                                                  introduced
     Suggest another level when it fits                                     on  │
-    It never changes without asking                                            │  Worth another look
+    It never changes without asking                                            │  WORTH ANOTHER LOOK
                                                                                │  Finding open ports needed help with 1 of its steps last time.
  Hints come only when you ask for one.                                         │     Practise now
                                                                                │
- Practice lab                                                                  │  Kept on this computer only, with no target names.
+ PRACTICE LAB                                                                  │  Kept on this computer only, with no target names.
     Lab                                                            not set up  │
     A safe app to practise on, on your own machine                             │
                                                                                │

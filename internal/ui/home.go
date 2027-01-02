@@ -119,19 +119,32 @@ func (h *home) draw(m *Model, w, height int) []string {
 	}
 	in := (w - listW) / 2
 	put := func(lines ...string) { rows = append(rows, inset(lines, in)...) }
-	title := "Workspaces"
-	if h.archived {
-		title = "Archived workspaces"
+	// What Rogue is for stands under the brand, where it takes no room from the list.
+	list := max(2, min(6, len(h.list)))
+	if height >= 36 {
+		list = max(2, 2*list-1)
 	}
-	put(" "+l.bold.Render(title), "")
+	closing := l.todo("no target is contacted until you say so. ", "press n for a new workspace.", listW-3)
+	roomy := h.loaded && len(rows) > 0 && len(rows)+4+3+list+2+len(closing) <= height-2
+	if roomy {
+		rows = append(rows[:len(rows)-1], center(l.about(w-4), w)...)
+		rows = append(rows, "", "")
+	}
+	views := []tab{{"Recent", !h.archived}}
+	if h.hidden || h.archived {
+		views = append(views, tab{"Archived", h.archived})
+	}
+	names, lines := l.tabRow(views)
+	put("   "+clip(listW-3, names), "   "+clip(listW-3, lines))
 	switch {
 	case !h.loaded:
-		put(" " + l.dim.Render("Reading your workspaces…"))
+		put("", "   "+l.dim.Render("Reading your workspaces…"))
 	case len(h.list) == 0 && h.archived:
-		put(" " + l.dim.Render("Nothing is archived."))
+		put("", "   "+l.dim.Render("Nothing is archived."))
 	case len(h.list) == 0:
-		put(" "+l.bold.Render("No workspaces yet"), " "+l.dim.Render("Create one, open a folder, or start the practice lab."))
+		put("", "   "+l.bold.Render("No workspaces yet"), "   "+l.dim.Render("Create one, open a folder, or start the practice lab."))
 	default:
+		put("")
 		gap := height >= 36 // the design leaves a line between them
 		room := height - 2 - len(rows) - 2
 		if gap {
@@ -146,8 +159,12 @@ func (h *home) draw(m *Model, w, height int) []string {
 			}
 		}
 		if more := len(h.list) - room; more > 0 {
-			put(" " + l.dim.Render(itoa(h.at+1)+" of "+itoa(len(h.list))))
+			put("   " + l.dim.Render(itoa(h.at+1)+" of "+itoa(len(h.list))))
 		}
+	}
+	if roomy && !h.archived {
+		put("")
+		put(inset(closing, 3)...)
 	}
 	body := block(rows, w, len(rows))
 	above := max(0, (height-2-len(rows))*2/5)

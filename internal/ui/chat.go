@@ -285,9 +285,9 @@ func (c *chat) facts(m *Model, w int) []string {
 		about = "everything in scope"
 	}
 	line := func(label, text string) string { return l.fact(w, label, span{text, l.plain}) }
-	out := []string{"", l.bold.Render("This chat knows about"), line("Target", about), line("Services", itoa(open)), line("Findings", itoa(found)), line("Evidence", itoa(x.chat.Known)+" read"),
-		"", l.bold.Render("Hidden from the AI"), line("Passwords", "all that Rogue finds"), line("Excluded", plural(x.chat.Excluded, "entry", "entries")),
-		"", l.bold.Render("Used so far")}
+	out := []string{"", l.label("This chat knows about"), line("Target", about), line("Services", itoa(open)), line("Findings", itoa(found)), line("Evidence", itoa(x.chat.Known)+" read"),
+		"", l.label("Hidden from the AI"), line("Passwords", "all that Rogue finds"), line("Excluded", plural(x.chat.Excluded, "entry", "entries")),
+		"", l.label("Used so far")}
 	if x.chat.Priced {
 		out = append(out, line("This chat", "$"+money(x.chat.Used)), line("This month", "$"+money(x.chat.Month)+" of $"+money(x.chat.MonthLimit)))
 	} else {

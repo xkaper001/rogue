@@ -1,30 +1,30 @@
   💀 ROGUE  Settings                                                            applies everywhere
-────────────────────────────────────────────────────────────────────────────────────────────────────
-     General   Appearance   AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP …
-────────────────────────────────────────────────────────────────────────────────────────────────────
 
-  The agent on its own
+  GENERAL   APPEARANCE   AI PROVIDERS   TOOLS HOSTS   WHILE I’M AWAY   PRIVACY   SKILLS   MCP SER…
+  ───────   ──────────   ────────────   ───────────   ━━━━━━━━━━━━━━   ───────   ──────   ────────
+
+  THE AGENT ON ITS OWN
    › Longest run                                                          8 hours
      Fills in each new brief. You still approve every one
      AI budget per job                                                      $7.50
      Fills in each new brief too
 
-  If Rogue closes or this computer disconnects
+  IF ROGUE CLOSES OR THIS COMPUTER DISCONNECTS
      Stop scans                                                  after 30 minutes
      On another machine. Tools on this computer always stop with Rogue
 
-  Only in acme-external
-  Longest run   1 hour
-  AI budget     $7.50
+  ONLY IN acme-external
+  longest run   1 hour
+  ai budget     $7.50
 
-  Always
-  The agent     stops when Rogue closes, and waits for you to go on
-  New scans     none start until Rogue is connected
-  Scans         each one’s own time limit and your agreed hours still hold
-  AI key, case  never sent to the tools host
-  Results       removed there once they are copied here
+  ALWAYS
+  the agent     stops when Rogue closes, and waits for you to go on
+  new scans     none start until Rogue is connected
+  scans         each one’s own time limit and your agreed hours still hold
+  ai key, case  never sent to the tools host
+  results       removed there once they are copied here
 
 
 
-────────────────────────────────────────────────────────────────────────────────────────────────────
+
   enter change   w only in acme-external   ↑↓ choose   tab next page                     esc close

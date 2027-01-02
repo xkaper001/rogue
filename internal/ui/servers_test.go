@@ -107,7 +107,7 @@ func TestBurpInAWorkspace(t *testing.T) {
 		d.later()
 		d.picture("settings-servers")
 		d.press("enter")
-		d.sees("what it says", "Always applies")
+		d.sees("what it says", "ALWAYS APPLIES")
 		d.press("down", "down", "down", "down", "down", "down", "down")
 		d.press("space")
 		d.sees("off until you allow it here")

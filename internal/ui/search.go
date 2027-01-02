@@ -260,7 +260,7 @@ func (s *search) draw(m *Model, w int) []string {
 	for i := s.top; i < min(len(hits), s.top+room); i++ {
 		if h := hits[i]; h.group != group {
 			group = h.group
-			out = append(out, l.dim.Render(group))
+			out = append(out, l.label(group))
 		}
 		out = append(out, l.row(w, i == s.at, []span{{hits[i].label, l.plain}}, []span{{hits[i].kind, l.dim}}))
 	}

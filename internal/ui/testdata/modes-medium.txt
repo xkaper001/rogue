@@ -1,22 +1,22 @@
-  💀 ROGUE  acme-external                                     ● this computer   firewall on   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                      ● this computer   firewall on   PLAN   LEARN   AUTO
+                                                                               ━━━━   ─────   ────
                       │
-  Targets             │  10.0.0.5 in scope                                      Last scan just now
+  TARGETS             │  10.0.0.5 ● in scope                                    last scan just now
  › ● 10.0.0.5       2 │
-   ● 10.0.0.0/24      │     Port       Service     Product           State             Evidence
+   ● 10.0.0.0/24      │     port       service     product           state             evidence
    ● app.acme.test    │     22/tcp     ssh         OpenSSH           open              E-001
-   × 10.0.0… ex╭────────────────────────────────────────────────────────────────────╮  E-001
-               │  How do you want to work?                                          │
-  Case         │                                                                    │─────────────
-   Findings    │   › Plan                                                           │
-   Evidence    │     The AI plans each step, and you approve it                     │
-   Timeline    │     Learn                                                          │
-   Graph       │     The AI asks what you would do, and why                         │
-   Checklist   │     Auto                                                           │
-   Report      │     It works alone, inside limits you set first                    │
-   Scope       │                                                                    │
-   Jobs        │  enter choose   ↑↓ move                                 esc close  │
-               ╰────────────────────────────────────────────────────────────────────╯
+   × 10.0.0… ex                                                                        E-001
+                  How do you want to work?
+  CASE
+   Findings        › Plan
+   Evidence          The AI plans each step, and you approve it
+   Timeline          Learn
+   Graph             The AI asks what you would do, and why
+   Checklist         Auto
+   Report            It works alone, inside limits you set first
+   Scope
+   Jobs           enter choose   ↑↓ move                                 esc close
+
                       │
                       │
                       │

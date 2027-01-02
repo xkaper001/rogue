@@ -1,25 +1,25 @@
-  💀 ROGUE  acme-external                          ● this computer   not enforced   Learn · Guided
-────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external            ● this computer   not enforced   PLAN   LEARN · GUIDED   AUTO
+                                                                      ────   ━━━━━━━━━━━━━━   ────
                       │                          │
-  Targets             │  10.0.0.5 in scope       │ Agent
+  TARGETS             │  10.0.0.5 ● in scope     │ AGENT
  › ● 10.0.0.5       2 │                          │ Look at it
-   ●╭──────────────────────────────────────────────────────────────────────────────────────────╮
-   ●│  Use a server                                                                            │
-   ×│                                                                                          │
-    │  Server        Helper                                                                    │
-  Ca│  Tool          send                                                                      │
-   F│  Sends exactly this                                                                      │
-   E│  "to": "10.0.0.5"                                                                        │ore
-   T│                                                                                          │
-   G│  ! Rogue cannot tell what this tool of Helper would reach                                │
-   C│  Reaches       nothing that Rogue can see                                                │
-   R│  Traffic       outside Rogue’s firewall                                                  │
-   S│  Time          stopped after 5m 00s                                                      │
-   M│  Helper is outside Rogue's firewall. Nothing stops what it sends, so only your answer    │
-   J│  counts                                                                                  │
-    │  ──────────────────────────────────────────────────────────────────────────────────────  │
-    │  enter run                                                                    esc close  │
-    ╰──────────────────────────────────────────────────────────────────────────────────────────╯
+   ●
+   ●   Use a server
+   ×
+       server        Helper
+  CA   tool          send
+   F   sends exactly this
+   E   "to": "10.0.0.5"                                                                         ore
+   T
+   G   ! Rogue cannot tell what this tool of Helper would reach
+   C   reaches       nothing that Rogue can see
+   R   traffic       outside Rogue’s firewall
+   S   time          stopped after 5m 00s
+   M   Helper is outside Rogue's firewall. Nothing stops what it sends, so only your answer
+   J   counts
+
+       enter run                                                                    esc close
+
                       │                          │
                       │                          │
                       │                          │

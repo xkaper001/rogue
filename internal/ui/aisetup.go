@@ -324,7 +324,7 @@ func (c *aiCheck) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 
 func (c *aiCheck) draw(m *Model, w, h int) []string {
 	l, p := m.look, c.d.AI
-	rows := m.head(w, nil, (&form{steps: aiSteps}).stepLine(l, page{step: "Check"}, w))
+	rows := m.stepHead(&form{steps: aiSteps}, page{step: "Check"}, w)
 	bw := min(76, w-4)
 	var body []string
 	add := func(rows ...string) { body = append(body, rows...) }
@@ -461,7 +461,7 @@ func (s *aiList) drawList(m *Model, w, h int) []string {
 	}
 	if len(s.list) == 0 {
 		out = append(out, l.bold.Render("No AI yet"))
-		return append(out, wrap("Rogue works without one. With an AI you can ask questions, and let an agent plan and work with you. Press n to add one.", w, l.dim)...)
+		return append(out, l.help("Rogue works without one. With an AI you can ask questions, and let an agent plan and work with you. Press n to add one.", w)...)
 	}
 	room := max(1, (h-len(out)-1)/2)
 	s.top = window(s.top, s.at, len(s.list), room)

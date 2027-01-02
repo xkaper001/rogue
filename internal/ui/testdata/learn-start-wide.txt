@@ -1,14 +1,14 @@
-  💀 ROGUE  home-lab                                                                                           ● this computer   not enforced   Learn · Guided
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  home-lab                                                                             ● this computer   not enforced   PLAN   LEARN · GUIDED   AUTO
+                                                                                                                                  ────   ━━━━━━━━━━━━━━   ────
                               │                                                                                        │
-  Targets                     │  10.0.0.5 in scope                                                                     │ Learn
+  TARGETS                     │  10.0.0.5 ● in scope                                                                   │ LEARN
  › ● 10.0.0.5               0 │                                                                                        │
                               │  Nothing scanned yet                                                                   │ A lesson guides you through a real
-  Case                        │  A service scan shows what’s running here. Press r to run one.                         │ target, one question at a time. You
+  CASE                        │  A service scan shows what’s running here. ▸ press r to run one.                       │ target, one question at a time. You
    Findings                 0 │                                                                                        │ start every step yourself.
    Evidence                 0 │                                                                                        │
-   Timeline                   │                                                                                        │ l choose a lesson
-   Graph                      │                                                                                        │ a ask about anything
+   Timeline                   │                                                                                        │ ▸ l choose a lesson
+   Graph                      │                                                                                        │   a ask about anything
    Checklist                  │                                                                                        │
    Report                     │                                                                                        │
    Scope                      │                                                                                        │

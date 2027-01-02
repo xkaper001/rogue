@@ -1,8 +1,8 @@
   ◉ ROGUE  Settings                     applies everywhere
-     General   Appearance   AI providers   Tools hosts   …
-────────────────────────────────────────────────────────────
+  GENERAL   APPEARANCE   AI PROVIDERS   TOOLS HOSTS   WHI…
+  ───────   ━━━━━━━━━━   ────────────   ───────────   ────
 
- Comfort
+ COMFORT
     Movement                                           off
     ROGUE_NO_ANIM switches it off for this start
     Skull and other symbols                            off

@@ -1,5 +1,5 @@
-  💀 ROGUE                                  2 of 3 Prepare
-────────────────────────────────────────────────────────────
+  💀 ROGUE                                 2 of 3  PREPARE
+
   Get Burp Suite ready
   Do these in Burp, in the MCP tab.
 
@@ -16,5 +16,5 @@
 
   ✓ Saved. You can leave and finish later.
 
-────────────────────────────────────────────────────────────
+
   enter done, check it                ? explain   esc back

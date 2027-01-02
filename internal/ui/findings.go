@@ -371,7 +371,7 @@ func (f *findings) board(m *Model, list []app.Finding, chosen int64, w, h int) [
 		if i == 2 {
 			cw = w - 2 - 2*each
 		}
-		head := []string{"", ends(cw, nil, []span{{" " + name, l.bold}}, []span{{itoa(len(mine)) + " ", l.dim}}), ""}
+		head := []string{"", ends(cw, nil, []span{{" " + caps(name), l.plain}}, []span{{itoa(len(mine)) + " ", l.dim}}), ""}
 		columns = append(columns, block(append(head, cards(mine, cw, h-3, true)...), cw, h))
 	}
 	out := make([]string, h)
@@ -390,19 +390,19 @@ func (f *findings) drawDetails(m *Model, x app.Finding, w, h int) []string {
 		l.fact(w, "Evidence", span{evidenceNames(x.Evidence), l.plain}))
 	part := func(title, text string) {
 		if text != "" {
-			out = append(append(out, l.rule(w), l.bold.Render(title)), wrap(text, w, l.plain)...)
+			out = append(append(out, l.rule(w), l.label(title)), wrap(text, w, l.plain)...)
 		}
 	}
 	part("What it means", x.Summary)
 	part("How sure are we?", x.Uncertain)
 	part("Suggested fix", x.Fix)
-	out = append(out, l.rule(w), l.bold.Render("History"))
+	out = append(out, l.rule(w), l.label("History"))
 	for _, c := range x.Changes {
 		out = append(out, wrap(moment(c.At, m.opts.Now())+"  "+c.What+", by "+c.By, w, l.dim)...)
 	}
 	var foot []string
 	if x.State == 0 && !x.Discarded {
-		foot = []string{l.rule(w), l.bold.Render("Does the evidence support this?"), paint(w, nil, span{" Enter ", l.button}, span{" Yes, confirm it", l.plain})}
+		foot = []string{l.rule(w), l.bold.Render("Does the evidence support this?"), paint(w, nil, span{" Enter ", l.stamped}, span{" Yes, confirm it", l.plain})}
 	}
 	room := max(1, h-len(foot))
 	f.scroll = max(0, min(f.scroll, len(out)-room))

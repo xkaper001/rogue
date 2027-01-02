@@ -77,8 +77,9 @@ func TestABriefFromQuestionsToResults(t *testing.T) {
 		d.world.AI.Does("next_step", nextScan).Does("shell", `{"command":"hydra -l root -P words.txt ssh://10.0.0.5","why":"weak logins"}`).Does("run_action", scan)
 		d.press("end", "enter")
 		d.soon()
-		d.sees("Auto", "of 1h 30m", "Running now", "Service scan on 10.0.0.5", "Skipped for you to decide", "Anything outside the brief is skipped, never tried.", "pause", "stop everything", "take over")
-		d.hides("Approve this step?", "Let the agent work alone now?")
+		d.mode("AUTO")
+		d.sees("of 1h 30m", "RUNNING NOW", "Service scan on 10.0.0.5", "SKIPPED FOR YOU TO DECIDE", "Anything outside the brief is skipped, never tried.", "pause", "stop everything", "take over")
+		d.hides("RUN THIS?", "Let the agent work alone now?")
 		d.picture("auto")
 
 		// The operator is away when it ends.
@@ -91,10 +92,10 @@ func TestABriefFromQuestionsToResults(t *testing.T) {
 		}
 		time.Sleep(6 * time.Hour)
 		d.press("down")
-		d.sees("While you were away", "The agent finished its brief at", "1 finding to review", "1 low", "1 new service", "10.0.0.5:80", "1 skipped step for you to decide", "1 blocked connection")
+		d.sees("WHILE YOU WERE AWAY", "The agent finished its brief at", "1 finding to review", "1 low", "1 new service", "10.0.0.5:80", "1 skipped step for you to decide", "1 blocked connection")
 		d.picture("away")
 		d.press("down", "down", "enter")
-		d.hides("While you were away")
+		d.hides("WHILE YOU WERE AWAY")
 		d.press("enter")
 		d.sees("Run a command", "hydra")
 		if d.reached("hydra") {
@@ -110,7 +111,7 @@ func TestABriefFromQuestionsToResults(t *testing.T) {
 		time.Sleep(2 * quiet)
 		d.soon()
 		d.sees("Port 80 is open.")
-		d.hides("While you were away")
+		d.hides("WHILE YOU WERE AWAY")
 	})
 }
 
@@ -126,7 +127,7 @@ func TestTakingOver(t *testing.T) {
 		d.press("p")
 		d.soon()
 		d.sees("Stands still: you paused it", "go on")
-		d.hides("While you were away")
+		d.hides("WHILE YOU WERE AWAY")
 		d.world.AI.Does("run_action", strings.Replace(scan, "0.5", "0.6", 1))
 		d.press("p")
 		d.soon()
@@ -134,11 +135,12 @@ func TestTakingOver(t *testing.T) {
 		d.sees("Take over?")
 		d.press("y")
 		d.soon()
-		d.sees("Plan", "Stands still", "go on")
+		d.mode("PLAN")
+		d.sees("Stands still", "go on")
 		d.world.AI.Does("finish_step", `{"state":"failed","reason":"stopped"}`).Does("next_step", nextScan).Does("run_action", strings.Replace(scan, "0.5", "0.7", 1))
 		d.press("enter")
 		d.soon()
-		d.sees("Approve this step?")
+		d.sees("RUN THIS?")
 		d.press("x", "y")
 		d.soon()
 		if d.m.work.agent.Busy {
@@ -203,10 +205,10 @@ func TestResultsAreShownAfterOpeningAgain(t *testing.T) {
 		d.press("ctrl+c")
 		close(d.done)
 		d.launch("acme-external")
-		d.sees("While you were away", "Rogue was closed")
+		d.sees("WHILE YOU WERE AWAY", "Rogue was closed")
 		d.press("esc")
-		d.hides("While you were away")
-		d.sees("Overview", "Recent activity")
+		d.hides("WHILE YOU WERE AWAY")
+		d.sees("Overview", "RECENT ACTIVITY")
 	})
 }
 

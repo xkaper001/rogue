@@ -30,16 +30,16 @@ func TestGraphShowsHowThingsAreConnected(t *testing.T) {
 		d.choose("Graph")
 		d.sees("How the names, machines, services and findings here are connected.")
 		d.press("enter")
-		d.sees("Domains", "10 of 10 items", "2 more ports", "× excluded", "app.acme.test", "Leads to 10.0.0.5.")
+		d.sees("DOMAINS", "10 of 10 items", "2 more ports", "× excluded", "app.acme.test", "Leads to 10.0.0.5.")
 		d.press("right", "right", "down", "down", "down")
-		d.sees("›2 more ports", "enter shows them")
+		d.sees("› 2 more ports", "enter shows them")
 		d.press("enter")
 		d.sees("3306/tcp mysql", "5432/tcp postgresql")
 		d.hides("more ports")
 		d.press("down", "p")
 		d.sees("5432/tcp postgresql pinned") // it is at the top now
 		d.press("p", "end", "p")
-		d.sees("8080/tcp http pinned", "on 10.0.0.5", "Evidence E-002", "Is offered by 10.0.0.5, has the finding F-001")
+		d.sees("8080/tcp http pinned", "on 10.0.0.5", "evidence E-002", "Is offered by 10.0.0.5, has the finding F-001")
 		d.picture("graph")
 		d.press("l")
 		d.sees("└ 8080/tcp http pinned", "as a map")
@@ -57,7 +57,7 @@ func TestGraphShowsHowThingsAreConnected(t *testing.T) {
 		d.press("enter")
 		d.sees("Nothing matches")
 		d.press("esc", "?")
-		d.sees("Why it matters")
+		d.sees("WHY IT MATTERS")
 	})
 }
 
@@ -72,7 +72,7 @@ func TestPath(t *testing.T) {
 		d.network()
 		d.choose("Graph")
 		d.press("enter", "right", "right", "end", "right", "tab")
-		d.sees("What this shows", "The name app.acme.test leads to 10.0.0.5, which offers Tomcat on port 8080/tcp, where F-001 was found.",
+		d.sees("WHAT THIS SHOWS", "The name app.acme.test leads to 10.0.0.5, which offers Tomcat on port 8080/tcp, where F-001 was found.",
 			"DNS lookup", "Every step has saved evidence. F-001 still needs your review before it goes in the report.")
 		d.press("right", "right")
 		d.picture("graph-path")

@@ -1,20 +1,20 @@
-  💀 ROGUE  acme-external                                                                                                ● this computer   not enforced   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  Checklist   Network   Web app                                                                                                    app.acme.test  0 of 17 done
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                                                                                 ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                                                                                           ━━━━   ─────   ────
+  CHECKLIST   NETWORK   WEB APP                                                                                                    app.acme.test  0 of 17 done
+              ───────   ━━━━━━━
                                                                                                │
-  Look around                                                                          0 of 4  │  Address looked up
+  LOOK AROUND                                                                          0 of 4  │  Address looked up
   › ○ Address looked up                                                               not yet  │
     ○ First page saved                                                                not yet  │  Look up which addresses belong to a name. It shows whether
     ○ Technologies identified                                                         not yet  │  the target is where the client thinks it is, and what else
     ○ Pages that aren’t linked looked for                                             not yet  │  is on the same machine.
-                                                                                               │  ────────────────────────────────────────────────────────────
-  Understand the app                                                                   0 of 3  │  How it gets ticked
+                                                                                               │
+  UNDERSTAND THE APP                                                                   0 of 3  │  HOW IT GETS TICKED
     ○ Sign-in and roles written down                                                           │  Rogue ticks this when a DNS lookup that is about this target
     ○ Forms and inputs listed                                                                  │  has finished. You can also tick it yourself and say why.
     ○ Other services it talks to listed                                                        │
                                                                                                │
-  Check for problems                                                                   0 of 7  │
+  CHECK FOR PROBLEMS                                                                   0 of 7  │
     ○ Encryption settings reviewed                                                             │
     ○ Security headers reviewed                                                                │
     ○ Known issues reviewed                                                           not yet  │
@@ -23,7 +23,7 @@
     ○ Findings confirmed                                                             none yet  │
     ○ Password testing                                                                         │
                                                                                                │
-  Finish up                                                                            0 of 3  │
+  FINISH UP                                                                            0 of 3  │
     ○ Every finding has evidence                                                     none yet  │
     ○ Anything we created is removed                                                           │
     ○ Report saved                                                                    not yet  │
@@ -39,7 +39,7 @@
                                                                                                │
                                                                                                │
                                                                                                │
-                                                                                               │  ────────────────────────────────────────────────────────────
                                                                                                │
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                                                               │
+
   ↑↓ move   space tick   s skip, with a reason   t change target   tab other list                                             ^K search   ? explain   esc back

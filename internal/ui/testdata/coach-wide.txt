@@ -1,10 +1,10 @@
-  💀 ROGUE  home-lab                                                                                           ● this computer   not enforced   Learn · Guided
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  home-lab                                                                             ● this computer   not enforced   PLAN   LEARN · GUIDED   AUTO
+                                                                                                                                  ────   ━━━━━━━━━━━━━━   ────
                               │                                                                                        │
-  Targets                     │  10.0.0.5 in scope                                                                     │ Your first scan            step 1 of 7
+  TARGETS                     │  10.0.0.5 ● in scope                                                                   │ Your first scan            step 1 of 7
  › ● 10.0.0.5               0 │                                                                                        │
                               │  Nothing scanned yet                                                                   │ We're going to look at 10.0.0.5. A
-  Case                        │  A service scan shows what’s running here. Press r to run one.                         │ scan knocks on a machine's doors to
+  CASE                        │  A service scan shows what’s running here. ▸ press r to run one.                       │ scan knocks on a machine's doors to
    Findings                 0 │                                                                                        │ see which ones answer. The machine's
    Evidence                 0 │                                                                                        │ owner can see that knocking.
    Timeline                   │                                                                                        │
@@ -14,7 +14,7 @@
    Scope                      │                                                                                        │    machine
    Jobs                       │                                                                                        │    That the machine is switched on
                               │                                                                                        │    That nobody will notice
-                              │                                                                                        │ enter answer
+                              │                                                                                        │ ▸ enter answer
                               │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │

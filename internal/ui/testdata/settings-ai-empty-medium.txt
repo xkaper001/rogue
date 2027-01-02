@@ -1,7 +1,7 @@
   💀 ROGUE  Settings                                                            applies everywhere
-────────────────────────────────────────────────────────────────────────────────────────────────────
-     General   Appearance   AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP …
-────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  GENERAL   APPEARANCE   AI PROVIDERS   TOOLS HOSTS   WHILE I’M AWAY   PRIVACY   SKILLS   MCP SER…
+  ───────   ──────────   ━━━━━━━━━━━━   ───────────   ──────────────   ───────   ──────   ────────
                                                  │
  Any service that works like OpenAI’s, including │
  ones on your own computer.                      │
@@ -9,7 +9,7 @@
  No AI yet                                       │
  Rogue works without one. With an AI you can ask │
  questions, and let an agent plan and work with  │
- you. Press n to add one.                        │
+ you. ▸ press n to add one.                      │
                                                  │
                                                  │
                                                  │
@@ -26,5 +26,5 @@
                                                  │
                                                  │
                                                  │
-────────────────────────────────────────────────────────────────────────────────────────────────────
+
   n add AI   tab next page   / find a setting                                            esc close

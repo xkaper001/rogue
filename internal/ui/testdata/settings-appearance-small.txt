@@ -1,9 +1,9 @@
   💀 ROGUE  Settings                    applies everywhere
-────────────────────────────────────────────────────────────
-     General   Appearance   AI providers   Tools hosts   …
-────────────────────────────────────────────────────────────
 
- Comfort
+  GENERAL   APPEARANCE   AI PROVIDERS   TOOLS HOSTS   WHI…
+  ───────   ━━━━━━━━━━   ────────────   ───────────   ────
+
+ COMFORT
   › Movement                                           off
     ROGUE_NO_ANIM switches it off for this start
     Skull and other symbols                             on
@@ -16,5 +16,5 @@
 
 
 
-────────────────────────────────────────────────────────────
+
   enter change   ↑↓ choose   tab next page       esc close

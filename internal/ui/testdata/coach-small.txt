@@ -1,5 +1,5 @@
-  💀 ROGUE  home-lab         not enforced   Learn · Guided
-────────────────────────────────────────────────────────────
+  💀 ROGUE  home-lab         not enforced   LEARN · GUIDED
+
 
  Your first scan                                step 1 of 7
 
@@ -11,7 +11,7 @@
   › That I'm allowed to test this machine
     That the machine is switched on
     That nobody will notice
- enter answer
+ ▸ enter answer
 
 
 

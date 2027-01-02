@@ -112,7 +112,7 @@ func TestHintsLeaveOutWhatDoesNotFit(t *testing.T) {
 func TestPopupKeepsTheSize(t *testing.T) {
 	base := strings.Join(block(nil, 80, 24), "\n")
 	got := rose.popup(base, 80, 24, 60, []string{"hello", strings.Repeat("x", 100)})
-	if lipgloss.Width(got) != 80 || lipgloss.Height(got) != 24 || !strings.Contains(unstyled(got), "│  hello ") {
+	if lipgloss.Width(got) != 80 || lipgloss.Height(got) != 24 || !strings.Contains(unstyled(got), "   hello ") {
 		t.Errorf("%d×%d\n%s", lipgloss.Width(got), lipgloss.Height(got), unstyled(got))
 	}
 	if got := rose.popup(base, 80, 24, 60, make([]string, 100)); lipgloss.Height(got) != 24 {

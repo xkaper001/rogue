@@ -1,21 +1,21 @@
-  💀 ROGUE  acme-external                                    ● this computer   not enforced   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────
-  Timeline   Everything   Changes   Notes                                       Everyone  2 events
-────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                     ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                               ━━━━   ─────   ────
+  TIMELINE   EVERYTHING   CHANGES   NOTES                                       Everyone  2 events
+             ──────────   ━━━━━━━   ─────
                                                              │
-  Today                                            2 events  │  What changed
-                                                             │  Imported scan of 10.0.0.5, 1 new
-  › 11:24  scan      Imported scan of 10.0.0.5, 1 n… E-003   │  service
-    10:24  scan╭────────────────────────────────────────────────────────────────────╮
-               │  Compare E-003 with which earlier scan?                            │09:24
-               │                                                                    │11:24
-               │   › E-002 Imported scan of 10.0.0.5                                │─────────────
-               │     today, 09:24                                                   │
-               │     E-001 Imported scan of 10.0.0.5                                │
-               │     yesterday, 07:24                                               │─────────────
-               │                                                                    │
-               │  enter choose   ↑↓ move                                 esc close  │
-               ╰────────────────────────────────────────────────────────────────────╯
+   TODAY                                           2 events  │  WHAT CHANGED
+ │                                                           │  Imported scan of 10.0.0.5, 1 new
+ ●› 11:24  scan      Imported scan of 10.0.0.5, 1 n… E-003   │  service
+ ●  10:24  scan
+                  Compare E-003 with which earlier scan?                             09:24
+                                                                                     11:24
+                   › E-002 Imported scan of 10.0.0.5
+                     today, 09:24
+                     E-001 Imported scan of 10.0.0.5
+                     yesterday, 07:24
+
+                  enter choose   ↑↓ move                                 esc close
+
                                                              │     same versions as before
                                                              │
                                                              │
@@ -23,8 +23,8 @@
                                                              │
                                                              │
                                                              │
- ╭─────────────────────────────────────────────────────────╮ │
- │ n write a note                                          │ │  ──────────────────────────────────
- ╰─────────────────────────────────────────────────────────╯ │  enter open scan
+                                                             │
+   n write a note                                            │
+                                                             │  enter open scan
   ✓ Saved as E-004.
   ↑↓ move   enter open   tab view   n note   / filter   w who     ^K search   ? explain   esc back

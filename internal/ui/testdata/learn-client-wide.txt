@@ -1,16 +1,16 @@
-  💀 ROGUE  home-lab                                                                                           ● this computer   not enforced   Learn · Guided
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  home-lab                                                                             ● this computer   not enforced   PLAN   LEARN · GUIDED   AUTO
+                                                                                                                                  ────   ━━━━━━━━━━━━━━   ────
                               │                                                                                        │
-  Targets                     │  10.0.0.5 in scope                                                                     │ Learn
+  TARGETS                     │  10.0.0.5 ● in scope                                                                   │ LEARN
  › ● 10.0.0.5               0 │                                                                                        │
                               │  Nothing scanned yet                                                                   │ No lessons here
-  Case                        │  A service scan shows what’s running here. Press r to run one.                         │ This work belongs to a client, and a
+  CASE                        │  A service scan shows what’s running here. ▸ press r to run one.                       │ This work belongs to a client, and a
    Findings                 0 │                                                                                        │ client's systems are not for
    Evidence                 0 │                                                                                        │ practising. Make a workspace for your
    Timeline                   │                                                                                        │ own lab or a training platform.
    Graph                      │                                                                                        │
    Checklist                  │                                                                                        │ You can still ask about everything you
-   Report                     │                                                                                        │ see. Press a.
+   Report                     │                                                                                        │ see. ▸ press a.
    Scope                      │                                                                                        │
    Jobs                       │                                                                                        │
                               │                                                                                        │

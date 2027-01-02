@@ -1,23 +1,21 @@
-  💀 ROGUE  acme-external                                                                                                ● this computer   not enforced   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  Chat   10.0.0.5   Whole engagement                                                                                                           Concise answers
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                                                                                 ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                                                                                           ━━━━   ─────   ────
+  CHAT   10.0.0.5   WHOLE ENGAGEMENT                                                                                                           Concise answers
+         ━━━━━━━━   ────────────────
                                                                                                                          │
- You     Read the scan                                                                                                   │  This chat knows about
-                                                                                                                         │  Target        10.0.0.5
- Agent   ✓ Get evidence E-001                                                                                      E-001 │  Services      2
-                                                                                                                         │  Findings      0
- Agent   It is an old Tomcat, E-001.                                                                                     │  Evidence      1 read
+ You     Read the scan                                                                                                   │  THIS CHAT KNOWS ABOUT
+                                                                                                                         │  target        10.0.0.5
+ Agent   ✓ Get evidence E-001                                                                                      E-001 │  services      2
+                                                                                                                         │  findings      0
+ Agent   It is an old Tomcat, E-001.                                                                                     │  evidence      1 read
                                                                                                                          │
-                                                                                                                         │  Hidden from the AI
-                                                                                                                         │  Passwords     all that Rogue finds
-                                                                                                                         │  Excluded      1 entry
+                                                                                                                         │  HIDDEN FROM THE AI
+                                                                                                                         │  passwords     all that Rogue finds
+                                                                                                                         │  excluded      1 entry
                                                                                                                          │
-                                                                                                                         │  Used so far
-                                                                                                                         │  This chat     2,200 tokens
-                                                                                                                         │  AI            example-large
-                                                                                                                         │
-                                                                                                                         │
+                                                                                                                         │  USED SO FAR
+                                                                                                                         │  this chat     2,200 tokens
+                                                                                                                         │  ai            example-large
                                                                                                                          │
                                                                                                                          │
                                                                                                                          │
@@ -38,8 +36,10 @@
                                                                                                                          │
                                                                                                                          │
                                                                                                                          │
- ╭─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮ │
- │ Ask something, or tell the agent what to do                                                                         │ │
- ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯ │
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                                                                                         │
+                                                                                                                         │
+                                                                                                                         │
+ › Ask something, or tell the agent what to do                                                                           │
+                                                                                                                         │
+
   enter send   tab other chat   ^E open evidence   ^P what the AI sees                                                                    ^K search   esc back

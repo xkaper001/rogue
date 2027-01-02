@@ -73,7 +73,7 @@ func (g *graphScreen) drawMap(m *Model, s shown, w, h int) []string {
 		if g.filter.text() != "" {
 			title, help = "Nothing matches", "Press esc to clear the filter."
 		}
-		return append(append(out, "", l.bold.Render(title)), wrap(help, w, l.dim)...)
+		return append(append(out, "", l.bold.Render(title)), l.help(help, w)...)
 	}
 	size := foot
 	if h < 20 {
@@ -234,9 +234,9 @@ func (g *graphScreen) drawColumns(l look, s shown, w, h int) []string {
 	}
 	var head []span
 	for i, c := range app.GraphColumns {
-		head = append(head, span{" " + c + spaces(size+mapGap-1-cellWidth(c)), l.dim})
+		head = append(head, span{" " + caps(c) + spaces(size+mapGap-1-cellWidth(c)), l.dim})
 		if i == columns-1 {
-			head[i].text = " " + c
+			head[i].text = " " + caps(c)
 		}
 	}
 	out := []string{"", paint(w, nil, head...)}
@@ -287,11 +287,6 @@ func (l look) box(n node, w, part, high int, chosen, near bool) string {
 			edge = l.attention
 		}
 	}
-	var bg *lipgloss.Style
-	if chosen {
-		st := lipgloss.NewStyle().Background(l.selected)
-		bg = &st
-	}
 	in := title
 	switch part {
 	case 0:
@@ -301,11 +296,11 @@ func (l look) box(n node, w, part, high int, chosen, near bool) string {
 	case 2:
 		in = sub
 	}
-	mark := " "
 	if chosen && part == 1 {
-		mark = "›"
+		// The mark takes the place of the edge, so that the stamp moves no text.
+		return l.key.Render("›") + paint(w-2, nil, l.stampName(append([]span{{" ", l.plain}}, in...), w-2)...) + edge.Render(side)
 	}
-	return edge.Render(side) + paint(w-2, bg, append([]span{{mark, l.active}}, in...)...) + edge.Render(side)
+	return edge.Render(side) + paint(w-2, nil, append([]span{{" ", l.plain}}, in...)...) + edge.Render(side)
 }
 
 // drawTree draws the same as a list, with what a thing leads to below it.
@@ -358,7 +353,7 @@ func (g *graphScreen) drawChosen(m *Model, s shown, w, h int) []string {
 	var facts []span
 	fact := func(name, text string, st lipgloss.Style) {
 		if text != "" {
-			facts = append(facts, span{" " + name + " ", l.dim}, span{text + "  ", st})
+			facts = append(facts, span{" " + low(name) + " ", l.dim}, span{text + "  ", st})
 		}
 	}
 	switch {

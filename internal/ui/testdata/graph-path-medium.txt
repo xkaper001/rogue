@@ -1,12 +1,12 @@
-  💀 ROGUE  acme-external                                    ● this computer   not enforced   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────
-  Graph   Map   Path
-────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                     ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                               ━━━━   ─────   ────
+  GRAPH   MAP   PATH
+          ───   ━━━━
 
-  From                                             To
-  ╭────────────────────────────────────────────╮   ╭────────────────────────────────────────────╮
-  │ app.acme.test                              │   │ F-001 medium Tomcat out of date            │
-  ╰────────────────────────────────────────────╯   ╰────────────────────────────────────────────╯
+  from                                             to
+
+    app.acme.test                                    F-001 medium Tomcat out of date
+
 
      app.acme.test  ● in scope
       ↓ leads to  E-001
@@ -16,15 +16,15 @@
       ↓ has the finding  E-002
    › F-001 medium  Tomcat out of date
 
-  What this shows
+  WHAT THIS SHOWS
   The name app.acme.test leads to 10.0.0.5, which offers Tomcat on port 8080/tcp, where F-001 was
   found. F-001 says: Tomcat out of date.
 
-     Step Link                                               How we know             Evidence
+     step link                                               how we know             evidence
      1    app.acme.test leads to 10.0.0.5                    DNS lookup              E-001
      2    10.0.0.5 offers Tomcat on port 8080/tcp            Imported scan           E-002
    › 3    Tomcat on port 8080/tcp has the finding F-001      Imported scan           E-002
 
   Every step has saved evidence. F-001 still needs your review before it goes in the report.
-────────────────────────────────────────────────────────────────────────────────────────────────────
+
   ←→ step   enter open   e evidence   + add to the report         ^K search   ? explain   esc back

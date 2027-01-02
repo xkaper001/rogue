@@ -64,16 +64,16 @@ func (s *settings) drawPrivacy(m *Model, w, _ int) []string {
 	line := func(i int, label, value, help string) []string {
 		return []string{l.row(w, s.at == i, []span{{label, l.plain}}, []span{{value, l.good}}), l.under(w, s.at == i, help)}
 	}
-	out := []string{"", l.bold.Render("What the AI can see")}
+	out := []string{"", l.label("What the AI can see")}
 	out = append(out, line(askLine, "Ask before sharing evidence", onOff(c.Ask), "You see the exact text first")...)
 	out = append(out, line(aliasLine, "Replace names with aliases", onOff(c.Aliases), "10.0.0.5 becomes HOST-1")...)
 	return append(out, fixed("Hide passwords and keys", "always on"), fixed("Excluded systems", "never shared"), fixed("Pictures", "never shared"),
-		"", l.bold.Render("What’s kept"), fixed("Chats with the agent", "until you delete them"), fixed("Command history", "with the workspace"), fixed("Usage reports to Rogue’s makers", "none"))
+		"", l.label("What’s kept"), fixed("Chats with the agent", "until you delete them"), fixed("Command history", "with the workspace"), fixed("Usage reports to Rogue’s makers", "none"))
 }
 
 func (s *settings) drawExample(m *Model, w, _ int) []string {
 	l := m.look
-	out := []string{"", l.bold.Render("Example")}
+	out := []string{"", l.label("Example")}
 	for _, x := range [][3]string{{"What you see", "Signed in to 10.0.0.5", "password: hunter2"}, {"What the AI sees now", "Signed in to 10.0.0.5", "password: [hidden]"}, {"With aliases on", "Signed in to HOST-1", "password: [hidden]"}} {
 		if x[0] == "What the AI sees now" && s.choices.Aliases {
 			continue
@@ -184,7 +184,7 @@ func (s *skillList) draw(m *Model, w, h int) []string {
 		if s.why != "" {
 			return append(out, wrap(s.why, w, l.attention)...)
 		}
-		return append(out, wrap("The agent works without them. Press u to look for some.", w, l.dim)...)
+		return append(out, l.help("The agent works without them. Press u to look for some.", w)...)
 	}
 	room := max(1, (h-len(out)-1)/2)
 	s.top = window(s.top, s.at, len(s.list), room)
@@ -206,13 +206,13 @@ func (s *skillList) draw(m *Model, w, h int) []string {
 
 func (s *skillList) drawOne(m *Model, w, _ int) []string {
 	l := m.look
-	limits := append([]string{"", l.bold.Render("What skills can’t do")}, wrap("A skill is only advice. It can’t run anything, change your scope or skip an approval. Skills install by themselves when a matching tool is found, or when you add an MCP server they are about.", w, l.dim)...)
+	limits := append([]string{"", l.label("What skills can’t do")}, wrap("A skill is only advice. It can’t run anything, change your scope or skip an approval. Skills install by themselves when a matching tool is found, or when you add an MCP server they are about.", w, l.dim)...)
 	if len(s.list) == 0 {
 		return limits
 	}
 	x := s.list[s.at]
 	out := []string{"", paint(w, nil, span{x.Title, l.bold}), l.fact(w, "Version", span{x.Version, l.plain}), l.fact(w, "Risk", span{x.Risk, l.plain}), l.fact(w, "Checked", span{"the list’s signature is valid", l.good}), ""}
-	out = append(append(out, wrap(x.Description, w, l.plain)...), "", l.dim.Render("Includes"))
+	out = append(append(out, wrap(x.Description, w, l.plain)...), "", l.label("Includes"))
 	for _, g := range x.Skills {
 		out = append(out, paint(w, nil, span{g.Name, l.plain}))
 	}

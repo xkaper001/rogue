@@ -1,23 +1,24 @@
-  💀 ROGUE  acme-external                                                                                                 ● this computer   firewall on   Auto
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                                                                                  ● this computer   firewall on   PLAN   LEARN   AUTO
+                                                                                                                                           ────   ─────   ━━━━
                               │                                                                                        │
-  Targets                     │  Running now                                                   1 job on this computer  │ Brief                               1s
-   ● 10.0.0.5               2 │  ◐ Service scan on 10.0.0.5                                                        1s  │ Map all in-scope hosts
-   ● 10.0.0.0/24              │                                                                                        │
-   ● app.acme.test            │  ────────────────────────────────────────────────────────────────────────────────────  │ Time          0s of 1h 30m
-   × 10.0.0.10       excluded │  Findings to review                                          you confirm what is real  │ AI tokens     3,300 of 1,000,000
-                              │  The agent wrote none so far.                                                          │
-  Case                        │                                                                                        │ ◐ Service scan
- › Overview                   │  ────────────────────────────────────────────────────────────────────────────────────  │
-   Findings                 0 │  Recent activity                                                                       │ ◐ Run action…
-   Evidence                 1 │  10:24  Skipped hydra -l root -P words.txt ssh://10.0.0.5: the brief does not allow …  │
-   Timeline                   │                                                                                        │ Skipped for you to decide
-   Graph                      │                                                                                        │  › hydra -l root -P words.txt ssh:/…
+  TARGETS                     │  WORKING ALONE   Map all in-scope hosts                                                │ BRIEF                               1s
+   ● 10.0.0.5               2 │                                                                                        │ Map all in-scope hosts
+   ● 10.0.0.0/24              │  time          ╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱  0s of 1h 30m                                  │
+   ● app.acme.test            │  ai tokens     ▓╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱  3,300 of 1,000,000                            │ time          0s of 1h 30m
+   × 10.0.0.10       excluded │                                                                                        │ ai tokens     3,300 of 1,000,000
+                              │  ◆                                                                                     │
+  CASE                        │  Service scan                                                                          │ ◆ Service scan
+ › Overview                   │                                                                                        │
+   Findings                 0 │  1 step skipped, for you to decide.                                                    │ ◐ Run action…
+   Evidence                 1 │                                                                                        │
+   Timeline                   │  RUNNING NOW                                                   1 job on this computer  │ SKIPPED FOR YOU TO DECIDE
+   Graph                      │  ◐ Service scan on 10.0.0.5                                                        1s  │  › hydra -l root -P words.txt ssh:/…
    Checklist                  │                                                                                        │    The brief does not allow password
-   Report                     │                                                                                        │    guessing
-   Scope                      │                                                                                        │
+   Report                     │  FINDINGS TO REVIEW                                          you confirm what is real  │    guessing
+   Scope                      │  The agent wrote none so far.                                                          │
    Jobs             1 working │                                                                                        │ Anything outside the brief is skipped,
-                              │                                                                                        │ never tried.
+                              │  RECENT ACTIVITY                                                                       │ never tried.
+                              │  10:24  Skipped hydra -l root -P words.txt ssh://10.0.0.5: the brief does not allow …  │
                               │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │
@@ -40,6 +41,5 @@
                               │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │
-                              │                                                                                        │
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
   p pause   x stop everything   t take over   b edit brief   enter try it yourself   ↑↓ choose   tab next pane   m mode                  ^K search   ? explain

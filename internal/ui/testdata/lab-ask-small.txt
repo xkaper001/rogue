@@ -1,5 +1,5 @@
   💀 ROGUE
-────────────────────────────────────────────────────────────
+
 
 
 
@@ -8,13 +8,13 @@
   on purpose. Rogue starts it with Docker and makes a
   workspace for it, so you can try everything there.
 
-  Runs on       this computer
-  Download      about 115 MB, from Docker Hub
-  Reachable by  only programs on this computer
+  runs on       this computer
+  download      about 115 MB, from Docker Hub
+  reachable by  only programs on this computer
 
 
 
 
 
-────────────────────────────────────────────────────────────
+
   enter yes, start it                 ? explain   esc back

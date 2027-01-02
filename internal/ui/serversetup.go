@@ -210,7 +210,7 @@ func (m *Model) serverSkills(s app.Server) tea.Cmd {
 
 func (c *serverCheck) draw(m *Model, w, h int) []string {
 	l, s := m.look, c.d.Server
-	rows := m.head(w, nil, (&form{steps: serverSteps}).stepLine(l, page{step: "Check"}, w))
+	rows := m.stepHead(&form{steps: serverSteps}, page{step: "Check"}, w)
 	bw := min(76, w-4)
 	var body []string
 	add := func(rows ...string) { body = append(body, rows...) }

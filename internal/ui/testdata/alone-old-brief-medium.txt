@@ -1,15 +1,15 @@
-  💀 ROGUE  acme-external                                     ● this computer   firewall on   Auto
-────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                      ● this computer   firewall on   PLAN   LEARN   AUTO
+                                                                               ────   ─────   ━━━━
                       │
-  Targets             │  Scope
+  TARGETS             │  SCOPE
    ● 10.0.0.5       2 │
-   ● 10.0.0.0/24      │  Version       2
-   ● app.acme.test    │  Permission    It's my own lab
-   × 10.0.0… excluded │  When          any time
-   × 10.0.0… excluded │  Goal          Check the public systems
-                      │  To review     0 addresses
-  Case                │
-   Overview           │  Enter opens the editor.
+   ● 10.0.0.0/24      │  version       2
+   ● app.acme.test    │  permission    It's my own lab
+   × 10.0.0… excluded │  when          any time
+   × 10.0.0… excluded │  goal          Check the public systems
+                      │  to review     0 addresses
+  CASE                │
+   Overview           │  ▸ press enter to open the editor
    Findings         0 │
    Evidence         2 │
    Timeline           │

@@ -1,5 +1,5 @@
-  💀 ROGUE                                     1 of 4 Mode
-────────────────────────────────────────────────────────────
+  💀 ROGUE                                    1 of 4  MODE
+
   How do you want to start?
   You can switch at any time. Your work stays where it is.
 
@@ -16,5 +16,5 @@
   test.
 
 
-────────────────────────────────────────────────────────────
+
   enter save and continue             ? explain   esc back

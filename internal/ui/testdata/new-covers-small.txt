@@ -1,5 +1,5 @@
-  💀 ROGUE                                  4 of 7 Targets
-────────────────────────────────────────────────────────────
+  💀 ROGUE                                 4 of 7  TARGETS
+
 
   What may you test at app.acme.test?
   Other companies’ websites may share the same server.
@@ -16,5 +16,5 @@
 
 
 
-────────────────────────────────────────────────────────────
+
   enter save and continue             ? explain   esc back

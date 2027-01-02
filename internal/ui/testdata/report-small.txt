@@ -1,20 +1,20 @@
-  💀 ROGUE  acme-external              not enforced   Plan
-────────────────────────────────────────────────────────────
-  Report   Write   Preview   Versions            Version 1
-────────────────────────────────────────────────────────────
- Sections
+  💀 ROGUE  acme-external              not enforced   PLAN
+
+  REPORT   WRITE   PREVIEW   VERSIONS            Version 1
+           ━━━━━   ───────   ────────
+ SECTIONS
     Summary
     Scope and method                                 empty
   › Findings                                             1
     What went well                                   empty
     Evidence list                                        1
 
- Saved versions
+ SAVED VERSIONS
    Version 1                                          10:24
 
 
 
 
 
-────────────────────────────────────────────────────────────
+
   tab next pane           ^K search   ? explain   esc back

@@ -55,7 +55,7 @@ func (e *explanation) draw(m *Model, w int) []string {
 	if e.keys {
 		room := max(3, min(len(allKeys), m.h-10))
 		e.top = max(0, min(e.top, len(allKeys)-room))
-		out := []string{l.bold.Render("Keys"), ""}
+		out := []string{l.label("Keys"), ""}
 		for _, k := range allKeys[e.top : e.top+room] {
 			out = append(out, paint(w, nil, span{k.key + spaces(12-cellWidth(k.key)), l.key}, span{k.does, l.plain}))
 		}
@@ -64,10 +64,10 @@ func (e *explanation) draw(m *Model, w int) []string {
 	out := append([]string{ends(w, nil, []span{{e.title, l.bold}}, []span{{e.kind, l.dim}}), ""}, wrap(e.text, w, l.plain)...)
 	for _, part := range [][2]string{{"Why it matters", e.matters}, {"Next step", e.next}} {
 		if part[1] != "" {
-			out = append(append(out, "", l.dim.Render(part[0])), wrap(part[1], w, l.plain)...)
+			out = append(append(out, "", l.label(part[0])), wrap(part[1], w, l.plain)...)
 		}
 	}
-	return append(out, "", l.rule(w), l.hints(w, []hint{{"?", "all keys"}}, []hint{{"esc", "close"}}))
+	return append(out, l.rule(w), l.hints(w, []hint{{"?", "all keys"}}, []hint{{"esc", "close"}}))
 }
 
 func (f *form) explain(*Model) explanation {

@@ -1,20 +1,20 @@
-  💀 ROGUE  acme-external                                                                                                ● this computer   not enforced   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  Checklist   Network   Web app                                                                                                    app.acme.test  0 of 17 done
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                                                                                 ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                                                                                           ━━━━   ─────   ────
+  CHECKLIST   NETWORK   WEB APP                                                                                                    app.acme.test  0 of 17 done
+              ───────   ━━━━━━━
                                                                                                │
-  Look around                                                                          0 of 4  │  First page saved
+  LOOK AROUND                                                                          0 of 4  │  First page saved
     ○ Address looked up                                                               not yet  │
   › ○ First page saved                                                                not yet  │  The first page shows what the app is, and is the evidence
     ○ Technologies identified                                                         not yet  │  that it was there. The action is a page check.
-    ○ Pages that aren’t linked looked for                                             not yet  │  ────────────────────────────────────────────────────────────
-                                                                                               │  How it gets ticked
-  Understand the app                                                                   0 of 3  │  Rogue ticks this when a page of this target is saved. You
+    ○ Pages that aren’t linked looked for                                             not yet  │
+                                                                                               │  HOW IT GETS TICKED
+  UNDERSTAND THE APP                                                                   0 of 3  │  Rogue ticks this when a page of this target is saved. You
     ○ Sign-in and roles written down                                                           │  can also tick it yourself and say why.
     ○ Forms and inputs listed                                                                  │
     ○ Other services it talks to listed                                                        │
                                                                                                │
-  Check for problems                                                                   0 of 7  │
+  CHECK FOR PROBLEMS                                                                   0 of 7  │
     ○ Encryption settings reviewed                                                             │
     ○ Security headers reviewed                                                                │
     ○ Known issues reviewed                                                           not yet  │
@@ -23,7 +23,7 @@
     ○ Findings confirmed                                                             none yet  │
     ○ Password testing                                                                         │
                                                                                                │
-  Finish up                                                                            0 of 3  │
+  FINISH UP                                                                            0 of 3  │
     ○ Every finding has evidence                                                     none yet  │
     ○ Anything we created is removed                                                           │
     ○ Report saved                                                                    not yet  │
@@ -39,7 +39,7 @@
                                                                                                │
                                                                                                │
                                                                                                │
-                                                                                               │  ────────────────────────────────────────────────────────────
                                                                                                │
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                                                               │
+
   ↑↓ move   space tick   s skip, with a reason   t change target   tab other list                                             ^K search   ? explain   esc back

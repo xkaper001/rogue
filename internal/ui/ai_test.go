@@ -61,7 +61,7 @@ func TestAddingAnAI(t *testing.T) {
 		d.sees("Is this right?", "$3.00 in, $15.00 out", "$5.00", "$40.00")
 		d.picture("ai-review")
 		d.press("ctrl+s", "enter")
-		d.sees("AI providers", "example-large", "in use", "used this month")
+		d.sees("AI PROVIDERS", "example-large", "in use", "used this month")
 		time.Sleep(noticeTime)
 		d.settle()
 		d.picture("settings-ai")
@@ -120,7 +120,7 @@ func TestLeavingAndFinishingAnAI(t *testing.T) {
 		d.picture("ai-failed")
 		d.world.AI.NoTools = false
 		d.press("enter")
-		d.sees("Your AI is ready", "Key", "none")
+		d.sees("Your AI is ready", "key", "none")
 		d.press("enter")
 		d.sees("tiny", "on this computer")
 	})
@@ -137,7 +137,7 @@ func TestChangingAnAI(t *testing.T) {
 		d.press("down", "enter")
 		d.answer("another-made-up-key")
 		d.press("esc")
-		d.sees("AI providers")
+		d.sees("AI PROVIDERS")
 		after, _ := d.world.App.AIs()
 		if len(after) != 1 || after[0] != before[0] {
 			t.Errorf("a change that was not finished was saved: %+v", after)

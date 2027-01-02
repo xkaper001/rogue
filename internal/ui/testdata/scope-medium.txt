@@ -1,15 +1,15 @@
-  💀 ROGUE  acme-external                                    ● this computer   not enforced   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────
-  Scope   Current   History                                                   Version 2   any time
-────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                     ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                               ━━━━   ─────   ────
+  SCOPE   CURRENT   HISTORY                                                   Version 2   any time
+          ━━━━━━━   ───────
                                                              │
-    Target                 Rule           Covers             │  10.0.0.7
+    target                 rule           covers             │  10.0.0.7
     10.0.0.0/24            ● allowed      256 addresses      │  Rogue refuses any command it sees
     app.acme.test          ● allowed      website only       │  would touch this. An exclusion
     10.0.0.10              × excluded     always wins        │  beats everything else.
   › 10.0.0.7               × excluded     always wins        │
                                                              │
-  Press n to add. Every change saves a new version.          │
+  Every change saves a new version. ▸ press n to add.        │
                                                              │
                                                              │
                                                              │

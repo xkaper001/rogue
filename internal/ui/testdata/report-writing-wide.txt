@@ -1,45 +1,45 @@
-  💀 ROGUE  acme-external                                                                                                ● this computer   not enforced   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  Report   Write   Preview   Versions                                                                                                     Draft  kept just now
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- Sections                       │  Security test: acme-external                                                    │  Before you send it
+  💀 ROGUE  acme-external                                                                                 ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                                                                                           ━━━━   ─────   ────
+  REPORT   WRITE   PREVIEW   VERSIONS                                                                                                     Draft  kept just now
+           ━━━━━   ───────   ────────
+ SECTIONS                       │  Security test: acme-external                                                    │  BEFORE YOU SEND IT
   › Summary                     │  1 January 2000                                                                  │  ! No finding is in it
     Scope and method     empty  │                                                                                  │    Only findings that you confirmed go
     Findings                 0  │  Summary                                                                         │    in.
-    What went well       empty  │  ╭────────────────────────────────────────────────────────────────────────────╮  │  ✓ Scope and dates are included
-    Evidence list            0  │  │ We tested one system. No serious problems: h, l, p and v.                  │  │  ! 2 items are left out
-                                │  │ Pasted red text                                                            │  │    F-001 and F-002 still need review
- Saved versions                 │  │                                                                            │  │  ! 2 sections are empty
-   None yet. ^S saves one.      │  │                                                                            │  │    Scope and method and What went well
-                                │  │                                                                            │  │
-                                │  │                                                                            │  │  Export as
-                                │  │                                                                            │  │     (•) PDF
-                                │  │                                                                            │  │     ( ) Web page
-                                │  │                                                                            │  │     ( ) Markdown
-                                │  │                                                                            │  │     ( ) Everything, as a zip
-                                │  │                                                                            │  │
-                                │  │                                                                            │  │  Privacy
-                                │  │                                                                            │  │     [x] Hide passwords and keys
-                                │  │                                                                            │  │     [ ] Replace names with aliases
-                                │  │                                                                            │  │
-                                │  │                                                                            │  │   ^E  Export
-                                │  │                                                                            │  │
-                                │  │                                                                            │  │
-                                │  │                                                                            │  │
-                                │  │                                                                            │  │
-                                │  │                                                                            │  │
-                                │  │                                                                            │  │
-                                │  │                                                                            │  │
-                                │  │                                                                            │  │
-                                │  │                                                                            │  │
-                                │  │                                                                            │  │
-                                │  │                                                                            │  │
-                                │  │                                                                            │  │
-                                │  │                                                                            │  │
-                                │  │                                                                            │  │
-                                │  ╰────────────────────────────────────────────────────────────────────────────╯  │
+    What went well       empty  │                                                                                  │  ✓ Scope and dates are included
+    Evidence list            0  │    We tested one system. No serious problems: h, l, p and v.                     │  ! 2 items are left out
+                                │    Pasted red text                                                               │    F-001 and F-002 still need review
+ SAVED VERSIONS                 │                                                                                  │  ! 2 sections are empty
+   None yet. ^S saves one.      │                                                                                  │    Scope and method and What went well
+                                │                                                                                  │
+                                │                                                                                  │  EXPORT AS
+                                │                                                                                  │     (•) PDF
+                                │                                                                                  │     ( ) Web page
+                                │                                                                                  │     ( ) Markdown
+                                │                                                                                  │     ( ) Everything, as a zip
+                                │                                                                                  │
+                                │                                                                                  │  PRIVACY
+                                │                                                                                  │     [x] Hide passwords and keys
+                                │                                                                                  │     [ ] Replace names with aliases
+                                │                                                                                  │
+                                │                                                                                  │   ^E  Export
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
+                                │                                                                                  │
                                 │  Kept as you type. An empty line starts a new paragraph.                         │
                                 │                                                                                  │
                                 │                                                                                  │
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
   ^S save version   ^O open in editor                                                                                                     ^K search   esc done

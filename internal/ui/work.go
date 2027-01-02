@@ -429,7 +429,7 @@ func lastScan(t app.Target, now time.Time) string {
 	if now.IsZero() {
 		return "scanned"
 	}
-	return "Last scan " + ago(t.LastScan, now)
+	return "last scan " + ago(t.LastScan, now)
 }
 
 // about is what a new finding or an action is about.

@@ -1,5 +1,5 @@
-  💀 ROGUE                                                                       1 Goal  2 Review
-────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE                                                                       1 GOAL   2 REVIEW
+                                                                                 ━━━━━━   ────────
 
 
 
@@ -11,9 +11,9 @@
             What should it do?
             Say what you want to know, in your own words.
 
-            ╭──────────────────────────────────────────────────────────────────────────╮
-            │ Map all in-scope hosts and find likely weaknesses                        │
-            ╰──────────────────────────────────────────────────────────────────────────╯
+
+            › Map all in-scope hosts and find likely weaknesses
+
 
 
 
