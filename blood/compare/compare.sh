@@ -9,6 +9,7 @@ mkdir -p "$work/go/blood"
 cp -r ../go.mod ../go.sum ../internal "$work/go"
 cp -r compare "$work/go/blood"
 cp compare/_inside/app/*.go "$work/go/internal/app"
+cp compare/_inside/providers/*.go "$work/go/internal/providers"
 cp compare/_inside/compare/*.go "$work/go/blood/compare"
 (cd "$work/go" && go build -o "$work/compare" ./blood/compare)
 blood build --release compare.main -o "$work/answer" >/dev/null

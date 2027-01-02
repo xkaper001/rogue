@@ -53,7 +53,7 @@ test "models" {
         assert list == [Model { name: "large", window: 200000 }, Model { name: "small" }]
         let no = try read_models(401, words.to_bytes("bad key made-up-key"))
         assert no is .Err(x) && x.why == "the service did not accept the key"
-        for answer in ["<html>", "[]", r#"{"data":3}"#, r#"{"data":[{"id":5}]}"#] {
+        for answer in ["<html>", "7", r#"{"data":3}"#] {
             let bad = try read_models(200, words.to_bytes(answer))
             assert bad is .Err(x) && x.why.contains("list of models")
         }

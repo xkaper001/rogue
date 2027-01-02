@@ -1,0 +1,147 @@
+namespace providers
+
+/// The fields of one JSON object, each still as it was written. Each is read by itself, so
+/// that a strange one is only missing and spoils nothing else.
+struct Facts { all: std.BTreeMap<str, str> = std.BTreeMap.new() }
+
+const DEEPEST: std.json.ParseOptions = std.json.ParseOptions { max_depth: 10_000 }
+
+/// None for anything but an object. Null is one without fields.
+fn facts(raw: str) -> Option<Facts> {
+    let doc = std.json.Doc.parse_with(raw, DEEPEST) catch { _ => return .None }
+    let n = doc.root()
+    if !n.is_object() && !n.is_null() { return .None }
+    let out = Facts {}
+    let it = n.fields()
+    while it.next(n) is .Some(f) { let _ = out.all.insert(f.key_str(), words.lossy(f.value.raw_bytes())) } // the last one counts
+    .Some(out)
+}
+
+/// Every item of a list, as it was written. None for anything else. Null is an empty one.
+fn items(raw: str) -> Option<Vec<str>> {
+    let doc = std.json.Doc.parse_with(raw, DEEPEST) catch { _ => return .None }
+    let n = doc.root()
+    if !n.is_array() && !n.is_null() { return .None }
+    let out: Vec<str> = []
+    let it = n.elems()
+    while it.next(n) is .Some(x) { out.push(words.lossy(x.raw_bytes())) }
+    .Some(out)
+}
+
+/// The same for a list of objects.
+fn list_of_facts(raw: str) -> Option<Vec<Facts>> {
+    let .Some(list) = items(raw) else { return .None }
+    let out: Vec<Facts> = []
+    for x in list { let .Some(f) = facts(x) else { return .None }; out.push(f) }
+    .Some(out)
+}
+
+/// A field as it was written, or nothing.
+fn Facts.raw(f: Facts, name: str) -> str { f.all.get_cloned(name) ?? "" }
+
+fn Facts.has(f: Facts, name: str) -> bool { f.all.contains(name) }
+
+/// A field that holds text, or nothing.
+fn Facts.text(f: Facts, name: str) -> str { text_in(f.raw(name)) ?? "" }
+
+fn text_in(raw: str) -> Option<str> {
+    if !raw.starts_with("\"") { return .None }
+    let doc = std.json.Doc.parse(raw) catch { _ => return .None }
+    doc.root().as_str()
+}
+
+const MOST_COUNT: f64 = 1_000_000_000.0
+
+/// A field that holds a number of tokens, or 0.
+fn Facts.count(f: Facts, name: str) -> i64 {
+    let n = std.num.parse_f64(f.raw(name)) catch { _ => return 0 }
+    if !(n >= 1.0 && n <= MOST_COUNT) || n != n.to_i64().to_f64() { 0 } else { n.to_i64() }
+}
+
+/// A field that holds more fields.
+fn Facts.inside(f: Facts, name: str) -> Option<Facts> { if absent(f.raw(name)) { .None } else { facts(f.raw(name)) } }
+
+/// Whether a field is missing or null. A 0 is there.
+fn absent(raw: str) -> bool { raw.is_empty() || raw == "null" }
+
+/// Whether a field is missing, empty or zero.
+fn nothing(raw: str) -> bool {
+    if absent(raw) || raw == "\"\"" || raw == "[]" || raw == "{}" { return true }
+    let s = if raw.starts_with("\"") { raw[1..raw.len() - 1].clone() } else { raw.clone() }
+    decimal(s) is .Some(d) && d.digits.is_empty()
+}
+
+/// What a service says to a question about a model. Most say nothing to most questions,
+/// and that is not a no.
+@derive(Copy, Eq, Show)
+pub enum Says { Silent, Yes, No }
+
+fn says(yes: bool) -> Says { if yes { .Yes } else { .No } }
+
+/// A field that holds true or false.
+fn Facts.says(f: Facts, name: str) -> Says { match f.raw(name) { "true" => .Yes, "false" => .No, _ => .Silent } }
+
+/// Whether a field that holds a list of words has this one in it.
+fn Facts.lists(f: Facts, name: str, word: str) -> Says {
+    if absent(f.raw(name)) { return .Silent }
+    let .Some(list) = items(f.raw(name)) else { return .Silent }
+    let found = false
+    for x in list {
+        if x == "null" { continue }
+        let .Some(s) = text_in(x) else { return .Silent }
+        if s == word { found = true }
+    }
+    says(found)
+}
+
+/// A decimal number that is not below zero, exactly: 0.digits times ten to the power of
+/// `point`. Zero has no digits, and no number has a 0 at either end of them.
+struct Decimal { digits: str = "", point: i64 = 0 }
+
+/// Reads one. A long exponent could be anything, and a sign is never right.
+fn decimal(s: str) -> Option<Decimal> {
+    let b: [u8] = s
+    let at: u64 = 0
+    let digits = ""
+    let whole = number(b, mut at, mut digits)
+    if whole < 1 || whole > 12 { return .None }
+    if at < b.len() && b[at] == '.' {
+        at += 1
+        let rest = number(b, mut at, mut digits)
+        if rest < 1 || rest > 60 { return .None }
+    }
+    let power: i64 = 0
+    if at < b.len() && (b[at] == 'e' || b[at] == 'E') {
+        at += 1
+        let below = at < b.len() && b[at] == '-'
+        if at < b.len() && (b[at] == '-' || b[at] == '+') { at += 1 }
+        let e = ""
+        let n = number(b, mut at, mut e)
+        if n < 1 || n > 2 { return .None }
+        power = std.num.parse_i64(e) ?? 0
+        if below { power = -power }
+    }
+    if at != b.len() { return .None }
+    let (from, to) = (0u64, digits.len())
+    while from < to && digits.byte(from) == '0' { from += 1 }
+    while to > from && digits.byte(to - 1) == '0' { to -= 1 }
+    .Some(if from == to { Decimal {} } else { Decimal { digits: digits[from..to].clone(), point: whole.to_i64() + power - from.to_i64() } })
+}
+
+/// Takes the digits from here on, and says how many.
+fn number(b: [u8], mut at: u64, mut into: str) -> u64 {
+    let from = at
+    while at < b.len() && b[at] >= '0' && b[at] <= '9' { into.push_byte(b[at]); at += 1 }
+    at - from
+}
+
+/// Ten to this power times as much.
+fn Decimal.shifted(d: Decimal, power: i64) -> Decimal { if d.digits.is_empty() { Decimal {} } else { Decimal { digits: d.digits.clone(), point: d.point + power } } }
+
+fn Decimal.more_than(d: Decimal, x: Decimal) -> bool {
+    if d.digits.is_empty() || x.digits.is_empty() { return !d.digits.is_empty() }
+    if d.point == x.point { d.digits > x.digits } else { d.point > x.point }
+}
+
+/// The nearest number that a computer counts with.
+fn Decimal.near(d: Decimal) -> f64 { if d.digits.is_empty() { 0.0 } else { std.num.parse_f64("0.${d.digits}e${d.point}") ?? 0.0 } }

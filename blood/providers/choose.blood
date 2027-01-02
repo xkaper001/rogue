@@ -1,0 +1,75 @@
+namespace providers
+
+/// How many requests and tokens a key may use, as the service wrote it beside an answer. It
+/// does not say there for how long they count. None is not known.
+@derive(std.Json, Eq, Show)
+pub struct Limits {
+    @std.Json(omit_empty) pub requests: Option<i64> = .None
+    @std.Json(omit_empty) pub tokens: Option<i64> = .None
+    /// When they were read.
+    @std.Json(omit_empty) pub at: str = ""
+}
+
+/// Makes `m` the model, with what the service says about it. What the operator typed for
+/// the same model stays.
+pub fn Provider.take(mut p: Provider, m: Model, now: str) {
+    let same = m.name == p.model
+    if !same {
+        // Every model has its own price and limits.
+        p.model = m.name.clone()
+        p.limits = .None
+        p.forget_price()
+        if p.window_from == FROM_SERVICE { p.window = 0; p.window_from = "" }
+    }
+    p.most = if m.most > 0 { .Some(m.most) } else { .None }
+    let usual = p.window_from.is_empty() && (p.window == 0 || p.window == DEFAULT_WINDOW) // nobody chose it
+    if m.window > 0 && (!same || usual || p.window_from == FROM_SERVICE) { p.window = m.window; p.window_from = FROM_SERVICE.clone() }
+    if p.priced && p.price_from != FROM_SERVICE { return }
+    p.forget_price()
+    if m.price.known {
+        p.priced = true
+        p.in_ = m.price.in_
+        p.out = m.price.out
+        p.up_to = if m.price.up_to { .Some(true) } else { .None }
+        p.price_from = FROM_SERVICE.clone()
+        p.price_at = now.clone()
+    }
+}
+
+/// Makes the model with this name the one to use. Without a list, or if it is not on it,
+/// only the name is known.
+pub fn Provider.take_named(mut p: Provider, name: str, list: [Model], now: str) {
+    for m in list { if m.name == name { p.take(m, now); return } }
+    if name != p.model { p.take(Model { name: name.clone() }, now) }
+}
+
+fn Provider.forget_price(mut p: Provider) {
+    p.priced = false
+    p.in_ = 0.0
+    p.out = 0.0
+    p.up_to = .None
+    p.price_from = ""
+    p.price_at = ""
+}
+
+/// For a window that the operator typed. One that was only looked at stays what it was.
+pub fn Provider.type_window(mut p: Provider, n: i64) { if n != p.window { p.window = n; p.window_from = TYPED.clone() } }
+
+/// For the price of what is sent.
+pub fn Provider.type_in(mut p: Provider, v: f64, now: str) {
+    if p.priced && v != p.in_ { p.typed_price(now) }
+    p.in_ = v
+}
+
+/// For the price of what the model writes. With it, both are known.
+pub fn Provider.type_out(mut p: Provider, v: f64, now: str) {
+    if !p.priced || v != p.out { p.typed_price(now) }
+    p.out = v
+    p.priced = true
+}
+
+fn Provider.typed_price(mut p: Provider, now: str) {
+    p.up_to = .None
+    p.price_from = TYPED.clone()
+    p.price_at = now.clone()
+}

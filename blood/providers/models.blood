@@ -1,0 +1,142 @@
+namespace providers
+
+/// A model that the key can use, with what the service says about it.
+@derive(Eq, Show)
+pub struct Model {
+    pub name: str
+    /// A readable name beside it, if there is one.
+    pub title: str = ""
+    /// Tokens it reads at once. 0 if the service does not say.
+    pub window: i64 = 0
+    /// Tokens it writes at most. 0 if the service does not say.
+    pub most: i64 = 0
+    pub price: Price = Price {}
+    pub able: Abilities = Abilities {}
+}
+
+/// What a model can do and what happens to what is sent to it, as the service says it. It
+/// only informs, because a service can be wrong.
+@derive(Copy, Eq, Show)
+pub struct Abilities {
+    /// The service marks it so.
+    pub uncensored: bool = false
+    /// It answers in text.
+    pub chats: Says = .Silent
+    pub tools: Says = .Silent
+    pub thinks: Says = .Silent
+    /// It reads them.
+    pub pictures: Says = .Silent
+    /// Nothing that is sent is kept.
+    pub forgets: Says = .Silent
+    /// It keeps nothing if the customer asks for that.
+    pub on_request: bool = false
+    /// Nothing that is sent trains a model.
+    pub no_training: Says = .Silent
+}
+
+const MOST_NAME: u64 = 300 // bytes. A longer one is no name
+const MOST_TITLE: u64 = 120 // characters
+
+/// Asks a service for its models. Nothing about the operator's work is sent.
+pub fn Provider.models_order(p: Provider) -> web.Order needs { vault.Keys, std.sys.Env } fails { words.Problem } {
+    web.Order { url: "${clean_address(p.address)?}/models", key: p.key()? }
+}
+
+/// Reads the answer.
+pub fn read_models(status: i64, body: [u8]) -> Vec<Model> fails { words.Problem } {
+    if status != 200 { fail words.problem(explain(status)) }
+    let .Some(out) = listed(body) else { fail words.problem("the service did not answer with a list of models. Check the address, which often ends in /v1") }
+    out
+}
+
+/// A list in "data", as OpenAI writes it, or a bare list, as Together does. None if it is
+/// neither.
+fn listed(body: [u8]) -> Option<Vec<Model>> {
+    let all = words.lossy(body)
+    if (try std.json.Doc.parse_with(all, DEEPEST)) is .Err(_) {
+        // Only the first thing in the answer counts, as in Go.
+        let to: u64 = 0
+        std.json.skip_value_at(all, mut to, 0) catch { _ => return .None }
+        all = all[0..to].clone()
+    }
+    all = words.trim(all)
+    if all.starts_with("{") {
+        let .Some(f) = facts(all) else { return .None }
+        if !f.has("data") { return .Some([]) }
+        all = f.raw("data")
+    }
+    let .Some(list) = items(all) else { return .None }
+    let out: Vec<Model> = []
+    for one in list { if read_model(one) is .Some(m) { out.push(m) } }
+    out.sort_by(|a, b| std.Ord.cmp(a.name, b.name))
+    .Some(once(out))
+}
+
+/// Leaves each name in the list once. If the service says two things about a model, none of
+/// them is certain.
+fn once(list: [Model]) -> Vec<Model> {
+    let out: Vec<Model> = []
+    for m in list {
+        let n = out.len()
+        if n == 0 || out[n - 1].name != m.name { out.push(m.clone()) } else if out[n - 1] != m { out[n - 1] = Model { name: m.name.clone(), price: unknown(UNCLEAR) } }
+    }
+    out
+}
+
+fn read_model(raw: str) -> Option<Model> {
+    let .Some(f) = facts(raw) else { return .None }
+    let name = f.text("id")
+    if words.trim(name).is_empty() || name.len() > MOST_NAME { return .None }
+    let title = words.trim(f.text("name"))
+    if title.is_empty() { title = words.trim(f.text("display_name")) } // Together
+    title = shortened(title)
+    if title == name { title = "" }
+    // OpenRouter and Together, Vercel and Groq, vLLM, Mistral, Experiential Labs, DeepInfra.
+    let window = (f.inside("metadata") ?? Facts {}).count("context_length")
+    for key in ["context_length", "context_window", "max_model_len", "max_context_length", "context_window_tokens"] { window = std.num.max(window, f.count(key)) }
+    let most: i64 = 0
+    if f.count("context_window") > 0 { most = std.num.max(f.count("max_tokens"), f.count("max_completion_tokens")) } // Vercel, Groq
+    if f.count("maximum_output_tokens") > 0 { most = f.count("maximum_output_tokens") } // Experiential Labs
+    if f.inside("top_provider") is .Some(top) { // OpenRouter
+        let n = top.count("context_length")
+        if n > 0 && n < window { window = n } // the model could read more than the one who runs it lets it
+        most = top.count("max_completion_tokens")
+    }
+    let price = if f.has(INPUT_COST) || f.has(OUTPUT_COST) { experiential(name, f) } else { read_price(name, f.raw("pricing")) }
+    .Some(Model { name, title, window, most, price, able: f.abilities() })
+}
+
+fn shortened(title: str) -> str {
+    let (n, at) = (0u64, 0u64)
+    for _ in title.chars() {
+        if n == MOST_TITLE { return "${title[0..at]}…" }
+        n += 1
+        at += words.rune_len(title, at)
+    }
+    title.clone()
+}
+
+/// Reads the fields of three shapes.
+///
+///     Experiential Labs: uncensored, supports_*, data_policy
+///     Groq:              supported_features, input_modalities, output_modalities
+///     OpenRouter:        supported_parameters, architecture
+fn Facts.abilities(f: Facts) -> Abilities {
+    let policy = f.inside("data_policy") ?? Facts {}
+    let kinds = f.inside("architecture") ?? f.clone()
+    Abilities {
+        uncensored: f.says("uncensored") == .Yes,
+        chats: first([f.says("supports_completions"), kinds.lists("output_modalities", "text")]),
+        tools: first([f.says("supports_tools"), f.lists("supported_features", "tools"), f.lists("supported_parameters", "tools")]),
+        thinks: first([f.says("supports_reasoning"), f.lists("supported_features", "reasoning"), f.lists("supported_parameters", "reasoning")]),
+        pictures: first([f.says("supports_image_input"), kinds.lists("input_modalities", "image")]),
+        forgets: policy.says("zdr"),
+        on_request: policy.says("zdr_on_request") == .Yes,
+        no_training: policy.says("no_training"),
+    }
+}
+
+fn first(list: [Says]) -> Says {
+    for s in list { if s != .Silent { return s } }
+    .Silent
+}

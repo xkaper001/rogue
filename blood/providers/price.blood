@@ -1,0 +1,166 @@
+namespace providers
+
+/// What a service says that a model costs. The spending limit counts with it, so a price
+/// that is not certain is not known.
+@derive(Eq, Show)
+pub struct Price {
+    pub known: bool = false
+    /// Dollars for a million tokens.
+    pub in_: f64 = 0.0
+    pub out: f64 = 0.0
+    /// The highest of several prices.
+    pub up_to: bool = false
+    /// Why it is not known although the service says something, in Rogue's words.
+    pub why: str = ""
+}
+
+// Why a price is not known.
+const UNCLEAR: str = "the service writes it in a way that Rogue does not know"
+const VARIES: str = "it depends on the model that the service picks for each request"
+const PER_CALL: str = "the service also takes a fee for each request, which Rogue does not count"
+const MORE_FEES: str = "the service also charges for something that Rogue does not count"
+const BY_PIECE: str = "the service charges for something else than tokens"
+const ZERO_PRICE: str = "the service writes 0, but does not say that the model is free"
+
+fn unknown(why: str) -> Price { Price { why: why.clone() } }
+
+/// Two shapes whose documentation gives the unit: text, in dollars for one token. The
+/// third, of Experiential Labs, is below. It names the unit in each field. Any other shape
+/// is not a price, however likely its numbers look. The pages and dates are in
+/// docs/05-agent-and-decisions.md.
+///
+///     OpenRouter, Groq: prompt, completion, internal_reasoning, request, overrides, discount
+///     Vercel:           input, output, input_tiers, output_tiers
+fn read_price(model: str, raw: str) -> Price {
+    if nothing(raw) { return Price {} }
+    let .Some(f) = facts(raw) else { return unknown(UNCLEAR) }
+    let router = f.has("prompt") || f.has("completion")
+    let gateway = f.has("input") || f.has("output")
+    if router == gateway { return unknown(UNCLEAR) }
+    if router { open_router(model, f) } else { vercel(f) }
+}
+
+/// The prices of one side. None stands for one that cannot be read.
+struct Side { all: Vec<Decimal> = [], bad: bool = false }
+
+fn Side.add(mut s: Side, d: Option<Decimal>) { if d is .Some(x) { s.all.push(x.clone()) } else { s.bad = true } }
+
+fn open_router(model: str, f: Facts) -> Price {
+    if f.text("prompt") == "-1" || f.text("completion") == "-1" { return unknown(VARIES) }
+    if !nothing(f.raw("request")) { return unknown(PER_CALL) }
+    let (in_, out) = (Side {}, Side {})
+    in_.add(one_token(f.raw("prompt")))
+    out.add(one_token(f.raw("completion")))
+    if !nothing(f.raw("internal_reasoning")) { out.add(one_token(f.raw("internal_reasoning"))) } // thinking is counted as written
+    // Prices for long requests, or for some hours of the day.
+    if !nothing(f.raw("overrides")) {
+        let .Some(more) = list_of_facts(f.raw("overrides")) else { return unknown(UNCLEAR) }
+        for o in more {
+            if o.others(["prompt", "completion", "min_prompt_tokens", "min_unit_index", "utc_days", "utc_start", "utc_end"]) { return unknown(MORE_FEES) }
+            if o.has("prompt") { in_.add(one_token(o.raw("prompt"))) }
+            if o.has("completion") { out.add(one_token(o.raw("completion"))) }
+        }
+    }
+    // A discount makes it cheaper, so it is left out. Below zero it would not.
+    if !nothing(f.raw("discount")) && decimal(f.raw("discount")) is .None { return unknown(UNCLEAR) }
+    if f.others(["prompt", "completion", "internal_reasoning", "request", "overrides", "discount"]) { return unknown(MORE_FEES) }
+    highest(in_, out, free(model))
+}
+
+/// The mark of free models at OpenRouter and Experiential Labs.
+fn free(model: str) -> bool { model.ends_with(":free") }
+
+fn vercel(f: Facts) -> Price {
+    if !nothing(f.raw("request")) { return unknown(PER_CALL) }
+    if f.others(["input", "output", "input_tiers", "output_tiers", "request"]) { return unknown(MORE_FEES) }
+    highest(f.tiers("input"), f.tiers("output"), false)
+}
+
+/// A price with those that count for longer requests.
+fn Facts.tiers(f: Facts, name: str) -> Side {
+    let out = Side {}
+    out.add(one_token(f.raw(name)))
+    let more = f.raw("${name}_tiers")
+    if nothing(more) { return out }
+    let .Some(list) = list_of_facts(more) else { return Side { bad: true } }
+    for t in list { out.add(one_token(t.raw("cost"))) }
+    out
+}
+
+/// Takes the highest price of each side, so that a limit is reached too early rather than
+/// too late. One price that cannot be read spoils them all.
+fn highest(in_: Side, out: Side, says_free: bool) -> Price {
+    // Dollars for a million tokens. Nothing costs more, so the unit must be another.
+    let limit = Decimal { digits: "1", point: 5 }
+    if in_.bad || out.bad { return unknown(UNCLEAR) }
+    let (i, several) = most(in_.all)
+    let (o, several_too) = most(out.all)
+    if i.more_than(limit) || o.more_than(limit) { return unknown(UNCLEAR) }
+    if (i.digits.is_empty() || o.digits.is_empty()) && !says_free { return unknown(ZERO_PRICE) }
+    Price { known: true, in_: i.near(), out: o.near(), up_to: several || several_too }
+}
+
+/// The highest, and whether there are different ones.
+fn most(list: [Decimal]) -> (Decimal, bool) {
+    let top = list[0].clone()
+    let several = false
+    for d in list {
+        if d.more_than(top) || top.more_than(d) { several = true }
+        if d.more_than(top) { top = d.clone() }
+    }
+    (top, several)
+}
+
+/// Reads dollars for one token, written as text, and gives exactly the dollars for a
+/// million. None if that is not what stands there.
+fn one_token(raw: str) -> Option<Decimal> {
+    let .Some(s) = text_in(raw) else { return .None }
+    times(s, 6)
+}
+
+/// Reads a decimal number, and gives ten to this power times as much.
+fn times(s: str, power: i64) -> Option<Decimal> { if decimal(s) is .Some(d) { .Some(d.shifted(power)) } else { .None } }
+
+// The fields of Experiential Labs. Every name holds its unit. The numbers in "pricing" are
+// in billionths of a dollar.
+const INPUT_COST: str = "input_cost_per_million_tokens_usd"
+const OUTPUT_COST: str = "output_cost_per_million_tokens_usd"
+const INPUT_NANO: str = "input_nano_usd_per_million_tokens"
+const OUTPUT_NANO: str = "output_nano_usd_per_million_tokens"
+const REASONING_NANO: str = "reasoning_nano_usd_per_million_tokens"
+
+fn experiential(model: str, f: Facts) -> Price {
+    let there = f.inside("pricing")
+    let broken = there is .None && !absent(f.raw("pricing"))
+    let pricing = there ?? Facts {}
+    if absent(f.raw(INPUT_COST)) && absent(f.raw(OUTPUT_COST)) { return if absent(pricing.raw("units")) { Price {} } else { unknown(BY_PIECE) } }
+    if broken { return unknown(UNCLEAR) }
+    let (in_, out) = (Side {}, Side {})
+    in_.add(times(f.raw(INPUT_COST), 0))
+    out.add(times(f.raw(OUTPUT_COST), 0))
+    // flex, priority and off_peak are for requests that ask for them, or cost less. Rogue
+    // never asks.
+    if pricing.others([INPUT_NANO, OUTPUT_NANO, REASONING_NANO, "long_context", "flex", "priority", "off_peak"]) { return unknown(MORE_FEES) }
+    let more = pricing.inside("long_context")
+    if more is .None && !absent(pricing.raw("long_context")) { return unknown(UNCLEAR) }
+    let long = more ?? Facts {}
+    if long.others([INPUT_NANO, OUTPUT_NANO, REASONING_NANO, "input_threshold_tokens"]) { return unknown(MORE_FEES) }
+    for t in [pricing, long] {
+        if !absent(t.raw(INPUT_NANO)) { in_.add(times(t.raw(INPUT_NANO), -9)) }
+        if !absent(t.raw(OUTPUT_NANO)) { out.add(times(t.raw(OUTPUT_NANO), -9)) }
+        if !absent(t.raw(REASONING_NANO)) { out.add(times(t.raw(REASONING_NANO), -9)) }
+    }
+    highest(in_, out, free(model))
+}
+
+// What Rogue never sends or asks for: pictures, sound, searches, and keeping a text for
+// later. Reading a kept text costs less than the price Rogue counts.
+const UNUSED: [str; 8] = ["image", "audio", "input_audio", "video", "web_search", "input_cache_", "cached_input_", "cache_"]
+
+/// Whether something is charged that is neither known here nor unused.
+fn Facts.others(f: Facts, known: [str]) -> bool {
+    for (name, raw) in f.all.entries_cloned() {
+        if !known.any(|k| k == name) && !UNUSED.any(|u| name.starts_with(u)) && !nothing(raw) { return true }
+    }
+    false
+}

@@ -1,0 +1,231 @@
+namespace providers
+
+fn read(body: str) -> Vec<Model> fails { words.Problem } { read_models(200, words.to_bytes(body))? }
+
+// Each shape is written as the service documents it.
+test "documented shapes" {
+    let shapes: Vec<(str, str, Model)> = [
+        ("OpenRouter", r#"{"data":[{"id":"openai/gpt-4","canonical_slug":"openai/gpt-4","name":"GPT-4","created":1692901234,"context_length":8192,"architecture":{"modality":"text->text"},"per_request_limits":null,"pricing":{"completion":"0.00006","image":"0","prompt":"0.00003","request":"0"},"top_provider":{"context_length":8192,"is_moderated":true,"max_completion_tokens":4096}}],"links":{"next":null},"total_count":1}"#,
+            Model { name: "openai/gpt-4", title: "GPT-4", window: 8192, most: 4096, price: Price { known: true, in_: 30.0, out: 60.0 } }),
+        ("OpenRouter, long requests", r#"{"data":[{"id":"a","context_length":1000000,"pricing":{"prompt":"0.0000025","completion":"0.000015","overrides":[{"completion":"0.00002","min_prompt_tokens":200000,"prompt":"0.000005"}]},"top_provider":{"context_length":null,"max_completion_tokens":null,"is_moderated":false}}]}"#,
+            Model { name: "a", window: 1000000, price: Price { known: true, in_: 5.0, out: 20.0, up_to: true } }),
+        ("OpenRouter, some hours cost less", r#"{"data":[{"id":"a","pricing":{"prompt":"0.000001","completion":"0.000002","overrides":[{"utc_start":100,"utc_end":400,"utc_days":["monday"],"prompt":"0.0000005"}]}}]}"#,
+            Model { name: "a", price: Price { known: true, in_: 1.0, out: 2.0, up_to: true } }),
+        ("OpenRouter, thinking costs more", r#"{"data":[{"id":"a","pricing":{"prompt":"0.000001","completion":"0.000002","internal_reasoning":"0.000003","input_cache_read":"0.0000001","web_search":"0.01","discount":0.5}}]}"#,
+            Model { name: "a", price: Price { known: true, in_: 1.0, out: 3.0, up_to: true } }),
+        ("OpenRouter, a router", r#"{"data":[{"id":"openrouter/auto","name":"Auto Router","context_length":2000000,"pricing":{"prompt":"-1","completion":"-1"}}]}"#,
+            Model { name: "openrouter/auto", title: "Auto Router", window: 2000000, price: Price { why: VARIES.clone() } }),
+        ("OpenRouter, free", r#"{"data":[{"id":"some/model:free","pricing":{"prompt":"0","completion":"0","request":"0","image":"0"}}]}"#,
+            Model { name: "some/model:free", price: Price { known: true } }),
+        ("Vercel", r#"{"object":"list","data":[{"id":"maker/large","object":"model","owned_by":"maker","name":"Large","context_window":200000,"max_tokens":64000,"type":"language","pricing":{"input":"0.000003","output":"0.000015","input_cache_read":"0.0000003","input_cache_write":"0.00000375"}}]}"#,
+            Model { name: "maker/large", title: "Large", window: 200000, most: 64000, price: Price { known: true, in_: 3.0, out: 15.0 } }),
+        ("Vercel, tiers", r#"{"data":[{"id":"a","context_window":1000000,"max_tokens":65536,"pricing":{"input":"0.00000125","output":"0.00001","input_tiers":[{"cost":"0.00000125","min":0,"max":200001},{"cost":"0.0000025","min":200001}],"output_tiers":[{"cost":"0.00001","min":0,"max":200001},{"cost":"0.000015","min":200001}]}}]}"#,
+            Model { name: "a", window: 1000000, most: 65536, price: Price { known: true, in_: 2.5, out: 15.0, up_to: true } }),
+        ("Vercel, the highest tier first", r#"{"data":[{"id":"a","pricing":{"input":"0.000001","output":"0.000002","output_tiers":[{"cost":"0.000009","min":0},{"cost":"0.000004","min":5}]}}]}"#,
+            Model { name: "a", price: Price { known: true, in_: 1.0, out: 9.0, up_to: true } }),
+        ("Groq", r#"{"object":"list","data":[{"id":"llama","object":"model","created":1693721698,"owned_by":"Meta","active":true,"context_window":8192,"public_apps":null}]}"#,
+            Model { name: "llama", window: 8192 }),
+        ("Groq, with a price", r#"{"object":"list","data":[{"id":"org/llama","object":"model","owned_by":"Org","active":true,"context_window":131072,"max_completion_tokens":65536,"name":"Llama","context_length":131072,"max_output_length":65536,"input_modalities":["text","image"],"output_modalities":["text"],"supported_features":["tools","json_mode"],"pricing":{"prompt":"0.00000015","completion":"0.0000006","image":"0","request":"0","input_cache_read":"0.000000075"}}]}"#,
+            Model { name: "org/llama", title: "Llama", window: 131072, most: 65536, price: Price { known: true, in_: 0.15, out: 0.6 }, able: Abilities { chats: .Yes, tools: .Yes, thinks: .No, pictures: .Yes } }),
+        ("Groq, speech", r#"{"data":[{"id":"voice","output_modalities":["speech"],"pricing":{"prompt":"0.00002","image":"0","request":"0"}}]}"#,
+            Model { name: "voice", price: Price { why: UNCLEAR.clone() }, able: Abilities { chats: .No } }),
+        ("OpenRouter, abilities", r#"{"data":[{"id":"a","architecture":{"input_modalities":["text"],"output_modalities":["text","image"]},"supported_parameters":["tools","reasoning","top_p"]}]}"#,
+            Model { name: "a", able: Abilities { chats: .Yes, tools: .Yes, thinks: .Yes, pictures: .No } }),
+        ("Experiential Labs", r#"{"object":"list","data":[{"id":"plain","object":"model","owned_by":"x","uncensored":true,"supports_completions":true,"supports_tools":false,"supports_reasoning":null,"supports_image_input":false,"context_window_tokens":200000,"maximum_output_tokens":32000,"input_cost_per_million_tokens_usd":0.225,"output_cost_per_million_tokens_usd":0.9,"data_policy":{"zdr":false,"zdr_on_request":true,"no_training":true,"providers":[]},"pricing":{"input_nano_usd_per_million_tokens":225000000,"output_nano_usd_per_million_tokens":900000000,"reasoning_nano_usd_per_million_tokens":null,"cached_input_nano_usd_per_million_tokens":1,"long_context":null,"priority":{"x":1}}}]}"#,
+            Model { name: "plain", window: 200000, most: 32000, price: Price { known: true, in_: 0.225, out: 0.9 }, able: Abilities { uncensored: true, chats: .Yes, tools: .No, pictures: .No, forgets: .No, on_request: true, no_training: .Yes } }),
+        ("Experiential Labs, long requests", r#"{"data":[{"id":"a","input_cost_per_million_tokens_usd":2,"output_cost_per_million_tokens_usd":10,"pricing":{"input_nano_usd_per_million_tokens":2000000000,"output_nano_usd_per_million_tokens":10000000000,"long_context":{"input_threshold_tokens":272001,"input_nano_usd_per_million_tokens":4000000000,"output_nano_usd_per_million_tokens":15000000000,"reasoning_nano_usd_per_million_tokens":16000000000}}}]}"#,
+            Model { name: "a", price: Price { known: true, in_: 4.0, out: 16.0, up_to: true } }),
+        ("Experiential Labs, for each second", r#"{"data":[{"id":"a","input_cost_per_million_tokens_usd":null,"output_cost_per_million_tokens_usd":null,"pricing":{"input_nano_usd_per_million_tokens":null,"units":{"kind":"audio_second","rates":{}}}}]}"#,
+            Model { name: "a", price: Price { why: BY_PIECE.clone() } }),
+        ("Experiential Labs, free", r#"{"data":[{"id":"a:free","input_cost_per_million_tokens_usd":0,"output_cost_per_million_tokens_usd":0.0,"pricing":{"input_nano_usd_per_million_tokens":0,"output_nano_usd_per_million_tokens":0}}]}"#,
+            Model { name: "a:free", price: Price { known: true } }),
+        ("Together", r#"[{"id":"org/chat","object":"model","created":0,"type":"chat","display_name":"Chat","context_length":131072,"pricing":{"base":0,"finetune":0,"hourly":0,"input":0.3,"output":0.3}}]"#,
+            Model { name: "org/chat", title: "Chat", window: 131072, price: Price { why: UNCLEAR.clone() } }),
+        ("Mistral", r#"{"object":"list","data":[{"id":"m","object":"model","name":null,"max_context_length":32768}]}"#,
+            Model { name: "m", window: 32768 }),
+        ("DeepInfra", r#"{"object":"list","data":[{"id":"m","metadata":{"description":"x","pricing":{"input_tokens":0.1},"context_length":131072,"max_tokens":131072}}]}"#,
+            Model { name: "m", window: 131072 }),
+        ("vLLM", r#"{"object":"list","data":[{"id":"m","object":"model","owned_by":"vllm","root":"m","parent":null,"max_model_len":32768}]}"#,
+            Model { name: "m", window: 32768 }),
+    ]
+    for (name, body, want) in shapes {
+        let got = read(body)?
+        assert got.len() == 1 && got[0] == want
+    }
+}
+
+test "prices are exact" {
+    for (text, want) in [("0.0000001", 0.1f64), ("0.00000007", 0.07), ("0.00000015", 0.15), ("1e-7", 0.1), ("1.5E-06", 1.5), ("0.000000000001", 0.000001), ("0.01", 10_000.0), ("3e-6", 3.0)] {
+        let got = read_price("m", "{\"prompt\":\"$text\",\"completion\":\"$text\"}")
+        assert got == Price { known: true, in_: want, out: want }
+    }
+}
+
+fn refused(pricing: str) {
+    let got = read_price("m", pricing)
+    assert !got.known && got.in_ == 0.0 && got.out == 0.0
+}
+
+test "unclear prices are not known" {
+    let bad = [
+        r#""-1""#, r#""-0.000001""#, r#""-0""#, r#""+1""#, r#""""#, r#"" ""#, r#""abc""#, r#""NaN""#, r#""nan""#, r#""Infinity""#, r#""inf""#, r#""1/3""#, r#""0x1p-20""#, r#""1_0""#, r#""0,000001""#, r#""$0.000001""#, r#""0.000001 ""#, r#""1e999999999""#, r#""1e-999999999""#, r#""0.0100001""#, r#""3.00""#, r#""15""#, "null", "true", "[]", "{}", r#"["0.000001"]"#, "0.000001", "3", "1e-7", r#""0""#, r#""0.000""#, r#""0e5""#, r#""٣""#, "\"${"9".repeat(500)}\"",
+    ]
+    let good = "\"0.000001\""
+    for b in bad {
+        for (one, two) in [("prompt", "completion"), ("input", "output")] {
+            for (x, y) in [(b.clone(), good.clone()), (good.clone(), b.clone()), (b.clone(), b.clone())] { refused("{\"$one\":$x,\"$two\":$y}") }
+            refused("{\"$one\":$b}")
+        }
+        if b == "\"0\"" || b == "\"0.000\"" || b == "\"0e5\"" { continue } // a longer request may cost less
+        refused("{\"input\":\"0.000001\",\"output\":\"0.000002\",\"input_tiers\":[{\"cost\":$b}]}")
+        refused("{\"prompt\":\"0.000001\",\"completion\":\"0.000002\",\"overrides\":[{\"min_prompt_tokens\":1,\"completion\":$b}]}")
+    }
+    for p in [
+        r#"{"prompt":"0.000001"}"#,
+        r#"{"completion":"0.000001"}"#,
+        r#"{"input":"0.000001"}"#,
+        r#"{"output":"0.000001"}"#,
+        r#"{"hourly":1}"#,
+        r#"{}"#,
+        r#"null"#,
+        r#"[]"#,
+        r#""0.01""#,
+        r#"7"#,
+        r#"{"prompt":"0.000001","output":"0.000001"}"#,
+        r#"{"prompt":"0.000001","completion":"0.000001","input":"1","output":"1"}"#,
+        r#"{"Prompt":"0.000001","Completion":"0.000001"}"#,
+        r#"{"prompt":"0.000001","completion":"0.000001","request":"0.002"}"#,
+        r#"{"input":"0.000001","output":"0.000001","request":0.002}"#,
+        r#"{"prompt":"0.000001","completion":"0.000001","request":"?"}"#,
+        r#"{"prompt":"0.000001","completion":"0.000001","per_second":"0.1"}"#,
+        r#"{"input":"0.000001","output":"0.000001","minimum":5}"#,
+        r#"{"prompt":"0.000001","completion":"0.000001","discount":-2}"#,
+        r#"{"prompt":"0.000001","completion":"0.000001","discount":{"a":1}}"#,
+        r#"{"prompt":"0.000001","completion":"0.000001","overrides":"yes"}"#,
+        r#"{"prompt":"0.000001","completion":"0.000001","overrides":[7]}"#,
+        r#"{"prompt":"0.000001","completion":"0.000001","overrides":[{"request":"0.1"}]}"#,
+        r#"{"input":"0.000001","output":"0.000001","output_tiers":{"cost":"0.1"}}"#,
+        r#"{"input":"0.000001","output":"0.000001","output_tiers":[{"min":1}]}"#,
+        r#"{"input":"0.000001","output":"0.000001","output_tiers":["0.00001"]}"#,
+        r#"{"input":0.3,"output":0.3}"#,
+        r#"{"input_tokens":0.1,"output_tokens":0.2}"#,
+        r#"{"prompt_text_token_price":20000,"completion_text_token_price":100000}"#,
+    ] { refused(p) }
+    for (pricing, why) in [
+        (r#"{"prompt":"0","completion":"0"}"#, ZERO_PRICE), (r#"{"prompt":"0.000001","completion":"0.000001","request":"0.002"}"#, PER_CALL), (r#"{"prompt":"-1","completion":"-1"}"#, VARIES),
+        (r#"{"input":"0.000001","output":"0.000001","seat":"1"}"#, MORE_FEES), (r#"{"input":3,"output":15}"#, UNCLEAR), ("null", ""),
+    ] { assert read_price("m", pricing).why == why }
+}
+
+fn not_by_the_million(in_: str, out: str, pricing: str, why: str) fails { words.Problem } {
+    let got = read("{\"data\":[{\"id\":\"m\",\"$INPUT_COST\":$in_,\"$OUTPUT_COST\":$out,\"pricing\":$pricing}]}")?
+    assert got[0].price == unknown(why)
+}
+
+test "unclear prices by the million" {
+    for bad in ["-1", "\"3\"", "true", "[]", "{}", "10001", "1e999999999", "null"] {
+        not_by_the_million(bad, "2", "null", UNCLEAR)?
+        not_by_the_million("2", bad, "null", UNCLEAR)?
+    }
+    not_by_the_million("0", "0", "null", ZERO_PRICE)?
+    not_by_the_million("1", "0", "null", ZERO_PRICE)?
+    not_by_the_million("null", "null", "null", "")?
+    not_by_the_million("1", "2", "\"cheap\"", UNCLEAR)?
+    not_by_the_million("1", "2", r#"{"input_nano_usd_per_million_tokens":"1000000000"}"#, UNCLEAR)?
+    not_by_the_million("1", "2", r#"{"long_context":7}"#, UNCLEAR)?
+    not_by_the_million("1", "2", r#"{"long_context":{"output_nano_usd_per_million_tokens":-5}}"#, UNCLEAR)?
+    not_by_the_million("1", "2", r#"{"request_nano_usd":5}"#, MORE_FEES)?
+    not_by_the_million("1", "2", r#"{"long_context":{"request_nano_usd":5}}"#, MORE_FEES)?
+}
+
+// A strange answer about what a model can do is no answer.
+test "strange abilities" {
+    let list = read(r#"{"data":[{"id":"a","uncensored":"yes","supports_tools":1,"supports_reasoning":"no","supports_completions":[],"data_policy":[true],"supported_features":"tools","input_modalities":[1],"output_modalities":null,"architecture":"x"}]}"#)?
+    assert list == [Model { name: "a" }]
+}
+
+// One strange model must not spoil the others, or show anything of its own.
+test "strange models" {
+    let list = read("{\"data\":[7,null,\"x\",[],{},{\"id\":5},{\"id\":\"\"},{\"id\":\"  \"},{\"id\":\"${"a".repeat(301)}\"},${r#"{"id":"b","name":7,"context_length":"8192","max_model_len":{},"pricing":"cheap","top_provider":3,"metadata":[1]},
+        {"id":"c","context_length":-5,"context_window":1.5,"max_tokens":1e99,"top_provider":{"max_completion_tokens":-1}},
+        {"id":"d","context_length":99999999999},{"id":"deep","x":"#}${"[".repeat(300)}${"]".repeat(300)}},{\"id\":\"e\",\"name\":\"${"ü".repeat(500)}${r#""},{"id":"good","context_length":2e5},
+        {"id":"twice","pricing":{"prompt":"0.000009","completion":"0.000009"}},{"id":"twice","pricing":{"prompt":"0.000001","completion":"0.000001"}},{"id":"same"},{"id":"same"}]}"#}")?
+    assert [m.name.clone() for m in list] == ["b", "c", "d", "deep", "e", "good", "same", "twice"]
+    for i in 0..3 { assert list[i].window == 0 && list[i].most == 0 && !list[i].price.known && list[i].title.is_empty() }
+    assert list[4].title == "${"ü".repeat(120)}…"
+    assert list[5].window == 200_000 && list[7].price == unknown(UNCLEAR)
+    for body in ["", "<html>", "7", "\"x\"", r#"{"data":7}"#, r#"{"data":{"id":"a"}}"#, r#"{"data":["#] {
+        let bad = try read(body)
+        assert bad is .Err(x) && x.why.contains("list of models")
+    }
+    assert read(r#"{"error":"no"}"#)?.is_empty()
+}
+
+test "taking a model" {
+    let (now, later) = ("2026-12-28T10:00:00Z", "2026-12-28T11:00:00Z")
+    let large = Model { name: "large", window: 200_000, most: 64_000, price: Price { known: true, in_: 3.0, out: 15.0, up_to: true } }
+    let p = Provider {}
+    p.take(large, now)
+    assert p == Provider { model: "large", window: 200_000, window_from: FROM_SERVICE.clone(), most: .Some(64_000), priced: true, in_: 3.0, out: 15.0, up_to: .Some(true), price_from: FROM_SERVICE.clone(), price_at: now.clone() }
+    let dearer = large.clone()
+    dearer.window = 100_000
+    dearer.price = Price { known: true, in_: 4.0, out: 20.0 }
+    let q = p.clone()
+    q.take(dearer, later)
+    assert q.in_ == 4.0 && q.out == 20.0 && q.up_to is .None && q.price_at == later && q.window == 100_000
+    q.take(Model { name: "large" }, later)
+    assert !q.priced && q.in_ == 0.0 && q.price_from.is_empty() && q.most is .None && q.window == 100_000 // no price any more
+
+    // What was only looked at is not typed.
+    q = p.clone()
+    q.type_in(3.0, later)
+    q.type_out(15.0, later)
+    q.type_window(200_000)
+    assert q == p
+    q.type_in(1.0, later)
+    assert q.price_from == TYPED && q.up_to is .None && q.price_at == later
+    q.type_window(50_000)
+    q.take(dearer, later)
+    assert q.in_ == 1.0 && q.out == 15.0 && q.price_from == TYPED && q.window == 50_000 && q.window_from == TYPED // typed values stay
+    q.limits = .Some(Limits { requests: .Some(5), at: now.clone() })
+    q.take(Model { name: "small" }, later)
+    assert !q.priced && q.in_ == 0.0 && q.out == 0.0 && q.limits is .None && q.most is .None // another model keeps nothing of the first
+    p.take_named("mine", [large.clone()], later)
+    assert p.model == "mine" && !p.priced && p.window == 0 && p.most is .None
+    p.take_named("large", [large.clone()], later)
+    assert p.priced
+    let before = p.clone()
+    p.take_named("large", [], later)
+    assert p == before // without a list
+}
+
+// A file from before Rogue kept where a price comes from.
+test "old providers" {
+    let old = r#"{"id":"A","address":"https://api.example.com/v1","model":"m","key_from":"none","window":64000,"priced":true,"in":3.0,"out":15.0,"job_limit":5.0,"month_limit":40.0,"job_tokens":1000000,"tested":"2026-12-01T10:00:00Z","default":true}"#
+    let p = std.json.decode<Provider>(old)?
+    p.check()?
+    assert std.json.encode(p) == old
+    p.take(Model { name: "m", window: 100_000, price: Price { known: true, in_: 1.0, out: 1.0 } }, "now")
+    assert p.in_ == 3.0 && p.out == 15.0 && p.window == 64_000 // what was typed long ago stays
+}
+
+// What the Go app writes, with everything that it can write.
+test "providers of the Go app" {
+    let theirs = r#"{"id":"A","address":"https://api.example.com/v1","model":"m","key_from":"none","thinking":"low","window":64000,"window_from":"service","most":4096,"priced":true,"in":0.1,"out":15,"up_to":true,"price_from":"service","price_at":"2026-12-28T10:00:00.5+01:00","job_limit":5,"month_limit":40,"job_tokens":1000000,"limits":{"tokens":18000,"at":"2026-12-28T10:00:00Z"}}"#
+    let p = std.json.decode<Provider>(theirs)?
+    assert p.window_from == FROM_SERVICE && p.most is .Some(4096) && p.up_to is .Some(true) && p.price_at == "2026-12-28T10:00:00.5+01:00"
+    assert p.limits == .Some(Limits { tokens: .Some(18_000), at: "2026-12-28T10:00:00Z" })
+    assert std.json.encode(p).replace(".0,", ",") == theirs
+}
+
+test "a limit cannot be switched off" {
+    let p = Provider { address: "https://api.example.com/v1", model: "m", key_from: NO_KEY.clone() }
+    p.fill()
+    p.check()?
+    let nan = 0.0f64 / 0.0
+    for i in 0..4 {
+        let q = p.clone()
+        match i { 0 => { q.in_ = nan }, 1 => { q.out = nan }, 2 => { q.most = .Some(100) }, _ => { q.most = .Some(-1) } }
+        assert (try q.check()) is .Err(_)
+    }
+}

@@ -7,7 +7,15 @@ pub const IN_KEYCHAIN: str = "keychain"
 pub const IN_ENVIRONMENT: str = "environment"
 pub const NO_KEY: str = "none"
 
+const DEFAULT_WINDOW: i64 = 128_000
 const SMALLEST_WINDOW: i64 = 8_000
+/// Tokens. The agent cannot work with less.
+pub const SMALLEST_ANSWER: i64 = 200
+
+// Where a price or a window comes from. Empty is from before Rogue kept this, when every
+// price was typed.
+pub const FROM_SERVICE: str = "service"
+pub const TYPED: str = "typed"
 
 /// The reasoning levels. The first leaves it to the service.
 pub const THINKING: [str; 4] = ["", "low", "medium", "high"]
@@ -24,25 +32,34 @@ pub struct Provider {
     @std.Json(omit_empty) pub key_id: str = ""
     /// The variable of the environment that holds the key.
     @std.Json(omit_empty) pub variable: str = ""
+    @std.Json(omit_empty) pub thinking: str = ""
     /// Tokens it reads at once.
     pub window: i64 = 0
-    @std.Json(omit_empty) pub thinking: str = ""
+    @std.Json(omit_empty) pub window_from: str = ""
+    /// Tokens it writes at most. None if the service does not say.
+    @std.Json(omit_empty) pub most: Option<i64> = .None
     /// The two prices are known. They can be 0.
     pub priced: bool = false
     /// Dollars for a million tokens sent, and for as many that it writes.
     @std.Json(rename: "in") pub in_: f64 = 0.0
     pub out: f64 = 0.0
+    /// They are the highest of several.
+    @std.Json(omit_empty) pub up_to: Option<bool> = .None
+    @std.Json(omit_empty) pub price_from: str = ""
+    /// When it was read or typed.
+    @std.Json(omit_empty) pub price_at: str = ""
     pub job_limit: f64 = 0.0
     pub month_limit: f64 = 0.0
     /// The limit without a price.
     pub job_tokens: i64 = 0
+    @std.Json(omit_empty) pub limits: Option<Limits> = .None
     @std.Json(omit_empty) pub tested: str = ""
     @std.Json(omit_empty) pub default: Option<bool> = .None
 }
 
 /// Sets what was not answered to the usual values of docs/05-agent-and-decisions.md.
 pub fn Provider.fill(mut p: Provider) {
-    if p.window == 0 { p.window = 128_000 }
+    if p.window == 0 { p.window = DEFAULT_WINDOW }
     if p.job_limit == 0.0 { p.job_limit = 5.0 }
     if p.month_limit == 0.0 { p.month_limit = 40.0 }
     if p.job_tokens == 0 { p.job_tokens = 1_000_000 }
@@ -53,6 +70,8 @@ pub fn Provider.check(p: Provider) fails { words.Problem } {
     if clean_address(p.address)? != p.address { fail words.problem("the address is not written as Rogue saves it") }
     if words.trim(p.model).is_empty() { fail words.problem("choose a model") }
     if p.window < SMALLEST_WINDOW { fail words.problem("a model that reads fewer than $SMALLEST_WINDOW tokens at once is too small for the agent") }
+    if p.most is .Some(n) && n != 0 && n < SMALLEST_ANSWER { fail words.problem("a model that writes fewer than $SMALLEST_ANSWER tokens at once is too small for the agent") }
+    if p.in_ != p.in_ || p.out != p.out { fail words.problem("a price must be a number") }
     if !(p.in_ >= 0.0 && p.out >= 0.0) { fail words.problem("a price cannot be below zero") }
     if !(p.job_limit > 0.0 && p.month_limit > 0.0) || p.job_tokens <= 0 { fail words.problem("a limit must be more than zero") }
     if !THINKING.any(|t| t == p.thinking) { fail words.problem("choose low, medium or high") }
@@ -134,38 +153,6 @@ pub fn Provider.key(p: Provider) -> str needs { vault.Keys, std.sys.Env } fails 
     let found = vault.Keys.get(key_name(p.key_id)) catch { e => fail words.problem("reading the key from the keychain: ${e.why}") }
     let .Some(key) = found else { fail words.problem("the key is not in the keychain any more. Add it again in Settings, AI providers") }
     key
-}
-
-/// A model that the key can use.
-@derive(Eq, Show)
-pub struct Model {
-    pub name: str
-    /// 0 if the service does not say.
-    pub window: i64 = 0
-}
-
-/// Asks a service for its models. Nothing about the operator's work is sent.
-pub fn Provider.models_order(p: Provider) -> web.Order needs { vault.Keys, std.sys.Env } fails { words.Problem } {
-    web.Order { url: "${clean_address(p.address)?}/models", key: p.key()? }
-}
-
-/// Reads the answer.
-pub fn read_models(status: i64, body: [u8]) -> Vec<Model> fails { words.Problem } {
-    if status != 200 { fail words.problem(explain(status)) }
-    let no_list = "the service did not answer with a list of models. Check the address, which often ends in /v1"
-    let doc = json.parse(words.lossy(body)) catch { _ => fail words.problem(no_list) }
-    let out: Vec<Model> = []
-    let read = try {
-        for m in json.items(json.root(doc)?, "data")? {
-            let name = json.text(m, "id")?
-            let window: i64 = 0
-            for key in ["context_length", "context_window", "max_model_len"] { window = std.num.max(window, json.number(m, key)?) }
-            if !name.is_empty() { out.push(Model { name, window }) }
-        }
-    }
-    if read is .Err(_) { fail words.problem(no_list) }
-    out.sort_by(|a, b| std.Ord.cmp(a.name, b.name))
-    out
 }
 
 /// Why a service did not do what it was asked, in plain words. What the service wrote

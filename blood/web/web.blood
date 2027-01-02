@@ -24,6 +24,13 @@ pub struct Order {
 
 pub const ELSEWHERE: str = "the service sent Rogue to another address, which it does not follow. Check the address"
 
+/// Reads how much a key may use from a header that is there this often. 0 if it is
+/// anything but one whole number above zero.
+pub fn limit(values: [str]) -> i64 {
+    if values.len() != 1 || values[0].len() > 12 || values[0].starts_with("0") || !words.only(values[0], "0123456789") { return 0 }
+    std.num.parse_i64(values[0]) ?? 0
+}
+
 /// Carries out an order, and tells each piece of the answer as it arrives. It never
 /// follows a redirect, because that could take the key and the case somewhere else.
 pub fn carry_out(o: Order, tell: helper.Piece -> ()) needs { Net } fails { words.Problem } {
