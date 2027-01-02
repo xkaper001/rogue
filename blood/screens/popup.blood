@@ -150,18 +150,23 @@ fn draw_question(p: Popup, l: Look, w: u64) -> Vec<Line> {
     let out = wrap(p.title, w, l.bold)
     if !p.help.is_empty() { out.append_move(wrap(p.help, w, l.dim)) }
     out.push(blank())
-    out.push(paint(w, NONE, [span(" ${p.no} ", if p.on_yes { l.plain } else { l.button }), span("   ", l.plain), span(" ${p.yes} ", if p.on_yes { l.button } else { l.plain })]))
+    let buttons = l.button(p.no, !p.on_yes)
+    buttons.push(span("  ", l.plain))
+    buttons.append_move(l.button(p.yes, p.on_yes))
+    out.push(paint(w, NONE, buttons))
     out.push(blank())
     out.push(l.hints(w, [hint("y", "yes"), hint("n", "no"), hint("←→", "choose")], [hint("esc", "close")]))
     out
 }
+
+fn Look.button(l: Look, text: str, on: bool) -> Vec<Span> { if on { [span("›", l.key), l.stamp(text)] } else { [span("  $text ", l.dim)] } }
 
 fn draw_menu(p: Popup, l: Look, w: u64) -> Vec<Line> {
     let out = wrap(p.title, w, l.bold)
     if !p.help.is_empty() { out.append_move(wrap(p.help, w, l.dim)) }
     out.push(blank())
     for i in 0..p.items.len() {
-        out.push(l.row(w, i == p.at, [span(p.items[i].label, l.plain)], []))
+        out.push(l.row(w, i == p.at, [span(p.items[i].label, if p.items[i].help.is_empty() { l.plain } else { l.bold })], []))
         if !p.items[i].help.is_empty() { out.push(l.under(w, i == p.at, p.items[i].help)) }
     }
     out.push(blank())

@@ -103,7 +103,7 @@ fn Model.draw_one_host(m: Model, w: u64) -> Vec<Line> {
     if !x.address.is_empty() { out.push(l.fact(w, "Its address", [span(app.escape(x.address), l.plain)])) }
     out.append_move(l.disk(w, x.encrypted))
     out.push(blank())
-    out.push(line("Host key, confirmed by you", l.dim))
+    out.push(l.label("Host key, confirmed by you"))
     out.append_move(wrap_command(x.fingerprint, w, l.plain))
     out.push(blank())
     out.append_move(wrap("Your case and your AI key are never sent there. Results are removed from it once they are copied here.", w, l.dim))

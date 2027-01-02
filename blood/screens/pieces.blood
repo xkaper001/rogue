@@ -1,0 +1,187 @@
+namespace screens
+
+// The pieces of the look from docs/07-interface.md: stamps, labels, tabs, arrows, bars
+// and flat boxes. Only Rogue's own words go through caps and low. What comes from a
+// target, a tool, a model or the operator keeps its spelling.
+
+fn caps(s: str) -> str { std.text.upper(s) }
+fn low(s: str) -> str { std.text.lower(s) }
+
+// The signs of the look.
+const ARROW: str = "▸" // what to do now
+const OPENS: str = "↗" // a key opens this
+const OVER: str = "●" // a step that is done
+const WAITING: str = "◆" // the step that runs or waits
+const USED_CELL: str = "▓"
+const REST_CELL: str = "╱"
+
+/// One of them, or what every font has where symbols are off.
+fn Look.sign(l: Look, s: str) -> str {
+    if !l.bare { return s.clone() }
+    match s { "▸" => ">", "↗" => "→", "◆" => "*", "▓" => "#", "╱" => ".", _ => s.clone() }
+}
+
+/// The name of a part of the screen.
+fn Look.label(l: Look, text: str) -> Line { line(caps(text), l.plain) }
+
+/// A filled block. Its words are as they come, because they may be a name.
+fn Look.stamp(l: Look, text: str) -> Span { Span { text: " $text ", ink: l.stamped } }
+
+/// The stamp for what waits for the operator, and for nothing else.
+fn Look.waits(l: Look, text: str) -> Span { Span { text: " $text ", ink: l.waiting } }
+
+/// Where the name of a row is: the first plain text, or else the first word.
+fn name_at(spans: [Span]) -> Option<u64> {
+    for i in 0..spans.len() {
+        let t = spans[i].text.clone()
+        let box_ = t == "[x] " || t == "[ ] " || t == "(•) " || t == "( ) "
+        if spans[i].ink.fg == TEXT && !words.trim(t).is_empty() && !box_ { return .Some(i) }
+    }
+    for letters in ["abcdefghijklmnopqrstuvwxyz", "0123456789"] { for i in 0..spans.len() { if words.has_any(low(spans[i].text), letters) { return .Some(i) } } }
+    .None
+}
+
+/// Puts the stamp on the name in a row. The signs before it stay outside and keep their
+/// colour. The spaces around a name become its edges, so that no text moves.
+fn Look.stamp_name(l: Look, spans: [Span], room: u64) -> Vec<Span> {
+    let .Some(at) = name_at(spans) else { return spans.to_vec() }
+    let out = spans[..at].to_vec()
+    let name = spans[at].text.trim_end().clone()
+    let rest = Span { text: spans[at].text[name.len()..].clone(), ink: spans[at].ink }
+    let after = [s.clone() for s in spans[at + 1..] if !s.text.is_empty()]
+    if at > 0 && out[at - 1].text.ends_with(" ") {
+        out[at - 1].text = words.without_end(out[at - 1].text, " ").clone()
+        name = " $name"
+    }
+    if !rest.text.is_empty() { name.push(" "); rest.text = rest.text[1..].clone() }
+    else if !after.is_empty() { if after[0].text.starts_with(" ") { name.push(" "); after[0].text = after[0].text[1..].clone() } }
+    else if width(spans) < room { name.push(" ") }
+    out.push(Span { text: name, ink: l.stamped })
+    if !rest.text.is_empty() { out.push(rest) }
+    out.append_move(after)
+    out
+}
+
+/// A name in a row of which one is chosen.
+struct Tab { name: str, on: bool = false }
+
+/// Draws the names, and the lines that go under them. Both are as wide.
+fn Look.tab_row(l: Look, tabs: [Tab]) -> (Vec<Span>, Vec<Span>) {
+    let (names, under) = (Vec.new<Span>(), Vec.new<Span>())
+    for t in tabs {
+        if !names.is_empty() { names.push(span("   ", l.dim)); under.push(span("   ", l.dim)) }
+        let name = caps(t.name)
+        under.push(if t.on { span("━".repeat(cell_width(name)), l.accent) } else { span("─".repeat(cell_width(name)), l.line) })
+        names.push(span(name, if t.on { l.bold } else { l.dim }))
+    }
+    (names, under)
+}
+
+/// A text that says what is. If its last sentence says what to press, that is set apart
+/// behind an arrow.
+fn Look.help(l: Look, s: str, w: u64) -> Vec<Line> {
+    let .Some(at) = words.last(s, "Press ") else { return wrap(s, w, l.dim) }
+    if at > 0 && !s[..at].ends_with(". ") || s[at..].contains(". ") { return wrap(s, w, l.dim) }
+    l.todo(s[..at], "press ${s[at + 6..]}", w)
+}
+
+/// Says in grey what is, and in plain text behind an arrow what to do.
+fn Look.todo(l: Look, is_: str, does: str, w: u64) -> Vec<Line> {
+    let (sign, out, ink) = (l.sign(ARROW), Vec.new<Line>(), l.dim)
+    let before = std.text.split(is_, sign).len() - 1 // a name in it may hold the same sign
+    for r in wrap("$is_$sign $does", w, l.dim) {
+        let parts = std.text.split(r.text(), sign)
+        let spans: Vec<Span> = [span(parts[0], ink)]
+        for p in parts[1..] {
+            if ink == l.plain || before > 0 { before = less(before, 1); spans.push(span("$sign$p", ink)); continue }
+            ink = l.plain
+            spans.push(span(sign, l.accent))
+            spans.push(span(p, ink))
+        }
+        out.push(Line { spans })
+    }
+    out
+}
+
+/// The keys of a card, with an arrow in front.
+fn Look.card_keys(l: Look, w: u64, hs: [Hint]) -> Line {
+    let out = Line { spans: [span("${l.sign(ARROW)}", l.accent), span(" ", l.plain)] }
+    out.spans.append_cloned(l.hints(less(w, 2), hs, []).spans)
+    out
+}
+
+/// Shows how much is used of what there is, from 0 to 1. A little shows as one cell, and
+/// only all of it as full.
+fn Look.bar(l: Look, w: u64, part: f64) -> Vec<Span> {
+    let n = if part <= 0.0 { 0 } else { std.num.max(1, (std.num.min(part, 1.0) * w.to_f64()).to_i64().to_u64()) }
+    n = std.num.min(n, w)
+    [Span { text: l.sign(USED_CELL).repeat(n), ink: l.accent }, Span { text: l.sign(REST_CELL).repeat(w - n), ink: l.line }]
+}
+
+/// The line from one step to the next.
+fn Look.between(l: Look) -> Line { line("│", l.accent) }
+
+/// The first line of a card in a pane, and `on_card` puts its lines on a flat background.
+/// With few colours a line stands over it instead.
+fn Look.card_top(l: Look, w: u64) -> Line { if l.few { l.stroke(w) } else { l.rule(w) } }
+fn Look.on_card(l: Look, move rows: Vec<Line>) -> Vec<Line> { if l.few { rows } else { flat(rows, RAISED) } }
+
+/// Goes before what the scope says about a target.
+fn reach_sign(x: app.Reach) -> str { if x.in_scope { "●" } else if x.verdict.contains("excluded") { "×" } else { "◌" } }
+
+/// Puts lines on a background of their own. What has one already keeps it.
+fn flat(move rows: Vec<Line>, colour: u32) -> Vec<Line> {
+    for r in 0..rows.len() { for i in 0..rows[r].spans.len() { if rows[r].spans[i].ink.bg == NONE { rows[r].spans[i].ink.bg = colour } } }
+    rows
+}
+
+/// Puts lines of the same width in a flat box, with an empty line above and below and
+/// `side` cells left and right. Where a terminal has too few colours to show it, the box
+/// gets a thin line instead.
+fn Look.flat_box(l: Look, move rows: Vec<Line>, side: u64, colour: u32) -> Vec<Line> {
+    if !l.few {
+        let all = inset(rows, side)
+        let empty = Line { spans: [Span { text: spaces(all[0].width()) }] }
+        let out: Vec<Line> = [empty.clone()]
+        out.append_move(all)
+        out.push(empty)
+        return flat(out, colour)
+    }
+    let all = inset(rows, side - 1)
+    let stroke = "─".repeat(all[0].width())
+    let out: Vec<Line> = [line("┌$stroke┐", l.dim)]
+    for r in all {
+        let spans: Vec<Span> = [span("│", l.dim)]
+        spans.append_cloned(r.spans)
+        spans.push(span("│", l.dim))
+        out.push(Line { spans })
+    }
+    out.push(line("└$stroke┘", l.dim))
+    out
+}
+
+/// Draws one line as a field. The sign in front says that it has the keys.
+fn Look.framed(l: Look, text: Line, keys: bool) -> Vec<Line> {
+    let row = Line { spans: [if keys { span("› ", l.accent) } else { span("  ", l.plain) }] }
+    row.spans.append_cloned(text.spans)
+    if l.few { return l.flat_box([row], 1, NONE) }
+    row.spans.push(Span { text: "  " })
+    l.flat_box([row], 0, FIELD_BACK)
+}
+
+/// What Rogue is and what it promises, on Home and at the first start. Each sentence must
+/// hold where no firewall enforces the scope: see docs/02-safety.md.
+fn Look.about(l: Look, w: u64) -> Vec<Line> {
+    let checked = "every command is checked against your scope before it runs."
+    if w < cell_width(checked) { checked = "every command is checked against your scope first." }
+    [
+        l.promise(w), blank(),
+        clip(w, [span("you ", l.dim), l.stamp("PLAN"), span(" it, ", l.dim), l.stamp("LEARN"), span(" from it, or leave it on ", l.dim), l.stamp("AUTO"), span(".", l.dim)]).trimmed(),
+        clip(w, [span(checked, l.dim)]).trimmed(),
+    ]
+}
+
+fn Look.promise(l: Look, w: u64) -> Line { clip(w, [span("a workspace for ", l.plain), l.stamp("AUTHORISED"), span(" security testing.", l.plain)]).trimmed() }
+
+/// The line without the empty cells at its end.
+fn Line.trimmed(l: Line) -> Line { l.cells(0, cell_width(l.text().trim_end())) }

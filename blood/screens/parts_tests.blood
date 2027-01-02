@@ -60,9 +60,9 @@ test "hints leave out what does not fit" {
 test "a popup keeps the size" {
     let base = block([], 80, 24)
     let l = look("Rose")
-    let got = popup(base, 80, 24, 60, [line("hello", l.plain), line("x".repeat(100), l.plain)])
-    assert got.len() == 24 && got.all(|x| x.width() == 80) && got.any(|x| x.text().contains("│  hello "))
-    assert popup(base, 80, 24, 60, blank_lines(100)).len() == 24
+    let got = l.popup(base, 80, 24, 60, [line("hello", l.plain), line("x".repeat(100), l.plain)])
+    assert got.len() == 24 && got.all(|x| x.width() == 80) && got.any(|x| x.text().contains("   hello "))
+    assert l.popup(base, 80, 24, 60, blank_lines(100)).len() == 24
 }
 
 fn all_of(s: str, w: u64) -> str {

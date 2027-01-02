@@ -73,21 +73,27 @@ fn Card.keys(c: Card, s: app.AgentStep) -> Vec<Hint> {
 fn Card.draw(mut c: Card, l: Look, host: str, s: app.AgentStep, w: u64, room: u64) -> Vec<Line> {
     let k = s.check.clone()
     let out = if k.call is .Some(x) { l.call_rows(x, w, 12) } else { wrap_command(k.command, w, l.bold) }
+    let command = out.len()
     if k.answer is .TypeHost { out.append_move(wrap("! ${app.sentence(k.reason)}", w, l.attention)) }
     for r in k.reasons { out.append_move(wrap("! ${app.sentence(r)}", w, l.attention)) }
     for i in 0..k.reaches.len() {
         let x = k.reaches[i].clone()
-        out.append_move(l.fact_wrap(w, if i == 0 { "Reaches" } else { "" }, "${x.name} ${x.verdict}", if x.in_scope { l.good } else { l.attention }))
+        out.append_move(l.fact_wrap(w, if i == 0 { "Reaches" } else { "" }, "${x.name} ${reach_sign(x)} ${x.verdict}", if x.in_scope { l.good } else { l.attention }))
     }
     if k.reaches.is_empty() { out.append_move(l.fact_wrap(w, "Reaches", "nothing that Rogue can see", l.attention)) }
     let (where_, by) = l.runs_on(host, k)
-    let place: Vec<Span> = [span("$where_${spaces(less(12, cell_width(where_)))}", l.dim)]
+    let place: Vec<Span> = [span("${low(where_)}${spaces(less(12, cell_width(where_)))}", l.dim)]
     place.append_move(by)
-    out.push(paint(w, NONE, place))
+    let last = place.len() - 1
+    if width(place) > w && last > 1 { // the firewall is never cut
+        out.push(paint(w, NONE, place[..last]))
+        out.push(paint(w, NONE, [span(spaces(12), l.dim), place[last].clone()]))
+    } else { out.push(paint(w, NONE, place)) }
     let limit = "at most ${clock(k.limit)}"
     out.append_move(l.fact_wrap(w, "Time", if k.estimate > 0 { "about ${clock(k.estimate)}, $limit" } else { limit }, l.plain))
     for x in k.warnings { out.append_move(wrap(app.sentence(x), w, l.dim)) }
-    out.push(line("Why, the agent says", l.dim))
+    let reason = out.len()
+    out.push(line("why, the agent says", l.dim))
     out.append_move(wrap(s.why, w, l.plain))
     if !s.evidence.is_empty() { out.append_move(l.fact_wrap(w, "Because of", std.text.join(s.evidence, ", "), l.plain)) }
 
@@ -102,14 +108,25 @@ fn Card.draw(mut c: Card, l: Look, host: str, s: app.AgentStep, w: u64, room: u6
         out = out[c.scroll..end].to_vec()
         out.push(line("lines ${c.scroll + 1}–$end of $all", l.attention))
     }
-    let rows: Vec<Line> = [ends(w, NONE, [span("Approve this step?", l.bold)], [span(s.risk, l.attention)])]
-    rows.append_move(out)
-    rows.push(l.hints(w, c.keys(s), []))
+    // Empty lines set the parts apart, where all of them and the note below fit.
+    let spare = less(body, out.len() + 4)
+    let roomy = spare >= 2 && !c.more && c.scroll == 0
+    let rows: Vec<Line> = [ends(w, NONE, [l.waits("RUN THIS?")], [span(s.risk, l.attention)])]
+    if roomy { rows.push(blank()) }
+    for i in 0..out.len() {
+        if roomy && spare >= 4 && (i == command || i == reason) { rows.push(blank()) }
+        rows.push(out[i].clone())
+    }
+    if roomy { rows.push(blank()) }
+    rows.push(l.card_keys(w, c.keys(s)))
     rows
 }
 
 /// A fact whose value continues under itself.
-fn Look.fact_wrap(l: Look, w: u64, label: str, value: str, ink: Ink) -> Vec<Line> {
+fn Look.fact_wrap(l: Look, w: u64, label: str, value: str, ink: Ink) -> Vec<Line> { l.fact_as(w, low(label), value, ink) }
+
+/// The same with a label that keeps its spelling.
+fn Look.fact_as(l: Look, w: u64, label: str, value: str, ink: Ink) -> Vec<Line> {
     let (out, at) = (Vec.new<Line>(), 12u64)
     for x in wrap(value, less(w, at), ink) {
         let n = if out.is_empty() { cell_width(label) } else { 0 }

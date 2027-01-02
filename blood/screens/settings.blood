@@ -212,7 +212,7 @@ fn Look.draw_settings(l: Look, list: [Setting], at: u64, w: u64, room: u64) -> V
         let c = list[i].clone()
         if !c.part.is_empty() {
             if all { out.push(blank()) }
-            out.push(line(c.part, l.bold))
+            out.push(l.label(c.part))
         }
         // The mark, both edges and a gap.
         out.push(l.row(w, i == at, [span(c.label, l.plain)], [span(cut_front(c.value, less(w, cell_width(c.label) + 6)), l.good)]))
@@ -223,8 +223,8 @@ fn Look.draw_settings(l: Look, list: [Setting], at: u64, w: u64, room: u64) -> V
 
 fn Model.draw_preview(m: Model, w: u64) -> Vec<Line> {
     let l = m.look
-    let out: Vec<Line> = [blank(), line("Preview", l.bold), blank()]
-    let head = l.header(w, !m.bare(), [span("acme-external", l.bold)], [span("Plan", l.plain)])
+    let out: Vec<Line> = [blank(), l.label("Preview"), blank()]
+    let head = l.header(w, !m.bare(), [span("acme-external", l.bold)], [span("PLAN", l.plain)])
     out.push(head[0].clone())
     if !app.on(m.prefs.less_spacing) { out.push(head[1].clone()) }
     out.push(l.row(w, true, [span("● ", l.good), span("10.0.0.5", l.plain)], [span("in scope", l.good)]))

@@ -75,13 +75,13 @@ fn Model.draw_writing(mut m: Model, d: app.Report, w: u64, h: u64) -> Vec<Line> 
 }
 
 fn Model.draw_sections(m: Model, d: app.Report, w: u64) -> Vec<Line> needs { std.sys.Clock } {
-    let (l, out) = (m.look, [line("Sections", m.look.dim)].to_vec())
+    let (l, out) = (m.look, [m.look.label("Sections")].to_vec())
     for i in 0..5u64 {
         let fills = i == 2 || i == 4
         let right = if fills { span("${d.filled(i)}", l.dim) } else if words.trim(app.section(m.rep.text, i)).is_empty() { span("empty", l.attention) } else { span("", l.dim) }
-        out.push(l.row(w, i == m.rep.section && !m.rep.aside, [span(app.REPORT_SECTIONS[i], l.plain)], [move right]))
+        out.push(l.row_in(w, i == m.rep.section, !m.rep.aside && !m.rep.writing, [span(app.REPORT_SECTIONS[i], l.plain)], [move right]))
     }
-    out.append_move([blank(), line("Saved versions", l.dim)])
+    out.append_move([blank(), l.label("Saved versions")])
     for i in 0..std.num.min(5, d.versions.len()) {
         let v = d.versions[i].clone()
         out.push(ends(w, NONE, [span("  Version ${v.number}${if v.by == "you" { "" } else { ", agent’s" }}", l.plain)], [span(moment(v.at, app.now()), l.dim)]))
@@ -111,7 +111,7 @@ fn Model.draw_text(mut m: Model, d: app.Report, w: u64, h: u64) -> Vec<Line> nee
     }
     let (text, hint_) = (app.section(m.rep.text, n), "")
     if n == 4 { hint_ = "This list fills itself in with the evidence behind the findings." }
-    else if words.trim(text).is_empty() { out.append_move(wrap(SECTION_HELP[n], w, l.dim)) }
+    else if words.trim(text).is_empty() { out.append_move(l.help(SECTION_HELP[n], w)) }
     else { out.append_move(wrap(text, w, l.plain)) }
     if n == 1 { hint_ = "Who gave permission, the dates and the scope are added for you." }
     if n == 2 { hint_ = "The findings table fills itself in. You write everything else, or ask the agent for a first draft." }
@@ -124,7 +124,7 @@ fn Model.draw_text(mut m: Model, d: app.Report, w: u64, h: u64) -> Vec<Line> nee
 /// What to look at before it goes out, and how to export it.
 fn Model.draw_before_sending(mut m: Model, d: app.Report, w: u64, h: u64) -> Vec<Line> {
     let l = m.look
-    let out = [line("Before you send it", l.bold)].to_vec()
+    let out = [l.label("Before you send it")].to_vec()
     for c in d.checks {
         let mark = if c.serious { span("✗ ", l.danger) } else if c.ok { span("✓ ", l.good) } else { span("! ", l.attention) }
         for r in wrap(c.what, w - 2, l.plain) {
@@ -192,7 +192,7 @@ fn Model.draw_doc(mut m: Model, doc: [export.Block], w: u64) -> Vec<Line> {
                 let mark = "• "
                 for x in wrap(r[0], w - 2, l.plain) { out.push(Line { spans: [span(mark, l.dim), span(x.text(), l.plain)] }); mark = "  " }
             },
-            .Facts => for r in b.rows { out.append_move(l.fact_wrap(w, r[0], r[1], l.plain)) },
+            .Facts => for r in b.rows { out.append_move(l.fact_as(w, r[0], r[1], l.plain)) },
             .Table => out.append_move(l.table(b, w)),
         }
     }

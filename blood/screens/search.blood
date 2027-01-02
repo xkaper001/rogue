@@ -125,7 +125,7 @@ fn Model.draw_search(mut m: Model, w: u64) -> Vec<Line> {
     m.search.top = window(m.search.top, m.search.at, hits.len(), room)
     let group = ""
     for i in m.search.top..std.num.min(hits.len(), m.search.top + room) {
-        if hits[i].group != group { group = hits[i].group.clone(); out.push(line(group, l.dim)) }
+        if hits[i].group != group { group = hits[i].group.clone(); out.push(l.label(group)) }
         out.push(l.row(w, i == m.search.at, [span(hits[i].label, l.plain)], [span(hits[i].kind, l.dim)]))
     }
     if hits.is_empty() {

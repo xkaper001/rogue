@@ -48,22 +48,23 @@ fn job_time(x: app.Job) -> str needs { std.sys.Clock } {
 
 /// The line under the header of screens with views.
 fn Look.tabs(l: Look, w: u64, title: str, names: [str], at: u64, right: str) -> Vec<Line> {
-    let (first, head) = (0u64, "$title  ")
+    let first: u64 = 0
     while first < at {
         let n: u64 = 0
         for i in first..at + 1 { n += cell_width(names[i]) + 3 }
         if n + cell_width(title) + cell_width(right) + 6 <= w - 4 { break }
-        head = "$title‹ "
         first += 1
     }
-    let left: Vec<Span> = [span(head, l.bold)]
-    for i in first..names.len() {
-        left.push(span(" ${names[i]} ", if i == at { l.active } else { l.dim }))
-        left.push(span(" ", l.dim))
-    }
-    let out = inset([ends(w - 4, NONE, left, [span(right, l.dim)])], 2)
-    out.push(l.rule(w))
-    out
+    let left: Vec<Span> = [span("${caps(title)}${if title.is_empty() { "" } else { "   " }}", l.plain)]
+    if first > 0 { left.push(span("‹ ", l.dim)) }
+    let (names_, lines) = l.tab_row([Tab { name: names[i].clone(), on: i == at } for i in first..names.len()])
+    let under: Vec<Span> = [span(spaces(width(left)), l.line)]
+    under.append_move(lines)
+    left.append_move(names_)
+    let room = less(w - 4, if right.is_empty() { 0 } else { cell_width(right) + 1 })
+    let low_ = clip(room, under)
+    low_.spans.push(span(spaces(w - 4 - room), l.line))
+    inset([ends(w - 4, NONE, left, [span(right, l.dim)]), low_], 2)
 }
 
 /// How wide the two parts of a screen are: a list, and beside it its details. In a
@@ -141,7 +142,7 @@ fn Model.draw_job(m: Model, x: app.Job, w: u64, h: u64) -> Vec<Line> needs { std
     for (id, tail) in m.work.tails {
         if id != x.id || tail.is_empty() || !busy_job(x) { continue }
         out.push(l.rule(w))
-        out.push(line("Latest output", l.bold))
+        out.push(l.label("Latest output"))
         let room = std.num.max(1, less(h, out.len() + 1))
         for i in less(tail.len(), room)..tail.len() { out.push(paint(w, NONE, [span(tail[i], l.plain)])) }
     }

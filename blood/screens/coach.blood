@@ -140,15 +140,16 @@ fn Model.draw_coach(mut m: Model, w: u64, h: u64) -> Vec<Line> {
     let (l, n) = (m.look, w - 2)
     let lesson = m.snap.lesson.clone()
     let .Some(x) = lesson else {
-        let out: Vec<Line> = [blank(), line("Learn", l.bold), blank()]
+        let out: Vec<Line> = [blank(), l.label("Learn"), blank()]
         if !m.snap.no_lessons.is_empty() {
             out.append_move(wrap("No lessons here", n, l.bold))
             out.append_move(wrap("${app.sentence(m.snap.no_lessons)}.", n, l.plain))
             out.push(blank())
-            out.append_move(wrap("You can still ask about everything you see. Press a.", n, l.dim))
+            out.append_move(l.help("You can still ask about everything you see. Press a.", n))
         } else {
             out.append_move(wrap("A lesson guides you through a real target, one question at a time. You start every step yourself.", n, l.plain))
-            out.append_move([blank(), l.hints(n, [hint("l", "choose a lesson")], []), l.hints(n, [hint("a", "ask about anything")], [])])
+            out.append_move([blank(), l.card_keys(n, [hint("l", "choose a lesson")])])
+            out.append_move(indent([l.hints(n - 2, [hint("a", "ask about anything")], [])], 2))
         }
         return inset(block(out, n, h), 1)
     }
@@ -192,7 +193,7 @@ fn Model.coach_body(m: Model, x: app.LessonNow, n: u64) -> Vec<Line> {
         out.push(blank())
         out.append_move(wrap("You practised: ${std.text.lower(std.text.join(x.skills, ", "))}.", n, l.plain))
         if !x.saved.is_empty() { out.append_move(wrap("Saved in this case: ${std.text.join(x.saved, ", ")}.", n, l.plain)) }
-        if !x.look.ideas.is_empty() { out.append_move([blank(), line("What each step was about", l.bold)]) }
+        if !x.look.ideas.is_empty() { out.append_move([blank(), l.label("What each step was about")]) }
         for s in x.look.ideas { out.append_move(wrap("· $s", n, l.plain)) }
         return out
     }
@@ -209,7 +210,7 @@ fn Model.coach_body(m: Model, x: app.LessonNow, n: u64) -> Vec<Line> {
 fn Model.coach_foot(mut m: Model, x: app.LessonNow, n: u64) -> Vec<Line> {
     let (l, out) = (m.look, [blank()].to_vec())
     let (at, here) = (m.work.coach.at, m.work.to_right)
-    let enter = l.hints(n, m.coach_keys()[..1], [])
+    let enter = l.card_keys(n, m.coach_keys()[..1])
     if x.look.over {
         if !x.harder.is_empty() { out.append_move(wrap(level_offer(x.harder), n, l.bold)) }
         out.push(enter)
@@ -219,11 +220,12 @@ fn Model.coach_foot(mut m: Model, x: app.LessonNow, n: u64) -> Vec<Line> {
         out.append_move(wrap(x.look.ask, n, l.bold))
         for i in 0..x.look.choices.len() {
             let rows = wrapped(x.look.choices[i], n - 6)
-            for j in 0..rows.len() { out.push(if j == 0 { l.row(n, here && i == at, [span(rows[j], l.plain)], []) } else { l.under(n, here && i == at, rows[j]) }) }
+            let chosen = here && i == at
+            for j in 0..rows.len() { out.push(if j == 0 { l.row(n, chosen, [span(rows[j], l.plain)], []) } else if chosen { paint(n, NONE, [span("  ", l.plain), l.stamp(rows[j])]) } else { l.under(n, false, rows[j]) }) }
         }
     } else if !x.look.waits.is_empty() && !x.look.need_note {
         out.append_move(wrap(x.look.waits, n, l.bold))
-        if x.look.action is .None { out.append_move(wrap("Press esc, choose the target and press r.", n, l.dim)) }
+        if x.look.action is .None { out.append_move(l.help("Press esc, choose the target and press r.", n)) }
     } else {
         out.append_move(wrap(x.look.ask, n, l.bold))
         // The box shows only its end.
@@ -232,7 +234,7 @@ fn Model.coach_foot(mut m: Model, x: app.LessonNow, n: u64) -> Vec<Line> {
         out.append_move(m.work.coach.field.boxed(l, n, here))
         if x.look.need_note { out.push(line("It is saved as evidence.", l.dim)) }
     }
-    out.push(if here { enter } else { l.hints(n, [hint("tab", "to answer")], []) })
+    out.push(if here { enter } else { l.card_keys(n, [hint("tab", "to answer")]) })
     out
 }
 

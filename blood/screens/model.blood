@@ -8,6 +8,8 @@ pub struct Options {
     pub open: str = ""
     pub no_emoji: bool = false
     pub no_movement: bool = false
+    /// The terminal has too few colours for a flat box. None counts as few.
+    pub few: bool = false
 }
 
 /// Which screen fills the window.
@@ -596,7 +598,7 @@ const BARE_SPINNER: [str; 4] = ["|", "/", "-", "\\"]
 
 fn Model.spinner(m: Model) -> str { if m.bare() { BARE_SPINNER[m.spin % 4].clone() } else { SPINNER[m.spin % 4].clone() } }
 
-fn Model.head(m: Model, w: u64, left: [Span], right: [Span]) -> Vec<Line> { m.look.header(w, !m.bare(), left, right) }
+fn Model.head(m: Model, w: u64, left: [Span], right: [Span], tabs: [Tab] = []) -> Vec<Line> { m.look.header(w, !m.bare(), left, right, tabs) }
 
 /// Draws the window, in exactly its size.
 pub fn Model.draw(mut m: Model) -> Vec<Line> needs { app.World } {
@@ -604,6 +606,7 @@ pub fn Model.draw(mut m: Model) -> Vec<Line> needs { app.World } {
         let w = std.num.max(1, m.w)
         return block(wrap("Rogue needs a window of at least 60 by 20. This one is ${m.w} by ${m.h}.", w, m.look.plain), w, std.num.max(1, m.h))
     }
+    m.look = m.look.on(m.bare(), m.o.few)
     let out = m.fit()
     let last = if app.on(m.prefs.less_spacing) || app.on(m.prefs.no_key_hints) { m.h - 1 } else { m.h - 2 }
     if !m.busy.is_empty() {
@@ -622,7 +625,7 @@ pub fn Model.draw(mut m: Model) -> Vec<Line> needs { app.World } {
     for i in 0..m.popups.len() {
         let w = std.num.min(m.popups[i].wide(), m.w - 2)
         let rows = m.draw_popup(i, w - 6)
-        out = popup(out, m.w, m.h, w, rows)
+        out = m.look.popup(out, m.w, m.h, w, rows)
     }
     out
 }

@@ -33,14 +33,14 @@ fn Exporting.draw(x: Exporting, l: Look, w: u64, active: bool) -> (Vec<Line>, u6
     names.push("${if x.secrets { "[ ]" } else { "[x]" }} Hide passwords and keys")
     names.push("${if x.aliases { "[x]" } else { "[ ]" }} Replace names with aliases")
     for i in 0..EXPORT_ROWS {
-        if i == 0 { out.push(line("Export as", l.bold)) }
-        if i == 4 { out.append_move([blank(), line("Privacy", l.bold)]) }
+        if i == 0 { out.push(l.label("Export as")) }
+        if i == 4 { out.append_move([blank(), l.label("Privacy")]) }
         if active && i == x.at { cursor = out.len() }
         out.push(l.row(w, active && i == x.at, [span(names[i], l.plain)], []))
         if i == 4 && x.secrets { out.append_move(wrap("Every password and key will be readable.", w, l.danger)) }
         if i == 5 && x.aliases { out.append_move(wrap(app.ALIAS_NOTE, w, l.dim)) }
     }
-    out.append_move([blank(), paint(w, NONE, [span(" ^E ", l.button), span(" Export", l.plain)])])
+    out.append_move([blank(), paint(w, NONE, [span(" ^E ", l.stamped), span(" Export", l.plain)])])
     (out, cursor)
 }
 
@@ -80,7 +80,7 @@ fn Model.draw_exported(m: Model, w: u64) -> Vec<Line> {
     let out: Vec<Line> = [Line { spans: [span("✓ ", l.good), span("Exported", l.bold)] }, blank()]
     out.append_move(l.fact_wrap(w, "File", name, l.plain))
     out.append_move(l.fact_wrap(w, "Folder", words.without_end(e.path, "/$name"), l.plain))
-    out.append_move(l.fact_wrap(w, "SHA-256", e.sha256, l.dim))
+    out.append_move(l.fact_as(w, "SHA-256", e.sha256, l.dim))
     out.push(blank())
     let room = std.num.max(3, less(m.h, out.len() + 8)) // the frame, the hints and what more there is
     let notes: Vec<Line> = []

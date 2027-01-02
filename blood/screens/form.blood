@@ -478,7 +478,7 @@ fn Model.draw_form(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World 
                 body.push(line(" ${p.note}", l.dim))
                 left = [hint("enter", if p.options[m.form.sel].value == BEGINS { std.text.lower(p.finish) } else { "change" }), hint("↑↓", "choose")]
             } else {
-                body.push(paint(bw, NONE, [span(" ^S ", l.button), span(" ${p.finish}", l.bold), span("   ${p.note}", l.dim)]))
+                body.push(paint(bw, NONE, [span(" ^S ", l.stamped), span(" ${p.finish}", l.bold), span("   ${p.note}", l.dim)]))
                 left = [hint("^S", std.text.lower(p.finish)), hint("enter", "change"), hint("↑↓", "choose")]
             }
         },
@@ -489,7 +489,7 @@ fn Model.draw_form(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World 
         body.push(blank())
         body.push(Line { spans: [span("✓ ", l.good), span("Saved. You can leave and finish later.", l.dim)] })
     }
-    let out = m.head(w, [], m.step_line(p, w))
+    let out = m.step_head(m.form.steps(), p.step, w)
     let place = middle(w, h - 4, bw, body.len())
     out.append_move(blank_lines(place.y))
     out.append_move(inset(body, place.x))
@@ -504,23 +504,12 @@ fn asked(l: Look, p: Page, w: u64) -> Vec<Line> {
     out
 }
 
-fn Model.step_line(m: Model, p: Page, w: u64) -> Vec<Span> {
-    let (steps, now) = (m.form.steps(), 0u64)
-    for i in 0..steps.len() { if steps[i] == p.step { now = i } }
-    m.steps_line(steps, now, w)
-}
-
-fn Model.steps_line(m: Model, steps: [str], now: u64, w: u64) -> Vec<Span> {
-    let l = m.look
-    if w < 100 { return [span("${now + 1} of ${steps.len()} ", l.dim), span(steps[now], l.active)] }
-    let out: Vec<Span> = []
-    for i in 0..steps.len() {
-        if i == now { out.push(span(" ${i + 1} ${steps[i]} ", l.active)) } else if i < now || m.form.editing {
-            out.push(span(" ✓", l.good))
-            out.push(span(" ${steps[i]} ", l.dim))
-        } else { out.push(span(" ${i + 1} ${steps[i]} ", l.dim)) }
-    }
-    out
+/// The header of a page, with the steps as tabs where they fit.
+fn Model.step_head(m: Model, steps: [str], step_: str, w: u64) -> Vec<Line> {
+    let (l, now) = (m.look, 0u64)
+    for i in 0..steps.len() { if steps[i] == step_ { now = i } }
+    if w < 100 || app.on(m.prefs.less_spacing) { return m.head(w, [], [span("${now + 1} of ${steps.len()}  ", l.dim), span(caps(step_), l.mark)]) }
+    m.head(w, [], [], [Tab { name: if i < now || i > now && m.form.editing { "✓ ${steps[i]}" } else { "${i + 1} ${steps[i]}" }, on: i == now } for i in 0..steps.len()])
 }
 
 /// How a list is drawn: with help under each line if there is room for it, and a line
@@ -555,9 +544,10 @@ fn draw_list(l: Look, items: [Item], w: u64, x: ListLayout, top: u64, sel: Optio
         let (o, on) = (items[i].clone(), sel is .Some(i2) && i2 == i)
         let (left, indent) = (Vec.new<Span>(), "")
         if o.marked is .Some(yes) { left.push(if yes { span("[x] ", l.good) } else { span("[ ] ", l.dim) }); indent = "    " }
-        left.push(span(o.label, l.plain))
+        // It stands out from the help under it.
+        left.push(span(o.label, if x.lines == 2 { l.bold } else { l.plain }))
         out.push(l.row(w, on, left, [span(o.right, l.dim)]))
-        // The second line has the tint, not the mark.
+        // The second line has no mark.
         if x.lines == 2 && !o.help.is_empty() { out.push(l.under(w, on, "$indent${o.help}")) } else if x.lines == 2 && x.even { out.push(blank()) }
         if x.gap == 1 && i + 1 < n { out.push(blank()) }
     }

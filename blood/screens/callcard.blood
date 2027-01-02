@@ -5,8 +5,8 @@ namespace screens
 fn Look.call_rows(l: Look, c: engine.CallShown, w: u64, label: u64) -> Vec<Line> {
     let fact = [("Server", c.server.clone(), l.bold), ("Tool", c.tool.clone(), l.bold)][..].to_vec()
     if !c.title.is_empty() && c.title != c.tool.replace("_", " ") { fact = [("Server", c.server.clone(), l.bold), ("Tool", c.title.clone(), l.bold), ("", c.tool.clone(), l.dim)][..].to_vec() }
-    let out = [paint(w, NONE, [span("$name${spaces(less(label, cell_width(name)))}", l.dim), span(text, ink)]) for (name, text, ink) in fact]
-    out.push(line("Sends exactly this", l.dim))
+    let out = [paint(w, NONE, [span("${low(name)}${spaces(less(label, cell_width(name)))}", l.dim), span(text, ink)]) for (name, text, ink) in fact]
+    out.push(line("sends exactly this", l.dim))
     for x in input_lines(c.input) { out.append_move(wrap_command(x, w, l.plain)) }
     out
 }

@@ -149,14 +149,14 @@ fn Model.draw_evidence_list(mut m: Model, list: [app.Evidence], w: u64, h: u64) 
     let out: Vec<Line> = [blank(), m.ev.filter.draw(l, w, "newest first"), blank()]
     if m.snap.evidence.is_empty() {
         out.push(line("No evidence yet", l.bold))
-        out.append_move(wrap("Scan results appear here. Press i to import a scan.", w, l.dim))
+        out.append_move(l.help("Scan results appear here. Press i to import a scan.", w))
         return out
     }
     let (at, room) = (m.ev.at(list), std.num.max(1, less(h + 1, out.len()) / 3))
     m.ev.top = window(m.ev.top, at, list.len(), room)
     for i in m.ev.top..std.num.min(list.len(), m.ev.top + room) {
         let x = list[i].clone()
-        out.push(l.row(w, i == at, [span(x.title, l.plain)], [span(x.id, l.dim)]))
+        out.push(l.row_in(w, i == at, !m.ev.in_text, [span(x.title, l.plain)], [span(x.id, l.dim)]))
         let about = if x.deleted { "deleted" } else if x.incomplete { "${x.about} incomplete" } else { x.about.clone() }
         out.push(l.under(w, i == at, ends(w - 4, NONE, [span(about, l.dim)], [span(moment(x.at, app.now()), l.dim)]).text()))
         out.push(blank())

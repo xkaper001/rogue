@@ -1,0 +1,153 @@
+namespace screens
+
+/// The ratio of WCAG 2 between two colours.
+pub fn contrast(a: u32, b: u32) -> f64 {
+    let (x, y) = (brightness(a), brightness(b))
+    (std.num.max(x, y) + 0.05) / (std.num.min(x, y) + 0.05)
+}
+
+fn brightness(c: u32) -> f64 {
+    let out = 0.0
+    for (shift, part) in [(16u32, 0.2126f64), (8, 0.7152), (0, 0.0722)] {
+        let v = (c >> shift & 255).to_f64() / 255.0
+        out += part * (if v <= 0.04045 { v / 12.92 } else { std.f64.pow((v + 0.055) / 1.055, 2.4) })
+    }
+    out
+}
+
+/// Whether the text stands in the line in this front and on this background.
+fn holds(drawn: Line, text: str, front: u32, back: u32) -> bool {
+    if drawn.spans.any(|s| s.text.contains(text) && s.ink.fg == front && s.ink.bg == back) { return true }
+    let _ = dbg("$text is not there in ${hex(front, 6)} on ${hex(back, 8)}: ${drawn.text()}")
+    false
+}
+
+fn has_sign(s: str, signs: str) -> bool {
+    for c in s.chars() { for x in signs.chars() { if x == c { return true } } }
+    false
+}
+
+test "stamps are readable in every theme" {
+    assert THEMES.len() == 8
+    for t in THEMES {
+        let (l, back) = (look(t.name), if t.name == "Rose" { t.primary } else { t.deep })
+        assert contrast(0xffffff, back) >= 4.5
+        assert holds(paint(8, NONE, [l.stamp("PLAN")]), " PLAN ", 0xffffff, back)
+        assert holds(paint(14, NONE, [l.waits("RUN THIS?")]), " RUN THIS? ", 0x0b0b0e, 0xfbbf24)
+        assert l.stamped.bold && l.waiting.bold
+    }
+    for on in [BACKGROUND, RAISED, FIELD_BACK] { assert contrast(SECONDARY, on) >= 4.5 }
+    assert contrast(0x0b0b0e, 0xfbbf24) >= 4.5
+}
+
+test "the colours of the shared parts" {
+    let (l, red) = (look("Rose"), 0xe11d48u32)
+
+    let (names, under) = l.tab_row([Tab { name: "Plan", on: true }, Tab { name: "Auto" }])
+    assert holds(clip(20, names), "PLAN", TEXT, NONE) && holds(clip(20, names), "AUTO", SECONDARY, NONE)
+    assert holds(clip(20, under), "━━━━", red, NONE) && holds(clip(20, under), "────", LINES, NONE)
+    assert holds(l.label("Targets"), "TARGETS", TEXT, NONE)
+
+    let tip = l.help("Nothing is here. Press r to run one.", 60)[0].clone()
+    assert holds(tip, "Nothing is here. ", SECONDARY, NONE) && holds(tip, "▸", red, NONE) && holds(tip, " press r to run one.", TEXT, NONE)
+
+    assert holds(l.between(), "│", red, NONE)
+
+    let bar = paint(10, NONE, l.bar(10, 0.4))
+    assert holds(bar, "▓▓▓▓", red, NONE) && holds(bar, "╱╱╱╱╱╱", LINES, NONE)
+    for (part, want) in [(0.0f64, 0u64), (0.001, 1), (0.999, 9), (1.0, 10), (3.0, 10)] { assert paint(10, NONE, l.bar(10, part)).text() == "${"▓".repeat(want)}${"╱".repeat(10 - want)}" }
+
+    let box_ = l.flat_box([paint(6, NONE, [span("ab", l.plain), span("cd", l.dim)])], 2, RAISED)
+    assert box_.len() == 3
+    for r in box_ {
+        assert r.width() == 10 && !has_sign(r.text(), "│─╭")
+        // Each piece of the line stands on the same background.
+        assert r.spans.all(|s| s.text.is_empty() || s.ink.bg == RAISED)
+    }
+    l.few = true // the background does not show, so a line does
+    let lined = l.flat_box([line("abcdef", l.plain)], 2, RAISED)
+    assert lined[0].text().starts_with("┌") && lined[1].width() == 10
+}
+
+// The chosen row has a sign and a stamp. In a pane without the keys it keeps only the
+// sign, and what is excluded keeps its own sign and word.
+test "the chosen row" {
+    let l = look("Rose")
+    let (left, right) = ([span("× ", l.attention), span("Db01.Acme.test", l.plain)], [span("excluded", l.dim)])
+    let row = l.row_in(40, true, true, left, right)
+    assert holds(row, " Db01.Acme.test ", 0xffffff, 0xe11d48) && holds(row, "×", 0xfbbf24, NONE)
+    assert row.text().starts_with(" › × Db01.Acme.test ") && row.text().contains("excluded") && row.width() == 40
+    let quiet = l.row_in(40, true, false, left, right)
+    assert quiet.text().starts_with(" › × Db01.Acme.test ") && quiet.spans.all(|s| s.ink.bg == NONE)
+    let other = l.row_in(40, false, true, left, right)
+    assert holds(other, "Db01.Acme.test", SECONDARY, NONE) && !other.text().contains("›")
+    assert holds(l.row_in(40, true, true, [span("[x] ", l.plain), span("Hide keys", l.plain)], []), " Hide keys ", 0xffffff, 0xe11d48)
+}
+
+test "signs that every font has" {
+    let l = look("Rose")
+    for bare in [false, true] {
+        l.bare = bare
+        for s in [ARROW, OPENS, OVER, WAITING, USED_CELL, REST_CELL] {
+            assert cell_width(l.sign(s)) == cell_width(s)
+            assert !bare || !has_sign(l.sign(s), "▸↗◆▓╱")
+        }
+    }
+    assert !has_sign("${l.todo("nothing here. ", "press r.", 40)[0].text()}${paint(10, NONE, l.bar(10, 0.5)).text()}", "▸↗◆▓╱")
+}
+
+// Without colours or symbols the words and the plain signs say it all.
+test "without colours and symbols" {
+    for bare in [false, true] {
+        provide { World } {
+            let t = std.r#test.TempDir.new()?
+            defer t.close_quiet()
+            let m = world(t.path())
+            m.with_scan(t.path())
+            m.o.few = true // as NO_COLOR has it
+            m.o.no_emoji = bare
+            m.keys("g")
+            fake.Model.does(["next_step", NEXT_SCAN])
+            fake.Model.does(["run_action", SCAN])
+            m.answer("Enumerate the services on 10.0.0.5")
+            m.keys("y")
+            m.work_on()
+            assert m.sees(["RUN THIS?", "? waits for you", "10.0.0.5 ● in scope", "excluded", "› ● 10.0.0.5", "× 10.0.0.10"])
+            assert !bare || !has_sign(m.text(), "▸↗◆▓╱💀")
+            assert m.safe("a waiting step")
+            // No colour may be behind a text but that of a stamp that waits, and it has the same words without it.
+            assert m.draw().all(|r| r.spans.all(|s| s.ink.bg == NONE || s.ink == m.look.waiting))
+            m.keys("m") // a box, and its edges show
+            assert m.text().contains("┌") && m.safe("the modes")
+            m.keys("esc")
+            m.stop()
+        }
+    }
+}
+
+// Rogue's own labels change their case. Names and texts of others never do.
+test "names keep their spelling" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        m.import_file(t.path(), fake.nmap_xml("10.0.0.5", ["8080 http TomCat FOR iOS"]))
+        m.keys("y esc esc")
+        assert try { m.ws[0].save_finding(app.FindingDraft { title: "LogIn page of AcmeCRM", summary: "The McDemo Page", severity: "low", host: "10.0.0.5", port: 8080, protocol: "tcp", evidence: [1] })? } is .Ok(_)
+        assert m.reload()
+        m.choose("10.0.0.5")
+        assert m.sees(["acme-external", "TARGETS", "TomCat FOR iOS"])
+        for (name, want) in [("Findings", ["LogIn page of AcmeCRM", "The McDemo Page"]), ("Evidence", ["E-001", "TomCat FOR iOS"]), ("Graph", ["TomCat FOR iOS", ""]), ("Checklist", ["acme-external", ""])] {
+            m.choose(name)
+            m.keys("enter")
+            assert m.sees(want)
+            m.keys("esc esc esc esc")
+        }
+        m.stop()
+    }
+}
+
+// For the test of the terminal with few colours.
+pub fn theme_names() -> Vec<str> { [t.name.clone() for t in THEMES] }
+pub fn stamps(theme: str, few: bool) -> Vec<Line> { let l = look(theme).on(false, few); [Line { spans: [l.stamp("PLAN")] }, Line { spans: [l.waits("PLAN")] }] }

@@ -65,9 +65,9 @@ fn called(i: app.GraphItem) -> str { if i.column > 1 { "${i.title} ${i.sub}" } e
 
 fn Model.draw_path(mut m: Model, w: u64, h: u64) -> Vec<Line> {
     let (l, half) = (m.look, (w - 3) / 2)
-    let out: Vec<Line> = [blank(), paint(w, NONE, [span("From${spaces(half - 1)}", l.dim), span("To", l.dim)])]
-    let boxes = [framed(inset([paint(half - 4, NONE, [span(called(m.net.data.item(id)), l.plain)])], 1), l.dim.fg) for id in [m.net.way.from.clone(), m.net.way.to.clone()]]
-    for i in 0u64..3 {
+    let out: Vec<Line> = [blank(), paint(w, NONE, [span("from${spaces(half - 1)}", l.dim), span("to", l.dim)])]
+    let boxes = [l.framed(paint(half - 4, NONE, [span(called(m.net.data.item(id)), l.plain)]), false) for id in [m.net.way.from.clone(), m.net.way.to.clone()]]
+    for i in 0..boxes[0].len() {
         let row = boxes[0][i].clone()
         row.spans.push(span("   ", l.plain))
         row.spans.append_cloned(boxes[1][i].spans)
@@ -79,18 +79,19 @@ fn Model.draw_path(mut m: Model, w: u64, h: u64) -> Vec<Line> {
         return out
     }
     m.net.way.step = std.num.min(m.net.way.step, r.steps.len() - 1)
-    let body = l.chain(r, m.net.way.step, w)
-    body.append_move([blank(), line("What this shows", l.bold)])
+    let body = l.chain(m.net.data, r, m.net.way.step, w)
+    body.append_move([blank(), l.label("What this shows")])
     body.append_move(wrap(r.shows, w, l.plain))
-    body.append_move([blank(), l.step_row(w, false, [span("Step", l.dim), span("Link", l.dim), span("How we know", l.dim), span("Evidence", l.dim)])])
+    body.append_move([blank(), l.step_row(w, false, [span("step", l.dim), span("link", l.dim), span("how we know", l.dim), span("evidence", l.dim)])])
     for i in 0..r.steps.len() {
         let s = r.steps[i].clone()
-        let saved = if s.evidence.is_empty() { span("none", l.attention) } else { span(s.evidence, l.plain) }
+        let saved = if s.evidence.is_empty() { span("none", l.attention) } else { span(s.evidence, l.ref_) }
         body.push(l.step_row(w, i == m.net.way.step, [span("${i + 1}", l.dim), span(s.words, l.plain), span(s.how, l.dim), saved]))
     }
     body.push(blank())
     body.append_move(wrap(std.text.join(r.notes, " "), w, if r.whole() { l.dim } else { l.attention }))
     let room = std.num.max(1, less(h, out.len()))
+    if body.len() + 2 <= room { out.append_move([blank(), paint(w, NONE, [span("PATH   ", l.plain), span("how one thing leads to the next, with the evidence for each step", l.dim)])]); room -= 2 }
     m.net.way.scroll = std.num.min(m.net.way.scroll, less(body.len(), room))
     let more = less(body.len(), m.net.way.scroll + room)
     let seen = block(body[m.net.way.scroll..].to_vec(), w, room)
@@ -106,42 +107,86 @@ fn Look.step_row(l: Look, w: u64, chosen: bool, texts: [Span]) -> Line {
     l.row(w, chosen, cells(w - 6, [5, 0, 24, 10], texts), [])
 }
 
-/// Draws the things on the way beside each other, or below each other where there is no
-/// room.
-fn Look.chain(l: Look, r: app.Route, at: u64, w: u64) -> Vec<Line> {
+/// The place on a path that has the most other ways, and the names of what they lead to.
+/// Nothing excluded is named.
+fn branches(d: app.Graph, r: app.Route) -> (u64, Vec<str>) {
+    let (at, most) = (0u64, Vec.new<str>())
+    for i in 0..r.items.len() - 1 {
+        let (from, names) = (r.items[i].clone(), Vec.new<str>())
+        for k in d.links {
+            if k.from != from.id || r.items.any(|x| x.id == k.to) { continue }
+            let to = d.item(k.to)
+            if to.state != app.EXCLUDED && to.column > from.column { names.push(called(to)) }
+        }
+        if names.len() > most.len() { at = i; most = names }
+    }
+    (at, most)
+}
+
+/// Draws the things on the way beside each other with an arrow between them, or below
+/// each other where there is no room.
+fn Look.chain(l: Look, d: app.Graph, r: app.Route, at: u64, w: u64) -> Vec<Line> {
     let gap: u64 = 20
-    let size = less(w, gap * r.steps.len()) / r.items.len()
+    let most = less(w, gap * r.steps.len()) / r.items.len()
     let out: Vec<Line> = [blank()]
-    if size < 18 {
+    if most < 18 {
         for i in 0..r.items.len() {
             let (title, sub) = l.node(Node { item: r.items[i].clone() })
             title.push(span("  ", l.dim))
             title.append_cloned(sub)
             out.push(l.row(w, i == at + 1, title, []))
-            if i < r.steps.len() { out.push(paint(w, NONE, [span("    ↓ ${r.steps[i].link}  ", l.ring), span(r.steps[i].evidence, l.dim)])) }
+            if i < r.steps.len() { out.push(paint(w, NONE, [span("    ↓ ${r.steps[i].link}  ", l.accent), span(r.steps[i].evidence, l.ref_)])) }
         }
         return out
     }
-    for part in 0u64..4 {
-        let row = Line {}
-        for i in 0..r.items.len() {
-            row.spans.append_cloned(l.box_line(Node { item: r.items[i].clone() }, size, part, 4, i == at + 1, i == at).spans)
-            if i == r.steps.len() { continue }
-            let s = r.steps[i].clone()
-            let (text, ink) = match part {
-                0 => (centred(s.link, gap), l.plain),
-                1 => ("${"─".repeat(gap - 1)}▸", if i == at { l.ring } else { l.dim }),
-                2 => if s.evidence.is_empty() { (centred("no evidence", gap), l.attention) } else { (centred(s.evidence, gap), l.dim) },
-                _ => ("", l.dim),
+    let (other, names) = branches(d, r)
+    // Above the things stand the words of each link, below them the evidence.
+    let rows: Vec<Line> = [Line {} for _ in 0u64..5]
+    for i in 0..r.items.len() {
+        let (title, sub) = l.node(Node { item: r.items[i].clone() })
+        let size = std.num.min(most, std.num.max(width(title), width(sub)) + 3)
+        let (name, below): (Vec<Span>, Vec<Span>) = ([if i == at + 1 { span("› ", l.key) } else { span("  ", l.dim) }], [span("  ", l.dim)])
+        name.append_move(title)
+        below.append_move(sub)
+        rows[1].put(size, [])
+        rows[2].put(size, if i == at + 1 { l.stamp_name(name, size) } else { name })
+        rows[3].put(size, below)
+        if i == r.steps.len() { break }
+        let s = r.steps[i].clone()
+        let saved: Vec<Span> = [if s.evidence.is_empty() { span("no evidence", l.attention) } else { span(s.evidence, l.ref_) }]
+        if !s.evidence.is_empty() && i == at { saved.push(span(" ${l.sign(OPENS)}", l.accent)) } // e opens it
+        size = std.num.min(gap, std.num.max(cell_width(s.link), width(saved)) + 4)
+        let (up, down, first) = (" ", " ", "─")
+        if i == other && !names.is_empty() {
+            let start = rows[2].width()
+            up = "│"
+            first = "┴"
+            rows[0] = l.branch(start, w, "╭", names[0])
+            if names.len() > 1 {
+                down = "│"
+                first = "┼"
+                rows[4] = l.branch(start, w, "╰", "${names[1]}${if names.len() > 2 { ", and ${names.len() - 2} more" } else { "" }}")
             }
-            row.spans.append_cloned(paint(gap, NONE, [span(text, ink)]).spans)
         }
-        out.push(row)
+        let under: Vec<Span> = [span("$down ", l.line)]
+        under.append_move(saved)
+        rows[1].put(size, [span("$up ", l.line), span(s.link, l.dim)])
+        rows[2].put(size, [span("$first${"─".repeat(size - 3)}${l.sign(ARROW)} ", l.accent)])
+        rows[3].put(size, under)
     }
+    for i in 0..rows.len() { if !rows[i].spans.is_empty() || i > 0 && i < 4 { out.push(rows[i].clone()) } }
     out
 }
 
-fn centred(s: str, w: u64) -> str { "${spaces(less(w, cell_width(s)) / 2)}$s" }
+/// Adds the next part of a line, which is `size` cells wide.
+fn Line.put(mut l: Line, size: u64, spans: [Span]) { l.spans.append_cloned(paint(size, NONE, spans).spans) }
+
+/// The line to what else a thing leads to, from the cell at `start`.
+fn Look.branch(l: Look, start: u64, w: u64, corner: str, name: str) -> Line {
+    let out = Line { spans: [span("${spaces(start)}$corner──${l.sign(ARROW)} ", l.line)] }
+    out.put(less(w, out.width()), [span(name, l.dim)])
+    out
+}
 
 // Choosing one of many things by typing a part of its name.
 

@@ -76,7 +76,7 @@ test "the report" {
         assert m.picture("report-versions")
         m.keys("esc tab")
         m.size(60, 20)
-        assert m.sees(["Before you send it"])
+        assert m.sees(["BEFORE YOU SEND IT"])
         m.stop()
     }
 }
@@ -160,7 +160,7 @@ test "the agent drafts the report" {
         m.write("report")
         assert m.sees(["› Report"])
         m.keys("enter")
-        assert m.sees(["Before you send it"])
+        assert m.sees(["BEFORE YOU SEND IT"])
         m.keys("n")
         m.answer("My title")
         m.answer("Acme")
@@ -202,7 +202,7 @@ test "exporting the report" {
         m.keys("enter enter")
         m.write("One problem. ${"pass"}word: hunter2")
         m.keys("esc")
-        assert m.sees(["Export as", "(•) PDF", "( ) Web page", "( ) Markdown", "( ) Everything, as a zip", "Privacy", "[x] Hide passwords and keys", "[ ] Replace names with aliases", "^E  Export"])
+        assert m.sees(["EXPORT AS", "(•) PDF", "( ) Web page", "( ) Markdown", "( ) Everything, as a zip", "PRIVACY", "[x] Hide passwords and keys", "[ ] Replace names with aliases", "^E  Export"])
         m.keys("ctrl+e")
         assert m.sees(["Save this as a version and export it?"])
         m.keys("esc")

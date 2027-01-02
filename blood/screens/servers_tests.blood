@@ -63,7 +63,7 @@ test "adding Burp" {
         assert m.sees(["Which tool do you want to connect?", "Saved"])
         m.keys("enter enter")
         assert m.sees(["That did not work", "Nothing answers", "with “Enabled” on in its MCP tab"])
-        assert m.picture("server-failed", ["Traffic       through Rogue’s firewall|Traffic       none, it can only be read here"])
+        assert m.picture("server-failed", ["traffic       through Rogue’s firewall|traffic       none, it can only be read here"])
         fake.invite(|mut p: fake.Party| { p.away = "" })
         m.keys("t")
         assert m.sees(["Burp Suite is connected", "Read history", "looks at what’s already saved", "none, it can only be read here", "The agent never gets them"])
@@ -172,7 +172,7 @@ test "a call waits for the operator" {
         let input = "{\"server\":\"Helper\",\"tool\":\"send_request\",\"why\":\"to see the page\",\"input\":{\"content\":\"GET /admin HTTP/1.1\\r\\nHost: 10.0.0.5\\r\\n\\r\\n\",\"port\":80,\"safe\":false}}"
         fake.Model.does(["use_server_tool", input.clone()])
         m.asks("Look at the admin page")
-        assert m.sees(["Approve this step?", "Helper", "send_request", "\"content\": \"GET /admin HTTP/1.1\\r\\n", "Host: 10.0.0.5\\r\\n", "\"port\": 80,", "outside Rogue’s firewall", "to see the page"])
+        assert m.sees(["RUN THIS?", "Helper", "send_request", "\"content\": \"GET /admin HTTP/1.1\\r\\n", "Host: 10.0.0.5\\r\\n", "\"port\": 80,", "outside Rogue’s firewall", "to see the page"])
         assert server_calls().is_empty() // nobody said yes
         assert m.work.agent.step is .Some(s) && !s.always
         m.keys("tab tab e")
@@ -207,7 +207,7 @@ test "the operator starts a suggested call" {
         m.keys("a")
         m.answer("Look at it")
         m.work_on()
-        assert m.sees(["It suggests", "Helper: send"]) && server_calls().is_empty()
+        assert m.sees(["IT SUGGESTS", "Helper: send"]) && server_calls().is_empty()
         m.keys("tab tab enter")
         assert m.sees(["without the gateway?"])
         m.keys("y")

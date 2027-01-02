@@ -144,7 +144,7 @@ fn Model.draw_lesson(m: Model, w: u64) -> Vec<Line> {
         return out
     }
     out.append_move(wrap(x.summary, w, l.plain))
-    out.append_move([blank(), line("You’ll practise", l.dim)])
+    out.append_move([blank(), l.label("You’ll practise")])
     for k in x.skills { out.push(line("  $k", l.plain)) }
     out.append_move([blank(), l.fact(w, "Time", [span("about ${x.minutes} minutes", l.plain)])])
     let where = m.snap.name.clone()

@@ -17,12 +17,12 @@ fn Model.home_lab(mut m: Model, permission: u64) needs { World } {
 fn Model.begin_learning(mut m: Model) needs { World } {
     m.home_lab(0)
     m.keys("m down enter")
-    assert m.sees(["This workspace is in Learn mode now.", "Learn · Guided", "choose a lesson"])
+    assert m.sees(["This workspace is in Learn mode now.", "choose a lesson"]) && m.mode("LEARN · GUIDED")
 }
 
 fn Model.first_scan(mut m: Model) needs { World } {
     m.keys("l")
-    assert m.sees(["Your first scan", "15 min", "coming later", "You’ll practise"])
+    assert m.sees(["Your first scan", "15 min", "coming later", "YOU’LL PRACTISE"])
     m.keys("enter")
     assert m.sees(["Some exams and competitions ban help from an AI"])
     m.keys("esc")
@@ -88,7 +88,7 @@ test "coached in own words" {
         m.keys("l v down enter")
         assert m.sees(["The level is Coached now."])
         m.keys("enter esc")
-        assert m.sees(["Learn · Coached", "What should you be sure of before you scan it?"])
+        assert m.mode("LEARN · COACHED") && m.sees(["What should you be sure of before you scan it?"])
         // Keys are words now, and never commands.
         m.write("ratm?")
         assert m.sees(["ratm?"])
@@ -128,7 +128,7 @@ test "the coach asks an AI" {
         // Anything else can be explored with the agent.
         fake.Model.says("The case holds nothing about this machine yet. What would you do here first, and why?")
         m.keys("esc l tab")
-        assert m.sees(["Free exploration", "10.0.0.5"]) && m.picture("explore")
+        assert m.sees(["FREE EXPLORATION", "10.0.0.5"]) && m.picture("explore")
         m.keys("enter")
         m.work_on()
         assert m.sees(["What would you do here first, and why?"]) && m.picture("learn-question")
@@ -143,13 +143,13 @@ test "the coach asks an AI" {
         assert m.sees(["Before you use this for the first time"])
         m.keys("y")
         m.work_on()
-        assert reached("10.0.0.5") && m.sees(["New result", "talk about it"])
+        assert reached("10.0.0.5") && m.sees(["new result", "talk about it"])
         assert fake.Model.sent().len() == before // the result did not go to the AI by itself
         assert m.picture("learn-result")
         fake.Model.says("What do you notice in it?")
         m.keys("t")
         m.work_on()
-        assert m.sees(["What do you notice in it?"]) && m.hides(["New result"])
+        assert m.sees(["What do you notice in it?"]) && m.hides(["new result"])
         assert told().contains("The result is E-001. Ask me what I notice.")
         m.keys("tab")
         if !m.work.to_right { m.keys("tab") }
@@ -186,7 +186,7 @@ test "the learning settings" {
         m.keys("ctrl+o ctrl+n ctrl+n ctrl+n ctrl+n ctrl+n ctrl+n ctrl+n")
         assert m.sees(["finished"])
         m.command("learning")
-        assert m.sees(["What I’ve learned", "Finding open ports", "introduced", "needed help with 1 of its steps"]) && m.picture("set-learning")
+        assert m.sees(["WHAT I’VE LEARNED", "Finding open ports", "introduced", "needed help with 1 of its steps"]) && m.picture("set-learning")
         m.keys("down enter")
         assert m.sees(["off"])
         m.keys("e")
@@ -231,7 +231,7 @@ test "the practice lab on the screen" {
         m.keys("p enter enter")
         assert m.sees(["The practice lab is running", "172.18.0.2, port 3000", "docker rm -f rogue-lab"]) && m.picture("lab-running")
         m.keys("enter")
-        assert m.sees(["practice-lab", "Learn", "172.18.0.2"])
+        assert m.sees(["practice-lab", "172.18.0.2"]) && m.mode("LEARN")
         m.keys("l")
         assert m.sees(["Your first scan", "practice lab"])
         m.keys("p s")
@@ -291,11 +291,11 @@ test "the practice lab from the first launch and the settings" {
         m.keys("down enter enter enter")
         assert m.sees(["The practice lab is running"])
         m.keys("enter")
-        assert m.sees(["practice-lab", "Learn"]) && (app.setup() catch { _ => "unknown" }) == ""
+        assert m.sees(["practice-lab"]) && m.mode("LEARN") && (app.setup() catch { _ => "unknown" }) == ""
         m = again(move m, t.path())
         assert m.sees(["practice-lab"])
         m.command("Learning")
-        assert m.sees(["Practice lab", "set up"])
+        assert m.sees(["PRACTICE LAB", "set up"])
         m.keys("down down enter")
         assert m.sees(["The practice lab is running"])
         m.stop()
@@ -324,7 +324,7 @@ test "a practice lab of the operator" {
         m.answer("10.0.0.5:3000")
         assert m.sees(["Give only 10.0.0.5, without the port"])
         m.keys("backspace backspace backspace backspace backspace enter")
-        assert m.sees(["practice-lab", "Learn", "10.0.0.5"]) && fake.Dock.calls().is_empty() && started().is_empty()
+        assert m.sees(["practice-lab", "10.0.0.5"]) && m.mode("LEARN") && fake.Dock.calls().is_empty() && started().is_empty()
         m.stop()
     }
 }
@@ -339,7 +339,7 @@ test "a practice lab of the operator at the start" {
         m = launch(t.path())
         m.keys("enter enter enter down down enter down enter down enter")
         m.answer("lab.example.com")
-        assert m.sees(["practice-lab", "Learn", "lab.example.com"]) && (app.setup() catch { _ => "unknown" }) == ""
+        assert m.sees(["practice-lab", "lab.example.com"]) && m.mode("LEARN") && (app.setup() catch { _ => "unknown" }) == ""
         m.stop()
     }
 }

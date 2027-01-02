@@ -188,7 +188,7 @@ fn Model.leave_host(mut m: Model, saved: bool) needs { app.World } {
 fn Model.draw_host(m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World } {
     let (l, bw) = (m.look, std.num.min(76, w - 4))
     let name = app.escape(m.host.name)
-    let rows = m.head(w, [], m.steps_line(HOST_STEPS, 2, w))
+    let rows = m.step_head(HOST_STEPS, HOST_STEPS[2], w)
     let (body, left) = (Vec.new<Line>(), Vec.new<Hint>())
     if m.host.set.is_empty() { return rows }
     let (k, stage) = (m.host.set[0].key.clone(), m.host.stage)

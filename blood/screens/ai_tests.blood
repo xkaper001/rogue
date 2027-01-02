@@ -89,7 +89,7 @@ test "adding an AI" {
         m.keys("ctrl+s")
         m.work_on()
         m.keys("enter")
-        assert m.sees(["AI providers", "example-large", "in use", "used this month"])
+        assert m.sees(["AI PROVIDERS", "example-large", "in use", "used this month"])
         m.later(10_000)
         assert m.picture("settings-ai")
         let list = saved_ais()
@@ -125,7 +125,7 @@ test "leaving and finishing an AI" {
         good_service()
         m.keys("enter")
         m.work_on()
-        assert m.sees(["Your AI is ready", "Key", "none"])
+        assert m.sees(["Your AI is ready", "key", "none"])
         m.keys("enter")
         assert m.sees(["tiny", "on this computer"])
         m.stop()
@@ -147,7 +147,7 @@ test "changing an AI" {
         m.answer("another-made-up-key")
         m.work_on()
         m.keys("esc")
-        assert m.sees(["AI providers"])
+        assert m.sees(["AI PROVIDERS"])
         let after = saved_ais()
         assert after.len() == 1 && std.json.encode(after) == std.json.encode(before) // an unfinished change was saved
         assert key_of_ai(after[0]) == MADE_UP_KEY

@@ -17,13 +17,13 @@ test "from an empty Home to a confirmed finding" {
         m.keys("r")
         assert m.sees(["Run tools in this workspace without the gateway?"])
         assert m.picture("gateway", [
-            "scope is not running: it needs Linux. Without it      |scope is not running: this version has none. Without  ",
-            "Rogue only checks commands before they run, and it    |it Rogue only checks commands before they run, and    ",
-            "│  can misread one.                                      │|│  it can misread one.                                   │",
-            "it needs Linux. Without it Rogue only checks         |this version has none. Without it Rogue only checks  ",
+            "scope is not running: it needs Linux. Without it|scope is not running: this version has none. Without",
+            "Rogue only checks commands before they run, and it|it Rogue only checks commands before they run, and",
+            "    can misread one.|    it can misread one.",
+            "it needs Linux. Without it Rogue only checks|this version has none. Without it Rogue only checks",
         ])
         m.keys("y")
-        assert m.sees(["Run on 10.0.0.0/24", "Blocked:", "10.0.0.10 is excluded", "Run this instead", "Nothing was sent."])
+        assert m.sees(["Run on 10.0.0.0/24", "Blocked:", "10.0.0.10 is excluded", "RUN THIS INSTEAD", "Nothing was sent."])
         assert m.picture("run-instead")
         m.keys("enter")
         assert started().is_empty() // it is shown first
@@ -51,7 +51,7 @@ test "from an empty Home to a confirmed finding" {
         assert m.sees(["Ready to save"])
         assert m.picture("finding-review")
         m.keys("ctrl+s")
-        assert m.sees(["Needs review", "F-001", "Does the evidence support this?"])
+        assert m.sees(["needs review", "F-001", "Does the evidence support this?"])
         assert m.picture("findings")
         m.keys("enter")
         assert m.sees(["Does the evidence support this?", "Yes, confirm it"])

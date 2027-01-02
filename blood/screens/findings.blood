@@ -179,7 +179,7 @@ fn Model.draw_board(m: Model, list: [app.Finding], chosen: i64, w: u64, h: u64) 
     for i in 0u64..3 {
         let mine = [f.clone() for f in list if f.state == i]
         let cw = if i == 2 { w - 2 - 2 * each } else { each }
-        let out: Vec<Line> = [blank(), ends(cw, NONE, [span(" ${app.FINDING_STATES[i]}", l.bold)], [span("${mine.len()} ", l.dim)]), blank()]
+        let out: Vec<Line> = [blank(), ends(cw, NONE, [span(" ${caps(app.FINDING_STATES[i])}", l.plain)], [span("${mine.len()} ", l.dim)]), blank()]
         out.append_move(cards(l, mine, chosen, cw, h - 3, true))
         columns.push(block(out, cw, h))
     }
@@ -220,17 +220,17 @@ fn Model.draw_finding(mut m: Model, x: app.Finding, w: u64, h: u64) -> Vec<Line>
     for (title, text) in [("What it means", x.text.summary.clone()), ("How sure are we?", x.text.uncertain.clone()), ("Suggested fix", x.text.fix.clone())] {
         if text.is_empty() { continue }
         out.push(l.rule(w))
-        out.push(line(title, l.bold))
+        out.push(l.label(title))
         out.append_move(wrap(text, w, l.plain))
     }
     out.push(l.rule(w))
-    out.push(line("History", l.bold))
+    out.push(l.label("History"))
     for c in x.changes { out.append_move(wrap("${moment(c.at, app.now())}  ${c.what}, by ${c.by}", w, l.dim)) }
     let foot: Vec<Line> = []
     if x.state == 0 && !x.discarded {
         foot.push(l.rule(w))
         foot.push(line("Does the evidence support this?", l.bold))
-        foot.push(paint(w, NONE, [span(" Enter ", l.button), span(" Yes, confirm it", l.plain)]))
+        foot.push(paint(w, NONE, [span(" Enter ", l.stamped), span(" Yes, confirm it", l.plain)]))
     }
     let room = std.num.max(1, less(h, foot.len()))
     m.board.scroll = std.num.min(m.board.scroll, less(out.len(), room))

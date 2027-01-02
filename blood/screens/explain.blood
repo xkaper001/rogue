@@ -58,7 +58,7 @@ fn Model.draw_explain(mut m: Model, w: u64) -> Vec<Line> {
         let all = all_keys()
         let room = std.num.max(3, std.num.min(all.len(), less(m.h, 10)))
         m.explained.top = std.num.min(m.explained.top, all.len() - room)
-        let out: Vec<Line> = [line("Keys", l.bold), blank()]
+        let out: Vec<Line> = [l.label("Keys"), blank()]
         for k in all[m.explained.top..m.explained.top + room] { out.push(paint(w, NONE, [span("${k.key}${spaces(less(12, cell_width(k.key)))}", l.key), span(k.does, l.plain)])) }
         out.push(l.rule(w))
         out.push(l.hints(w, [hint("?", "back"), hint("↑↓", "scroll")], [hint("esc", "close")]))
@@ -70,10 +70,9 @@ fn Model.draw_explain(mut m: Model, w: u64) -> Vec<Line> {
     for (title, text) in [("Why it matters", e.matters.clone()), ("Next step", e.next.clone())] {
         if text.is_empty() { continue }
         out.push(blank())
-        out.push(line(title, l.dim))
+        out.push(l.label(title))
         out.append_move(wrap(text, w, l.plain))
     }
-    out.push(blank())
     out.push(l.rule(w))
     out.push(l.hints(w, [hint("?", "all keys")], [hint("esc", "close")]))
     out

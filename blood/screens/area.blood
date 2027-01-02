@@ -132,7 +132,7 @@ fn Area.key(mut a: Area, k: Key) {
     }
 }
 
-/// Draws the text with a border, h lines high, and the cursor in it.
+/// Draws the text in a flat box, h lines high, and the cursor in it.
 fn Area.boxed(mut a: Area, l: Look, w: u64, h: u64) -> Vec<Line> {
     a.wide = less(w, 4)
     a.high = std.num.max(1, less(h, 2))
@@ -147,5 +147,5 @@ fn Area.boxed(mut a: Area, l: Look, w: u64, h: u64) -> Vec<Line> {
             span(app.escape(a.text[from..a.at]), l.plain), span(if next > a.at { app.escape(a.text[a.at..next]) } else { " " }, Ink { fg: BACKGROUND, bg: 0xc0c0c0 }), span(app.escape(a.text[next..to]), l.plain),
         ] })
     }
-    framed(inset(block(out, a.wide, a.high), 1), l.bright)
+    l.flat_box(block(out, a.wide, a.high), 2, FIELD_BACK)
 }

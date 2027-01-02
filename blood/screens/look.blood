@@ -20,7 +20,9 @@ pub const BACKGROUND: u32 = 0x0b0b0e
 pub const TEXT: u32 = 0xf4f4f5
 const SECONDARY: u32 = 0xa1a1aa
 const LINES: u32 = 0x2e2e35
-const FRAME: u32 = 0x71717a
+const RAISED: u32 = 0x191817 // a flat box: a popup or a card
+const FIELD_BACK: u32 = 0x2a2826 // a text field, also in a flat box
+const WHITE: u32 = 0xffffff // on a stamp
 const BEHIND: u32 = 0x52525b // what lies under a popup
 
 /// The ready-made looks of a theme.
@@ -38,11 +40,20 @@ struct Look {
     mark: Ink
     key: Ink
     skull: Ink
-    ring: Ink
-    button: Ink
+    /// Signs and lines, and the emblem.
+    accent: Ink
+    /// Evidence numbers.
+    ref_: Ink
+    /// Filled blocks: what is chosen, and what waits.
+    stamped: Ink
+    waiting: Ink
     active: Ink
-    /// Behind the chosen line.
+    /// Behind a line of text that is pointed at.
     selected: u32
+    /// Only signs that every font has.
+    bare: bool = false
+    /// Too few colours for a flat box.
+    few: bool = false
 }
 
 fn look(name: str) -> Look {
@@ -52,15 +63,29 @@ fn look(name: str) -> Look {
     // Half as bright as the deep colour. Rose has its own.
     let half = (t.deep >> 1) & 0x7f7f7f
     let (selected, chosen) = if t.name == "Rose" { (0x3a1320u32, 0xffe4e6u32) } else { (half, TEXT) }
+    // White is hard to read on the primary colour of every theme but Rose.
+    let stamp = if t.name == "Rose" { t.primary } else { t.deep }
     Look {
         bright: t.bright
         plain: Ink { fg: TEXT }, dim: Ink { fg: SECONDARY }, bold: Ink { fg: TEXT, bold: true }, line: Ink { fg: LINES }
         good: Ink { fg: 0x4ade80 }, attention: Ink { fg: 0xfbbf24 }, danger: Ink { fg: 0xf87171 }, info: Ink { fg: 0x38bdf8 }
-        mark: Ink { fg: t.bright, bold: true }, key: Ink { fg: t.soft, bold: true }, skull: Ink { fg: 0xece6da }, ring: Ink { fg: t.primary }
-        button: Ink { fg: t.on_top, bg: t.primary, bold: true }
+        mark: Ink { fg: t.bright, bold: true }, key: Ink { fg: t.soft, bold: true }, skull: Ink { fg: 0xece6da }
+        accent: Ink { fg: t.primary }, ref_: Ink { fg: t.bright }
+        stamped: Ink { fg: WHITE, bg: stamp, bold: true }, waiting: Ink { fg: BACKGROUND, bg: 0xfbbf24, bold: true }
         active: Ink { fg: chosen, bg: selected, bold: true }
         selected
     }
+}
+
+/// Sets the look for what a terminal can show. With few colours the nearest ones can be
+/// hard to read on each other, so a stamp is then its own text turned over, which also
+/// works without any colour.
+fn Look.on(l: Look, bare: bool, few: bool) -> Look {
+    let out = l
+    out.bare = bare
+    out.few = few
+    if few { out.stamped = Ink { bold: true, reversed: true } }
+    out
 }
 
 // Copied from docs/07-interface.md, and a test compares them. Never change them by hand.
@@ -87,7 +112,7 @@ const WORD: [str; 2] = ["█▀█ █▀█ █▀▀ █ █ █▀▀", "█�
 /// Draws the emblem and the wordmark, each line as wide as the widest. Beside each
 /// other they need 7 rows, and the wordmark alone needs 2.
 fn Look.brand(l: Look, emblem: bool) -> Vec<Line> {
-    if !emblem { return [line(WORD[0], l.ring), line(WORD[1], l.ring)] }
+    if !emblem { return [line(WORD[0], l.accent), line(WORD[1], l.accent)] }
     let out: Vec<Line> = []
     for y in 0u64..7 {
         let spans: Vec<Span> = []
@@ -95,44 +120,51 @@ fn Look.brand(l: Look, emblem: bool) -> Vec<Line> {
         while at < EMBLEM[y].len() {
             let next = std.text.next_grapheme(EMBLEM[y], at)
             let skull = x < MASK[y].len() && MASK[y].byte(x) == 's'
-            spans.push(Span { text: EMBLEM[y][at..next].clone(), ink: if skull { l.skull } else { l.ring } })
+            spans.push(Span { text: EMBLEM[y][at..next].clone(), ink: if skull { l.skull } else { l.accent } })
             at = next
             x += 1
         }
         spans.push(Span { text: spaces(5) })
-        spans.push(if y == 3 || y == 4 { span(WORD[y - 3], l.ring) } else { Span { text: spaces(19) } })
+        spans.push(if y == 3 || y == 4 { span(WORD[y - 3], l.accent) } else { Span { text: spaces(19) } })
         out.push(Line { spans })
     }
     out
 }
 
-fn Look.rule(l: Look, w: u64) -> Line { Line { spans: [Span { text: "─".repeat(w), ink: l.line }] } }
+/// The empty line between two parts. It has a colour that nobody sees, so that `fit`
+/// can tell it from a line that only has nothing on it.
+fn Look.rule(l: Look, w: u64) -> Line { Line { spans: [Span { text: spaces(w), ink: l.line }] } }
 
-/// One line of a list. The chosen one has a tint and a mark, so that it never depends
-/// on colour alone.
-fn Look.row(l: Look, w: u64, chosen: bool, left: [Span], right: [Span]) -> Line {
-    let a: Vec<Span> = [span(" ", l.plain), if chosen { span("› ", l.active) } else { span("  ", l.plain) }]
-    let b: Vec<Span> = []
-    for s in left { a.push(l.on(chosen, s)) }
-    for s in right { b.push(l.on(chosen, s)) }
-    b.push(span(" ", l.plain))
-    ends(w, if chosen { l.selected } else { NONE }, a, b)
+/// A line that shows, for where there is no room for space.
+fn Look.stroke(l: Look, w: u64) -> Line { Line { spans: [Span { text: "─".repeat(w), ink: l.line }] } }
+
+/// One line of a list. The chosen one has a mark and a stamp on its name, so that it
+/// never depends on colour alone. The others are grey.
+fn Look.row(l: Look, w: u64, chosen: bool, left: [Span], right: [Span]) -> Line { l.row_in(w, chosen, true, left, right) }
+
+/// A row of a pane that may not have the keys. The chosen one then keeps its mark and has
+/// no stamp.
+fn Look.row_in(l: Look, w: u64, chosen: bool, keys: bool, left: [Span], right: [Span]) -> Line {
+    let (edge, a) = (span(" ", l.plain), [if chosen { span("› ", l.key) } else { span("  ", l.plain) }].to_vec())
+    a.append_cloned(left.to_vec())
+    let b = l.graded(chosen, right)
+    b.push(edge.clone())
+    if chosen && keys { a = l.stamp_name(a, less(w, 2 + width(right))) }
+    let all: Vec<Span> = [edge]
+    all.append_move(l.graded(chosen, a))
+    ends(w, NONE, all, b)
 }
 
-/// The quiet colours are hard to read on the tint.
-fn Look.on(l: Look, chosen: bool, s: Span) -> Span {
-    let out = s.clone()
-    if chosen && (out.ink.fg == TEXT || out.ink.fg == SECONDARY) { out.ink.fg = l.active.fg }
+/// The chosen row has no grey text, and the others have nothing else.
+fn Look.graded(l: Look, chosen: bool, spans: [Span]) -> Vec<Span> {
+    let (from, to) = if chosen { (SECONDARY, TEXT) } else { (TEXT, SECONDARY) }
+    let out = spans.to_vec()
+    for i in 0..out.len() { if out[i].ink.fg == from && !out[i].ink.bold { out[i].ink.fg = to } }
     out
 }
 
 /// A second line that belongs to a row.
-fn Look.under(l: Look, w: u64, chosen: bool, text: str) -> Line {
-    if !chosen { return paint(w, NONE, [span("   $text", l.dim)]) }
-    let ink = l.active
-    ink.bold = false
-    paint(w, l.selected, [span("   $text", ink)])
-}
+fn Look.under(l: Look, w: u64, chosen: bool, text: str) -> Line { paint(w, NONE, [span("   $text", if chosen { l.plain } else { l.dim })]) }
 
 /// A key and what it does.
 struct Hint { key: str, does: str }
@@ -152,19 +184,27 @@ fn Look.keys(l: Look, hs: [Hint]) -> Vec<Span> {
 /// Draws keys along a line. Keys that do not fit are left out, last first, but the
 /// right side always stays.
 fn Look.hints(l: Look, w: u64, left: [Hint], right: [Hint]) -> Line {
-    let (a, b) = (left.len(), 0u64)
-    while a > 1 && width(l.keys(left[0..a])) + width(l.keys(right)) + 3 > w { a -= 1 }
-    while right.len() - b > 1 && width(l.keys(left[0..a])) + width(l.keys(right[b..])) + 3 > w { b += 1 }
+    let (a, b, gap) = (left.len(), 0u64, std.num.min(3, 3 * right.len()))
+    while a > 1 && width(l.keys(left[0..a])) + width(l.keys(right)) + gap > w { a -= 1 }
+    while right.len() - b > 1 && width(l.keys(left[0..a])) + width(l.keys(right[b..])) + gap > w { b += 1 }
     ends(w, NONE, l.keys(left[0..a]), l.keys(right[b..]))
 }
 
-/// The top line, with a rule under it.
-fn Look.header(l: Look, w: u64, emoji: bool, left: [Span], right: [Span]) -> Vec<Line> {
+/// The top line, with an empty one under it. Tabs stand at its right end, with their
+/// lines below.
+fn Look.header(l: Look, w: u64, emoji: bool, left: [Span], right: [Span], tabs: [Tab] = []) -> Vec<Line> {
     let all: Vec<Span> = [span(if emoji { "💀 ROGUE" } else { "◉ ROGUE" }, l.mark), span("  ", l.plain)]
     all.append_cloned(left.to_vec())
-    let out = inset([ends(w - 4, NONE, all, right)], 2)
-    out.push(l.rule(w))
-    out
+    if tabs.is_empty() {
+        let out = inset([ends(w - 4, NONE, all, right)], 2)
+        out.push(l.rule(w))
+        return out
+    }
+    let (names, under) = l.tab_row(tabs)
+    let end = right.to_vec()
+    if !end.is_empty() { end.push(span("   ", l.dim)) }
+    end.append_move(names)
+    inset([ends(w - 4, NONE, all, end), ends(w - 4, NONE, [], under)], 2)
 }
 
 fn Look.footer(l: Look, w: u64, left: [Hint], right: [Hint]) -> Vec<Line> {
@@ -173,35 +213,20 @@ fn Look.footer(l: Look, w: u64, left: [Hint], right: [Hint]) -> Vec<Line> {
     out
 }
 
-/// Draws lines in a box.
-fn framed(move rows: Vec<Line>, colour: u32) -> Vec<Line> {
-    let ink = Ink { fg: colour }
-    let w = if rows.is_empty() { 0 } else { rows[0].width() }
-    let out: Vec<Line> = [Line { spans: [Span { text: "╭${"─".repeat(w)}╮", ink }] }]
-    for r in rows {
-        let spans: Vec<Span> = [span("│", ink)]
-        spans.append_cloned(r.spans)
-        spans.push(span("│", ink))
-        out.push(Line { spans })
-    }
-    out.push(Line { spans: [Span { text: "╰${"─".repeat(w)}╯", ink }] })
-    out
-}
-
-/// Draws a box over a dimmed screen.
-fn popup(base: [Line], w: u64, h: u64, box_width: u64, move rows: Vec<Line>) -> Vec<Line> {
+/// Draws a flat box over a dimmed screen.
+fn Look.popup(l: Look, base: [Line], w: u64, h: u64, box_width: u64, move rows: Vec<Line>) -> Vec<Line> {
     let inner = std.num.min(box_width, w - 2) - 6
     let high = std.num.min(rows.len(), h - 4)
-    let box_ = framed(inset(block(rows, inner, high), 2), FRAME)
+    let box_ = l.flat_box(block(rows, inner, high), 3, RAISED)
     let at = middle(w, h, inner + 6, high + 2)
     let out: Vec<Line> = []
     for y in 0..base.len() {
         let behind = Line { spans: [Span { text: base[y].text(), ink: Ink { fg: BEHIND } }] }
         if y < at.y || y >= at.y + box_.len() { out.push(behind); continue }
-        let l = behind.cells(0, at.x)
-        l.spans.append_cloned(box_[y - at.y].spans)
-        l.spans.append_cloned(behind.cells(at.x + inner + 6, w).spans)
-        out.push(l)
+        let row = behind.cells(0, at.x)
+        row.spans.append_cloned(box_[y - at.y].spans)
+        row.spans.append_cloned(behind.cells(at.x + inner + 6, w).spans)
+        out.push(row)
     }
     out
 }

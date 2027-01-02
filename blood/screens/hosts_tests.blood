@@ -376,7 +376,7 @@ test "adding a tools host" {
         m.keys("enter")
         assert m.sees(["kali-cloud is ready", "the client may need to agree"]) && m.picture("host-ready", HERE)
         m.keys("enter")
-        assert m.sees(["Tools hosts", "kali-cloud"])
+        assert m.sees(["TOOLS HOSTS", "kali-cloud"])
         m.keys("down d")
         assert m.sees(["checked just now, default"])
         m.later(NOTICE_TIME)
@@ -386,7 +386,7 @@ test "adding a tools host" {
         m.keys("esc")
         m.size(60, 20)
         m.keys("enter")
-        assert m.sees(["Host key, confirmed by you"])
+        assert m.sees(["HOST KEY, CONFIRMED BY YOU"])
         m.keys("esc")
         m.size(160, 45)
         m.keys("tab")
@@ -467,7 +467,7 @@ test "working on a tools host" {
         m.keys("y")
         assert m.sees(["Run the tools of this workspace on kali-cloud?", "pass through kali-cloud"])
         m.keys("y enter") // the same scan without the excluded address
-        assert m.sees(["Runs on", "kali-cloud, not enforced"])
+        assert m.sees(["runs on", "kali-cloud, not enforced"])
         m.keys("enter")
         assert fake.Far.station().login.typed == 0
         let begun = [id.clone() for (id, _) in fake.Control.cloud().starts if id.starts_with("a-")]
@@ -485,7 +485,7 @@ test "working on a tools host" {
         assert m.sees(["● kali-cloud"])
         m.keys("ctrl+c")
         assert m.sees(["1 action goes on without Rogue, on kali-cloud", "To stop everything from another computer", "Stay here"])
-        assert m.picture("quit-remote", ["  ● kali-cloud   firewall on| ● kali-cloud   not enforced", "another computer: ssh kali@kali-cloud /opt/rogue/rogue      |another computer: ssh kali@kali-cloud /opt/rogue-blood/rogue"], true)
+        assert m.picture("quit-remote", ["  ● kali-cloud   firewall on| ● kali-cloud   not enforced", "another computer: ssh kali@kali-cloud /opt/rogue/rogue|another computer: ssh kali@kali-cloud /opt/rogue-blood/rogue"], true)
         m.keys("ctrl+c") // it quits, and the tool goes on
         assert m.quit
         m.stop()
@@ -511,7 +511,7 @@ test "changing the tools host" {
         defer t.close_quiet()
         let m = world(t.path())
         m.on_host()
-        m.command("Tools hosts")
+        m.command("TOOLS HOSTS")
         assert m.sees(["used here"])
         m.keys("u")
         assert m.sees(["this computer", "opens the workspace again"])
@@ -574,7 +574,7 @@ test "the first tools host" {
 /// What differs in the pictures of the Go app, which has a firewall and another folder.
 const HERE: [str; 13] = [
     "none, it needs Linux|none in this version", "starts with the first tool|none in this version", "elsewhere. A Linux machine does.|elsewhere.", "elsewhere. A\n|elsewhere.\n", "│  Linux machine does.\n|│\n"
-    "│er|│It", "  li│|  ne│", "in /opt/rogue     │|in /opt/rogue-b…  │", "in /opt/rogue      |in /opt/rogue-blood"
+    "password                                             er\n|password                                             It\n", "li   asked by|ne   asked by", "\n    why           Rogue puts its runner in /opt/rogue\n|\n    why           Rogue puts its runner in /opt/rogue-b…\n", "in /opt/rogue\n|in /opt/rogue-blood\n"
     "your tools behind a firewall that keeps them inside your scope.|your tools there, each one as its own user, without a firewall."
     "your tools behind a firewall that keeps them\n  inside your scope. Rogue copies one file to /opt/rogue,\n  where only root can change it. It never listens on the\n  network,|your tools there, each one as its own user,\n  without a firewall. Rogue copies one file to /opt/rogue-\n  blood, where only root can change it. It never listens\n  on the network,"
     "to /opt/rogue, where only root can change it. It never\n|to /opt/rogue-blood, where only root can change it. It\n", "  listens on the network, and runs only while you work.\n|  never listens on the network, and runs only while you work.\n"

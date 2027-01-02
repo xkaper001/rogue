@@ -146,8 +146,8 @@ fn Field.line(mut f: Field, l: Look, w: u64, focused: bool) -> Line {
     block([Line { spans: out }], w, 1)[0].clone()
 }
 
-/// Draws the input with a border, 3 lines high.
-fn Field.boxed(mut f: Field, l: Look, w: u64, focused: bool) -> Vec<Line> { framed(inset([f.line(l, w - 4, focused)], 1), if focused { l.bright } else { FRAME }) }
+/// Draws the input as a flat box, 3 lines high.
+fn Field.boxed(mut f: Field, l: Look, w: u64, focused: bool) -> Vec<Line> { l.framed(f.line(l, w - 4, focused), focused) }
 
 /// Draws the names that fit in at most h lines, and always as many.
 fn Field.names(f: Field, l: Look, w: u64, h: u64) -> Vec<Line> {

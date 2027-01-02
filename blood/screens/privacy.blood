@@ -29,13 +29,13 @@ fn Model.privacy_key(mut m: Model) needs { app.World } {
 
 fn Model.draw_privacy(m: Model, w: u64) -> Vec<Line> {
     let (l, at) = (m.look, m.set.at)
-    let out: Vec<Line> = [blank(), line("What the AI can see", l.bold)]
+    let out: Vec<Line> = [blank(), l.label("What the AI can see")]
     for (i, label, value, help) in [(ASK_LINE, "Ask before sharing evidence", on_off(m.set.choices.ask), "You see the exact text first"), (ALIAS_LINE, "Replace names with aliases", on_off(m.set.choices.aliases), "10.0.0.5 becomes HOST-1")] {
         out.push(l.row(w, at == i, [span(label, l.plain)], [span(value, l.good)]))
         out.push(l.under(w, at == i, help))
     }
     for (label, value) in [("Hide passwords and keys", "always on"), ("Excluded systems", "never shared"), ("Pictures", "never shared"), ("", ""), ("Chats with the agent", "until you delete them"), ("Command history", "with the workspace"), ("Usage reports to Rogue’s makers", "none")] {
-        if label.is_empty() { out.push(blank()); out.push(line("What’s kept", l.bold)); continue }
+        if label.is_empty() { out.push(blank()); out.push(l.label("What’s kept")); continue }
         out.push(ends(w, NONE, [span("   $label", l.dim)], [span("$value ", l.dim)]))
     }
     out
@@ -43,7 +43,7 @@ fn Model.draw_privacy(m: Model, w: u64) -> Vec<Line> {
 
 fn Model.draw_example(m: Model, w: u64) -> Vec<Line> {
     let l = m.look
-    let out: Vec<Line> = [blank(), line("Example", l.bold)]
+    let out: Vec<Line> = [blank(), l.label("Example")]
     for (title, a, b) in [("What you see", "Signed in to 10.0.0.5", "password: hunter2"), ("What the AI sees now", "Signed in to 10.0.0.5", "password: [hidden]"), ("With aliases on", "Signed in to HOST-1", "password: [hidden]")] {
         if title == "What the AI sees now" && m.set.choices.aliases { continue }
         for x in [blank(), line(title, l.dim), line(a, l.plain), line(b, l.plain)] { out.push(x.clone()) }
@@ -120,7 +120,7 @@ fn Model.draw_skills(mut m: Model, w: u64, h: u64) -> Vec<Line> {
     out.push(blank())
     if list.is_empty() {
         out.push(line("No skills yet", l.bold))
-        out.append_move(if m.set.skills.why.is_empty() { wrap("The agent works without them. Press u to look for some.", w, l.dim) } else { wrap(m.set.skills.why, w, l.attention) })
+        out.append_move(if m.set.skills.why.is_empty() { l.help("The agent works without them. Press u to look for some.", w) } else { wrap(m.set.skills.why, w, l.attention) })
         return out
     }
     let room = std.num.max(1, less(h, out.len() + 1) / 2)
@@ -136,14 +136,14 @@ fn Model.draw_skills(mut m: Model, w: u64, h: u64) -> Vec<Line> {
 
 fn Model.draw_skill(m: Model, w: u64) -> Vec<Line> {
     let l = m.look
-    let limits: Vec<Line> = [blank(), line("What skills can’t do", l.bold)]
+    let limits: Vec<Line> = [blank(), l.label("What skills can’t do")]
     limits.append_move(wrap("A skill is only advice. It can’t run anything, change your scope or skip an approval. Skills install by themselves when a matching tool is found, or when you add an MCP server they are about.", w, l.dim))
     if m.set.skills.list.is_empty() { return limits }
     let x = m.set.skills.list[m.set.skills.at].plugin.clone()
     let out: Vec<Line> = [blank(), paint(w, NONE, [span(x.title, l.bold)]), l.fact(w, "Version", [span(x.version, l.plain)]), l.fact(w, "Risk", [span(x.risk, l.plain)]), l.fact(w, "Checked", [span("the list’s signature is valid", l.good)]), blank()]
     out.append_move(wrap(x.description, w, l.plain))
     out.push(blank())
-    out.push(line("Includes", l.dim))
+    out.push(l.label("Includes"))
     for g in x.skills { out.push(paint(w, NONE, [span(g.name, l.plain)])) }
     out.append_move(limits)
     out

@@ -57,14 +57,14 @@ fn Model.practise_again(mut m: Model, id: str) needs { app.World } {
 fn Model.draw_learning(m: Model, w: u64) -> Vec<Line> {
     let (l, p, at) = (m.look, m.set.learn.now.clone(), m.set.at)
     let out: Vec<Line> = [
-        blank(), line("How I want to learn", l.bold),
+        blank(), l.label("How I want to learn"),
         l.row(w, at == 0, [span("Level", l.plain)], [span(app.level_name(p.level), l.good)]), l.under(w, at == 0, app.level_help(p.level)),
         l.row(w, at == 1, [span("Suggest another level when it fits", l.plain)], [span(on_off(p.offer), l.good)]), l.under(w, at == 1, "It never changes without asking"),
     ]
     // The smallest window has no room for it.
     if m.w >= TWO_PANES { out.append_move([blank(), line("Hints come only when you ask for one.", l.dim)]) }
     out.append_move([
-        blank(), line("Practice lab", l.bold),
+        blank(), l.label("Practice lab"),
         l.row(w, at == 2, [span("Lab", l.plain)], [span(if m.set.learn.lab { "set up" } else { "not set up" }, l.dim)]), l.under(w, at == 2, "A safe app to practise on, on your own machine"),
     ])
     out
@@ -72,11 +72,11 @@ fn Model.draw_learning(m: Model, w: u64) -> Vec<Line> {
 
 fn Model.draw_learned(m: Model, w: u64) -> Vec<Line> {
     let (l, p) = (m.look, m.set.learn.now.clone())
-    let out: Vec<Line> = [blank(), line("What I’ve learned", l.bold)]
+    let out: Vec<Line> = [blank(), l.label("What I’ve learned")]
     for (title, state) in p.skills { out.push(ends(w, NONE, [span(title, l.plain)], [span(state, l.dim)])) }
-    if p.skills.is_empty() { out.push(line("Nothing yet. Press l in a workspace to choose a lesson.", l.dim)) }
+    if p.skills.is_empty() { out.append_move(l.help("Nothing yet. Press l in a workspace to choose a lesson.", w)) }
     if !p.again.is_empty() {
-        out.append_move([blank(), line("Worth another look", l.bold)])
+        out.append_move([blank(), l.label("Worth another look")])
         out.append_move(wrap(p.again, w, l.plain))
         if !p.lesson.is_empty() { out.push(l.row(w, m.set.at == LEARNING_LINES, [span("Practise now", l.plain)], [])) }
     }

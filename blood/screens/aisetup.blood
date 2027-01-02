@@ -254,7 +254,7 @@ fn Model.draw_ai_check(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.Wo
         body.push(blank())
         body.append_move(wrap("Rogue can’t hold you to a spending limit without the price. Add it now, or the agent will stop at a token limit instead.", bw, l.attention))
     }
-    let rows = m.head(w, [], m.step_line(Page { id: "", step: "Check", title: "" }, w))
+    let rows = m.step_head(m.form.steps(), "Check", w)
     let at = middle(w, h - 4, bw, body.len())
     rows.append_move(blank_lines(at.y))
     rows.append_move(inset(body, at.x))
@@ -312,7 +312,7 @@ fn Model.draw_ais(mut m: Model, w: u64, h: u64) -> Vec<Line> {
     out.push(blank())
     if list.is_empty() {
         out.push(line("No AI yet", l.bold))
-        out.append_move(wrap("Rogue works without one. With an AI you can ask questions, and let an agent plan and work with you. Press n to add one.", w, l.dim))
+        out.append_move(l.help("Rogue works without one. With an AI you can ask questions, and let an agent plan and work with you. Press n to add one.", w))
         return out
     }
     let room = std.num.max(1, less(h, out.len() + 1) / 2)

@@ -91,6 +91,14 @@ fn Model.sees(mut m: Model, want: [str]) -> bool needs { World } {
         }
     }
     for p in panes { flat.push("\n${one_line(p)}") }
+    // An open box has no edges to split at, so its own lines are read as well, if they are
+    // on the screen.
+    if !m.popups.is_empty() {
+        let box_ = ""
+        let i = m.popups.len() - 1
+        for r in m.draw_popup(i, std.num.min(m.popups[i].wide(), m.w - 2) - 6) { let t = words.trim(r.text()); if got.contains(t) { box_.push(" $t") } }
+        flat.push("\n${one_line(box_)}")
+    }
     for w in want { if !got.contains(w) && !flat.contains(w) { let _ = dbg("$w is not on the screen:\n$got"); return false } }
     true
 }
@@ -99,6 +107,21 @@ fn Model.hides(mut m: Model, words_: [str]) -> bool needs { World } {
     let got = m.text()
     for w in words_ { if got.contains(w) { let _ = dbg("$w is on the screen:\n$got"); return false } }
     true
+}
+
+/// Whether this is the mode that the header says is on. Where all of them show, it is the
+/// one with the thick line under it.
+fn Model.mode(mut m: Model, want: str) -> bool needs { World } {
+    let rows = m.draw()
+    let (names, low_) = (rows[0].text(), rows[1].text())
+    let .Some((before, _)) = words.cut(names, want) else { let _ = dbg("$want is not in the header:\n$names"); return false }
+    let shown = 0u64
+    for x in ["PLAN", "LEARN", "AUTO"] { if names.contains(x) { shown += 1 } }
+    if shown < 2 { return true }
+    let (at, n) = (cell_width(before), cell_width(want))
+    let same = rows[1].cells(at, at + n).text() == "━".repeat(n)
+    if !same { let _ = dbg("$want is not the mode that is on:\n$names\n$low_") }
+    same
 }
 
 /// Compares the screen with the pictures of the Go app, at every size. `but` replaces

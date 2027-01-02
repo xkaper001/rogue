@@ -148,7 +148,7 @@ fn Model.draw_checks(mut m: Model, w: u64, h: u64) -> Vec<Line> {
     let (chosen, mine) = (list[m.todo.at(list)].id.clone(), 0u64)
     for g in m.todo.groups() {
         let done = [i.done for i in g.items if i.done].len()
-        out.append_move([blank(), ends(w, NONE, [span(" ${g.title}", l.bold)], [span("$done of ${g.items.len()} ", l.dim)])])
+        out.append_move([blank(), ends(w, NONE, [span(" ${caps(g.title)}", l.plain)], [span("$done of ${g.items.len()} ", l.dim)])])
         for i in g.items {
             if i.id == chosen { mine = out.len() }
             let right = if i.done { i.proof.clone() } else { i.now.clone() }
@@ -176,7 +176,7 @@ fn Model.draw_check_item(mut m: Model, list: [app.CheckItem], w: u64, h: u64) ->
     else if i.done { parts.push(("Ticked by ${i.by}", "The case proves it: ${i.proof}.")) }
     else if !i.left.is_empty() { parts.push(("Still to do", std.text.join(i.left, "\n"))) }
     parts.push(("How it gets ticked", how_ticked(i)))
-    for (title, text) in parts { out.append_move([l.rule(w), line(title, l.bold)]); out.append_move(wrap(text, w, l.plain)) }
+    for (title, text) in parts { out.append_move([l.rule(w), l.label(title)]); out.append_move(wrap(text, w, l.plain)) }
     let keys: Vec<Hint> = []
     let (does, _) = m.goal_of(i)
     if !does.is_empty() { keys.push(hint("enter", does)) }

@@ -121,7 +121,7 @@ fn Model.keep_server(mut m: Model) needs { app.World } {
 
 fn Model.draw_server_check(mut m: Model, w: u64, h: u64) -> Vec<Line> {
     let (l, s, bw, room) = (m.look, m.form.server.server.clone(), std.num.min(76, w - 4), h - 4)
-    let rows = m.head(w, [], m.steps_line(SERVER_STEPS, 2, w))
+    let rows = m.step_head(SERVER_STEPS, SERVER_STEPS[2], w)
     let body: Vec<Line> = []
     let left: Vec<Hint> = [hint("enter", "try again"), hint("e", "change the address")]
     if m.probe.ok {

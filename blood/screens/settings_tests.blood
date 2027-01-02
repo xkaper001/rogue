@@ -63,7 +63,7 @@ test "starting where you left" {
         m.later(10_000)
         assert m.sees(["ls -l"])
         m = again(move m, t.path())
-        assert m.sees(["acme-external", "Targets"])
+        assert m.sees(["acme-external", "TARGETS"])
         m.stop()
     }
 }
@@ -99,7 +99,7 @@ test "appearance" {
         let m = world(t.path())
         m.create()
         m.command("Movement")
-        assert m.sees(["Preview", "ROGUE_NO_ANIM switches it off for this start"]) // tests start like that
+        assert m.sees(["PREVIEW", "ROGUE_NO_ANIM switches it off for this start"]) // tests start like that
         assert m.picture("settings-appearance")
         m.keys("down enter")
         assert m.sees(["◉ ROGUE"]) && m.hides(["💀"])

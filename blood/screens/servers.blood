@@ -163,7 +163,7 @@ fn Model.draw_servers(mut m: Model, w: u64, h: u64) -> Vec<Line> {
     out.push(blank())
     if n == 0 {
         out.push(line("No servers yet", l.bold))
-        out.append_move(wrap("Rogue works without them. Press n to connect Burp Suite, Ghidra or another MCP server.", w, l.dim))
+        out.append_move(l.help("Rogue works without them. Press n to connect Burp Suite, Ghidra or another MCP server.", w))
         return out
     }
     let room = std.num.max(1, less(h, out.len() + 1) / 2)
@@ -198,7 +198,7 @@ fn Model.draw_server(mut m: Model, w: u64, h: u64) -> Vec<Line> {
     let out: Vec<Line> = [blank(), paint(w, NONE, [span(x.name, l.bold)]), paint(w, NONE, [span(app.server_place(x), l.dim)]), l.fact(w, "Traffic", [l.traffic(x.preset)])]
     if m.server_use(x.id) is .Some(u) { out.append_move(l.server_trouble(u, w)) }
     out.push(blank())
-    out.push(line("What each tool may do", l.dim))
+    out.push(l.label("What each tool may do"))
     let rules: Vec<Line> = []
     for r in server_rules(x.preset) { rules.append_move(wrap(r, w, l.dim)) }
     let room = less(h, out.len())
@@ -207,7 +207,7 @@ fn Model.draw_server(mut m: Model, w: u64, h: u64) -> Vec<Line> {
     out.append_move(m.draw_tools(x, w, room, m.set.open))
     if !rules.is_empty() {
         out.push(blank())
-        out.push(line("Always applies", l.bold))
+        out.push(l.label("Always applies"))
         out.append_move(rules)
     }
     out
@@ -222,7 +222,7 @@ fn Look.server_trouble(l: Look, u: app.ServerUse, w: u64) -> Vec<Line> {
 /// The middle while the servers of the workspace are chosen.
 fn Model.servers_summary(m: Model, w: u64) -> Vec<Line> {
     let l = m.look
-    let out: Vec<Line> = [line(NAV_SERVERS, l.bold), blank()]
+    let out: Vec<Line> = [l.label(NAV_SERVERS), blank()]
     for u in m.snap.servers {
         out.push(ends(w, NONE, [span(u.name, l.plain)], [l.server_mark(.Some(u.clone()))]))
         out.push(l.fact(w, "Traffic", [l.traffic(u.preset)]))

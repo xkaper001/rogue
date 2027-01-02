@@ -26,16 +26,16 @@ test "the graph shows how things are connected" {
         m.choose("Graph")
         assert m.sees(["How the names, machines, services and findings here are connected."])
         m.keys("enter")
-        assert m.sees(["Domains", "10 of 10 items", "2 more ports", "× excluded", "app.acme.test", "Leads to 10.0.0.5."])
+        assert m.sees(["DOMAINS", "10 of 10 items", "2 more ports", "× excluded", "app.acme.test", "Leads to 10.0.0.5."])
         m.keys("right right down down down")
-        assert m.sees(["›2 more ports", "enter shows them"])
+        assert m.sees(["› 2 more ports", "enter shows them"])
         m.keys("enter")
         assert m.sees(["3306/tcp mysql", "5432/tcp postgresql"])
         assert m.hides(["more ports"])
         m.keys("down p")
         assert m.sees(["5432/tcp postgresql pinned"]) // it is at the top now
         m.keys("p end p")
-        assert m.sees(["8080/tcp http pinned", "on 10.0.0.5", "Evidence E-002", "Is offered by 10.0.0.5, has the finding F-001"])
+        assert m.sees(["8080/tcp http pinned", "on 10.0.0.5", "evidence E-002", "Is offered by 10.0.0.5, has the finding F-001"])
         assert m.picture("graph")
         m.keys("l")
         assert m.sees(["└ 8080/tcp http pinned", "as a map"])
@@ -53,7 +53,7 @@ test "the graph shows how things are connected" {
         m.keys("enter")
         assert m.sees(["Nothing matches"])
         m.keys("esc ?")
-        assert m.sees(["Why it matters"])
+        assert m.sees(["WHY IT MATTERS"])
         m.stop()
     }
 }
@@ -79,7 +79,7 @@ test "a path through the graph" {
         m.network(t.path())
         m.choose("Graph")
         m.keys("enter right right end right tab")
-        assert m.sees(["What this shows", "The name app.acme.test leads to 10.0.0.5, which offers Tomcat on port 8080/tcp, where F-001 was found.",
+        assert m.sees(["WHAT THIS SHOWS", "The name app.acme.test leads to 10.0.0.5, which offers Tomcat on port 8080/tcp, where F-001 was found.",
             "DNS lookup", "Every step has saved evidence. F-001 still needs your review before it goes in the report."])
         m.keys("right right")
         assert m.picture("graph-path")

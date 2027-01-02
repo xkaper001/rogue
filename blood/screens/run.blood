@@ -392,7 +392,7 @@ fn check_rows(l: Look, c: app.Check, host: app.HostState, most: i64, learns: boo
         out.append_move(wrap("Blocked: ${c.reason}. Nothing was sent.", w, l.danger))
         if !c.instead.is_empty() {
             out.push(blank())
-            out.push(line("Run this instead", l.bold))
+            out.push(l.label("Run this instead"))
             out.append_move(wrap_command(c.safer, w, l.plain))
             out.push(line("The same scan without the excluded part", l.dim))
             out.push(blank())
@@ -403,7 +403,7 @@ fn check_rows(l: Look, c: app.Check, host: app.HostState, most: i64, learns: boo
     } else { for s in c.reasons { out.append_move(wrap("! ${app.sentence(s)}", w, l.attention)) } }
     for i in 0..c.reaches.len() {
         let x = c.reaches[i].clone()
-        out.push(l.fact(w, if i == 0 { "Reaches" } else { "" }, [span("${x.name} ", l.plain), span(x.verdict, if x.in_scope { l.good } else { l.attention })]))
+        out.push(l.fact(w, if i == 0 { "Reaches" } else { "" }, [span("${x.name} ", l.plain), span("${reach_sign(x)} ${x.verdict}", if x.in_scope { l.good } else { l.attention })]))
     }
     if c.reaches.is_empty() { out.push(l.fact(w, "Reaches", [span("nothing that Rogue can see", l.attention)])) }
     let (where_, by) = l.runs_on(app.escape(host.name), c)

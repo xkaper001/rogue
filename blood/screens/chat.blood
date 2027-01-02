@@ -184,11 +184,11 @@ fn Model.chat_facts(m: Model, w: u64) -> Vec<Line> {
     let (l, c, t) = (m.look, m.work.chat.clone(), m.talk.about())
     let open = [p.number for p in m.snap.ports if p.is_open() && (t.is_empty() || p.host == t)].len()
     let found = [f.id.clone() for f in m.on_board() if t.is_empty() || f.text.host == t].len()
-    let out: Vec<Line> = [blank(), line("This chat knows about", l.bold)]
+    let out: Vec<Line> = [blank(), l.label("This chat knows about")]
     for (label, text) in [
         ("Target", if t.is_empty() { "everything in scope" } else { t.clone() }), ("Services", "$open"), ("Findings", "$found"), ("Evidence", "${c.known} read"),
         ("", "Hidden from the AI"), ("Passwords", "all that Rogue finds"), ("Excluded", app.count(c.excluded, "entry", "entries")), ("", "Used so far"),
-    ] { if label.is_empty() { out.push(blank()); out.push(line(text, l.bold)) } else { out.push(l.fact(w, label, [span(text, l.plain)])) } }
+    ] { if label.is_empty() { out.push(blank()); out.push(l.label(text)) } else { out.push(l.fact(w, label, [span(text, l.plain)])) } }
     if c.priced {
         out.push(l.fact(w, "This chat", [span("$$${money(c.used)}", l.plain)]))
         out.push(l.fact(w, "This month", [span("$$${money(c.month)} of $$${money(c.month_limit)}", l.plain)]))

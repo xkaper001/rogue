@@ -12,16 +12,31 @@ fn Model.work_header(m: Model, w: u64) -> Vec<Line> {
     let mode = if m.learns() { "${m.snap.mode} · ${app.level_name(m.snap.level)}" } else { m.snap.mode.clone() }
     let host = m.host_now()
     let (name, gone) = (app.escape(host.name), !host.problem.is_empty())
-    let right: Vec<Span> = [l.firewall(), span("   ", l.dim), span(mode, l.mark)]
+    let shown = span(caps(mode), l.mark)
+    let right: Vec<Span> = [l.firewall(), span("   ", l.dim), shown.clone()]
     let place = if gone { [span("× ", l.attention), span("$name, no connection", l.attention)] } else { [span("● ", l.good), span(name, l.dim)] }
     // In a small window a problem comes first.
-    if w < TWO_PANES && gone { right = place.to_vec() } else if w >= TWO_PANES { right = [place[0].clone(), place[1].clone(), span("   ", l.dim), l.firewall(), span("   ", l.dim), span(mode, l.mark)] }
+    if w < TWO_PANES && gone { right = place.to_vec() } else if w >= TWO_PANES { right = [place[0].clone(), place[1].clone(), span("   ", l.dim), l.firewall(), span("   ", l.dim), shown] }
     let left: Vec<Span> = [span(m.snap.name, l.bold)]
     if m.work.needs_you() {
-        let badge = span("? waits for you", l.attention)
+        let badge = l.waits("? waits for you")
         left = if w < TWO_PANES { [badge] } else { [span(m.snap.name, l.bold), span("   ", l.dim), badge] }
     }
-    m.head(w, left, right)
+    let tabs = m.mode_tabs(w, left, right)
+    if !tabs.is_empty() { right.truncate(right.len() - 2) } // they take the place of the mode
+    m.head(w, left, right, tabs)
+}
+
+/// The three modes, where they fit beside the whole status. Elsewhere the status names
+/// the one that is on.
+fn Model.mode_tabs(m: Model, w: u64, left: [Span], right: [Span]) -> Vec<Tab> {
+    // Compact leaves out the line that marks the tab.
+    if w < TWO_PANES || app.on(m.prefs.less_spacing) { return [] }
+    let now = right[right.len() - 1].text.clone()
+    let tabs = [Tab { name: if now.starts_with(caps(x)) { now.clone() } else { x.clone() }, on: now.starts_with(caps(x)) } for x in [app.PLAN, app.LEARN, app.AUTO]]
+    let n = 14 + width(left) + width(right) - cell_width(now)
+    for t in tabs { n += cell_width(t.name) + 3 }
+    if n > w - 4 { [] } else { tabs }
 }
 
 fn Model.draw_work(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World } {
@@ -89,14 +104,14 @@ fn Model.draw_left(mut m: Model, w: u64, h: u64) -> Vec<Line> {
         let f = Line { spans: [span("  ", l.plain)] }
         f.spans.append_cloned(m.work.filter.draw(l, w - 3, "").spans)
         out.push(f)
-    } else { out.push(paint(w, NONE, [span("  Targets", l.dim)])) }
+    } else { out.append_move(indent([l.label("Targets")], 2)) }
     let at = nav_at(lines, m.work.left)
     let room = std.num.max(1, less(h, out.len() + m.navigation().len() + 2))
     m.work.top_left = if targets == 0 { 0 } else { window(m.work.top_left, std.num.min(at, targets - 1), targets, room) }
     for i in m.work.top_left..std.num.min(targets, m.work.top_left + room) { out.push(m.nav_row(lines[i], i == at, w)) }
     if targets == 0 { out.push(paint(w, NONE, [span("  nothing here", l.dim)])) }
     out.push(blank())
-    out.push(paint(w, NONE, [span("  Case", l.dim)]))
+    out.append_move(indent([l.label("Case")], 2))
     for i in targets..lines.len() { out.push(m.nav_row(lines[i], i == at, w)) }
     block(out, w, h)
 }
@@ -106,13 +121,7 @@ fn Model.nav_row(m: Model, x: NavLine, chosen: bool, w: u64) -> Line {
     let left: Vec<Span> = []
     if x.mark is .Some(s) { left.push(s.clone()) }
     left.push(span(x.label, if x.off { l.dim } else { l.plain }))
-    if chosen && (m.work.in_centre || m.work.to_right) && w != m.w {
-        // The other pane has the keys. The mark stays, the tint goes.
-        let a: Vec<Span> = [span(" › ", l.key)]
-        a.append_cloned(left)
-        return ends(w, NONE, a, [span(x.right, l.dim), span(" ", l.dim)])
-    }
-    l.row(w, chosen, left, [span(x.right, l.dim)])
+    l.row_in(w, chosen, !m.work.in_centre && !m.work.to_right || w == m.w, left, [span(x.right, l.dim)])
 }
 
 fn Model.draw_centre(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { std.sys.Clock } {
@@ -138,12 +147,12 @@ fn Model.job_line(m: Model, w: u64) -> Vec<Line> needs { std.sys.Clock } {
     [l.rule(w), ends(w, NONE, [span("${m.spinner()} ", l.info), span(job_name(j), l.plain)], [span(right, l.dim)])]
 }
 
-fn last_scan(t: app.Target) -> str needs { std.sys.Clock } { if t.last_scan == 0 { "" } else { "Last scan ${ago(t.last_scan, app.now())}" } }
+fn last_scan(t: app.Target) -> str needs { std.sys.Clock } { if t.last_scan == 0 { "" } else { "last scan ${ago(t.last_scan, app.now())}" } }
 
 fn Model.centre(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { std.sys.Clock } {
     let l = m.look
     let .Some(t) = m.target() else { return m.summary(w) }
-    let out: Vec<Line> = [ends(w, NONE, [span("${t.name} ", l.bold), span(t.state, if t.state == app.IN_SCOPE { l.good } else { l.attention })], [span(last_scan(t), l.dim)]), blank()]
+    let out: Vec<Line> = [ends(w, NONE, [span("${t.name} ", l.bold), span("${l.scope_mark(t.state).text} ${t.state}", if t.state == app.IN_SCOPE { l.good } else { l.attention })], [span(last_scan(t), l.dim)]), blank()]
     let rows = m.rows()
     if rows.is_empty() { out.append_move(nothing_known(l, t, w)); return out }
     let (cols, titles) = columns(t, w)
@@ -153,11 +162,10 @@ fn Model.centre(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { std.sys.Clock
     m.work.top_centre = window(m.work.top_centre, at, n, room)
     for i in m.work.top_centre..std.num.min(n, m.work.top_centre + room) {
         let chosen = i == at && (m.work.in_centre || !m.work.chosen_row().is_empty())
-        out.push(l.row(w, chosen, cells(w - 5, cols, rows[i].cells), []))
+        out.push(l.row_in(w, chosen, m.work.in_centre && !m.work.to_right, cells(w - 5, cols, rows[i].cells), []))
     }
     if n > room { out.push(line("  ${at + 1} of $n", l.dim)) }
     if t.kind == app.HOST {
-        out.push(blank())
         out.push(l.rule(w))
         let details = m.port_details(rows[at].port, w, less(h, out.len()))
         out.append_move(details)
@@ -177,7 +185,7 @@ fn columns(t: app.Target, w: u64) -> (Vec<u64>, Vec<str>) {
 
 fn Look.table_head(l: Look, w: u64, cols: [u64], titles: [str]) -> Line {
     let out: Vec<Span> = [span("   ", l.dim)]
-    out.append_cloned(cells(w - 5, cols, [span(t, l.dim) for t in titles]))
+    out.append_cloned(cells(w - 5, cols, [span(low(t), l.dim) for t in titles]))
     paint(w, NONE, out)
 }
 
@@ -189,13 +197,13 @@ fn nothing_known(l: Look, t: app.Target, w: u64) -> Vec<Line> {
         else if t.kind == app.NAME { ("No pages seen yet", "Press r to look up its address, or to check a page.") }
         else { ("Nothing scanned yet", "A service scan shows what’s running here. Press r to run one.") }
     let out: Vec<Line> = [line(title, l.bold)]
-    out.append_move(wrap(help, w, l.dim))
+    out.append_move(l.help(help, w))
     out
 }
 
 /// A label and what it says.
 fn Look.fact(l: Look, w: u64, label: str, value: [Span]) -> Line {
-    let out: Vec<Span> = [span("$label${spaces(less(14, cell_width(label)))}", l.dim)]
+    let out: Vec<Span> = [span("${low(label)}${spaces(less(14, cell_width(label)))}", l.dim)]
     out.append_cloned(value.to_vec())
     paint(w, NONE, out)
 }
@@ -216,7 +224,7 @@ fn Model.port_details(m: Model, p: app.Port, w: u64, h: u64) -> Vec<Line> needs 
     for i in 0..std.num.min(5, pages.len()) { out.push(l.fact(w, "Page", [span("${pages[i].status} ", l.dim), span("${pages[i].url}  ", l.plain), span(pages[i].title, l.dim)])) }
     if pages.len() > 5 { out.push(l.fact(w, "", [span("and ${pages.len() - 5} more", l.dim)])) }
     let noted = m.noted(p)
-    let room = less(h, out.len() + if noted { 4 } else { 3 })
+    let room = less(h, out.len() + if noted { 3 } else { 2 })
     if room < 2 { return out }
     for (n, d) in m.work.docs {
         if n != number_of(p.evidence) || d.reader.is_empty() { continue }
@@ -224,9 +232,11 @@ fn Model.port_details(m: Model, p: app.Port, w: u64, h: u64) -> Vec<Line> needs 
         for i in 0..d.reader.len() { if d.reader[i].starts_with(p.name()) { from = less(i, room / 2) } }
         from = std.num.min(from, less(d.reader.len(), room))
         let to = std.num.min(d.reader.len(), from + room)
-        out.push(blank())
         out.push(l.rule(w))
-        out.push(ends(w, NONE, [span("${p.evidence} ${m.evidence_title(p.evidence)}", l.bold)], [span("lines ${from + 1}–$to of ${d.reader.len()}", l.dim)]))
+        let head: Vec<Span> = [span("${p.evidence} ", l.ref_)]
+        if m.work.in_centre && !m.work.to_right { head.push(span("${l.sign(OPENS)} ", l.accent)) } // enter opens it
+        head.push(span(m.evidence_title(p.evidence), l.bold))
+        out.push(ends(w, NONE, head, [span("lines ${from + 1}–$to of ${d.reader.len()}", l.dim)]))
         for i in from..to { out.push(if noted && d.reader[i].starts_with(p.name()) { paint(w, l.selected, [span(d.reader[i], l.active)]) } else { paint(w, NONE, [span(d.reader[i], l.plain)]) }) }
         if noted { out.push(line("The coach is asking about the highlighted line.", l.dim)) }
     }
@@ -238,26 +248,28 @@ fn Model.evidence_title(m: Model, id: str) -> str {
     ""
 }
 
+fn Look.enter_to(l: Look, does: str, w: u64) -> Line { l.todo("", "press enter to $does", w)[0].clone() }
+
 /// The middle while one of the case lists is chosen.
 fn Model.summary(m: Model, w: u64) -> Vec<Line> needs { std.sys.Clock } {
     let (l, left) = (m.look, m.work.left.clone())
-    let out: Vec<Line> = [line(left, l.bold), blank()]
+    let out: Vec<Line> = [l.label(left), blank()]
     let about = ""
     if left == NAV_SERVERS { return m.servers_summary(w) }
     if left == NAV_FINDINGS {
         let board = m.on_board()
         for i in 0u64..3 { out.push(l.fact(w, app.FINDING_STATES[i], [span("${[f.id.clone() for f in board if f.state == i].len()}", l.plain)])) }
-        if board.is_empty() { out.push(blank()); out.push(line("Press f on any port to write the first one.", l.dim)) }
+        if board.is_empty() { out.push(blank()); out.push(l.help("Press f on any port to write the first one.", w)[0].clone()) }
         out.push(blank())
-        out.push(line("Enter opens the board.", l.dim))
+        out.push(l.enter_to("open the board", w))
         return out
     }
     if left == NAV_EVIDENCE {
         for i in 0..std.num.min(8, m.snap.evidence.len()) {
             let e = m.snap.evidence[i].clone()
-            out.push(ends(w, NONE, [span("${e.id}  ", l.dim), span("${e.title}  ", l.plain), span(e.about, l.dim)], [span(moment(e.at, app.now()), l.dim)]))
+            out.push(ends(w, NONE, [span("${e.id}  ", l.ref_), span("${e.title}  ", l.plain), span(e.about, l.dim)], [span(moment(e.at, app.now()), l.dim)]))
         }
-        if m.snap.evidence.is_empty() { out.push(line("Scan results appear here. Press i to import one.", l.dim)) }
+        if m.snap.evidence.is_empty() { out.push(l.help("Scan results appear here. Press i to import one.", w)[0].clone()) }
     } else if left == NAV_TIMELINE { about = "What happened in this workspace, day by day, and what each scan saw differently." }
     else if left == NAV_GRAPH { about = "How the names, machines, services and findings here are connected." }
     else if left == NAV_CHECKLIST { about = "What to check on each target, and what your case already proves." }
@@ -266,17 +278,17 @@ fn Model.summary(m: Model, w: u64) -> Vec<Line> needs { std.sys.Clock } {
         let s = m.snap.scope.clone()
         for (label, text) in [("Version", "${s.version}"), ("Permission", s.permission.clone()), ("When", s.when.clone()), ("Goal", m.snap.goal.clone()), ("To review", plural(s.pending.len(), "address", "addresses"))] { out.push(l.fact(w, label, [span(text, l.plain)])) }
         out.push(blank())
-        out.push(line("Enter opens the editor.", l.dim))
+        out.push(l.enter_to("open the editor", w))
         return out
     } else {
         out.push(l.fact(w, "Working", [span("${m.busy_jobs().len()}", l.plain)]))
         out.push(l.fact(w, "All", [span("${m.snap.jobs.len()}", l.plain)]))
         out.push(blank())
-        out.push(line("Enter opens the list.", l.dim))
+        out.push(l.enter_to("open the list", w))
         return out
     }
     if !about.is_empty() { out.append_move(wrap(about, w, l.plain)) }
     out.push(blank())
-    out.push(line("Enter opens it.", l.dim))
+    out.push(l.enter_to("open it", w))
     out
 }

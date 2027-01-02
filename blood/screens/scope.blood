@@ -205,7 +205,7 @@ fn Model.draw_scope_list(mut m: Model, lines: [ScopeLine], w: u64, h: u64) -> Ve
         add.push(line(" Add a target, or start with ! to exclude", l.dim))
         add.append_move(m.scope_.add.boxed(l, w, true))
         if !m.scope_.error.is_empty() { add.append_move(wrap(m.scope_.error, w, l.danger)) }
-    } else { add.push(line(" Press n to add. Every change saves a new version.", l.dim)) }
+    } else { add.push(l.help(" Every change saves a new version. Press n to add.", w)[0].clone()) }
     let (room, at) = (std.num.max(1, less(h, out.len() + add.len())), m.scope_.at(lines))
     m.scope_.top = window(m.scope_.top, at, lines.len(), room)
     for i in m.scope_.top..std.num.min(lines.len(), m.scope_.top + room) {
@@ -237,7 +237,7 @@ fn Model.scope_details(m: Model, lines: [ScopeLine], w: u64) -> Vec<Line> {
     if !e.name { return out }
     out.push(blank())
     out.push(l.fact(w, "Addresses", [span(if e.confirmed.is_empty() { "not confirmed yet" } else { std.text.join(e.confirmed, ", ") }, l.plain)]))
-    if e.confirmed.is_empty() { out.append_move(wrap("Rogue asks before the first run. Press c to look them up and confirm them.", w, l.dim)) }
+    if e.confirmed.is_empty() { out.append_move(l.help("Rogue asks before the first run. Press c to look them up and confirm them.", w)) }
     out
 }
 

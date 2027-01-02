@@ -6,7 +6,7 @@ pub const NONE: u32 = 0x1000000
 
 /// How a piece of text looks. Colours are 0xRRGGBB.
 @derive(Copy, Eq, Show)
-pub struct Ink { pub fg: u32 = NONE, pub bg: u32 = NONE, pub bold: bool = false, pub slanted: bool = false, pub under: bool = false, pub struck: bool = false }
+pub struct Ink { pub fg: u32 = NONE, pub bg: u32 = NONE, pub bold: bool = false, pub slanted: bool = false, pub under: bool = false, pub struck: bool = false, pub reversed: bool = false }
 
 /// A piece of text in one look.
 @derive(Eq, Show)
@@ -119,6 +119,19 @@ fn paint(w: u64, bg: u32, spans: [Span]) -> Line {
     Line { spans: out }
 }
 
+/// Draws spans in w cells and leaves out what does not fit, without a sign.
+fn clip(w: u64, spans: [Span]) -> Line {
+    let (out, left) = (Vec.new<Span>(), w)
+    for s in spans {
+        let t = starts(s.text, left)
+        if t.is_empty() && !s.text.is_empty() { break }
+        left -= cell_width(t)
+        out.push(Span { text: t, ink: s.ink })
+    }
+    if left > 0 { out.push(Span { text: spaces(left) }) }
+    Line { spans: out }
+}
+
 /// Draws one line with text on the left and on the right. The left gives way first.
 fn ends(w: u64, bg: u32, left: [Span], right: [Span]) -> Line {
     let r = std.num.min(width(right), w)
@@ -170,6 +183,13 @@ fn inset(move rows: Vec<Line>, n: u64) -> Vec<Line> {
         spans.push(Span { text: spaces(n) })
         out.push(Line { spans })
     }
+    out
+}
+
+/// Moves lines to the right.
+fn indent(rows: [Line], n: u64) -> Vec<Line> {
+    let out: Vec<Line> = []
+    for r in rows { let x = Line { spans: [Span { text: spaces(n) }] }; x.spans.append_cloned(r.spans); out.push(x) }
     out
 }
 

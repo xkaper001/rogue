@@ -72,21 +72,35 @@ fn Model.open_typed(mut m: Model) needs { app.World } {
 }
 
 fn Model.draw_home(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World } {
-    let l = m.look
+    let (l, n) = (m.look, m.home.list.len())
     let list_w = std.num.min(86, w - 4)
     let rows: Vec<Line> = []
     if h >= 24 || w < 80 {
         rows = center(l.brand(w >= 80 && h >= 30 && !m.bare()), w)
         rows.append_move(blank_lines(2))
     }
-    let n = m.home.list.len()
-    let body: Vec<Line> = [line(if m.home.archived { " Archived workspaces" } else { " Workspaces" }, l.bold), blank()]
-    if !m.home.loaded { body.push(line(" Reading your workspaces…", l.dim)) } else if n == 0 && m.home.archived { body.push(line(" Nothing is archived.", l.dim)) } else if n == 0 {
-        body.push(line(" No workspaces yet", l.bold))
-        body.push(line(" Create one, open a folder, or start the practice lab.", l.dim))
-    } else {
-        // The design leaves a line between them.
-        let gap = h >= 36
+    // The design leaves a line between them.
+    let gap = h >= 36
+    // What Rogue is for stands under the brand, where it takes no room from the list.
+    let list = std.num.max(2, std.num.min(6, n))
+    if gap { list = 2 * list - 1 }
+    let closing = l.todo("no target is contacted until you say so. ", "press n for a new workspace.", list_w - 3)
+    let roomy = m.home.loaded && !rows.is_empty() && rows.len() + 9 + list + closing.len() <= h - 2
+    if roomy {
+        rows.truncate(rows.len() - 1)
+        rows.append_move(center(l.about(w - 4), w))
+        rows.append_move(blank_lines(2))
+    }
+    let views: Vec<Tab> = [Tab { name: "Recent", on: !m.home.archived }]
+    if m.home.hidden || m.home.archived { views.push(Tab { name: "Archived", on: m.home.archived }) }
+    let (names, lines) = l.tab_row(views)
+    let body: Vec<Line> = [clip(list_w - 3, names), clip(list_w - 3, lines), blank()]
+    if !m.home.loaded { body.push(line("Reading your workspaces…", l.dim)) } else if n == 0 && m.home.archived { body.push(line("Nothing is archived.", l.dim)) } else if n == 0 {
+        body.push(line("No workspaces yet", l.bold))
+        body.push(line("Create one, open a folder, or start the practice lab.", l.dim))
+    }
+    body = indent(body, 3)
+    if n > 0 && m.home.loaded {
         let room = less(h - 2, rows.len() + body.len() + 2)
         if gap { room = (room + 1) / 2 }
         room = std.num.min(std.num.max(1, room), 6)
@@ -95,8 +109,9 @@ fn Model.draw_home(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World 
             body.push(m.home_line(i, list_w))
             if gap && i + 1 < m.home.top + room { body.push(blank()) }
         }
-        if n > room { body.push(line(" ${m.home.at + 1} of $n", l.dim)) }
+        if n > room { body.push(line("   ${m.home.at + 1} of $n", l.dim)) }
     }
+    if roomy && !m.home.archived { body.push(blank()); body.append_move(indent(closing, 3)) }
     rows.append_move(inset(body, (w - list_w) / 2))
     let out = blank_lines(less(h - 2, rows.len()) * 2 / 5)
     out.append_move(rows)

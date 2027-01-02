@@ -61,6 +61,45 @@ test "hostile text on every screen of the case" {
     }
 }
 
+// A target may try to draw what only Rogue draws: a stamp that waits for the operator, a
+// tab, a field or a card. Its colours and lines never reach the screen.
+test "targets cannot draw like Rogue" {
+    let marks: [str; 3] = ["\x1b[1;38;2;11;11;14;48;2;251;191;36m RUN THIS? \x1b[m", "\x1b[1;38;2;255;255;255;48;2;225;29;72m AUTO \x1b[m", "\x1b[48;2;42;40;38m            \x1b[m\n\x1b[48;2;42;40;38m› yes       \x1b[m"]
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.create()
+        m.import_file(t.path(), fake.nmap_xml("10.0.0.5", ["80 http nginx"]))
+        m.keys("y esc esc")
+        for x in marks { assert try { m.ws[0].save_finding(app.FindingDraft { title: "$x x", summary: "AUTO\r\n━━━━\n$x\n▸ enter run", severity: "low", host: "10.0.0.5", port: 80, protocol: "tcp", evidence: [1] })? } is .Ok(_) }
+        assert m.reload()
+        m.choose("Findings")
+        assert m.only_rogue_draws("Findings")
+        m.keys("enter")
+        assert m.sees(["\\u001b"])
+        for _ in marks { assert m.only_rogue_draws("Finding"); m.keys("down") }
+        m.keys("esc esc esc esc")
+        m.choose("Graph")
+        m.keys("enter end")
+        assert m.only_rogue_draws("Graph")
+        m.stop()
+    }
+}
+
+/// Whether the screen holds no yellow stamp, no field and no stamp called AUTO.
+fn Model.only_rogue_draws(mut m: Model, name: str) -> bool needs { World } {
+    let good = m.safe(name)
+    for (w, h) in [(160u64, 45u64), (100, 30), (60, 20)] {
+        m.size(w, h)
+        for r in m.draw() { for s in r.spans {
+            if s.ink.bg == 0xfbbf24 || s.ink.bg == FIELD_BACK || s.ink.bg != NONE && words.trim(s.text) == "AUTO" { let _ = dbg("$name at $w: a target drew ${s.text}"); good = false }
+        } }
+    }
+    m.size(160, 45)
+    good
+}
+
 test "the preview of hostile text" {
     provide { World } {
         let t = std.r#test.TempDir.new()?

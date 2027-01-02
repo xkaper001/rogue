@@ -44,7 +44,7 @@ fn Model.draw_map(mut m: Model, s: Shown, w: u64, h: u64) -> Vec<Line> needs { s
     }
     if s.nodes.is_empty() {
         out.append_move([blank(), line(if filtered { "Nothing matches" } else { "Nothing to draw yet" }, l.bold)])
-        out.append_move(wrap(if filtered { "Press esc to clear the filter." } else { "Add a host or a name to the scope, or run a scan. What Rogue sees appears here." }, w, l.dim))
+        out.append_move(l.help(if filtered { "Press esc to clear the filter." } else { "Add a host or a name to the scope, or run a scan. What Rogue sees appears here." }, w))
         return out
     }
     let foot = if h < 20 { 5 } else { 7 } // for what is chosen
@@ -117,7 +117,7 @@ fn Canvas.draw(c: Canvas, l: Look, y: u64, from: u64, to: u64) -> Vec<Span> {
     let out: Vec<Span> = []
     for x in from..to {
         let at = (y - c.top) * c.w + x
-        let (sign, ink) = (LINE_SIGNS[c.ways[at].to_u64()], if c.hot[at] { l.ring } else { l.dim })
+        let (sign, ink) = (LINE_SIGNS[c.ways[at].to_u64()], if c.hot[at] { l.accent } else { l.dim })
         let n = out.len()
         if n > 0 && out[n - 1].ink == ink { out[n - 1].text.push(sign) } else { out.push(span(sign, ink)) }
     }
@@ -132,7 +132,7 @@ fn GraphScreen.draw_columns(mut g: GraphScreen, l: Look, s: Shown, w: u64, h: u6
     let size = (w - (columns - 1) * MAP_GAP) / columns
     let each = size + MAP_GAP
     let head = ""
-    for i in 0..columns { head.push(" ${app.GRAPH_COLUMNS[i]}"); if i + 1 < columns { head.push(spaces(each - 1 - cell_width(app.GRAPH_COLUMNS[i]))) } }
+    for i in 0..columns { head.push(" ${caps(app.GRAPH_COLUMNS[i])}"); if i + 1 < columns { head.push(spaces(each - 1 - cell_width(app.GRAPH_COLUMNS[i]))) } }
     let out: Vec<Line> = [blank(), paint(w, NONE, [span(head, l.dim)])]
     if h > 24 { out.push(blank()) }
     let room = std.num.max(1, less(h, out.len()) / high)
@@ -181,17 +181,20 @@ fn Look.box_line(l: Look, n: Node, w: u64, part: u64, high: u64, chosen: bool, n
         return l.row(w, chosen, text, [])
     }
     let (edge, side, top) = (l.dim, "│", "─")
-    if chosen || near { edge = l.ring } else if scoped && n.item.state != app.IN_SCOPE {
+    if chosen || near { edge = l.accent } else if scoped && n.item.state != app.IN_SCOPE {
         side = "┆"
         top = "╌"
         if n.item.state != app.EXCLUDED { edge = l.attention }
     }
     if part == 0 { return Line { spans: [span("╭${top.repeat(w - 2)}╮", edge)] } }
     if part == high - 1 { return Line { spans: [span("╰${top.repeat(w - 2)}╯", edge)] } }
-    let text: Vec<Span> = [span(if chosen && part == 1 { "›" } else { " " }, l.active)]
+    let text: Vec<Span> = [span(" ", l.plain)]
     text.append_cloned(if part == 2 { sub } else { title })
-    let out = Line { spans: [span(side, edge)] }
-    out.spans.append_cloned(paint(w - 2, if chosen { l.selected } else { NONE }, text).spans)
+    // The mark takes the place of the edge, so that the stamp moves no text.
+    let mark = chosen && part == 1
+    if mark { text = l.stamp_name(text, w - 2) }
+    let out = Line { spans: [if mark { span("›", l.key) } else { span(side, edge) }] }
+    out.spans.append_cloned(paint(w - 2, NONE, text).spans)
     out.spans.push(span(side, edge))
     out
 }
@@ -238,7 +241,7 @@ fn Model.draw_chosen(m: Model, s: Shown, w: u64, h: u64) -> Vec<Line> needs { st
     } else { facts.push(if i.to_review { ("State", "needs your review", l.attention) } else { ("State", i.state.clone(), l.good) }) }
     if n.group == 0 && i.column >= 2 { facts.push(if i.evidence.is_empty() { ("Evidence", "none saved", l.attention) } else { ("Evidence", i.evidence.clone(), l.plain) }) }
     let said: Vec<Span> = []
-    for (name, text, ink) in facts { if !text.is_empty() { said.append_move([span(" $name ", l.dim), span("$text  ", ink)]) } }
+    for (name, text, ink) in facts { if !text.is_empty() { said.append_move([span(" ${low(name)} ", l.dim), span("$text  ", ink)]) } }
     let out: Vec<Line> = [l.rule(w), ends(w, NONE, head, legend), paint(w, NONE, said)]
     let with: Vec<str> = []
     for k in m.net.data.links {
