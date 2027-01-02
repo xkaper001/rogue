@@ -40,8 +40,13 @@ fn user_dir(uid: u32) -> str { "$SOCKETS/$uid" }
 
 fn socket_of(uid: u32, name: str) -> str { "${user_dir(uid)}/$name.sock" }
 
+/// How many bytes the path of a socket may have on every system. The ones of the app are
+/// in short folders, such as /run and /tmp.
+const MOST_PATH: u64 = 103
+
 /// Makes a private socket. Anyone may knock, but only one user is let in.
 fn listen(path: str) -> i32 needs { Root, std.sys.Unix } fails { words.Problem } {
+    if path.len() > MOST_PATH { fail words.problem("$path is too long for a socket, which may have $MOST_PATH bytes") }
     files.remove(path)?
     let fd = std.sys.Unix.listen_with_mode(path, 8, 0o666) catch { e => fail files.fault(e) }
     let raw = std.os.into_raw(move fd)

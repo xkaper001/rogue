@@ -4,6 +4,10 @@ const SOME: str = "0123456789abcdef"
 
 layer Here = { Root, std.sys.Unix.Live, std.sys.SystemEnv }
 
+/// The path of a socket may be only about 100 characters long, and the usual temporary
+/// folder of a Mac is too long.
+fn short() -> std.r#test.TempDir needs { std.sys.Fs } fails { std.sys.IoError } { std.r#test.TempDir.new_in("/tmp", "r")? }
+
 /// A runner that stays, without root and without tools it could start. The test lets it
 /// take its turns.
 fn staying(dir: str) -> Server needs { Here } fails { words.Problem } {
@@ -91,9 +95,21 @@ fn collect_all(mut f: Peer, mut s: Server, id: str) -> str needs { Here } {
     }
 }
 
+test "stay: a path that is too long for a socket" {
+    provide { Here } {
+        let t = short()?
+        defer t.close_quiet()
+        let name = "s".repeat(MOST_PATH - t.path().len() - 1)
+        let fd = listen("${t.path()}/$name")?
+        assert dial("${t.path()}/$name") >= 0
+        let _ = Own.close(fd)
+        assert (try listen("${t.path()}/${name}s")) is .Err(e) && e.why.contains("is too long for a socket")
+    }
+}
+
 test "stay: an action outlives a lost connection" {
     provide { Here } {
-        let t = std.r#test.TempDir.new()?
+        let t = short()?
         defer t.close_quiet()
         let s = staying(t.path())?
         let text = "0123456789abcde\n".repeat(20_000) // several pieces
@@ -123,7 +139,7 @@ test "stay: an action outlives a lost connection" {
 
 test "stay: closing Rogue leaves a tool running" {
     provide { Here } {
-        let t = std.r#test.TempDir.new()?
+        let t = short()?
         defer t.close_quiet()
         let s = staying(t.path())?
         pretend(mut s, "a-1", USUAL_AWAY, "partial")?
@@ -151,7 +167,7 @@ test "stay: closing Rogue leaves a tool running" {
 // The clock is set back by hand, as if the time had passed.
 test "stay: what ends while Rogue is away" {
     provide { Here } {
-        let t = std.r#test.TempDir.new()?
+        let t = short()?
         defer t.close_quiet()
         let minute: i64 = 60_000_000_000
         let now = Moment { steady: 1 << 62, wall: 1 << 62 }
@@ -179,7 +195,7 @@ test "stay: what ends while Rogue is away" {
 
 test "stay: a restart marks what it cut off" {
     provide { Here } {
-        let t = std.r#test.TempDir.new()?
+        let t = short()?
         defer t.close_quiet()
         let folder = "${t.path()}/w/1879048300"
         files.make_dirs("$folder/home")?
@@ -201,7 +217,7 @@ test "stay: a restart marks what it cut off" {
 
 test "stay: only the right person and workspace" {
     provide { Here } {
-        let t = std.r#test.TempDir.new()?
+        let t = short()?
         defer t.close_quiet()
         let s = staying(t.path())?
         let wrong = far(t.path())
@@ -217,7 +233,7 @@ test "stay: only the right person and workspace" {
 
 test "stay: a new connection replaces an old one" {
     provide { Here } {
-        let t = std.r#test.TempDir.new()?
+        let t = short()?
         defer t.close_quiet()
         let s = staying(t.path())?
         let old = joined(t.path(), mut s)
@@ -235,7 +251,7 @@ test "stay: a new connection replaces an old one" {
 
 test "stay: the emergency stop" {
     provide { Here } {
-        let t = std.r#test.TempDir.new()?
+        let t = short()?
         defer t.close_quiet()
         let s = staying(t.path())?
         pretend(mut s, "a-1", 0, "partial")?
@@ -254,7 +270,7 @@ test "stay: the emergency stop" {
 
 test "stay: a quiet connection is lost" {
     provide { Here } {
-        let t = std.r#test.TempDir.new()?
+        let t = short()?
         defer t.close_quiet()
         let s = staying(t.path())?
         let f = joined(t.path(), mut s)
@@ -294,7 +310,7 @@ while True:
 
 test "far: Rogue finds its runner, loses it and finds it again" {
     provide { Here } {
-        let t = std.r#test.TempDir.new()?
+        let t = short()?
         defer t.close_quiet()
         let s = staying(t.path())?
         let f = reach(["python3", "-I", "-c", WIRE, "${t.path()}/s/a.sock"], SOME)
