@@ -184,6 +184,7 @@ fn Engine.begin_call(mut e: Engine, i: u64) -> (casefile.State, str) needs { Wor
     e.c.move_action("rogue", job.id, .Running)?
     e.emit(Event { action: job.id, state: .Some(.Running) })
     e.jobs[i].request = c.request.clone()
+    e.jobs[i].watched = c.watched.clone()
     e.jobs[i].running = true
     e.jobs[i].order = e.bonds[k].link.call(call.tool, shown.input, c.shown.time_limit.to_u64())
     (.Running, "")

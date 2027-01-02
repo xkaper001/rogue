@@ -1,0 +1,32 @@
+namespace tunnel
+
+fn shown(text: str) -> str { std.text.join(["${t.name} ${t.text()}" for t in tunnels(text)], ", ") }
+
+test "the cards of a Mac" {
+    let text = "lo0: flags=8049<UP,LOOPBACK,RUNNING,MULTICAST> mtu 16384\n\tinet 127.0.0.1 netmask 0xff000000\n\tinet6 ::1 prefixlen 128\nen0: flags=8863<UP,BROADCAST,RUNNING> mtu 1500\n\tether 00:00:5e:00:53:01\n\tinet 192.168.1.2 netmask 0xffffff00 broadcast 192.168.1.255\nutun0: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> mtu 1380\n\tinet6 fe80::1%utun0 prefixlen 64 scopeid 0xf\nutun4: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> mtu 1500\n\tinet 10.8.0.6 --> 10.8.0.5 netmask 0xffffffff\n\tinet6 fe80::2%utun4 prefixlen 64 scopeid 0x10\n\tinet6 fd00::6 prefixlen 64\nutun5: flags=8050<POINTOPOINT,RUNNING,MULTICAST> mtu 1500\n\tinet 10.9.0.6 --> 10.9.0.5 netmask 0xffffffff\n"
+    assert shown(text) == "utun4 10.8.0.6 fd00::6" // the last one is not up
+}
+
+test "the cards of Linux" {
+    let text = "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue\n    inet 127.0.0.1/8 scope host lo\n2: eth0@if7: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500\n    link/ether 02:42:ac:11:00:02 brd ff:ff:ff:ff:ff:ff\n    inet 172.17.0.2/16 brd 172.17.255.255 scope global eth0\n5: tun0: <POINTOPOINT,MULTICAST,NOARP,UP,LOWER_UP> mtu 1500\n    link/none\n    inet 10.10.14.37/23 scope global tun0\n    inet6 dead:beef:2::1023/64 scope global\n6: wg0: <POINTOPOINT,NOARP,UP,LOWER_UP> mtu 1420\n    inet 10.7.0.2/32 scope global wg0\n"
+    assert shown(text) == "tun0 10.10.14.37 dead:beef:2::1023, wg0 10.7.0.2"
+}
+
+// Such an address says nothing about the way that traffic takes.
+test "an address that two cards have" {
+    let normal = "en0: flags=8863<UP,BROADCAST> mtu 1500\n\tinet 10.8.0.6 netmask 0xffffff00\n"
+    assert shown("${normal}utun4: flags=8051<UP,POINTOPOINT> mtu 1500\n\tinet 10.8.0.6 --> 10.8.0.5 netmask 0xffffffff\n") == ""
+}
+
+test "nonsense has no VPN" {
+    for text in ["", "\n\n", "\tinet 10.8.0.6", "utun4", "utun4: flags=8051<UP,POINTOPOINT", "utun4: flags=8051<UP,POINTOPOINT> mtu 1500\n\tinet\n\tinet nothing\n", "x: <NOTUP,POINTOPOINT>\n\tinet 10.0.0.1"] { assert shown(text) == "" }
+}
+
+// This asks the system of the computer that runs the test. Nothing is sent.
+test "the way to this computer" {
+    provide { std.sys.SystemFs, std.sys.Net.Live, std.sys.SystemProcess, std.os.Libc, System } {
+        let home = scope.parse_addr("127.0.0.1") ?? scope.Addr {}
+        assert Routes.leaves([home, home]) == [.Some(home), .Some(home)]
+        assert cards().contains("127.0.0.1") && Routes.list().all(|t| !t.addrs.contains(home))
+    }
+}

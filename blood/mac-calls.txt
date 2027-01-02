@@ -48,6 +48,7 @@ getpeereid
 getpeername
 getpid
 getppid
+getsockname
 getsockopt
 getuid
 ioctl

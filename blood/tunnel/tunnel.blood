@@ -1,0 +1,82 @@
+/// Finds the VPNs that are connected on this computer, and which way traffic would leave
+/// it. Rogue connects none itself. Asking the system sends nothing.
+namespace tunnel
+
+/// A VPN as this computer sees it: a network card that exists only in software.
+@derive(Eq, Show)
+pub struct Tunnel { pub name: str, pub addrs: Vec<scope.Addr> }
+
+pub fn Tunnel.text(t: Tunnel) -> str { std.text.join([a.text() for a in t.addrs], " ") }
+
+pub shareable service Routes {
+    /// The VPNs that are connected now.
+    fn list() -> Vec<Tunnel>
+    /// From which address of this computer traffic to each of these would leave. None if
+    /// there is no way to it.
+    fn leaves(to: [scope.Addr]) -> Vec<Option<scope.Addr>>
+}
+
+pub layer System(): Routes needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.os.Libc } {
+    fn list() -> Vec<Tunnel> { tunnels(cards()) }
+    fn leaves(to: [scope.Addr]) -> Vec<Option<scope.Addr>> { [leaving(a) for a in to] }
+}
+
+/// What the system says about its network cards, or "" if it cannot.
+fn cards() -> str needs { std.sys.Fs, std.sys.Process } {
+    let places: Vec<(str, str)> = if std.os.linux() { [("/usr/sbin/ip", "addr"), ("/sbin/ip", "addr"), ("/usr/bin/ip", "addr"), ("/bin/ip", "addr")] } else { [("/sbin/ifconfig", "")] }
+    for (program, word) in places {
+        if !files.exists(program) { continue }
+        let args: Vec<str> = if word.is_empty() { [] } else { [word.clone()] }
+        let c = std.sys.Command { program: program.clone(), args, cwd: "/", stdout: .Capture, stderr: .Capture, timeout_ns: 5_000_000_000 }
+        return try { std.sys.Process.run_status(c)?.stdout.clone() } catch { _ => "" }
+    }
+    ""
+}
+
+struct Card { name: str, tunnel: bool, addrs: Vec<scope.Addr> = [] }
+
+/// Reads what `ifconfig` on a Mac and `ip addr` on Linux print. A tunnel leads to one
+/// place, so the system calls it point to point.
+fn tunnels(text: str) -> Vec<Tunnel> {
+    let all: Vec<Card> = []
+    for line in std.text.split(text, "\n") {
+        let f = words.fields(line)
+        if f.is_empty() { continue }
+        if !line.starts_with(" ") && !line.starts_with("\t") {
+            // "utun4: flags=8051<UP,..." or "5: tun0: <POINTOPOINT,...".
+            let name = if words.only(words.before(f[0], ":"), "0123456789") && f.len() > 1 { f[1].clone() } else { f[0].clone() }
+            let flags = std.text.split(words.before((words.cut(line, "<") ?? ("", "")).1, ">"), ",")
+            all.push(Card { name: words.before(words.before(name, ":"), "@"), tunnel: flags.any(|x| x == "UP") && flags.any(|x| x == "POINTOPOINT") })
+        } else if (f[0] == "inet" || f[0] == "inet6") && f.len() > 1 && !all.is_empty() {
+            let got = try scope.parse_addr(words.before(words.before(f[1], "%"), "/"))
+            if got is .Ok(a) { let last = all.len() - 1; all[last].addrs.push(a.unmap()) }
+        }
+    }
+    let out: Vec<Tunnel> = []
+    for c in all {
+        if !c.tunnel { continue }
+        // An address that another card has too says nothing about the way.
+        let own = [a for a in c.addrs if !link_local(a) && !all.any(|x| x.name != c.name && x.addrs.contains(a))]
+        if !own.is_empty() { out.push(Tunnel { name: c.name.clone(), addrs: own }) }
+    }
+    out
+}
+
+/// Every card has such an address, and it leads nowhere else.
+fn link_local(a: scope.Addr) -> bool { if a.is4() { a.lo >> 16 == 0xa9fe } else { a.hi >> 54 == 0x3fa } }
+
+/// The system chooses the way when a socket is connected. With UDP that sends nothing.
+fn leaving(to: scope.Addr) -> Option<scope.Addr> needs { std.sys.Net, std.os.Libc } {
+    let .Ok(list) = (try std.sys.SocketAddr.from_dns([to.text()], 9)) else { return .None }
+    let .Ok(fd) = (try std.sys.dial_udp(list[0])) else { return .None }
+    defer std.sys.Net.close_quiet(move fd)
+    let peer = std.os.SockAddrIn { len: 0, family: 0, port: 0, addr: 0, zero: [0; 120] }
+    let size = std.os.SockLen { len: 128 }
+    let got = try {
+        let _ = std.os.Libc.getsockname(fd.borrow().raw_fd(), mut peer, mut size)?
+        std.os.sockaddr_decode(peer, size.len)?
+    }
+    let .Ok(at) = got else { return .None }
+    let text = match at { .V4 { ip, .. } => ip.text(), .V6 { ip, .. } => ip.text() }
+    if (try scope.parse_addr(text)) is .Ok(a) { .Some(a.unmap()) } else { .None }
+}

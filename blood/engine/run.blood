@@ -66,6 +66,7 @@ fn Engine.begin(mut e: Engine, i: u64) -> (casefile.State, str) needs { World } 
     let c = e.check(job.ask)?
     if job.stands(c) is .Some(why) { return (.Refused, why) }
     e.jobs[i].request = c.request.clone()
+    e.jobs[i].watched = c.watched.clone()
     let values = e.credentials()?
     let st = e.start_for(c, values)?
     if e.opts.only_prepared && !e.up { fail words.problem("the part that starts tools has stopped. Run the action again to start it") }
@@ -308,6 +309,7 @@ fn Engine.conclude(mut e: Engine, k: u64) needs { World } {
         else if reason == runner.STOPPED { (.Cancelled, "everything was stopped on the tools host") }
         else if reason == runner.ALONE { (.Interrupted, "there was no connection to Rogue for too long, so the tools host stopped it. $arrived") }
         else if r.stop == CLOSING { (.Interrupted, CLOSING) }
+        else if r.stop == VPN_DROPPED && reason != runner.EXITED { (.Failed, "$VPN_DROPPED. $arrived") }
         else if !r.stop.is_empty() && reason != runner.EXITED { (.Cancelled, r.stop.clone()) }
         else if !r.problem.is_empty() { (.Failed, r.problem.clone()) }
         else if reason == runner.TIMED_OUT { (.Failed, "the time limit was reached. $arrived") }

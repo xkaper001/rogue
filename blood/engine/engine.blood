@@ -5,7 +5,7 @@
 namespace engine
 
 /// What the engine needs of the world.
-pub layer World = { casefile.System, dns.System, vault.None, ThisComputer, helper.Processes }
+pub layer World = { casefile.System, dns.System, tunnel.System, vault.None, ThisComputer, helper.Processes }
 
 const AT_ONCE: u64 = 3 // actions running on one tools host
 const ALL_RATES: i64 = 300 // packets or requests a second, for the whole workspace
@@ -181,6 +181,7 @@ pub linear struct Engine {
     priv calls_asked: Vec<(i64, Ask)> = []
     /// The names for the next check, never more than one search.
     priv searches: Vec<dns.Search> = []
+    priv guard: Guard = Guard {}
 
     // The rest is for a remote tools host.
     priv place: runner.Place = .Off
@@ -224,6 +225,8 @@ struct Job {
     /// For a call: it asked what the server has now, and the number of its order there.
     looked: bool = false
     order: i64 = 0
+    /// Addresses whose traffic has to go through the VPN while it runs.
+    watched: Vec<scope.Addr> = []
 }
 
 /// Opens a workspace and finishes what a crash interrupted.
@@ -232,7 +235,7 @@ pub fn open(dir: str, opts: Options) -> Engine needs { World } fails { words.Pro
     let cleaned = try { evidence.clean(mut c)?; remove_output(dir)? }
     if cleaned is .Err(e) { c.close() catch { _ => () }; fail e.clone() }
     let e = new(move c, opts)
-    let done = try e.pick_up()
+    let done = try { e.load_guard()?; e.pick_up()? }
     if done is .Err(x) { e.close() catch { _ => () }; fail x.clone() }
     e
 }
@@ -303,6 +306,7 @@ pub fn Engine.close(move e: Engine) needs { World } fails { words.Problem } {
 /// starts what there is room for.
 pub fn Engine.pump(mut e: Engine, wait: i32) needs { World } {
     e.listen(wait)
+    e.watch_vpn()
     e.start_next()
 }
 

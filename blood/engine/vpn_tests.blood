@@ -1,0 +1,186 @@
+namespace engine
+
+fn ways(address: str, outside: [str] = []) needs { fake.WaysControl } { fake.WaysControl.connect(address, outside) }
+
+test "without a VPN nothing changes" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        defer e.close()?
+        assert !e.vpn().needed
+        let p = e.wants(scan_of("10.0.0.5"), .Run)?
+        let _ = e.ends(p.id, "done")?
+        ways("10.8.0.6")
+        assert e.vpns().len() == 1 && !e.vpn().needed
+    }
+}
+
+test "nothing runs until the VPN is chosen and up" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        defer e.close()?
+        e.need_vpn()?
+        for a in [scan_of("10.0.0.5"), command("curl http://10.0.0.5/"), agents(scan_of("10.0.0.5"))] {
+            let p = e.wants(a, .Refuse)?
+            assert p.vpn && p.reason.contains("none is chosen yet")
+        }
+        assert code(try e.use_vpn("10.8.0.6")).contains("no connected VPN has the address 10.8.0.6")
+        ways("10.8.0.6")
+        assert e.propose(scan_of("10.0.0.5"))?.answer is .Refuse // being connected is not enough
+        e.use_vpn("10.8.0.6")?
+        assert e.vpn() == Vpn { needed: true, address: "10.8.0.6", up: true }
+        let p = e.wants(scan_of("10.0.0.5"), .Run)?
+        let _ = e.ends(p.id, "done")?
+        // Another VPN, even in its place, is not the one that was chosen.
+        ways("10.9.0.6")
+        assert e.propose(scan_of("10.0.0.5"))?.reason.contains("10.8.0.6 is not connected") && !e.vpn().up
+        fake.WaysControl.drop()
+        assert e.propose(scan_of("10.0.0.5"))?.answer is .Refuse
+        assert started() == 1
+    }
+}
+
+test "every address goes through the VPN" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t, ["10.0.0.0/8", "fd00::/16", "!10.0.0.10", "app.acme.test"])?
+        defer e.close()?
+        ways("10.8.0.6", ["10.0.0.77", "203.0.113.5", "10.0.3.9"])
+        e.use_vpn("10.8.0.6")?
+        let wrong: Vec<str> = []
+        for (text, why) in [
+            ("nmap 10.0.0.77", "10.0.0.77 would not go through the VPN"),
+            ("nmap 10.0.0.64/27", "10.0.0.77 would not go through the VPN"), // one of 32
+            ("nmap 10.0.1-3.9", "10.0.3.9 would not go through the VPN"),
+            ("curl http://app.acme.test/", "203.0.113.5 would not go through the VPN"),
+            ("nmap 10.64.0.0/10", "too many to check"),
+            ("nmap -e en0 10.0.0.5", "chooses a network card itself"),
+            ("nmap -een0 10.0.0.5", "chooses a network card itself"),
+            ("nmap \"-e\" en0 10.0.0.5", "chooses a network card itself"),
+            ("masscan -p80 10.0.0.5", "masscan does not always take the way"),
+            ("masscan --interface utun7 -p80 10.0.0.5", "masscan does not always take the way"),
+            ("curl --interface en0 http://10.0.0.5/", ""),
+            ("curl --interface=en0 http://10.0.0.5/", ""),
+            ("ssh -b 192.168.1.2 10.0.0.5", ""),
+            ("ssh -B en0 10.0.0.5", ""),
+            ("ssh -o BindInterface=en0 10.0.0.5", ""),
+            ("nc -s 192.168.1.2 10.0.0.5 80", ""),
+            ("nc -b en0 10.0.0.5 80", ""),
+            ("nuclei -u http://10.0.0.5 -i en0", ""),
+            ("nuclei -u http://10.0.0.5 -interface en0", ""),
+            ("nuclei -u http://10.0.0.5 -sip 192.168.1.2", ""),
+            ("wget --bind-address=192.168.1.2 http://10.0.0.5/", ""),
+            ("nmap --route-dst 10.0.0.5 -S 192.168.1.2 10.0.0.5", ""),
+            ("nmap -S 192.168.1.2 10.0.0.5", ""),
+            ("strange-tool 10.0.0.5", "cannot tell what this reaches"),
+        ] {
+            let p = e.propose(command(text))?
+            if !(p.answer is .Refuse) || !p.reason.contains(why) { wrong.push("$text: ${p.answer} ${p.reason}") }
+        }
+        if !wrong.is_empty() { let _ = dbg(std.text.join(wrong, "\n")) }
+        assert wrong.is_empty()
+        assert started() == 0
+        for text in ["nmap 10.0.0.5", "nmap 10.0.0.32/27", "curl -e en0 http://10.0.0.5/"] { let p = e.propose(command(text))?; if p.answer is .Refuse { fail words.problem("$text: ${p.reason}") } }
+        // What the tool leaves out needs no way.
+        assert !(e.propose(command("nmap --exclude 10.0.0.77 10.0.0.64/27"))?.answer is .Refuse)
+    }
+}
+
+test "a VPN that drops stops what runs" {
+    provide { fake.StillWorld } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        for how in ["drops", "another way"] {
+            let e = open(casefile_at("${t.path()}/$how")?, Options { os: "linux" })?
+            defer e.close()?
+            ways("10.8.0.6")
+            e.use_vpn("10.8.0.6")?
+            fake.Control.does("wait")
+            let p = e.propose(scan_of("10.0.0.5"))?
+            e.pump(0)
+            std.sys.Clock.TestControl.advance(std.time.millis(VPN_LOOK))
+            e.pump(0)
+            assert e.working() == [p.id] && e.c.action(p.id)?.state is .Running
+            if how == "drops" { fake.WaysControl.drop() } else { ways("10.8.0.6", ["10.0.0.5"]) }
+            std.sys.Clock.TestControl.advance(std.time.millis(VPN_LOOK))
+            for _ in 0..5u64 { e.pump(0) }
+            let a = e.c.action(p.id)?
+            assert a.state is .Failed && a.reason.starts_with(VPN_DROPPED) && e.c.evidence(1)?.incomplete
+            assert e.vpn().up == (how != "drops")
+            let notes = [x.note.clone() for x in e.take() if !x.note.is_empty()]
+            assert notes.any(|n| n.contains("The VPN dropped")) == (how == "drops")
+            fake.Control.does("")
+        }
+    }
+}
+
+/// A new workspace for the tests that open one.
+fn casefile_at(dir: str) -> str needs { fake.StillWorld } fails { words.Problem } {
+    let c = casefile.create(dir, "acme")?
+    let done = try { let _ = c.save_scope(action.OPERATOR, lab(USUAL)?)?; c.set_setting(action.OPERATOR, UNPROTECTED_SETTING, "yes")? }
+    c.close()?
+    done?
+    dir.clone()
+}
+
+// A step that was approved before the VPN dropped does not start afterwards.
+test "it drops between the yes and the start" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        defer e.close()?
+        ways("10.8.0.6")
+        e.use_vpn("10.8.0.6")?
+        let p = e.wants(agents(scan_of("10.0.0.5")), .Ask)?
+        fake.WaysControl.drop()
+        e.approve(p.id)?
+        let a = e.ends(p.id, "refused")?
+        assert a.reason.contains("is not connected") && started() == 0
+    }
+}
+
+test "what is remembered about the VPN" {
+    provide { fake.StillWorld } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        // The settings, and what follows from them: needed, and the address.
+        for (ours, theirs, lifted, needed, address) in [
+            ("", "", "", false, ""), ("needed", "", "", true, ""), ("10.8.0.6", "", "", true, "10.8.0.6"), ("10.8.0.6 fd00::6", "", "yes", true, "10.8.0.6"), ("nonsense", "", "", true, ""),
+            // From the Go app.
+            ("", "{}", "", true, ""), ("", "{}", "no", true, ""), ("", "{}", "yes", false, ""), ("off", "{}", "no", false, ""),
+        ] {
+            let dir = casefile_at("${t.path()}/a${casefile.random_name()?}")?
+            let c = casefile.open(dir)?
+            let set = try { for (k, v) in [(VPN_SETTING, ours.clone()), (GO_VPN, theirs.clone()), (GO_WITHOUT, lifted.clone())] { if !v.is_empty() { c.set_setting(action.OPERATOR, k, v)? } } }
+            c.close()?
+            set?
+            let e = open(dir, Options { os: "linux" })?
+            defer e.close()?
+            assert e.vpn() == Vpn { needed, address: address.clone(), up: false }
+            assert (e.propose(scan_of("10.0.0.5"))?.answer is .Refuse) == needed
+        }
+    }
+}
+
+test "the VPN does not change while something runs" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        defer e.close()?
+        ways("10.8.0.6")
+        fake.Control.does("wait")
+        let p = e.propose(scan_of("10.0.0.5"))?
+        e.pump(0)
+        assert code(try e.use_vpn("10.8.0.6")).contains("wait until nothing is working") && code(try e.need_vpn()).contains("wait until")
+        e.cancel(p.id)?
+        e.use_vpn("10.8.0.6")?
+        e.work_without_vpn()?
+        assert !e.vpn().needed
+    }
+}

@@ -4,13 +4,13 @@ namespace fake
 
 pub layer World = {
     std.sys.SystemFs, std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemProcess, std.sys.Env.Test, digest.Sys,
-    Runner, Names, Keys, Ai,
+    Runner, Names, Ways, Keys, Ai,
 }
 
 /// The same with a clock that stands still until a test moves it.
 pub layer StillWorld = {
     std.sys.SystemFs, std.sys.Clock.Test, std.sys.Random.Live, std.sys.SystemProcess, std.sys.Env.Test, digest.Sys,
-    Runner, Names, Keys, Ai,
+    Runner, Names, Ways, Keys, Ai,
 }
 
 pub struct Log {
@@ -192,6 +192,34 @@ pub layer Names(): dns.Names, NamesControl needs { std.os.Libc } {
 
 pub fn look(addrs: [str], alias: str = "", stale: bool = false) -> scope.Lookup {
     scope.Lookup { addrs: [scope.parse_addr(a) ?? scope.Addr {} for a in addrs], alias: alias.clone(), stale }
+}
+
+struct Roads { tunnels: Vec<tunnel.Tunnel> = [], outside: Vec<str> = [] }
+fn new_roads() -> std.sync.Shared<std.sync.Mutex<Roads>> { std.sync.Shared.new_mutex<Roads>(Roads {}) }
+
+pub shareable service WaysControl {
+    /// Connects a VPN that all traffic goes through, but not that to these addresses.
+    fn connect(address: str, outside: [str])
+    fn drop()
+}
+
+/// Without a VPN, everything leaves from 192.168.1.2.
+pub layer Ways(): tunnel.Routes, WaysControl {
+    let st: std.sync.Shared<std.sync.Mutex<Roads>> = new_roads()
+    fn list() -> Vec<tunnel.Tunnel> { std.sync.Shared.with_mutex<Roads, Vec<tunnel.Tunnel>>(st, |mut r: Roads| r.tunnels.clone()) }
+    fn leaves(to: [scope.Addr]) -> Vec<Option<scope.Addr>> {
+        std.sync.Shared.with_mutex<Roads, Vec<Option<scope.Addr>>>(st, |mut r: Roads| {
+            let normal = scope.parse_addr("192.168.1.2") ?? scope.Addr {}
+            [.Some(if r.tunnels.is_empty() || r.outside.contains(a.text()) { normal } else { r.tunnels[0].addrs[0] }) for a in to]
+        })
+    }
+    fn connect(address: str, outside: [str]) {
+        std.sync.Shared.with_mutex<Roads, ()>(st, |mut r: Roads| {
+            r.tunnels = [tunnel.Tunnel { name: "utun7", addrs: [scope.parse_addr(address) ?? scope.Addr {}] }]
+            r.outside = outside.to_vec()
+        })
+    }
+    fn drop() { std.sync.Shared.with_mutex<Roads, ()>(st, |mut r: Roads| { r.tunnels = [] }) }
 }
 
 struct Chain { locked: bool = false, missing: bool = false, values: std.BTreeMap<str, str> = std.BTreeMap.new() }

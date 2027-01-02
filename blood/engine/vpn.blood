@@ -1,0 +1,174 @@
+namespace engine
+
+/// What the operator said about a VPN for this workspace: "" for nothing, "needed" if none
+/// is chosen yet, "off" to work without one, or the addresses that this computer has in it.
+const VPN_SETTING: str = "vpn_guard"
+const VPN_NEEDED: str = "needed"
+const VPN_OFF: str = "off"
+// How the Go app keeps the same. A workspace that needs a VPN there needs one here.
+const GO_VPN: str = "vpn"
+const GO_WITHOUT: str = "work_without_vpn"
+
+const VPN_DROPPED: str = "the VPN dropped, or traffic no longer went through it, so this was stopped"
+/// Milliseconds between two looks while something runs.
+const VPN_LOOK: i64 = 500
+/// More addresses than this take too long to check one by one.
+const MOST_CHECKED: u64 = 1 << 16
+/// How many of them are looked at again while a tool runs.
+const MOST_WATCHED: u64 = 64
+
+/// Keeps tools from leaving on the normal network when the work needs a VPN. Rogue does not
+/// connect it, and can only look: nothing on the network enforces this.
+struct Guard {
+    needed: bool = false
+    /// Of this computer, in the VPN that the operator chose.
+    addrs: Vec<scope.Addr> = []
+    up: bool = false
+    looked: i64 = 0
+}
+
+/// How the VPN of the workspace is, for the screens and the agent.
+@derive(Eq, Show)
+pub struct Vpn {
+    pub needed: bool = false
+    /// This computer's address in it, or "" if none was chosen.
+    pub address: str = ""
+    pub up: bool = false
+}
+
+fn Engine.load_guard(mut e: Engine) needs { World } fails { words.Problem } {
+    let s = e.c.setting(VPN_SETTING)?
+    let g = Guard {}
+    if s.is_empty() {
+        g.needed = !e.c.setting(GO_VPN)?.is_empty() && e.c.setting(GO_WITHOUT)? != "yes"
+    } else if s != VPN_OFF {
+        // What cannot be read still needs a VPN, and none is chosen.
+        g.needed = true
+        for w in words.fields(s) { if (try scope.parse_addr(w)) is .Ok(a) { g.addrs.push(a) } }
+    }
+    e.guard = move g
+    e.guard.up = e.vpn_is_up()
+}
+
+pub fn Engine.vpn(e: Engine) -> Vpn { Vpn { needed: e.guard.needed, address: if e.guard.addrs.is_empty() { "" } else { e.guard.addrs[0].text() }, up: e.guard.up } }
+
+/// The VPNs that are connected on this computer now.
+pub fn Engine.vpns(e: Engine) -> Vec<tunnel.Tunnel> needs { tunnel.Routes } { tunnel.Routes.list() }
+
+fn Engine.set_guard(mut e: Engine, s: str) needs { World } fails { words.Problem } {
+    if !e.jobs.is_empty() { fail words.problem("wait until nothing is working, or stop it first") }
+    e.c.set_setting(action.OPERATOR, VPN_SETTING, s)?
+    e.load_guard()?
+}
+
+/// From now on tools run only if their traffic goes through this VPN. It must be connected.
+pub fn Engine.use_vpn(mut e: Engine, address: str) needs { World } fails { words.Problem } {
+    if e.opts.remote is .Some(r) { fail words.problem("the tools of this workspace run on ${r.name}, and Rogue can only watch a VPN on this computer") }
+    for t in e.vpns() { if t.addrs.any(|a| a.text() == address) { e.set_guard(t.text())?; return } }
+    fail words.problem("no connected VPN has the address $address")
+}
+
+/// Nothing that reaches a target runs until a VPN is chosen.
+pub fn Engine.need_vpn(mut e: Engine) needs { World } fails { words.Problem } { e.set_guard(VPN_NEEDED)? }
+
+/// The same for a case that is not open in an engine yet.
+pub fn mark_vpn_needed(mut c: casefile.Case) needs { World } fails { words.Problem } { c.set_setting(action.OPERATOR, VPN_SETTING, VPN_NEEDED)? }
+
+/// Lets tools use the normal network.
+pub fn Engine.work_without_vpn(mut e: Engine) needs { World } fails { words.Problem } { e.set_guard(VPN_OFF)? }
+
+/// Whether the chosen VPN is connected, with the address it had.
+fn Engine.vpn_is_up(e: Engine) -> bool needs { tunnel.Routes } {
+    !e.guard.addrs.is_empty() && tunnel.Routes.list().any(|t| e.guard.addrs.all(|a| t.addrs.contains(a)))
+}
+
+/// Whether traffic to all of these leaves through the chosen VPN, or the first that does not.
+fn Engine.not_through(e: Engine, to: [scope.Addr]) -> Option<scope.Addr> needs { tunnel.Routes } {
+    let from = tunnel.Routes.leaves(to)
+    for i in 0..to.len() {
+        let fine = if i < from.len() && from[i] is .Some(a) { e.guard.addrs.contains(a) } else { false }
+        if !fine { return .Some(to[i]) }
+    }
+    .None
+}
+
+/// Why the VPN keeps this from running, and if nothing does, the addresses it reaches.
+fn Engine.check_vpn(mut e: Engine, c: Checked) -> Result<Vec<scope.Addr>, str> needs { World } {
+    if !e.guard.needed { return .Ok([]) }
+    if e.opts.remote is .Some(r) { return .Err("this work needs a VPN, and Rogue can only watch one on this computer, not on ${r.name}") }
+    if e.guard.addrs.is_empty() { return .Err("this work needs a VPN, and none is chosen yet. Connect it, then choose VPN in the search") }
+    e.guard.up = e.vpn_is_up()
+    if !e.guard.up { return .Err("the VPN with the address ${e.guard.addrs[0].text()} is not connected. If its address changed, choose it again: VPN in the search") }
+    if c.request.verdict is .Unclear { return .Err("Rogue cannot tell what this reaches, so it cannot tell whether that goes through the VPN") }
+    if c.request.kind == action.COMMAND && c.request.programs.any(|p| p == "masscan") { return .Err("masscan does not always take the way that the system chose, so it could lead past the VPN. Use nmap instead") }
+    if picks_card(c.request) { return .Err("this command chooses a network card itself, which could lead past the VPN") }
+    let out: Vec<scope.Addr> = []
+    for t in c.request.targets {
+        let list = addresses(t, MOST_CHECKED - out.len())
+        if list is .None { return .Err("this reaches more than ${MOST_CHECKED} addresses, too many to check whether they go through the VPN. Take a smaller range") }
+        let all = list ?? []
+        if !t.host.is_empty() { for a in c.request.resolved.get_cloned(t.host) ?? [] { if !all.contains(a) { all.push(a) } } }
+        if all.is_empty() { return .Err("nobody knows yet where ${t.text()} leads, so Rogue cannot tell whether that goes through the VPN") }
+        out.append_move(all)
+    }
+    if e.not_through(out) is .Some(a) { return .Err("traffic to ${a.text()} would not go through the VPN") }
+    .Ok(out)
+}
+
+/// Of the programs that Rogue can read, only nmap can be told to use another card than the
+/// system chose. With such an option of the others, Rogue cannot tell what they reach.
+fn picks_card(r: action.Request) -> bool {
+    if r.kind != action.COMMAND || !r.programs.any(|p| p == "nmap") { return false }
+    let plain = r.text.replace("\"", "").replace("'", "").replace("\\", "")
+    words.fields(plain).any(|w| w.starts_with("-e"))
+}
+
+/// Every address of a target, or None if there are more than `most`.
+fn addresses(t: scope.Target, most: u64) -> Option<Vec<scope.Addr>> {
+    let out: Vec<scope.Addr> = []
+    if scope.size(t.addrs) > most { return .None }
+    match t.addrs {
+        .None => (),
+        .Range(r) => {
+            let a = r.first
+            loop {
+                if !t.except.any(|x| x.contains(a)) { out.push(a) }
+                if a == r.last { break }
+                a = a.next()
+            }
+        },
+        .Pattern(p) => {
+            let all: Vec<u64> = [0]
+            for part in 0..4u64 {
+                let longer: Vec<u64> = []
+                for start in all { for n in 0..256u64 { if p.has(part, n) { longer.push((start << 8) | n) } } }
+                all = longer
+            }
+            for n in all { let a = scope.Addr.v4(n.to_u32()); if !t.except.any(|x| x.contains(a)) { out.push(a) } }
+        },
+    }
+    .Some(out)
+}
+
+/// Some of these, from the first to the last.
+fn spread(all: [scope.Addr]) -> Vec<scope.Addr> {
+    if all.len() <= MOST_WATCHED { return all.to_vec() }
+    [all[i * (all.len() - 1) / (MOST_WATCHED - 1)] for i in 0..MOST_WATCHED]
+}
+
+/// Looks again while something runs, and stops what no longer goes through the VPN.
+fn Engine.watch_vpn(mut e: Engine) needs { World } {
+    if !e.guard.needed || e.guard.addrs.is_empty() { return }
+    let now = e.now()
+    if now - e.guard.looked < VPN_LOOK && now >= e.guard.looked { return }
+    e.guard.looked = now
+    // Traffic to one's own address stays at home, unless nobody has that address.
+    let up = e.not_through(e.guard.addrs) is .None
+    for id in [j.id for j in e.jobs if j.running && !j.reading] {
+        let .Some(i) = e.at(id) else { continue }
+        if !up || e.not_through(e.jobs[i].watched) is .Some(_) { e.stop(id, VPN_DROPPED) }
+    }
+    if up == e.guard.up { return }
+    e.guard.up = up
+    e.note(0, if up { "The VPN is connected again." } else { "The VPN dropped. Nothing that reaches a target runs until it is back." })
+}

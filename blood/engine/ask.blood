@@ -32,6 +32,8 @@ pub struct Proposal {
     pub risk: str = ""
     pub answer: action.Answer = .Refuse
     pub reason: str = ""
+    /// It is refused only because of the VPN, which may change at any moment.
+    pub vpn: bool = false
     /// A question that needs its own yes.
     pub confirm: str = ""
     /// "Always allow" is possible.
@@ -73,6 +75,8 @@ struct Checked {
     grant: Option<action.Grant> = .None
     rate: i64 = 0
     files: Vec<cmdscan.File> = []
+    /// Some of the addresses it reaches, if they have to go through a VPN.
+    watched: Vec<scope.Addr> = []
     /// In seconds since 1970.
     ends_at: Option<i64> = .None
 }
@@ -179,16 +183,22 @@ fn Engine.check(mut e: Engine, ask: Ask, found: Found = Found {}) -> Checked nee
     if runs && !e.unprotected()? {
         d = action.Decision { reason: "the network gateway is not running here ($NO_GATEWAY), and the operator has not allowed tools to run without it" }
     }
+    out.request = move r
+    if runs && !(d.answer is .Refuse) {
+        match e.check_vpn(out) {
+            .Ok(list) => out.watched = spread(list),
+            .Err(why) => { d = action.Decision { reason: why.clone() }; out.shown.vpn = true },
+        }
+    }
     out.shown.time_limit = limit
-    out.shown.risk = r.risk()
+    out.shown.risk = out.request.risk()
     out.shown.answer = d.answer
     out.shown.reason = d.reason.clone()
     out.shown.confirm = d.confirm.clone()
     if out.plan is .Some(p) && d.answer is .Ask {
-        out.grant = r.allowance(p.limits)
+        out.grant = out.request.allowance(p.limits)
         out.shown.always = out.grant is .Some(_)
     }
-    out.request = move r
     out.shown.seen = out.seen()
     out
 }
