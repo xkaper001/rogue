@@ -170,16 +170,35 @@ fn Model.told_plan(mut m: Model, o: Order) needs { app.World } {
     m.before_run(.Order { o: o.clone() })
 }
 
-/// Lets the agent work on something, one step at a time.
+/// Lets the agent work on something, one step at a time. In a lab Rogue has a goal to
+/// suggest, and the operator says first whether they want that one.
 fn Model.give_goal(mut m: Model) needs { app.World } {
+    let flag = m.flag_goal()
+    if flag.is_empty() { m.ask_goal(""); return }
+    m.ask(menu("What should the agent do?", "You read the whole goal before it is set.", [
+        MenuItem { label: "Get the flag", help: "It looks for a way in and shows you the flag", then: .GoalOf { goal: flag } },
+        MenuItem { label: "Write my own goal", then: .GoalOf { goal: "" } },
+    ]))
+}
+
+/// The goal that Rogue suggests here, or nothing.
+fn Model.flag_goal(m: Model) -> str {
+    let (target, _, excluded) = m.selection()
+    m.snap.flag_goal(if excluded { "" } else { target })
+}
+
+/// Asks for the goal, with this text to begin with. Only the operator sets it, with enter
+/// in the field.
+fn Model.ask_goal(mut m: Model, text: str) needs { app.World } {
     if m.snap.mode != app.PLAN {
-        m.ask(question("Switch to Plan mode?", "The agent plans one step at a time there. You approve each one that reaches a target.", "Switch", "Stay in ${m.snap.mode}", .PlanFirst))
+        m.ask(question("Switch to Plan mode?", "The agent plans one step at a time there. You approve each one that reaches a target.", "Switch", "Stay in ${m.snap.mode}", .PlanFirst { goal: text.clone() }))
         return
     }
     if !m.with_ai() { return }
     let help = if m.goal() is .Some(_) { "This ends the goal there is now. What was found stays." } else { "It plans one step at a time. Nothing is sent to a target before you say yes to that step." }
-    let p = prompt("What should the agent do?", help, "start", field("", "Find out which web services 10.0.0.5 runs"), .GoalTyped)
+    let p = prompt("What should the agent do?", help, "start", field(text, "Find out which web services 10.0.0.5 runs"), .GoalTyped)
     p.size = 80
+    p.whole = !text.is_empty()
     m.ask(p)
 }
 

@@ -92,6 +92,7 @@ fn Model.commands(m: Model) -> Vec<Hit> {
         add(mut out, "New finding", "action", .NewFinding)
         if m.place is .Work { add(mut out, "Ask about the selection", "agent", .AskAgent) }
         add(mut out, "Give the agent a goal", "agent", .GiveGoal)
+        if m.snap.scope.lab { add(mut out, "Get the flag", "agent", .GetFlag) }
         add(mut out, "Lessons", "learn", .Lessons)
         add(mut out, "Change mode", m.snap.mode, .ChooseMode)
         add(mut out, "Chat about the whole engagement", "agent", .OpenChat { target: "" })

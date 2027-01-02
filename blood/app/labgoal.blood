@@ -1,0 +1,13 @@
+namespace app
+
+/// A goal to suggest in a lab, in the words that the agent would get. It is empty for any
+/// other kind of work. It names the chosen target, or the only one there is, and never one
+/// that may not be tested.
+pub fn Snapshot.flag_goal(s: Snapshot, chosen: str) -> str {
+    if !s.scope.lab { return "" }
+    let all = [t.name.clone() for t in s.targets if t.state == IN_SCOPE]
+    let only = if all.contains(chosen) { chosen.clone() } else if all.len() == 1 { all[0].clone() } else { "" }
+    // A strange name could say something else to the agent.
+    for i in 0..only.len() { if only.byte(i) <= ' ' || only.byte(i) > '~' { only = ""; break } }
+    "Get the flag ${if only.is_empty() { "in this lab" } else { "on $only" }}: find a way in, read the flag and show me where it was. Stay inside the scope."
+}

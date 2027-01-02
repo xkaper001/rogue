@@ -106,7 +106,7 @@ test "without colours and symbols" {
             m.with_scan(t.path())
             m.o.few = true // as NO_COLOR has it
             m.o.no_emoji = bare
-            m.keys("g")
+            m.keys("g down enter")
             fake.Model.does(["next_step", NEXT_SCAN])
             fake.Model.does(["run_action", SCAN])
             m.answer("Enumerate the services on 10.0.0.5")

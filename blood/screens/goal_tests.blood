@@ -1,0 +1,139 @@
+namespace screens
+
+const FLAG_GOAL: str = "Get the flag on 10.0.0.5: find a way in, read the flag and show me where it was. Stay inside the scope."
+
+/// Whether the agent has no goal and nothing was sent anywhere.
+fn Model.no_goal(mut m: Model) -> bool needs { World } {
+    let .Ok(s) = (try m.ws[0].load()) else { return false }
+    let good = s.work is .None && fake.Model.sent().is_empty() && started().is_empty()
+    if !good { let _ = dbg("a goal was set, or something was sent") }
+    good
+}
+
+test "the flag in Plan" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.with_scan(t.path())
+        assert m.sees(["g get the flag, or give another goal"])
+        m.keys("g")
+        assert m.sees(["What should the agent do?", "Get the flag", "Write my own goal"]) && m.no_goal()
+        assert m.picture("goal-choice")
+        m.keys("esc")
+        assert m.no_goal() && m.popups.is_empty()
+        m.keys("g enter")
+        assert m.sees(["All of it, as the agent gets it:", FLAG_GOAL, "Nothing is sent to a target before you say yes to that step."]) && m.no_goal()
+        // After a window gets narrower, the Go app moves the text in the field with the next key.
+        assert m.picture("goal-flag", ["› ay in, read the flag and show me where it was. …|› nd show me where it was. Stay inside the scope.  "])
+        m.keys("esc")
+        assert m.no_goal()
+
+        // Long and strange text stays inside the window.
+        m.keys("g enter")
+        m.paste("${" more\u{202e} words 漢字".repeat(200)} the end")
+        for (w, h) in [(60u64, 20u64), (100, 30), (160, 45)] {
+            m.size(w, h)
+            assert m.exact("a long goal") && m.sees(["the end", "enter start", "What should the agent do?"])
+        }
+        let all = std.text.join([r.text() for r in m.draw_popup(0, 70)[4..]], "\n")
+        assert !all.contains("\u{202e}") && all.contains("\\u202e")
+        m.keys("esc")
+        assert m.no_goal()
+
+        // It can be changed, and enter sets what is in the field and nothing else.
+        m.keys("g enter")
+        m.write(" Be quiet.")
+        assert m.sees(["$FLAG_GOAL Be quiet."]) && m.no_goal()
+        fake.Model.does(["next_step", NEXT_SCAN])
+        fake.Model.does(["run_action", SCAN])
+        m.keys("enter")
+        assert m.sees(["without the gateway?"])
+        m.keys("y")
+        m.work_on()
+        assert m.goal() is .Some(g) && g.goal == "$FLAG_GOAL Be quiet."
+        assert !reached("10.0.0.5") // before the step was approved
+        assert m.sees(["? waits for you"]) && m.hides(["get the flag, or give another goal"])
+
+        // The next one ends this one, and says so.
+        m.keys("g enter")
+        assert m.sees(["This ends the goal there is now."])
+        m.keys("esc g down enter")
+        assert m.sees(["This ends the goal there is now."]) && m.hides(["All of it"])
+        m.stop()
+    }
+}
+
+test "the flag in Learn" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.with_scan(t.path())
+        m.later(10_000)
+        m.keys("m down enter")
+        assert m.snap.mode == app.LEARN
+        assert m.hides(["get the flag"]) // it is never brought up here
+        m.keys("g enter")
+        assert m.sees(["Switch to Plan mode?"]) && m.no_goal()
+        m.keys("n")
+        assert m.no_goal() && m.snap.mode == app.LEARN && m.popups.is_empty()
+        m.keys("g enter y")
+        assert m.sees([FLAG_GOAL]) && m.no_goal() // nobody chooses twice
+        fake.Model.does(["next_step", NEXT_SCAN])
+        fake.Model.does(["run_action", SCAN])
+        m.keys("enter y") // without the gateway
+        m.work_on()
+        assert m.goal() is .Some(g) && g.goal == FLAG_GOAL
+        m.stop()
+    }
+}
+
+test "the flag in search" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.with_scan(t.path())
+        m.later(10_000)
+        m.command("flag")
+        assert m.sees([FLAG_GOAL]) && m.no_goal()
+        m.keys("esc")
+        m.choose("10.0.0.10") // it is excluded
+        m.keys("g enter")
+        assert m.sees(["Get the flag in this lab: "]) && !m.typed_text().contains("10.0.0.") && m.no_goal()
+        m.stop()
+    }
+}
+
+test "no flag for other work" {
+    for permission in ["client", "none", "training"] {
+        provide { World } {
+            let t = std.r#test.TempDir.new()?
+            defer t.close_quiet()
+            let m = world(t.path())
+            m.fill_in_ai()
+            m.keys("enter esc")
+            let dir = app.create(app.Draft { name: "acme", permission: permission.clone(), reference: "ACME-1", targets: [app.Rule { value: "10.0.0.5" }] }) catch { x => { let _ = dbg(x.why); "" } }
+            m.open(dir)
+            m.settle()
+            assert m.snap.mode == app.PLAN
+            m.keys("g")
+            if permission == "training" {
+                assert m.sees(["Write my own goal"])
+                m.keys("enter")
+                assert m.sees([FLAG_GOAL]) && m.no_goal()
+                m.stop()
+                continue
+            }
+            assert m.sees(["What should the agent do?", "Nothing is sent to a target before you say yes to that step."]) && m.hides(["flag", "Write my own goal"])
+            assert m.typed_text().is_empty()
+            m.keys("esc")
+            assert m.hides(["flag"])
+            m.keys("ctrl+k")
+            m.write("get the")
+            assert m.hides(["Get the flag"]) && m.no_goal()
+            m.stop()
+        }
+    }
+}

@@ -128,7 +128,11 @@ fn Model.agent_top(m: Model, n: u64) -> (Vec<Line>, u64) needs { std.sys.Clock }
     if g is .None && !m.work.asked && !v.busy && m.assists() { g = m.snap.work.clone() }
     let state = if v.busy { clock(app.now() - v.since) } else { "" }
     let out: Vec<Line> = [ends(n, NONE, [span(if g is .Some(_) { "PLAN" } else { "AGENT" }, if m.work.to_right { l.key } else { l.plain })], [span(state, l.dim)])]
-    let .Some(x) = g else { out.append_move(m.last_answer(n)); return (out, 1) }
+    let .Some(x) = g else {
+        out.append_move(m.last_answer(n))
+        if !v.busy { out.append_move(m.flag_line(n)) }
+        return (out, 1)
+    }
     out.append_move(wrap(x.goal, n, l.bold))
     out.push(blank())
     let fixed = out.len()
@@ -208,6 +212,14 @@ fn Model.last_words(m: Model, n: u64) -> Vec<Line> {
     out
 }
 
+/// Whether there is a goal to suggest.
+fn Model.flags(m: Model) -> bool { m.snap.scope.lab && m.assists() }
+
+/// Mentions that goal quietly.
+fn Model.flag_line(m: Model, n: u64) -> Vec<Line> {
+    if m.flags() { [blank(), paint(n, NONE, [span("g", m.look.key), span("  get the flag, or give another goal", m.look.dim)])] } else { [] }
+}
+
 /// The newest question with what came of it.
 fn Model.last_answer(m: Model, n: u64) -> Vec<Line> needs { std.sys.Clock } {
     let (l, out, turns, busy) = (m.look, Vec.new<Line>(), m.work.chat.turns.clone(), m.work.agent.busy)
@@ -220,6 +232,8 @@ fn Model.last_answer(m: Model, n: u64) -> Vec<Line> needs { std.sys.Clock } {
         },
         .None => if !busy {
             out = [line("It waits for you.", l.dim), blank()]
+            // The line about the flag says what g does.
+            if m.flags() { out.append_move(l.help("Press a to ask about what is selected.", n)); return out }
             out.append_move(l.help("Press a to ask about what is selected, or g to give it a goal.", n))
             return out
         },

@@ -72,6 +72,7 @@ test "Plan without an AI" {
         assert m.hides(["g goal", "It waits for you"])
         for key in ["g", "a", "c"] {
             m.keys(key)
+            if key == "g" { m.keys("down enter") } // my own goal
             if key == "c" { m.answer("hello") }
             assert m.sees(["There is no AI yet. Add one now?"])
             m.keys(if key == "c" { "n esc" } else { "n" })
@@ -110,7 +111,7 @@ test "from a goal to done" {
         let m = world(t.path())
         m.with_scan(t.path())
         m.later(10_000)
-        m.keys("g")
+        m.keys("g down enter") // my own goal
         assert m.sees(["What should the agent do?", "before you say yes to that step"])
         fake.Model.does(["next_step", NEXT_SCAN])
         fake.Model.does(["run_action", SCAN])
@@ -195,7 +196,7 @@ test "Learn hides the goal" {
         m.with_scan(t.path())
         fake.Model.does(["next_step", NEXT_SCAN])
         fake.Model.does(["run_action", SCAN])
-        m.keys("g")
+        m.keys("g down enter")
         m.answer("Look at 10.0.0.5")
         m.keys("y")
         m.work_on()
@@ -311,7 +312,7 @@ test "sharing shows the exact text" {
         assert m.sees(["Nothing was said here yet"])
         m.keys("tab ctrl+e")
         assert m.sees(["E-001 Imported scan"])
-        m.keys("tab tab")
+        m.keys("tab tab tab") // over the layout and the original
         assert m.sees(["Word for word what the AI gets"])
         m.stop()
     }

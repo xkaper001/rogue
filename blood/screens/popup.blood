@@ -31,6 +31,11 @@ struct Popup {
     field: Field = Field {}
     does: str = ""
     error: str = ""
+    /// The whole text shows below the field, which has only one line. Nobody should agree
+    /// to words that they did not see.
+    whole: bool = false
+    /// As many lines as that had, so that the box does not jump.
+    rows: u64 = 0
 }
 
 struct MenuItem { label: str, help: str = "", then: Do }
@@ -134,7 +139,7 @@ fn Model.draw_popup(mut m: Model, i: u64, w: u64) -> Vec<Line> needs { app.World
     match m.popups[i].kind {
         .Question => draw_question(m.popups[i], l, w),
         .Menu => draw_menu(m.popups[i], l, w),
-        .Prompt => draw_prompt(mut m.popups[i], l, w),
+        .Prompt => { let h = m.h; draw_prompt(mut m.popups[i], l, w, h) },
         .Pick => { let h = m.h; draw_pick(mut m.popups[i], l, w, h) },
         .Run => m.draw_run(w),
         .Search => m.draw_search(w),
@@ -174,9 +179,25 @@ fn draw_menu(p: Popup, l: Look, w: u64) -> Vec<Line> {
     out
 }
 
-fn draw_prompt(mut p: Popup, l: Look, w: u64) -> Vec<Line> {
+fn Popup.whole_text(mut p: Popup, l: Look, w: u64, h: u64) -> Vec<Line> {
+    let (all, room) = (wrap(p.field.value(), w, l.plain), std.num.max(1, less(h, 15)))
+    if all.len() > room { // much more than Rogue wrote: what is typed now stays in sight
+        let end: Vec<Line> = [line("…", l.dim)]
+        end.append_cloned(all[all.len() - room + 1..].to_vec())
+        all = end
+        p.rows = 0
+    }
+    p.rows = std.num.max(p.rows, all.len())
+    let out: Vec<Line> = [line("All of it, as the agent gets it:", l.dim)]
+    out.append_move(block(all, w, p.rows))
+    out.push(blank())
+    out
+}
+
+fn draw_prompt(mut p: Popup, l: Look, w: u64, h: u64) -> Vec<Line> {
     let out: Vec<Line> = [line(p.title, l.bold)]
     out.append_move(p.field.boxed(l, w, true))
+    if p.whole { out.append_move(p.whole_text(l, w, h)) }
     out.append_move(p.field.names(l, w, PATH_LINES))
     let keys: Vec<Hint> = [hint("enter", p.does)]
     if !(p.field.kind is .Nothing) { keys.push(hint("tab", "complete")) }

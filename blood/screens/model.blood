@@ -92,7 +92,10 @@ enum Do {
     AskAgent
     AskTyped { target: str, name: str, answers: bool }
     GiveGoal
-    PlanFirst
+    GetFlag
+    /// A goal to begin with, or "".
+    GoalOf { goal: str }
+    PlanFirst { goal: str }
     GoalTyped
     /// Gives the agent something to do.
     Send { o: Order }
@@ -356,7 +359,9 @@ fn Model.act(mut m: Model, then: Do) needs { app.World } {
         .AskAgent => m.ask_agent(),
         .AskTyped { target, name, answers } => m.ask_typed(target, name, answers),
         .GiveGoal => m.give_goal(),
-        .PlanFirst => { m.set_mode(app.PLAN); m.give_goal() },
+        .GetFlag => m.ask_goal(m.flag_goal()),
+        .GoalOf { goal } => m.ask_goal(goal),
+        .PlanFirst { goal } => { m.set_mode(app.PLAN); if m.snap.mode == app.PLAN { m.ask_goal(goal) } },
         .GoalTyped => m.goal_typed(),
         .Send { o } => m.send(o),
         .ShareChat { o, earlier } => { let r = try m.ws[0].share_chat(o.target(), earlier); if r is .Err(x) { m.problem(x) } else { m.send(o) } },
