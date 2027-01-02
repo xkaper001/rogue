@@ -28,7 +28,7 @@ Instead, tests check that nothing that reaches a target ever runs in Auto, that 
 - **engine:** `TestWhatTheBriefLeavesOutIsSkipped`, `TestTheBriefCanAllowMore`, `TestNothingRunsAloneWithoutTheRest`, `TestAGoalFromPlanDoesNotWorkAlone`, `TestToolsStopWhenTheBriefEnds`, `TestWhatOneMachineSaysStaysThere`, `TestNothingRunsAloneWhileSomethingIsDown`, `TestAutoNeverSendsThroughBurp`.
 - **agent:** `TestWorkingAlone`, `TestNoAutoWithoutTheGateway`, `TestTalkingInAuto`, `TestLosingTheGatewayPauses`, `TestAChangedScopePausesUntilTheBriefIsConfirmed`, `TestBriefLimits`, `TestOnlyThisJobsEvidenceIsReadAlone`, `TestWaitingForTheTestingHours`, `TestGoingOnInPlan`, `TestNobodyWatchesABadModel`, `TestATargetThatSendsTheAgentElsewhere`, `TestAutoGoesOnUntilTheGoalIsMet`, `TestAutoStopsWhenNothingNewComes`, `TestAWordFromTheOperatorStartsTheCountAgain`, `TestATargetThatWantsAutoToGoOn`, `TestNoDraftInAuto`.
 - **app:** `TestTheUsualLimitsOnlyFillInTheBrief`, `TestAnUnattendedJobAndItsResults`, `TestABriefIsForOneScope`, `TestBriefDrafts`, `TestStoppingEverything`.
-- **ui:** `TestTheUsualLimits`, `TestABriefFromQuestionsToResults`, `TestTakingOver`, `TestStoppingAndChangingTheBrief`, `TestResultsAreShownAfterOpeningAgain`.
+- **ui:** `TestTheUsualLimits`, `TestABriefFromQuestionsToResults`, `TestTakingOver`, `TestStoppingAndChangingTheBrief`, `TestResultsAreShownAfterOpeningAgain`, `TestTheFlagInAuto`.
 
 ## There is no keychain
 
@@ -43,6 +43,10 @@ Instead, tests check that nothing that reaches a target ever runs in Auto, that 
 - **export:** `TestTheFontHasLetters` (no font is included).
 - **app:** `TestNothingNamesAnOldMode` (it reads the Go code. A search by hand found old names only where old cases are read).
 
+## They measure
+
+- **app:** `BenchmarkLayOut`. **ui:** `BenchmarkFinding`. "finding is quick" has a limit for the time.
+
 ## They are not ported for another reason
 
 - **engine:** `TestSlowLookupsDoNotHang`. The resolver has a time limit of its own. No test holds a lookup back.
@@ -50,5 +54,18 @@ Instead, tests check that nothing that reaches a target ever runs in Auto, that 
 - **runner:** `TestAnOldConnectionNeverReplacesANewOne`. Instead: whoever only knocks changes nothing.
 - **runner:** `TestRootSomeoneElse` runs, but only as root.
 - **mcp:** `TestAServerThatNeverAnswers` and `TestAProgramEndsWithWhatItStarted`, in part. The tests of the engine cover a call that gets no answer, with a made-up server. That a program's children end with the helper was checked by hand.
-- **ui:** `TestPathsInOtherPlaces` and `TestMarkdownFollowsTheTheme`. The suggestions are tested for each kind of field in `app`, and colours come from the theme everywhere.
-- **cmd/rogue:** `TestScreensInATerminal`, `TestLiveScreens`, `TestPasswordBoxInATerminal`, `TestTheHelperAlone`. They drive the program in a real terminal. Here the screens are tested as text, and the program was driven by hand in tmux, with a real sudo password too.
+- **ui:** `TestPathsInOtherPlaces` and `TestMarkdownFollowsTheTheme`. The suggestions are tested for each kind of field in `app`, and `compare/colours.sh` compares Markdown with the Go app.
+- **cmd/rogue:** `TestScreensInATerminal`, `TestLiveScreens`, `TestPasswordBoxInATerminal`, `TestTheHelperAlone`. They drive the program in a real terminal. Here the screens are tested as text and in colour, and the program was driven by hand in tmux, with a real sudo password too.
+
+# Pictures of the Go app that are not compared
+
+`internal/ui/testdata` has pictures of 162 screens in three sizes. The tests compare each one with the screen of this app, and `compare/colours.sh` compares the colours. Where this app says something else, such as "not enforced", the test names the two texts. These 28 are left out, and `compare/colours.go` fails if the list is wrong:
+
+- **It has no VPN:** `new-review-vpn`, `new-vpn-file`, `vpn`, `vpn-dropped`, `vpn-file`, `vpn-first`, `vpn-password`, `vpn-review`.
+- **Auto cannot be started, so there is no brief and no limit for one:** `alone-old-brief`, `auto`, `away`, `brief`, `brief-allowed`, `brief-goal`, `brief-spend`, `brief-time`, `modes` (it shows the three modes with a firewall, where Auto can be chosen), `settings-away`, `settings-away-here`.
+- **It has no firewall, so nothing on the network is blocked, and Burp only reads:** `job-blocked`, `server-old-settings`, `server-use`, `settings-server-tools`, `settings-servers`, `settings-servers-reading`, `step-call`, `step-call-open`, `work-servers`. The last ones show a request that goes through Burp; `run-call` and "a call waits for the operator" check the same card with another server.
+
+Where the colours differ on purpose:
+
+- **16 rows about the firewall.** "not enforced" and "none" stand out, and "through Rogue’s firewall" does not.
+- **2 rows** in `run-call` and `settings-hosts-empty` in the medium window. One text there is a line longer than the other.

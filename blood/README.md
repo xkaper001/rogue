@@ -6,7 +6,7 @@ It has **no firewall**. Nothing on the network keeps a tool inside the scope, so
 
 ## Build and run
 
-You need Blood 0.0.30, a C compiler for linking, and Linux. It should build on a Mac, but nobody has tried.
+You need Blood 0.0.30, a C compiler for linking, and Linux or a Mac. It was built, started and tested on a Mac with Apple silicon.
 
 ```bash
 cd blood
@@ -27,7 +27,13 @@ For a tools host with another system or processor than this computer, put a Bloo
 ./check.sh
 ```
 
-It needs Blood, Go, Python 3, OpenSSL and curl. It checks types and style, runs the tests, gives the Go app and the Blood app the same 476,151 inputs, and talks to made-up services on this computer. `MORE=1 ./compare/compare.sh` compares more commands.
+It needs Blood, Go, Python 3, OpenSSL and curl. It does this:
+
+- It checks types and style.
+- `mac.sh` looks for calls that a Mac does not have. It needs no Mac.
+- `compare/colours.sh` runs all tests, and compares every screen that they draw with the Go app: each letter, its colour, its background and whether it is bold or reversed. Some screens are compared in all eight themes and with few colours.
+- `compare/compare.sh` gives both apps the same 603,424 inputs, lets them work on the same cases in turns, and lets each one save the settings of the other. `MORE=1 ./compare/compare.sh` compares more commands.
+- `web.sh` and `live.sh` talk to made-up services on this computer.
 
 The last part starts real tools as other users. It runs only on a throwaway machine, needs root and an SSH server, and leaves the runner in `/opt/rogue-blood`:
 
@@ -77,7 +83,7 @@ Scope and exclusions, reading commands, the case with its log and evidence, the 
 ### Running tools
 - If output of a tool is missing, Rogue asks the runner for it again. If that fails, the evidence is marked incomplete and the action fails.
 - The runner refuses messages with the same JSON field twice.
-- On a Mac the runner would find processes with `ps`. Nobody has tried it.
+- On a Mac the runner finds processes with `ps`. Its tests pass there, but nobody has checked a real tool that runs as another user on a Mac.
 - On a tools host the runner lives in `/opt/rogue-blood`, so it never meets the one of the Go app. There is no firewall there either, so the same question is asked. The version of the kernel does not matter.
 - If the scope changes while a host cannot be reached, you get a note. Those actions are not in the list of stopped ones.
 
@@ -110,6 +116,9 @@ Scope and exclusions, reading commands, the case with its log and evidence, the 
 - The title of the window and the status of the terminal stay as they are. Rogue does not use the newer keyboard protocol.
 - Lines are never wider than they may be. In the Go app a word with a dash can stick out and lose its end.
 - In very narrow panes the sign of a list has a line of its own.
+- After a window gets narrower, a text field moves its text at once. In the Go app it does so with the next key.
+- A note at the bottom has up to five lines, in the Go app four.
+- The goal **Get the flag** is in Plan, Learn and the search. Auto has no goals, because it cannot be started.
 - Texts about the gateway, VPN, Auto, the keychain and tokens say what this version can do.
 - Help on the command line is plain text. Ctrl-C at a question ends Rogue.
 - An unknown time zone counts as UTC.
