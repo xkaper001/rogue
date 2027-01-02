@@ -4,12 +4,14 @@
 //	compare make FILE          writes the inputs
 //	compare check FILE ANSWERS compares the answers of the Blood program
 //	compare colours GO BLOOD   compares how the screens look
+//	compare settings HOW       makes, touches or shows settings
 //	compare case-... DIR       works with a made-up workspace, see cases.go
 package main
 
 import (
 	"bufio"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -35,6 +37,9 @@ type task struct {
 	known func(in []string, want, got string) string
 }
 
+// settings works with the settings in ROGUE_HOME, see _inside/compare/settings.go.
+var settings = func(string) error { return errors.New("only the copy that compare.sh makes can do that") }
+
 func main() {
 	if len(os.Args) < 3 {
 		fail("say make or check, and a file")
@@ -43,6 +48,8 @@ func main() {
 	switch {
 	case os.Args[1] == "make":
 		err = makeInputs(os.Args[2])
+	case os.Args[1] == "settings":
+		err = settings(os.Args[2])
 	case strings.HasPrefix(os.Args[1], "case-"):
 		err = workspace(os.Args[1], os.Args[2], os.Args[3:])
 	case os.Args[1] == "colours" && len(os.Args) == 4:

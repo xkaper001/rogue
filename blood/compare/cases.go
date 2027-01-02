@@ -15,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/xkaper001/rogue/internal/app"
 	"github.com/xkaper001/rogue/internal/casefile"
 	"github.com/xkaper001/rogue/internal/evidence"
 	"github.com/xkaper001/rogue/internal/scope"
@@ -30,7 +29,6 @@ var ctx = context.Background()
 //	case-old DIR N    makes one as an older version left it, after N migrations
 //	case-show DIR     prints everything in it
 //	case-check DIR    lets SQLite look for damage
-//	case-settings HOW make, make-usual, touch or show the settings in ROGUE_HOME
 //	case-steps DIR    prints the hash of every migration
 func workspace(what, dir string, args []string) error {
 	n := 0
@@ -38,14 +36,6 @@ func workspace(what, dir string, args []string) error {
 		n, _ = strconv.Atoi(args[0])
 	}
 	switch what {
-	case "case-settings":
-		switch dir {
-		case "touch":
-			return app.TouchSettings()
-		case "show": // both apps write some letters and numbers in another way
-			return showFiles(os.Getenv("ROGUE_HOME"))
-		}
-		return app.MakeSettings(dir == "make-usual")
 	case "case-steps":
 		names, err := filepath.Glob(filepath.Join(dir, "*.sql"))
 		for _, name := range names {
@@ -402,24 +392,6 @@ func show(c *casefile.Case) error {
 	ok(err)
 	p("log", head)
 	return errors.Join(errs...)
-}
-
-// showFiles prints the JSON files in a folder with their fields in order.
-func showFiles(dir string) error {
-	names, err := filepath.Glob(filepath.Join(dir, "*.json"))
-	for _, name := range names {
-		var v any
-		b, err := os.ReadFile(name)
-		if err == nil {
-			err = json.Unmarshal(b, &v)
-		}
-		if err != nil {
-			return err
-		}
-		out, _ := json.MarshalIndent(v, "", " ")
-		fmt.Printf("%s\n%s\n", filepath.Base(name), out)
-	}
-	return err
 }
 
 func asJSON(v any) string {

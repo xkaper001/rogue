@@ -10,10 +10,10 @@ for how in make make-usual; do
     [ "$app $how" != "$b make-usual" ] || continue
     for other in "$g" "$b"; do
       export ROGUE_HOME="$all/$how-$(basename "$app")-$(basename "$other")"
-      "$app" case-settings "$how"
-      "$g" case-settings show >"$ROGUE_HOME-before"
-      "$other" case-settings touch
-      "$g" case-settings show | diff "$ROGUE_HOME-before" -
+      "$app" settings "$how"
+      "$g" settings show >"$ROGUE_HOME-before"
+      "$other" settings touch
+      "$g" settings show | diff "$ROGUE_HOME-before" -
     done
   done
 done
