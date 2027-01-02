@@ -1,0 +1,196 @@
+namespace screens
+
+// A list with a field above it, for a question with many answers. Typing narrows the
+// list. Its last line is always there, for an answer that is not in the list.
+
+/// What stands above the last line: the lines themselves, and which of them are found.
+struct Finder {
+    items: Vec<Item> = []
+    other: Item = Item {}
+    /// The text of each line in small letters: its name, and what is searched too.
+    names: Vec<(str, str)> = []
+    /// The line chosen before, or the last one.
+    first: u64 = 0
+    hits: Vec<u64> = []
+    /// A place in hits, or after them for the last line.
+    at: u64 = 0
+    top: u64 = 0
+    /// How many lines were drawn.
+    page: u64 = 1
+}
+
+fn finder(items: [Item], other: Item, chosen: str) -> Finder {
+    let first: u64 = 0
+    if !chosen.is_empty() {
+        first = items.len()
+        for i in 0..items.len() { if items[i].value == chosen { first = i; break } }
+    }
+    let f = Finder { items: items.to_vec(), other: other.clone(), names: [(low(o.label), low(o.also)) for o in items], first }
+    f.search("")
+    f
+}
+
+/// Finds the lines that hold every word. The best ones come first, and those that are as
+/// good keep their order.
+fn Finder.search(mut f: Finder, text: str) {
+    let typed = words.trim(low(text))
+    let parts = words.fields(typed)
+    f.hits = []
+    let (begins, holds) = (Vec.new<u64>(), Vec.new<u64>())
+    for i in 0..f.names.len() {
+        match fit_of(f.names[i].0, f.names[i].1, typed, parts) { .Exact => f.hits.push(i), .Begins => begins.push(i), .Holds => holds.push(i), .No => () }
+    }
+    f.hits.append_move(begins)
+    f.hits.append_move(holds)
+    f.top = 0
+    f.at = if parts.is_empty() { f.first } else { 0 }
+}
+
+/// How well a line fits: it is the name, every word begins a part of it, or it only holds
+/// every word.
+@derive(Copy, Eq)
+enum Fitting { Exact, Begins, Holds, No }
+
+fn fit_of(name: str, also: str, typed: str, parts: [str]) -> Fitting {
+    if name == typed { return .Exact }
+    let out: Fitting = .Begins
+    for w in parts {
+        if starts_part(name, w) || starts_part(also, w) { continue }
+        if !name.contains(w) && !also.contains(w) { return .No }
+        out = .Holds
+    }
+    out
+}
+
+/// Whether a word stands at the start of a text or of a part of it.
+fn starts_part(text: str, word: str) -> bool {
+    let from: u64 = 0
+    while std.text.find_sub_in(text, from, text.len(), word) is .Some(at) {
+        if at == 0 { return true }
+        let inside = false
+        for c in text[std.text.char_start_before(text, at)..at].chars() { inside = std.text.is_alphanumeric(c) }
+        if !inside { return true }
+        from = at + word.len()
+        if from >= text.len() { break }
+    }
+    false
+}
+
+/// The line that enter takes.
+fn Finder.chosen(f: Finder) -> Item { if f.at < f.hits.len() { f.items[f.hits[f.at]].clone() } else { f.other.clone() } }
+
+/// Moves in the list. It says whether the key does that. Every other key goes into the
+/// field, also letters that move elsewhere.
+fn Finder.moves(mut f: Finder, key: str) -> bool {
+    let last = f.hits.len()
+    match key {
+        "up" => f.at = less(f.at, 1),
+        "down" => f.at = std.num.min(last, f.at + 1),
+        "pgup" => f.at = less(f.at, f.page),
+        "pgdown" => f.at = std.num.min(last, f.at + f.page),
+        _ => return false,
+    }
+    true
+}
+
+fn Finder.count(f: Finder, all: bool) -> str { if all { "${f.items.len()} to choose from" } else { "${f.hits.len()} of ${f.items.len()}" } }
+
+/// Draws the lines that fit in `room`, then the last one. It is always as high for the same
+/// room, so that nothing jumps while the operator types.
+fn Finder.draw(mut f: Finder, l: Look, w: u64, room: u64) -> Vec<Line> {
+    let (n, out) = (f.hits.len(), Vec.new<Line>())
+    f.page = std.num.min(std.num.max(2, f.items.len()), std.num.max(2, less(room, 1)))
+    f.top = window(f.top, std.num.min(f.at, less(n, 1)), n, f.page)
+    for i in f.top..std.num.min(n, f.top + f.page) {
+        let o = f.items[f.hits[i]].clone()
+        out.push(l.row(w, i == f.at, o.left(l), [span(o.brief(l, w), l.dim)]))
+    }
+    if n == 0 {
+        out.push(line(" Nothing matches", l.bold))
+        out.push(line(cut(" Try fewer letters, or take what you typed as it is:", w), l.dim))
+    }
+    out.push(l.row(w, f.at >= n, [span(f.other.label, l.plain)], [span(f.other.right, l.dim)]))
+    block(out, w, f.page + 1)
+}
+
+/// The label, with a warning behind it.
+fn Item.left(o: Item, l: Look) -> Vec<Span> {
+    let out: Vec<Span> = [span(o.label, l.plain)]
+    if !o.warn.is_empty() { out.push(span("  ${o.warn}", l.danger)) }
+    out
+}
+
+/// What stands on the right, as far as the name leaves room for it.
+fn Item.brief(o: Item, l: Look, w: u64) -> str {
+    for s in [o.right.clone(), o.less.clone()] { if !s.is_empty() && width(o.left(l)) + cell_width(s) + 6 <= w { return s.clone() } }
+    ""
+}
+
+// Where a box fits beside the list.
+const BESIDE_FROM: u64 = 96 // cells of the window
+const LEAST_BOX: u64 = 40
+const MOST_BOX: u64 = 52
+const LEAST_HIGH: u64 = 19 // so that it stays as it is from one line to the next
+const BOX_GAP: u64 = 2
+const LINES_BELOW: u64 = 3 // at least, below the list
+
+/// Draws the page around it, with what is known about the chosen line in a box beside the
+/// list, or below the list in a narrow window.
+fn Model.draw_finder(mut m: Model, p: Page, w: u64, h: u64) -> Vec<Line> needs { app.World } {
+    let (l, typed) = (m.look, m.form.field.clone())
+    let (lw, side) = (std.num.min(76, w - 4), 0u64)
+    if w >= BESIDE_FROM {
+        side = std.num.min(MOST_BOX, std.num.max(LEAST_BOX, (w - 4) * 2 / 5))
+        lw = std.num.min(76, w - 4 - side - BOX_GAP)
+    }
+    let body = asked(l, p, lw)
+    body.push(blank())
+    body.append_move(m.form.field.boxed(l, lw, true))
+    body.push(line(" ${m.form.find.count(typed.value().is_empty())}", l.dim))
+    body.push(blank())
+    let chosen = m.form.find.chosen()
+    let after = if !m.form.error.is_empty() { wrap(m.form.error, lw, l.danger) } else if !m.form.note.is_empty() { wrap(m.form.note, lw, l.attention) } else { [] }
+    if side == 0 && after.is_empty() {
+        if !chosen.value.is_empty() && cell_width(app.escape(chosen.label)) + 4 > lw { after = wrap(chosen.label, lw, l.bold) }
+        after.append_move(m.model_brief(chosen.value, lw))
+    }
+    body.append_move(m.form.find.draw(l, lw, less(h - 4, body.len() + 1 + std.num.max(LINES_BELOW, after.len()))))
+    body.push(blank())
+    let high = body.len() + LINES_BELOW
+    body.append_move(after)
+    if m.form.saved && m.form.error.is_empty() && body.len() + 2 < h - 4 {
+        body.push(blank())
+        body.push(l.saved_line())
+    }
+    let at = middle(w, h - 4, lw, high)
+    if side > 0 {
+        let box_ = l.panel(m.model_facts(chosen.value, side - 4), side, std.num.min(h - 4, std.num.max(LEAST_HIGH, body.len())))
+        body = with_box(body, box_, lw, side)
+        at = middle(w, h - 4, lw + BOX_GAP + side, std.num.max(high, body.len()))
+    }
+    let rows = m.step_head(m.form.steps(), p.step, w)
+    rows.append_move(blank_lines(at.y))
+    rows.append_move(inset(body, at.x))
+    rows = block(rows, w, h - 2)
+    rows.append_move(l.footer(w, [hint("enter", "save and continue"), hint("↑↓", "choose")], [hint("esc", if typed.raw().is_empty() { "back" } else { "clear" })]))
+    rows
+}
+
+/// Draws lines in a flat box of exactly this size. If they do not all fit, the last line
+/// says so.
+fn Look.panel(l: Look, move rows: Vec<Line>, w: u64, h: u64) -> Vec<Line> {
+    let inner = std.num.max(1, less(h, 2))
+    if rows.len() > inner { rows = rows[..inner - 1].to_vec(); rows.push(line("…", l.dim)) }
+    l.flat_box(block(rows, w - 4, inner), 2, RAISED)
+}
+
+/// Puts one block beside another.
+fn with_box(move left: Vec<Line>, move right: Vec<Line>, lw: u64, rw: u64) -> Vec<Line> {
+    let n = std.num.max(left.len(), right.len())
+    let (a, b) = (block(left, lw, n), block(right, rw, n))
+    for i in 0..n {
+        a[i].spans.push(Span { text: spaces(BOX_GAP) })
+        a[i].spans.append_cloned(b[i].spans)
+    }
+    a
+}

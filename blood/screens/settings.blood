@@ -174,7 +174,7 @@ fn Model.draw_settings(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.Wo
     } else if page == AIS {
         let s = split(w, w / 2, m.set.open)
         let left = if s.left > 0 { m.draw_ais(s.left, body) } else { [] }
-        rows.append_move(l.join(body, s, left, if s.right > 0 { m.draw_ai(s.right) } else { [] }))
+        rows.append_move(l.join(body, s, left, if s.right > 0 { m.draw_ai(s.right, body) } else { [] }))
         keys = m.ais_keys()
     } else if page == HOSTS {
         let s = split(w, w / 2, m.set.open)

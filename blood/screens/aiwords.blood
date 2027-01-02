@@ -1,0 +1,98 @@
+namespace screens
+
+// How prices, limits and sizes of an AI are written.
+
+/// Writes an amount with two decimals, or more if it is very small.
+fn money(v: f64) -> str { words.without_end(std.text.fmt_f64_fixed_ties_even(v, 4), "00") }
+fn many(n: i64) -> str { app.commas(std.num.max(0, n).to_u64()) }
+fn tokens(n: i64) -> str { "${many(n)} tokens" }
+
+fn thinking_text(s: str) -> str { if s.is_empty() { "as the service decides" } else { s.clone() } }
+
+/// A price as it is typed, with every decimal, so that looking at it changes nothing.
+fn price_text(known: bool, v: f64) -> str {
+    if !known { return "" }
+    let s = ""
+    s.push_f64_shortest(v)
+    let .Some((digits, tens)) = words.cut(s, "e-") else { return decimals(s) }
+    let before = (std.num.parse_i64(tens) catch { _ => 1 }).to_u64()
+    decimals("0.${"0".repeat(less(before, 1))}${words.without_end(digits, ".0").replace(".", "")}")
+}
+
+/// Dollars for a million tokens. A price that is not zero never looks like zero.
+fn price(v: f64) -> str {
+    let s = std.text.fmt_f64_fixed_ties_even(v, 6)
+    if v > 0.0 && words.only(s, "0.") { return "less than $$0.000001" }
+    while s.ends_with("0") { s = words.without_end(s, "0") }
+    "$$${decimals(s)}"
+}
+
+/// Writes at least two decimals, and no more zeros than that.
+fn decimals(s: str) -> str {
+    let rest = words.after(s, ".")
+    if rest == "0" { rest = "" }
+    "${words.before(s, ".")}.$rest${"0".repeat(less(2, rest.len()))}"
+}
+
+fn price_line(p: providers.Provider) -> str { if p.priced { price_words(p.in_, p.out, app.on(p.up_to)) } else { "not known" } }
+
+fn price_words(in_: f64, out: f64, up_to: bool) -> str {
+    if in_ == 0.0 && out == 0.0 { return "free" }
+    "${if up_to { "up to " } else { "" }}${price(in_)} in, ${price(out)} out"
+}
+
+const PRICE_ROOM: u64 = 7
+
+/// A price for a line of a list: ↓ is what is sent, ↑ is what the model writes. The first
+/// has room at the end of each, so that the arrows stand below each other.
+fn price_short(in_: f64, out: f64) -> (str, str) {
+    if in_ == 0.0 && out == 0.0 { return ("free${spaces(2 * PRICE_ROOM - 3)}", "free") }
+    let (i, o) = ("↓${rounded(in_)}", "↑${rounded(out)}")
+    ("$i${spaces(less(PRICE_ROOM, cell_width(i)))} $o${spaces(less(PRICE_ROOM, cell_width(o)))}", "$i $o")
+}
+
+/// Writes a price in few letters. Only the box beside the list has every decimal.
+fn rounded(v: f64) -> str {
+    if v < 0.01 { return price(v).replace("less than ", "<") }
+    "$$${words.without_end(words.without_end(std.text.fmt_f64_fixed_ties_even(v, 3), "0"), ".00")}"
+}
+
+/// Says where the price comes from. One from before Rogue kept that was typed.
+fn price_source(p: providers.Provider) -> str { if !p.priced { "" } else if app.from_service(p) { ", from the service" } else { ", typed" } }
+
+/// The limits that count for a service: the page to change each, its name and value.
+fn limit_lines(p: providers.Provider) -> Vec<(str, str, str)> {
+    if !p.priced { return [("tokens", "Job limit", tokens(p.job_tokens))] }
+    [("job", "Job limit", "$$${money(p.job_limit)}"), ("month", "Month limit", "$$${money(p.month_limit)}")]
+}
+
+/// The price and the limits. `when` says how old the price is, and for a typed one also
+/// that it was typed.
+fn ai_money(l: Look, w: u64, p: providers.Provider, when: str) -> Vec<Line> {
+    let source = if when.is_empty() || app.from_service(p) { price_source(p) } else { "" }
+    let out = l.facts(w, "Price", "${price_line(p)}$source", if p.priced { l.plain } else { l.attention })
+    if !when.is_empty() { out.push(l.fact(w, "", [span(when, l.dim)])) }
+    for (_, label, value) in limit_lines(p) { out.push(l.fact(w, label, [span(value, l.plain)])) }
+    out
+}
+
+/// How long a request and an answer may be.
+fn reads_and_writes(l: Look, w: u64, p: providers.Provider) -> Vec<Line> {
+    let out: Vec<Line> = [l.fact(w, "Reads at once", [span(tokens(p.window), l.plain)])]
+    if p.most is .Some(n) && n > 0 { out.push(l.fact(w, "Writes", [span("at most ${tokens(n)}", l.plain)])) }
+    out
+}
+
+/// It never says for how long the limits count, because the service does not say it beside
+/// them.
+fn limits_text(p: providers.Provider) -> str needs { std.sys.Clock } {
+    let .Some(x) = p.limits else { return "not known" }
+    let (r, t) = (x.requests ?? 0, x.tokens ?? 0)
+    let most = if t == 0 { "${many(r)} requests" } else if r == 0 { tokens(t) } else { "${many(r)} requests, ${tokens(t)}" }
+    "$most at a time, read ${ago(app.read_time(x.at), app.now())}"
+}
+
+const ABOUT_LIMITS: str = "Some services also say how many requests and tokens your key may use at a time, but not for how long that counts. Their help pages say it. It is not the same everywhere."
+
+/// A fact that may need more than one line, as wide as the other facts of a page.
+fn Look.facts(l: Look, w: u64, label: str, value: str, ink: Ink) -> Vec<Line> { l.fact_as(w, low(label), value, ink, 14) }

@@ -2,9 +2,9 @@ namespace screens
 
 /// What kind of answer a question takes. Text is one line. List takes one item at a
 /// time. Marks are several of a list. Tasks is something to do elsewhere. Review is
-/// the last page.
+/// the last page. Find is one of so many answers that it has a search.
 @derive(Copy, Eq)
-enum PageKind { Text, Choices, List, Marks, Tasks, Review }
+enum PageKind { Text, Choices, List, Marks, Tasks, Review, Find }
 
 /// One question.
 struct Page {
@@ -47,6 +47,12 @@ struct Item {
     marked: Option<bool> = .None
     /// Why this line of a review cannot be changed.
     fixed: str = ""
+    /// Searched too, but not shown.
+    also: str = ""
+    /// Stands on the right if there is no room for all of `right`.
+    less: str = ""
+    /// Stands behind the label, in red.
+    warn: str = ""
 }
 
 /// The value of a review's last line, if enter on it finishes the form.
@@ -67,11 +73,15 @@ struct Form {
     half: Vec<(str, str)> = []
     sel: u64 = 0
     top: u64 = 0
+    /// The list of a page that has a search.
+    find: Finder = Finder {}
     /// The arrows went from the field to the list.
     in_list: bool = false
     /// Since when the question is on the screen.
     since: i64 = 0
     error: str = ""
+    /// What changed by itself. It stays until it is looked at again.
+    note: str = ""
     saved: bool = false
     /// It goes back to the review.
     editing: bool = false
@@ -158,7 +168,7 @@ fn Model.form_pick(mut m: Model, id: str, value: str) -> str needs { app.World }
         .Setup => m.pick_setup(id, value)?,
         .Workspace => pick_workspace(mut m.form.draft, id, value)?,
         .Finding => { m.form.finding.severity = value.clone(); "" },
-        .Ai => pick_ai(mut m.form, id, value),
+        .Ai => pick_ai(mut m.form, id, value)?,
         .Host => pick_host(mut m.form.host, value),
         .Server => pick_server(mut m.form.server, value)?,
         .Lab => { m.lab_.at = value.clone(); if value == LAB_OWN { "address" } else { "done" } },
@@ -241,7 +251,7 @@ fn Model.show_page(mut m: Model, id: str) needs { app.World } {
     m.form.since = app.now()
     if m.form.kind is .Ai { m.form.keychain = app.keychain(); m.form.ai.ai.fill() }
     let p = m.page()
-    m.form.text_page = p.kind is .Text || p.kind is .List
+    m.form.text_page = p.kind is .Text || p.kind is .List || p.kind is .Find
     match p.kind {
         .Review => {
             // Starting is chosen only if every line above it is on the screen.
@@ -250,6 +260,10 @@ fn Model.show_page(mut m: Model, id: str) needs { app.World } {
             if p.options[n - 1].value == BEGINS && n <= room { m.form.sel = n - 1 }
         },
         .Text | .List => m.form.field = m.form.field_of(p),
+        .Find => {
+            m.form.field = field("", p.placeholder)
+            m.form.find = finder(model_lines(m.form.models), Item { label: "Type a name", right: "if yours isn’t listed" }, p.value)
+        },
         .Choices => for i in 0..p.options.len() { if p.options[i].value == p.value { m.form.sel = i } },
         _ => (),
     }
@@ -297,7 +311,7 @@ fn Model.form_store(mut m: Model, step_: str) -> bool needs { app.World } {
 fn Model.form_back(mut m: Model) needs { app.World } {
     let (p, all) = (m.page(), m.pages())
     if p.kind is .Text || p.kind is .List { m.form.keep(.Some(m.form.field.value())) }
-    if m.form.editing && !p.hidden {
+    if m.form.editing && (!p.hidden || p.kind is .Find) {
         m.form.editing = false
         if m.form_store("review") { m.show_page("review") }
         return
@@ -316,7 +330,11 @@ fn Model.form_paste(mut m: Model, text: str) needs { app.World } {
     let p = m.page()
     let lines = [words.trim(l) for l in std.text.split(text.replace("\r", "\n").replace(",", "\n"), "\n")]
     lines = [l.clone() for l in lines if !l.is_empty()]
-    if !(p.kind is .List) || lines.len() < 2 { m.form.field.insert(text); m.form.field.suggest(); return }
+    if !(p.kind is .List) || lines.len() < 2 {
+        m.form.field.insert(text)
+        if p.kind is .Find { m.form.error = ""; m.form.find.search(m.form.field.raw()) } else { m.form.field.suggest() }
+        return
+    }
     let (added, bad) = (0u64, "")
     for l in lines {
         let r = try m.form_add(p.id, l)
@@ -331,7 +349,7 @@ fn Model.form_paste(mut m: Model, text: str) needs { app.World } {
 fn Model.form_key(mut m: Model, k: Key) needs { app.World } {
     let p = m.page()
     let n = p.options.len()
-    if k.name == "esc" { if m.form.in_list { m.form.in_list = false } else { m.form_back() }; return }
+    if k.name == "esc" { if m.form.in_list { m.form.in_list = false } else if !(p.kind is .Find && m.clear_search()) { m.form_back() }; return }
     match p.kind {
         .Text => if k.name == "enter" { m.answer_text(p) } else { m.form.error = ""; m.form.field.typed(k) },
         .List => m.list_key(p, k),
@@ -351,14 +369,37 @@ fn Model.form_key(mut m: Model, k: Key) needs { app.World } {
             } else {
                 m.form.editing = true
                 m.form.error = ""
-                m.show_page(o.value)
+                if o.value == MODELS { m.fetch_models() } else { m.show_page(o.value) }
             }
         },
+        .Find => m.find_key(p, k),
         .Choices => if step(k, m.form.sel, n) is .Some(at) { m.form.sel = at; m.form.error = "" } else if k.name == "enter" {
             let to = m.form_pick(p.id, p.options[m.form.sel].value) catch { x => { m.form.error = app.sentence(x.why); return } }
             m.form_on(to)
         },
     }
+}
+
+fn Model.find_key(mut m: Model, p: Page, k: Key) needs { app.World } {
+    m.form.error = ""
+    if k.name == "enter" {
+        let to = m.form_pick(p.id, m.form.find.chosen().value) catch { x => { m.form.error = app.sentence(x.why); return } }
+        m.form_on(to)
+        return
+    }
+    if m.form.find.moves(k.name) { return }
+    let before = m.form.field.raw()
+    m.form.field.key(k)
+    if m.form.field.raw() != before { m.form.find.search(m.form.field.raw()) }
+}
+
+/// Empties the field of a search. It says whether there was anything in it.
+fn Model.clear_search(mut m: Model) -> bool {
+    if m.form.field.raw().is_empty() { return false }
+    m.form.field.set("")
+    m.form.find.search("")
+    m.form.error = ""
+    true
 }
 
 /// Turns a line of a list on or off.
@@ -406,9 +447,10 @@ fn Model.list_key(mut m: Model, p: Page, k: Key) needs { app.World } {
 
 fn Model.draw_form(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World } {
     let (l, p, all) = (m.look, m.page(), m.pages())
+    if p.kind is .Find { return m.draw_finder(p, w, h) }
     let at = index(all, p.id) ?? 0
     let bw = std.num.min(76, w - 4)
-    let after = if !m.form.error.is_empty() { wrap(m.form.error, bw, l.danger) } else if !p.tip.is_empty() { wrap(p.tip, bw, l.dim) } else { [] }
+    let after = if !m.form.error.is_empty() { wrap(m.form.error, bw, l.danger) } else if p.kind is .Review && !m.form.note.is_empty() { wrap(m.form.note, bw, l.attention) } else if !p.tip.is_empty() { wrap(p.tip, bw, l.dim) } else { [] }
     // Two small questions share the screen. Each is still answered and saved by itself,
     // so what is said about an answer stands below its own field.
     let first = if p.joined && at > 0 { at - 1 } else { at }
@@ -483,11 +525,12 @@ fn Model.draw_form(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World 
             }
         },
         .Choices => body.append_move(m.form_rows(p.options, bw, room, true)),
+        .Find => (),
     }
     if !after.is_empty() { body.push(blank()); body.append_move(after) }
     if m.form.saved && m.form.error.is_empty() && !(p.kind is .Review) && !p.secret && body.len() + 2 < h - 4 {
         body.push(blank())
-        body.push(Line { spans: [span("✓ ", l.good), span("Saved. You can leave and finish later.", l.dim)] })
+        body.push(l.saved_line())
     }
     let out = m.step_head(m.form.steps(), p.step, w)
     let place = middle(w, h - 4, bw, body.len())
@@ -497,6 +540,8 @@ fn Model.draw_form(mut m: Model, w: u64, h: u64) -> Vec<Line> needs { app.World 
     out.append_move(l.footer(w, left, right))
     out
 }
+
+fn Look.saved_line(l: Look) -> Line { Line { spans: [span("✓ ", l.good), span("Saved. You can leave and finish later.", l.dim)] } }
 
 fn asked(l: Look, p: Page, w: u64) -> Vec<Line> {
     let out = wrap(p.title, w, l.bold)

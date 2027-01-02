@@ -74,7 +74,7 @@ test "adding an AI" {
         assert fake.Model.tests() == 0 && fake.Model.sent().is_empty() // it was contacted too early
         m.keys("enter")
         m.work_on()
-        assert m.sees(["Which model?", "reads 200,000 tokens", "Type a name"]) && m.picture("ai-model")
+        assert m.sees(["Which model?", "200,000 tokens", "Type a name"]) && m.picture("ai-model")
         m.keys("enter")
         m.work_on()
         assert m.sees(["Your AI is ready", "nothing about your work", "200,000 tokens", "saved in your system keychain", "not known", "1,000,000 tokens"]) && m.picture("ai-ready")

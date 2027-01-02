@@ -1,0 +1,311 @@
+namespace screens
+
+fn costs(in_: f64, out: f64) -> providers.Price { providers.Price { known: true, in_, out } }
+fn no_price(why: str) -> providers.Price { providers.Price { why: why.clone() } }
+
+/// A list as long as those of the services that pass on others.
+fn many_models() -> Vec<providers.Model> {
+    let all = providers.Abilities { chats: .Yes, tools: .Yes, thinks: .Yes, pictures: .Yes, forgets: .Yes, no_training: .Yes }
+    let plain = providers.Abilities { uncensored: true, chats: .Yes, tools: .No, thinks: .Yes, pictures: .No, forgets: .No, on_request: true, no_training: .No }
+    let list: Vec<providers.Model> = [
+        providers.Model { name: "acme/jolly-large", title: "Acme: Jolly Large", window: 200_000, most: 64_000, price: costs(3.0, 15.0), able: all },
+        providers.Model { name: "acme/jolly-large-long", title: "Acme: Jolly Large, long", window: 1_048_576, most: 65_536, price: providers.Price { known: true, in_: 2.5, out: 15.0, up_to: true } },
+        providers.Model { name: "acme/jolly-small", window: 131_072, price: costs(0.1, 0.4) },
+        providers.Model { name: "acme/jolly-tiny:free", window: 4096, price: costs(0.0, 0.0) },
+        providers.Model { name: "acme/plain-talk", title: "Acme: Plain Talk", window: 163_840, most: 32_768, price: costs(0.225, 0.9), able: plain },
+        providers.Model { name: "acme/voice", window: 8192, price: no_price("the service charges for something else than tokens"), able: providers.Abilities { chats: .No } },
+        providers.Model { name: "acme/router", title: "Picks one for you", window: 2_000_000, price: no_price("it depends on the model that the service picks for each request") },
+    ]
+    for i in 0u64..424 { list.push(providers.Model { name: "maker-${digits(i % 30, 2)}/model-${digits(i, 3)}-instruct", window: 32_768, price: costs(0.05, 0.25) }) }
+    list
+}
+
+fn digits(n: u64, wide: u64) -> str { let s = "$n"; "${"0".repeat(less(wide, s.len()))}$s" }
+
+/// Goes to the list of models. What the service said is then replaced, because these tests
+/// are about the screen, and need the order and every ability of the Go tests.
+fn Model.to_models(mut m: Model, list: [providers.Model]) needs { World } {
+    good_service()
+    m.open_settings(AIS, 0)
+    m.keys("n enter")
+    m.answer("https://api.example.com/v1")
+    m.answer(MADE_UP_KEY)
+    m.work_on()
+    assert m.sees(["Which model?"])
+    if !list.is_empty() { m.form.models = list.to_vec(); m.show_page("model") }
+}
+
+/// Presses enter and waits for the service.
+fn Model.enter_wait(mut m: Model) needs { World } { m.keys("enter"); m.work_on() }
+
+test "searching for a model" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.to_models(many_models())
+        assert m.sees(["431 to choose from", "acme/jolly-large", "Type a name", "search for a model", "↓$$3     ↑$$15", "↓ in          $$3.00", "reads         200,000 tokens", "not with your data"])
+        assert m.hides(["reads 200k", "part of its name"]) && m.picture("ai-models")
+        m.write("j") // letters that move or explain elsewhere go into the field
+        assert m.sees(["4 of 431"])
+        m.write("k?")
+        assert m.sees(["0 of 431", "Nothing matches", "jk?"])
+        m.keys("esc")
+        assert m.sees(["Which model?", "431 to choose from"])
+        m.write("LARGE jolly")
+        assert m.sees(["2 of 431", "esc clear"])
+        m.keys("down")
+        assert m.sees(["These are the highest"]) && m.picture("ai-models-search")
+        m.keys("up up up pgdown pgdown pgup")
+        assert m.sees(["2 of 431"])
+        m.keys("ctrl+u pgdown pgdown pgup down")
+        assert m.sees(["431 to choose from"])
+        m.paste("voice")
+        assert m.sees(["1 of 431"])
+        m.keys("esc esc")
+        assert m.sees(["What’s your key?"])
+        assert fake.Model.tests() == 0 && fake.Model.lists() == 1
+        m.stop()
+    }
+}
+
+// What the service says about a model, in the box and where there is no room for it.
+// Uncensored is red in both.
+test "what a model can do" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.to_models(many_models())
+        m.write("uncensored")
+        assert m.sees(["1 of 431", "acme/plain-talk  uncensored", "no, and the agent needs them", "may be kept, unless you ask", "may use your data"]) && m.hides(["chat "])
+        let (l, in_list, in_box) = (m.look, false, false)
+        for r in m.draw() { for s in r.spans {
+            if s.text == " uncensored" && s.ink.fg == l.danger.fg && !s.ink.bold { in_list = true } // the stamp on the name took the other space
+            if s.text == "uncensored" && s.ink.fg == l.danger.fg && s.ink.bold { in_box = true }
+        } }
+        assert in_list && in_box
+        assert m.picture("ai-models-uncensored")
+        m.keys("ctrl+u")
+        m.write("voice")
+        assert m.sees(["no, so it cannot be the agent", "Price not known: the service charges"])
+        assert m.hides(["tools ", "thinking"]) // the service says nothing about them
+        m.size(60, 20)
+        assert m.sees(["The service says that it does not chat"])
+        m.stop()
+    }
+}
+
+test "a model that is not in the list" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.to_models(many_models())
+        m.write("acme/jolly-new")
+        assert m.sees(["0 of 431", "Nothing matches", "Try fewer letters", "Rogue then knows neither"]) && m.picture("ai-models-none")
+        m.enter_wait()
+        assert m.sees(["What is the model called?", "acme/jolly-new"])
+        assert fake.Model.tests() == 0 // a name that is not in the list needs a yes
+        m.keys("esc")
+        assert m.sees(["Which model?"])
+        m.write("jolly")
+        m.keys("down down down down down down enter") // the last line is also there below matches
+        assert m.sees(["What is the model called?", "jolly"])
+        m.keys("ctrl+u")
+        m.answer("acme/jolly-new")
+        m.work_on()
+        assert m.sees(["Your AI is ready", "acme/jolly-new", "not known", "128,000 tokens", "p add the price"])
+        // The one that was typed is still chosen when the page opens again.
+        m.keys("c down down")
+        m.enter_wait()
+        assert m.sees(["Which model?", "› Type a name"])
+        m.keys("enter")
+        assert m.sees(["acme/jolly-new"])
+        m.stop()
+    }
+}
+
+test "the service gives the price" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.to_models(many_models())
+        fake.Model.be(fake.Service { lists: true, answers: true, requests: 14_400, tokens: 18_000 })
+        m.write("tiny")
+        m.keys("enter")
+        assert m.sees(["Which model?", "A model that reads fewer than 8000 tokens at once is too small for the agent"])
+        m.keys("ctrl+u")
+        m.write("jolly large")
+        m.enter_wait()
+        assert m.sees(["Your AI is ready", "$$3.00 in, $$15.00 out, from the service", "200,000 tokens", "at most 64,000 tokens", "$$5.00", "$$40.00", "p change the price", "14,400 requests, 18,000 tokens at a time, read just now"])
+        assert m.hides(["per minute", "per day", "without the price"]) && m.picture("ai-ready-limits")
+        m.keys("?")
+        assert m.sees(["not for how long that counts", "Their help pages say it"])
+        m.keys("esc c")
+        assert m.sees(["Is this right?", "$$3.00 in, $$15.00 out, from the service"])
+        // Looking at the price is not typing one.
+        m.keys("down down down down down enter enter enter")
+        assert m.sees(["Is this right?", "$$3.00 in, $$15.00 out, from the service"])
+        m.keys("ctrl+s")
+        m.work_on()
+        m.keys("enter")
+        assert m.sees(["AI PROVIDERS", "in use"])
+        m.later(7_200_000)
+        assert m.sees(["from the service", "read 2 hours ago", "14,400 requests, 18,000 tokens at a time, read 2 hours ago"]) && m.picture("settings-ai-service")
+        m.size(60, 20)
+        m.keys("enter")
+        assert m.picture("settings-ai-service-open")
+        let p = saved_ais()[0].clone()
+        assert p.price_from == providers.FROM_SERVICE && p.most == .Some(64_000)
+        assert p.limits is .Some(x) && x.requests == .Some(14_400) && x.tokens == .Some(18_000) && !x.at.is_empty()
+        m.stop()
+    }
+}
+
+/// Lets the service list these, as JSON.
+fn lists(models: str) needs { fake.Model } { fake.Model.be(fake.Service { lists: true, answers: true, models: "{\"data\":[$models]}" }) }
+
+/// One of them, with its prices for one token.
+fn listing(name: str, window: u64, in_: str, out: str) -> str { "{\"id\":\"$name\",\"context_length\":$window,\"pricing\":{\"prompt\":\"$in_\",\"completion\":\"$out\"}}" }
+
+test "choosing the same model again" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.to_models([])
+        let small = listing("small", 32_000, "0.000001", "0.000002")
+        lists("${listing("large", 200_000, "0.000003", "0.000015")},$small")
+        m.fetch_models()
+        m.work_on()
+        m.enter_wait()
+        m.keys("enter")
+        assert m.sees(["AI PROVIDERS", "in use"])
+
+        // The service has another price now.
+        lists("${listing("large", 200_000, "0.000004", "0.00002")},$small")
+        m.keys("enter down down")
+        m.enter_wait()
+        assert m.sees(["Which model?", "› large", "The service has a new price for this model: $$4.00 in, $$20.00 out. Before, it was $$3.00 in, $$15.00 out."])
+        m.keys("enter")
+        assert m.sees(["Is this right?", "$$4.00 in, $$20.00 out, from the service", "The service has a new price"]) && m.picture("ai-new-price")
+
+        // A typed price and a typed window stay, and Rogue says that they do.
+        m.keys("down down down enter ctrl+u")
+        m.answer("64000")
+        m.keys("down down down down down enter ctrl+u")
+        m.answer("1")
+        m.keys("ctrl+u")
+        m.answer("2")
+        assert m.sees(["Is this right?", "$$1.00 in, $$2.00 out, typed", "64,000 tokens"]) && m.hides(["new price"])
+        m.keys("ctrl+s")
+        m.work_on()
+        m.keys("enter")
+        assert m.sees(["AI PROVIDERS", "typed just now"])
+        m.keys("enter down down")
+        m.enter_wait()
+        // The box has no edge, so its lines are looked for one by one.
+        assert m.sees(["Your own price stays: $$1.00 in, $$2.00 out. The", "service says $$4.00 in, $$20.00 out. It stays at", "the 64,000 tokens you set."])
+        m.keys("enter")
+        assert m.sees(["Is this right?", "$$1.00 in, $$2.00 out, typed", "64,000 tokens", "Your own price stays"])
+
+        // The service gives no price any more. A typed one does not care.
+        lists("{\"id\":\"large\",\"context_length\":200000},$small")
+        m.keys("down down")
+        m.enter_wait()
+        m.keys("enter")
+        assert m.sees(["$$1.00 in, $$2.00 out, typed"])
+
+        // Another model has its own price, and that can go away again.
+        m.keys("down down")
+        m.enter_wait()
+        m.write("small")
+        m.keys("enter")
+        assert m.sees(["$$1.00 in, $$2.00 out, from the service", "32,000 tokens"])
+        lists("{\"id\":\"large\"},{\"id\":\"small\",\"context_length\":32000,\"pricing\":{\"hour\":1}}")
+        m.keys("down down")
+        m.enter_wait()
+        assert m.sees(["The service no longer gives a price for this model that Rogue can count with. It was $$1.00 in, $$2.00 out."])
+        m.keys("esc")
+        assert m.sees(["Is this right?", "not known", "Job limit 1,000,000 tokens"])
+        m.stop()
+    }
+}
+
+// Names and reasons come from outside.
+test "hostile models" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        let bad = "evil\u{1b}[2J\u{1b}]0;x\u{7}\u{202e}\nname"
+        m.to_models([providers.Model { name: bad.clone(), title: bad }, providers.Model { name: "long-".repeat(60), title: "wide ".repeat(24), price: costs(0.0000004, 9999.123456) }])
+        for (w, h) in [(160u64, 45u64), (100, 30), (60, 20)] {
+            m.size(w, h)
+            for _ in 0..3 {
+                let rows = m.draw()
+                assert rows.len() == h && rows.all(|r| r.width() == w)
+                for r in rows { for c in r.text().chars() { assert !words.hidden(c) } }
+                m.keys("down")
+            }
+            m.keys("up up up")
+        }
+        m.size(160, 45)
+        m.keys("down")
+        assert m.sees(["less than $$0.000001", "$$9999.123456"])
+        m.stop()
+    }
+}
+
+test "price words" {
+    for (v, want) in [
+        (0.1f64, "$$0.10"), (3.0, "$$3.00"), (0.07, "$$0.07"), (0.075, "$$0.075"), (0.00004, "$$0.00004"), (0.0000001, "less than $$0.000001"), (10000.0, "$$10000.00"),
+        (0.123456789, "$$0.123457"), (0.0, "$$0.00"), (0.0078125, "$$0.007812"),
+    ] { assert price(v) == want }
+    for (v, want) in [(0.0000001f64, "0.0000001"), (0.00000123, "0.00000123"), (0.1, "0.10"), (3.0, "3.00"), (0.123456789, "0.123456789")] {
+        assert price_text(true, v) == want && (app.dollars(want) catch { _ => -1.0 }) == v
+    }
+    for (v, want) in [
+        (0.1f64, "$$0.10"), (3.0, "$$3"), (10.0, "$$10"), (100.0, "$$100"), (2.5, "$$2.50"), (0.844, "$$0.844"), (0.205725, "$$0.206"), (0.9999, "$$1"), (0.004, "$$0.004"), (0.0000001, "<$$0.000001"),
+    ] { assert rounded(v) == want }
+}
+
+fn finder_of(chosen: str, names: [str]) -> Finder {
+    finder([Item { value: words.before(n, "|"), label: words.before(n, "|"), also: words.after(n, "|") } for n in names], Item { label: "Other" }, chosen)
+}
+
+test "finding" {
+    let f = finder_of("", ["a/gpt-5", "b/large-gpt", "c/xgpt-mini", "gpt", "maker/Sonnet-4.5|Claude: Nice Name", "ünit/ÄB-1", "z/large-x-mini"])
+    for (typed, want) in [
+        ("", "a/gpt-5 b/large-gpt c/xgpt-mini gpt maker/Sonnet-4.5 ünit/ÄB-1 z/large-x-mini"),
+        ("gpt", "gpt a/gpt-5 b/large-gpt c/xgpt-mini"), // the exact one, then the start of a part, then the rest
+        (" GPT  ", "gpt a/gpt-5 b/large-gpt c/xgpt-mini"), ("mini large", "z/large-x-mini"), ("large mini", "z/large-x-mini"), ("name sonnet", "maker/Sonnet-4.5"), ("NICE", "maker/Sonnet-4.5"),
+        ("4.5", "maker/Sonnet-4.5"), ("äb", "ünit/ÄB-1"), ("nit", "ünit/ÄB-1"), ("/", "a/gpt-5 b/large-gpt c/xgpt-mini maker/Sonnet-4.5 ünit/ÄB-1 z/large-x-mini"), ("gpt nonsense", ""), ("?", ""),
+    ] {
+        f.search(typed)
+        assert std.text.join([f.items[i].label.clone() for i in f.hits], " ") == want
+    }
+    f.search("nonsense")
+    assert f.chosen().label == "Other"
+    assert finder_of("c", ["a", "b", "c"]).chosen().label == "c" // the one from before
+    assert finder_of("gone", ["a", "b"]).chosen().label == "Other" // never another one in its place
+}
+
+// It says 2 seconds for what takes some milliseconds, so that a busy computer does not
+// fail it.
+test "finding is quick" {
+    provide { std.sys.Clock.Live } {
+        let names = ["maker-${i % 50}/some-model-$i-instruct|Some Model $i" for i in 0u64..2000]
+        let (f, l, text, began) = (finder_of("", names), look("Rose"), "", app.now())
+        for c in "instruct 19 model so".chars() {
+            text.push_char(c)
+            f.search(text)
+            let _ = f.draw(l, 76, 30)
+        }
+        let took = app.now() - began
+        let _ = dbg("20 letters took $took ms")
+        assert took < 2000 && !f.hits.is_empty() && !f.hits.any(|i| i == 0)
+    }
+}

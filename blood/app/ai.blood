@@ -131,6 +131,15 @@ pub fn key_place(p: providers.Provider) -> str {
 /// When a service was tested last.
 pub fn tested_at(p: providers.Provider) -> i64 { read_time(p.tested) }
 
+/// Keeps what a test that worked found out.
+pub fn ai_works(mut p: providers.Provider, limits: Option<providers.Limits>) needs { std.sys.Clock } {
+    p.tested = write_time(now())
+    p.limits = if limits is .Some(x) { .Some(providers.Limits { requests: x.requests, tokens: x.tokens, at: p.tested.clone() }) } else { .None }
+}
+
+/// Whether the service gave the price, and nobody typed it.
+pub fn from_service(p: providers.Provider) -> bool { p.price_from == providers.FROM_SERVICE }
+
 fn ledger() -> str needs { std.sys.Env, std.sys.Fs } fails { words.Problem } { "${home()?}/$SPENT_FILE" }
 
 /// What the AI cost this month in every workspace, and how many tokens it used.

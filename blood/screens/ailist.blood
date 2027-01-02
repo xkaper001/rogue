@@ -1,0 +1,77 @@
+namespace screens
+
+// The settings page with the services.
+
+struct AiList { list: Vec<providers.Provider> = [], at: u64 = 0, top: u64 = 0, dollars: f64 = 0.0, tokens: i64 = 0 }
+
+fn Model.load_ais(mut m: Model) needs { app.World } {
+    let done = try {
+        m.set.ais.list = app.ais()?
+        let (dollars, used) = app.spent()?
+        m.set.ais.dollars = dollars
+        m.set.ais.tokens = used
+    }
+    m.set.ais.at = std.num.min(m.set.ais.at, less(m.set.ais.list.len(), 1))
+    if done is .Err(x) { m.problem(x) }
+}
+
+fn Model.ais_key(mut m: Model, k: Key) needs { app.World } {
+    let n = m.set.ais.list.len()
+    if step(k, m.set.ais.at, n) is .Some(at) { m.set.ais.at = at; return }
+    if k.name == "n" { m.add_ai(false); return }
+    if n == 0 { return }
+    let p = m.set.ais.list[m.set.ais.at].clone()
+    match k.name {
+        "enter" => if m.w < TWO_PANES && !m.set.open { m.set.open = true } else { m.ai_form(app.ai_changes(p), false, false) },
+        "t" => { m.ai_form(app.ai_changes(p), false, false); m.check_ai() },
+        "d" => { let r = try app.default_ai(p.id); m.load_ais(); m.same_case(); if r is .Err(x) { m.problem(x) } else { m.say("The agent uses ${p.model} from now on.") } },
+        "x" => m.ask(question("Remove ${p.model} at ${p.host()}?", "Rogue forgets it and its key. Your workspaces and chats stay.", "Remove", "Keep", .RemoveAi { id: p.id.clone() })),
+        _ => (),
+    }
+}
+
+fn Model.ais_keys(m: Model) -> Vec<Hint> {
+    let keys: Vec<Hint> = [hint("n", "add AI")]
+    if !m.set.ais.list.is_empty() { for (k, does) in [("enter", if m.w < TWO_PANES && !m.set.open { "details" } else { "change" }), ("t", "test"), ("d", "make default"), ("x", "remove")] { keys.push(hint(k, does)) } }
+    keys
+}
+
+fn Model.draw_ais(mut m: Model, w: u64, h: u64) -> Vec<Line> {
+    let (l, list) = (m.look, m.set.ais.list.clone())
+    let out: Vec<Line> = [blank()]
+    out.append_move(wrap("Any service that works like OpenAI’s, including ones on your own computer.", w, l.dim))
+    out.push(blank())
+    if list.is_empty() {
+        out.push(line("No AI yet", l.bold))
+        out.append_move(l.help("Rogue works without one. With an AI you can ask questions, and let an agent plan and work with you. Press n to add one.", w))
+        return out
+    }
+    let room = std.num.max(1, less(h, out.len() + 1) / 2)
+    m.set.ais.top = window(m.set.ais.top, m.set.ais.at, list.len(), room)
+    for i in m.set.ais.top..std.num.min(list.len(), m.set.ais.top + room) {
+        let (p, on) = (list[i].clone(), i == m.set.ais.at)
+        out.push(l.row(w, on, [span(p.model, l.plain)], [if app.on(p.default) { span("in use", l.good) } else { span("", l.dim) }]))
+        out.push(l.under(w, on, if p.local() { "${p.host()}, on this computer" } else { p.host() }))
+    }
+    out
+}
+
+fn Model.draw_ai(m: Model, w: u64, h: u64) -> Vec<Line> needs { std.sys.Clock } {
+    let l = m.look
+    if m.set.ais.list.is_empty() { return [] }
+    let p = m.set.ais.list[m.set.ais.at].clone()
+    let out: Vec<Line> = [blank(), line(cut(app.escape(p.model), w), l.bold), blank()]
+    for (label, text) in [("Address", p.address.clone()), ("Key", app.key_place(p)), ("Tested", ago(app.tested_at(p), app.now())), ("Thinking", thinking_text(p.thinking))] { out.push(l.fact(w, label, [span(text, l.plain)])) }
+    out.append_move(reads_and_writes(l, w, p))
+    out.append_move(l.facts(w, "Rate limits", limits_text(p), l.plain))
+    out.push(blank())
+    let how = if app.from_service(p) { "read" } else { "typed" }
+    out.append_move(ai_money(l, w, p, if p.priced && !p.price_at.is_empty() { "$how ${ago(app.read_time(p.price_at), app.now())}" } else { "" }))
+    let used = if m.set.ais.dollars == 0.0 && m.set.ais.tokens > 0 { tokens(m.set.ais.tokens) } else { "$$${money(m.set.ais.dollars)}" }
+    out.push(line("$used used this month, in all workspaces", l.dim))
+    // In a small window the limits matter more than the empty lines.
+    if out.len() > h { out = [x.clone() for x in out if !x.spans.is_empty()] }
+    out.push(blank())
+    out.append_move(wrap("Your key stays on this computer. A separate key with its own limit is safest.", w, l.dim))
+    out
+}

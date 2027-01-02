@@ -1,0 +1,144 @@
+namespace screens
+
+// The models of a service, as the operator finds one.
+
+const UNCENSORED: str = "uncensored"
+const NOT_LISTED: str = "Rogue then knows neither its price nor how much it reads. You can add both on the last page."
+
+/// The models as lines of a list: only the name and the price.
+fn model_lines(list: [providers.Model]) -> Vec<Item> {
+    let out: Vec<Item> = []
+    for x in list {
+        let o = Item { value: x.name.clone(), label: x.name.clone(), also: x.title.clone() }
+        if x.able.uncensored { o.warn = UNCENSORED.clone(); o.also = "${o.also} $UNCENSORED" }
+        if x.price.known { let (right, less_) = price_short(x.price.in_, x.price.out); o.right = right; o.less = less_ }
+        out.push(o)
+    }
+    out
+}
+
+fn find_model(list: [providers.Model], name: str) -> Option<providers.Model> {
+    for x in list { if x.name == name { return .Some(x.clone()) } }
+    .None
+}
+
+/// Fails if the agent cannot work with a model.
+fn fits(ai: providers.Provider, list: [providers.Model], name: str) fails { words.Problem } {
+    let p = ai.clone()
+    p.take_named(name, list, "")
+    p.fill()
+    p.check()?
+}
+
+/// Says what the operator typed for this model that the service sees differently.
+fn keeps(p: providers.Provider, x: providers.Model) -> str {
+    if p.model != x.name { return "" }
+    let out: Vec<str> = []
+    if x.price.known && p.priced && !app.from_service(p) && (p.in_ != x.price.in_ || p.out != x.price.out) {
+        out.push("Your own price stays: ${price_line(p)}. The service says ${price_words(x.price.in_, x.price.out, x.price.up_to)}.")
+    }
+    if x.window > 0 && p.window > 0 {
+        let after = p.clone()
+        after.take(x, "")
+        if after.window != x.window { out.push("It stays at the ${tokens(p.window)} you set. The service says that it reads ${many(x.window)}.") }
+    }
+    std.text.join(out, " ")
+}
+
+/// Says what choosing the same model again changed, or did not change although the service
+/// sees it differently.
+fn changed(before: providers.Provider, after: providers.Provider, list: [providers.Model]) -> str {
+    let .Some(x) = find_model(list, after.model) else { return "" }
+    if before.model != after.model { return "" }
+    let out: Vec<str> = []
+    if before.priced && !after.priced { out.push("The service no longer gives a price for this model that Rogue can count with. It was ${price_line(before)}.") }
+    else if before.priced && price_line(before) != price_line(after) { out.push("The service has a new price for this model: ${price_line(after)}. Before, it was ${price_line(before)}.") }
+    if before.window > 0 && before.window != after.window { out.push("It reads ${tokens(after.window)} at once now, as the service says. Before, it was ${many(before.window)}.") }
+    let kept = keeps(after, x)
+    if !kept.is_empty() { out.push(kept) }
+    std.text.join(out, " ")
+}
+
+/// Takes the price that the service has now, for a model whose price came from there. It
+/// says so if it is another one.
+fn refresh(mut p: providers.Provider, list: [providers.Model], now: str) -> str {
+    let .Some(x) = find_model(list, p.model) else { return "" }
+    if !app.from_service(p) { return "" }
+    let before = p.clone()
+    p.take(x, now)
+    changed(before, p, list)
+}
+
+/// Everything the service says about the chosen model, for the box beside the list.
+fn Model.model_facts(m: Model, name: str, w: u64) -> Vec<Line> {
+    let l = m.look
+    let .Some(x) = find_model(m.form.models, name) else {
+        let out = wrap("A model that isn’t listed", w, l.bold)
+        out.push(blank())
+        out.append_move(wrap(NOT_LISTED, w, l.dim))
+        return out
+    }
+    let out = wrap(if x.title.is_empty() { x.name } else { x.title }, w, l.bold)
+    if !x.title.is_empty() { out.append_move(wrap(x.name, w, l.dim)) }
+    let red = l.danger
+    red.bold = true
+    if x.able.uncensored { out.push(line(UNCENSORED, red)) }
+    out.push(blank())
+    if !x.price.known { out.append_move(l.price_missing(x, w)) }
+    else if x.price.in_ == 0.0 && x.price.out == 0.0 { out.append_move(l.facts(w, "Price", "free, the service says", l.good)) }
+    else {
+        out.append_move(l.facts(w, "↓ in", price(x.price.in_), l.bold))
+        out.append_move(l.facts(w, "↑ out", price(x.price.out), l.bold))
+        out.append_move(wrap(if x.price.up_to { "for a million tokens. These are the highest, such as for long requests" } else { "for a million tokens" }, w, l.dim))
+    }
+    out.push(blank())
+    out.append_move(if x.window > 0 { l.facts(w, "Reads", tokens(x.window), l.plain) } else { l.facts(w, "Reads", "not known", l.dim) })
+    if x.most > 0 { out.append_move(l.facts(w, "Writes", tokens(x.most), l.plain)) }
+    for a in l.abilities(x) { out.append_move(l.facts(w, a.label, a.value, a.ink)) }
+    let kept = keeps(m.form.ai.ai, x)
+    if !kept.is_empty() { out.push(blank()); out.append_move(wrap(kept, w, l.attention)) }
+    out
+}
+
+/// The most important about the chosen model, for below the list in a small window.
+fn Model.model_brief(m: Model, name: str, w: u64) -> Vec<Line> {
+    let l = m.look
+    let .Some(x) = find_model(m.form.models, name) else { return wrap(NOT_LISTED, w, l.dim) }
+    let unit = if x.price.in_ == 0.0 && x.price.out == 0.0 { ", the service says" } else { " for a million tokens" }
+    let out = if x.price.known { wrap("${price_words(x.price.in_, x.price.out, x.price.up_to)}$unit", w, l.plain) } else { l.price_missing(x, w) }
+    let size = if x.window > 0 { "reads ${tokens(x.window)} at once" } else { "The service does not say how much it reads at once" }
+    if x.most > 0 { size = "$size, writes at most ${many(x.most)}" }
+    out.append_move(wrap(size, w, l.plain))
+    for a in l.abilities(x) { if !a.brief.is_empty() { out.append_move(wrap(a.brief, w, a.ink)) } }
+    let kept = keeps(m.form.ai.ai, x)
+    if !kept.is_empty() { out.append_move(wrap(kept, w, l.attention)) }
+    out
+}
+
+fn Look.price_missing(l: Look, x: providers.Model, w: u64) -> Vec<Line> {
+    if x.price.why.is_empty() { wrap("Price not known. You can add it on the last page.", w, l.dim) } else { wrap("Price not known: ${x.price.why}", w, l.attention) }
+}
+
+/// One thing that a service says about a model. `brief` is for what the operator must see
+/// also where there is little room.
+struct Ability { label: str, value: str, ink: Ink, brief: str = "" }
+
+/// Lists what the service says. What it is silent about is left out, because that is not a
+/// no.
+fn Look.abilities(l: Look, m: providers.Model) -> Vec<Ability> {
+    let (x, out) = (m.able, Vec.new<Ability>())
+    if x.chats is .No { out.push(Ability { label: "Chat", value: "no, so it cannot be the agent", ink: l.danger, brief: "The service says that it does not chat, so it cannot be the agent." }) }
+    match x.tools {
+        .Yes => out.push(Ability { label: "Tools", value: "yes", ink: l.plain }),
+        .No => out.push(Ability { label: "Tools", value: "no, and the agent needs them", ink: l.attention, brief: "The service says that it cannot use tools, which the agent needs." }),
+        .Silent => (),
+    }
+    let kept = if x.on_request { "may be kept, unless you ask the service not to" } else { "may be kept" }
+    for (label, says, yes, good, no, bad) in [
+        ("Thinking", x.thinks, "yes", l.plain, "no", l.dim), ("Pictures", x.pictures, "it can read them", l.plain, "no", l.dim),
+        ("Your data", x.forgets, "not kept", l.good, kept, l.attention), ("Training", x.no_training, "not with your data", l.good, "may use your data", l.attention),
+    ] {
+        match says { .Yes => out.push(Ability { label: label.clone(), value: yes.clone(), ink: good }), .No => out.push(Ability { label: label.clone(), value: no.clone(), ink: bad }), .Silent => () }
+    }
+    out
+}

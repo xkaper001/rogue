@@ -126,8 +126,8 @@ fn Card.draw(mut c: Card, l: Look, host: str, s: app.AgentStep, w: u64, room: u6
 fn Look.fact_wrap(l: Look, w: u64, label: str, value: str, ink: Ink) -> Vec<Line> { l.fact_as(w, low(label), value, ink) }
 
 /// The same with a label that keeps its spelling.
-fn Look.fact_as(l: Look, w: u64, label: str, value: str, ink: Ink) -> Vec<Line> {
-    let (out, at) = (Vec.new<Line>(), 12u64)
+fn Look.fact_as(l: Look, w: u64, label: str, value: str, ink: Ink, at: u64 = 12) -> Vec<Line> {
+    let out: Vec<Line> = []
     for x in wrap(value, less(w, at), ink) {
         let n = if out.is_empty() { cell_width(label) } else { 0 }
         let spans: Vec<Span> = [span("${if n > 0 { label } else { "" }}${spaces(less(at, n))}", l.dim)]
