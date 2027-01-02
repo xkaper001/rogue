@@ -166,7 +166,7 @@ fn Box.call(mut b: Box, mut e: engine.Engine, tools: [Tool], c: Call) -> Out nee
         "get_evidence" => b.get_evidence(mut e, in_)?,
         "list_findings" => b.list_findings(mut e)?,
         "graph_paths" => b.graph_paths(mut e, in_)?,
-        "vpn_status" => say("This workspace has no VPN."),
+        "vpn_status" => say(about_vpn(e.vpn())),
         "ls" => b.ls(e, in_)?,
         "find" => b.find_files(e, in_)?,
         "read" => b.read_file(mut e, in_)?,
@@ -232,4 +232,11 @@ pub fn describe(tool: str, input: str) -> str {
 fn one_line(s: str) -> str {
     let out = std.text.join(words.fields(s), " ")
     if out.len() > 300 { "${words.start_of(out, 300)}…" } else { out }
+}
+
+fn about_vpn(v: engine.Vpn) -> str {
+    if !v.needed { "This workspace has no VPN." }
+    else if v.address.is_empty() { "This work needs a VPN, and the operator has not chosen one yet. Nothing that reaches a target runs until then." }
+    else if v.up { "The VPN is connected. This computer has the address ${v.address} in it. An action whose traffic would leave another way is refused." }
+    else { "The VPN is not connected. Nothing that reaches a target runs until the operator connects it again." }
 }

@@ -177,3 +177,12 @@ test "stopping the agent stops its tool" {
 test "what a call was about" {
     assert describe("run_action", SCAN_FIVE).contains("10.0.0.5") && describe("get_evidence", "{\"id\":\"E-001\"}") == "get evidence E-001" && describe("ls", "nonsense") == "ls"
 }
+
+test "what the agent hears about the VPN" {
+    let v = engine.Vpn { needed: true }
+    assert about_vpn(v).contains("has not chosen one yet")
+    v.address = "10.8.0.6"
+    assert about_vpn(v).contains("The VPN is not connected")
+    v.up = true
+    assert about_vpn(v).contains("10.8.0.6") && !about_vpn(v).contains("not connected")
+}
