@@ -121,6 +121,9 @@ This is weaker than in the Go app, where the gateway lets nothing leave another 
 - If the scope changes while a host cannot be reached, you get a note. Those actions are not in the list of stopped ones.
 
 ### Agent and AI
+- **`r` offers the phases of a test** in Plan: passive recon, active recon, finding weaknesses, exploitation and the report. A phase is a goal with fixed words (`agent/phases.blood`), so the case needs no other record of it, and the Go app can open it. Each one shows whether it is done and which comes next. `R`, or "Run one tool", opens the list of single tools. Without an AI a phase shows its tools. In Learn `r` opens the list, as before.
+- **Passive recon sends nothing to the target.** Rogue refuses everything but DNS lookups there. What the other phases leave out is only told to the agent: each tool is still asked about.
+- **The question of a step names the tool first,** such as "I want to run nmap on 10.0.0.5". The exact command is below it, and has to be on the screen before `enter` counts.
 - Every request to an AI, a download, and each step with SSH or sudo runs in a second copy of Rogue. It ends with Rogue.
 - `HTTPS_PROXY` and `SSL_CERT_FILE` are ignored. Redirects are refused, also for the skills.
 - An answer that ends without saying why, and holds nothing, counts as stopped in the middle.
