@@ -17,6 +17,10 @@ pub struct Cloud {
     pub deleted: Vec<str> = []
     pub cancelled: Vec<str> = []
     pub joins: u64 = 0
+    /// What it was asked to connect, and what it says about that.
+    pub vpns: Vec<runner.VpnOrder> = []
+    pub vpn: runner.VpnNow = runner.VpnNow { state: "up", address: "10.10.14.7" }
+    pub vpn_ends: u64 = 0
     pub hurried: u64 = 0
     /// sudo on this computer wants a password.
     pub locked: bool = false
@@ -35,6 +39,9 @@ fn There.end_now(t: There) -> Option<runner.End> needs { digest.Sys } {
 }
 
 fn Cloud.say(mut c: Cloud, m: runner.Message) { if c.linked { c.says.push(m.clone()) } }
+
+/// It says this about its VPN from now on.
+pub fn Cloud.tell_vpn(mut c: Cloud, now: runner.VpnNow) { c.say(runner.Message { type: "vpn_state", vpn_state: .Some(now.clone()) }) }
 
 fn Cloud.join(mut c: Cloud) {
     c.used = true
@@ -76,6 +83,8 @@ fn Cloud.take(mut c: Cloud, m: runner.Message) needs { digest.Sys } {
     match m.type {
         "inventory" => c.say(runner.Message { type: "inventory", tools: [runner.Tool { name: "nmap", path: "/usr/bin/nmap", sha256: "a".repeat(64) }] }),
         "status" => c.say(runner.Message { type: "status", known: [runner.Finished { action: t.id.clone(), end: t.end_now() } for t in c.tools] }),
+        "vpn" => if m.vpn is .Some(o) { c.vpns.push(o.clone()); c.tell_vpn(c.vpn) },
+        "vpn_off" => { c.vpn_ends += 1; c.tell_vpn(runner.VpnNow { state: "off" }) },
         "delete" => { c.deleted.push(id.clone()); c.tools = [t.clone() for t in c.tools if t.id != id] },
         "cancel" => { if c.tools.any(|t| t.id == id && t.end.is_empty()) { c.cancelled.push(id.clone()) }; c.finish(id, "", runner.CANCELLED) },
         "fetch" => for t in c.tools.clone() {

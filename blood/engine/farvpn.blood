@@ -1,0 +1,105 @@
+/// The VPN file of a workspace. Its tools host connects it as soon as Rogue is connected
+/// there, and ends it after the workspace is closed.
+namespace engine
+
+/// Says that there is a file, and nothing of what it holds: that is in the keychain.
+const VPN_FILE: str = "vpn_file"
+/// An entry of the keychain holds no more than this many bytes.
+const PIECE_OF_FILE: u64 = 2500
+
+@derive(std.Json)
+struct KeptVpn { name: str, pieces: i64, login: bool }
+
+fn no_far_vpn() -> runner.VpnNow { runner.VpnNow { state: runner.VPN_OFF } }
+
+fn read_kept(text: str) -> Option<KeptVpn> { try { .Some(std.json.decode<KeptVpn>(text)?) } catch { _ => .None } }
+
+fn Engine.vpn_entry(e: Engine, part: str) -> str { "vpn/${e.c.id()}/$part" }
+
+/// Keeps a VPN file and its login. Tools that reach a target then wait until it is connected.
+pub fn Engine.keep_vpn(mut e: Engine, name: str, f: vpnfile.Found, user: str, password: str) needs { World } fails { words.Problem } {
+    if e.opts.remote is .None { fail words.problem("Rogue connects a VPN only on a Linux tools host. For tools on this computer, connect it yourself and choose it here") }
+    if !e.jobs.is_empty() { fail words.problem("wait until nothing is working, or stop it first") }
+    if f.login && (user.is_empty() || password.is_empty()) { fail words.problem("this VPN needs a user name and a password") }
+    let _ = vpnfile.check(f.text)?
+    e.forget_pieces()?
+    let all = std.text.split(f.text, "\n")
+    let pieces: Vec<str> = [""]
+    for i in 0..all.len() {
+        let line = if i + 1 < all.len() { "${all[i]}\n" } else { all[i].clone() }
+        if line.len() > PIECE_OF_FILE { fail words.problem("a line of the VPN file is too long for the keychain") }
+        if pieces[pieces.len() - 1].len() + line.len() > PIECE_OF_FILE { pieces.push("") }
+        let n = pieces.len() - 1
+        pieces[n].push(line)
+    }
+    let done = try {
+        for i in 0..pieces.len() { vault.Keys.set(e.vpn_entry("$i"), pieces[i])? }
+        if f.login { vault.Keys.set(e.vpn_entry("user"), user)?; vault.Keys.set(e.vpn_entry("password"), password)? }
+    }
+    if done is .Err(x) { fail words.problem("the keychain could not keep the VPN file: ${x.why}") }
+    e.c.set_setting(action.OPERATOR, VPN_FILE, std.json.encode(KeptVpn { name: name.clone(), pieces: pieces.len().to_i64(), login: f.login }))?
+    e.load_guard()?
+    e.connect_vpn()
+}
+
+/// Removes the file, and ends the connection.
+pub fn Engine.forget_vpn(mut e: Engine) needs { World } fails { words.Problem } {
+    if !e.jobs.is_empty() { fail words.problem("wait until nothing is working, or stop it first") }
+    e.forget_pieces()?
+    e.set_guard(VPN_OFF)?
+    e.tell(runner.Message { type: "vpn_off" })
+    e.far = no_far_vpn()
+}
+
+fn Engine.forget_pieces(mut e: Engine) needs { World } fails { words.Problem } {
+    let .Some(k) = read_kept(e.c.setting(VPN_FILE)?) else { return }
+    e.c.set_setting(action.OPERATOR, VPN_FILE, "")?
+    for i in 0..std.num.max(k.pieces, 0) { vault.Keys.forget(e.vpn_entry("$i"))? }
+    if k.login { for part in ["user", "password"] { vault.Keys.forget(e.vpn_entry(part))? } }
+}
+
+fn Engine.vpn_piece(e: Engine, part: str) -> str needs { World } fails { words.Problem } {
+    let got = vault.Keys.get(e.vpn_entry(part)) catch { x => fail words.problem("the keychain did not give the VPN file: ${x.why}") }
+    let .Some(text) = got else { fail words.problem("the VPN file is not in the keychain any more. Add it again") }
+    text
+}
+
+fn Engine.vpn_order(e: Engine, k: KeptVpn) -> runner.VpnOrder needs { World } fails { words.Problem } {
+    let o = runner.VpnOrder { config: "" }
+    for i in 0..k.pieces { o.config.push(e.vpn_piece("$i")?) }
+    if k.login { o.user = e.vpn_piece("user")?; o.password = e.vpn_piece("password")? }
+    o
+}
+
+/// Asks the tools host to connect it, if there is a connection to that.
+pub fn Engine.connect_vpn(mut e: Engine) needs { World } {
+    let .Some(k) = e.kept.clone() else { return }
+    if e.opts.remote is .None || !e.up { return }
+    match try e.vpn_order(k) {
+        .Ok(o) => { e.far = runner.VpnNow { state: runner.VPN_CONNECTING }; e.tell(runner.Message { type: "vpn", vpn: .Some(o.clone()) }) },
+        .Err(x) => { e.far = runner.VpnNow { state: runner.VPN_DOWN, reason: x.why.clone() } },
+    }
+}
+
+fn Engine.hear_vpn(mut e: Engine, now: runner.VpnNow) {
+    if e.kept is .None || now == e.far { return }
+    let was = e.far.state.clone()
+    e.far = now.clone()
+    match now.state {
+        "up" => e.note(0, if now.address.is_empty() { "The VPN is connected." } else { "The VPN is connected, with the address ${now.address}." }),
+        "retrying" => e.note(0, "The VPN dropped and is connecting again. What runs goes on."),
+        "down" => e.note(0, if was == runner.VPN_UP || was == runner.VPN_RETRYING { "The VPN stopped: ${now.reason}. What runs goes on without it." } else { "The VPN did not connect: ${now.reason}." }),
+        _ => (),
+    }
+}
+
+/// Nothing starts while the VPN is about to be connected.
+fn Engine.vpn_is_coming(e: Engine) -> bool { e.kept is .Some(_) && e.up && (!e.settled || e.far.state == runner.VPN_CONNECTING) }
+
+/// Why an action may not start without the VPN, or nothing.
+fn Engine.far_vpn_missing(e: Engine) -> str {
+    if e.kept is .None { return "" }
+    if e.opts.remote is .None { return "the VPN file of this workspace works only on a tools host, and the tools run on this computer" }
+    if !e.up || e.far.state == runner.VPN_UP { return "" }
+    "the VPN is not connected${if e.far.reason.is_empty() { "" } else { ": ${e.far.reason}" }}. To connect it again or remove it: VPN in the search"
+}

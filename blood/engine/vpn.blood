@@ -34,12 +34,19 @@ pub struct Vpn {
     /// This computer's address in it, or "" if none was chosen.
     pub address: str = ""
     pub up: bool = false
+    /// The file that the tools host connects, or "". Then nothing above but `address` and
+    /// `up` counts.
+    pub file: str = ""
+    /// One of the words of `runner.VpnNow`, and why it is not up.
+    pub state: str = ""
+    pub reason: str = ""
 }
 
 fn Engine.load_guard(mut e: Engine) needs { World } fails { words.Problem } {
     let s = e.c.setting(VPN_SETTING)?
     let g = Guard {}
-    if s.is_empty() {
+    e.kept = read_kept(e.c.setting(VPN_FILE)?)
+    if e.kept is .Some(_) { g.needed = false } else if s.is_empty() {
         g.needed = !e.c.setting(GO_VPN)?.is_empty() && e.c.setting(GO_WITHOUT)? != "yes"
     } else if s != VPN_OFF {
         // What cannot be read still needs a VPN, and none is chosen.
@@ -50,7 +57,10 @@ fn Engine.load_guard(mut e: Engine) needs { World } fails { words.Problem } {
     e.guard.up = e.vpn_is_up()
 }
 
-pub fn Engine.vpn(e: Engine) -> Vpn { Vpn { needed: e.guard.needed, address: if e.guard.addrs.is_empty() { "" } else { e.guard.addrs[0].text() }, up: e.guard.up } }
+pub fn Engine.vpn(e: Engine) -> Vpn {
+    if e.kept is .Some(k) { return Vpn { file: k.name.clone(), address: e.far.address.clone(), up: e.far.state == runner.VPN_UP, state: e.far.state.clone(), reason: e.far.reason.clone() } }
+    Vpn { needed: e.guard.needed, address: if e.guard.addrs.is_empty() { "" } else { e.guard.addrs[0].text() }, up: e.guard.up }
+}
 
 /// The VPNs that are connected on this computer now.
 pub fn Engine.vpns(e: Engine) -> Vec<tunnel.Tunnel> needs { tunnel.Routes } { tunnel.Routes.list() }
@@ -94,8 +104,10 @@ fn Engine.not_through(e: Engine, to: [scope.Addr]) -> Option<scope.Addr> needs {
 
 /// Why the VPN keeps this from running, and if nothing does, the addresses it reaches.
 fn Engine.check_vpn(mut e: Engine, c: Checked) -> Result<Vec<scope.Addr>, str> needs { World } {
+    let missing = e.far_vpn_missing()
+    if !missing.is_empty() && !e.vpn_is_coming() { return .Err(missing) }
     if !e.guard.needed { return .Ok([]) }
-    if e.opts.remote is .Some(r) { return .Err("this work needs a VPN, and Rogue can only watch one on this computer, not on ${r.name}") }
+    if e.opts.remote is .Some(r) { return .Err("this work needs a VPN. Add its file, and ${r.name} connects it: VPN in the search") }
     if e.guard.addrs.is_empty() { return .Err("this work needs a VPN, and none is chosen yet. Connect it, then choose VPN in the search") }
     e.guard.up = e.vpn_is_up()
     if !e.guard.up { return .Err("the VPN with the address ${e.guard.addrs[0].text()} is not connected. If its address changed, choose it again: VPN in the search") }

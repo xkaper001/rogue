@@ -37,7 +37,7 @@ struct Output { name: str, path: str, size: u64 = 0, sum: digest.State, shown: r
 /// Starts queued actions, in order, while there is room.
 fn Engine.start_next(mut e: Engine) needs { World } {
     e.start_calls()
-    if e.opts.wait_for_prepare && !e.up || e.cut_off() { return }
+    if e.opts.wait_for_prepare && !e.up || e.cut_off() || e.vpn_is_coming() { return }
     while e.queue.any(|id| e.runs_here(id)) {
         let busy: u64 = 0
         let rate: i64 = 0
@@ -173,6 +173,7 @@ fn Engine.lost(mut e: Engine) needs { World } {
 
 fn Engine.hear(mut e: Engine, m: runner.Message) needs { World } {
     if m.type == "inventory" { e.installed = .Some(m.tools.clone()); return }
+    if m.vpn_state is .Some(now) { e.hear_vpn(now); return }
     if e.heard_line(m) || e.hear_stranger(m) { return }
     if m.type == "status" && m.action.is_empty() { e.reconcile(m.known); return }
     for k in 0..e.runs.len() {

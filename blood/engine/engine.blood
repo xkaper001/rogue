@@ -182,6 +182,9 @@ pub linear struct Engine {
     /// The names for the next check, never more than one search.
     priv searches: Vec<dns.Search> = []
     priv guard: Guard = Guard {}
+    /// The VPN file that the tools host connects, and how that is.
+    priv kept: Option<KeptVpn> = .None
+    priv far: runner.VpnNow = no_far_vpn()
 
     // The rest is for a remote tools host.
     priv place: runner.Place = .Off

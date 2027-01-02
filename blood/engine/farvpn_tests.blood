@@ -1,0 +1,105 @@
+namespace engine
+
+const PEM: str = "-----BEGIN CERTIFICATE-----\nTWFkZSB1cA==\n-----END CERTIFICATE-----\n"
+
+fn vpn_file(more: str = "") -> vpnfile.Found fails { words.Problem } {
+    let long = "-----BEGIN PRIVATE KEY-----\n${"${"k".repeat(64)}\n".repeat(90)}-----END PRIVATE KEY-----\n"
+    vpnfile.read("client\ndev tun\nremote vpn.lab.test 1194\n$more\n<ca>\n$PEM</ca>\n<key>\n$long</key>\n", Map.new())?
+}
+
+fn says(state: str, reason: str = "") needs { fake.Control } { change(|mut c: fake.Cloud| { c.vpn = runner.VpnNow { state: state.clone(), reason: reason.clone(), address: if state == "up" { "10.10.14.7" } else { "" } }; c.tell_vpn(c.vpn) }) }
+
+test "the VPN file goes to the tools host, and tools wait for it" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = remote_world(t.path())?
+        defer e.close()?
+        let f = vpn_file()?
+        e.keep_vpn("lab.ovpn", f, "", "")?
+        assert e.vpn().file == "lab.ovpn" && !e.vpn().up && !e.vpn().needed
+        // Only its name is in the case.
+        assert !e.c.setting(VPN_FILE)?.contains("PRIVATE") && vault.Keys.get(e.vpn_entry("1"))? is .Some(_)
+        change(|mut c: fake.Cloud| { c.vpn = runner.VpnNow { state: "connecting" } })
+        e.launch()?
+        let id = e.goes("nmap 10.0.0.5")?
+        for _ in 0..4u64 { e.pump(0) }
+        let c = fake.Control.cloud()
+        assert c.vpns == [runner.VpnOrder { config: f.text.clone() }] && c.starts.is_empty()
+        says("up")
+        for _ in 0..4u64 { e.pump(0) }
+        assert e.vpn().up && e.vpn().address == "10.10.14.7" && fake.Control.cloud().starts.len() == 1
+        // It drops while something runs, which goes on.
+        says("retrying", "the connection was lost")
+        assert e.noted("What runs goes on")
+        assert e.working() == [id] && fake.Control.cloud().cancelled.is_empty()
+        assert e.propose(command("nmap 10.0.0.6"))?.reason.contains("the VPN is not connected: the connection was lost")
+        says("up")
+        e.pump(0)
+        // Another connection to the host asks again, and that changes nothing there.
+        change(|mut c: fake.Cloud| { c.link(false) })
+        e.pump(0)
+        change(|mut c: fake.Cloud| { c.link(true) })
+        for _ in 0..4u64 { e.pump(0) }
+        assert fake.Control.cloud().vpns.len() == 2 && e.vpn().up
+    }
+}
+
+test "the VPN file is still there the next time" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let f = vpn_file()?
+        let e = remote_world(t.path())?
+        let kept = try e.keep_vpn("lab.ovpn", f, "", "")
+        e.close()?
+        kept?
+        let again = open_remote(t.path())?
+        defer again.close()?
+        assert again.vpn().file == "lab.ovpn" && !again.vpn().up
+    }
+}
+
+test "a VPN that does not connect" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = remote_world(t.path())?
+        defer e.close()?
+        let f = vpn_file("auth-user-pass")?
+        assert (try e.keep_vpn("a", f, "me", "")) is .Err(_)
+        e.keep_vpn("lab.ovpn", f, "me", "my secret")?
+        change(|mut c: fake.Cloud| { c.vpn = runner.VpnNow { state: "down", reason: "no answer" } })
+        e.launch()?
+        let _ = e.goes("nmap 10.0.0.5")?
+        assert e.noted("The VPN did not connect: no answer.")
+        let c = fake.Control.cloud()
+        assert c.starts.is_empty() && c.vpns.len() == 1 && c.vpns[0].user == "me" && c.vpns[0].password == "my secret"
+        // Trying again helps.
+        change(|mut c: fake.Cloud| { c.vpn = runner.VpnNow { state: "up" }; c.hold = false })
+        e.connect_vpn()
+        for _ in 0..3u64 { e.pump(0) }
+        assert e.vpn().up
+        // A locked keychain is said, not worked around.
+        fake.KeysControl.lock(true)
+        e.connect_vpn()
+        assert e.vpn().reason.contains("the keychain did not give the VPN file")
+        fake.KeysControl.lock(false)
+        e.forget_vpn()?
+        assert e.vpn() == Vpn {} && fake.Control.cloud().vpn_ends == 1
+        for part in ["0", "1", "user", "password"] { assert vault.Keys.get(e.vpn_entry(part))? is .None }
+        let _ = e.goes("nmap 10.0.0.7")?
+        for _ in 0..3u64 { e.pump(0) }
+        assert fake.Control.cloud().starts.any(|s| s.0.starts_with("a-"))
+    }
+}
+
+test "a VPN file is not for tools on this computer" {
+    provide { fake.World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let e = new_world(t)?
+        defer e.close()?
+        assert code(try e.keep_vpn("a", vpn_file()?, "", "")).contains("only on a Linux tools host") || (try e.keep_vpn("a", vpn_file()?, "", "")) is .Err(_)
+    }
+}

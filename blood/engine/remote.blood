@@ -211,6 +211,7 @@ fn words_addresses(list: [str]) -> Vec<scope.Addr> {
 fn Engine.cut(mut e: Engine) needs { World } {
     e.up = false
     e.settled = false
+    e.far = no_far_vpn()
     // A question for a version is not worth waiting for.
     let k: u64 = 0
     while k < e.runs.len() {
@@ -224,6 +225,7 @@ fn Engine.cut(mut e: Engine) needs { World } {
 /// Compares what the runner has with what the case waits for.
 fn Engine.reconcile(mut e: Engine, known: [runner.Finished]) needs { World } {
     e.settled = true
+    e.connect_vpn()
     let has: Vec<str> = []
     for f in known {
         has.push(f.action.clone())
