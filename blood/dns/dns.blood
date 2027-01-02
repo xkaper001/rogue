@@ -14,34 +14,62 @@ const AAAA: u16 = 28
 pub shareable service Names {
     /// None for a name that cannot be looked up.
     fn lookup(names: Vec<str>) -> Vec<Option<scope.Lookup>>
+    /// The same without waiting, so that somebody can stop it.
+    fn begin(names: Vec<str>) -> Search
+    /// Goes on, and says what was found once that is known.
+    fn go_on(mut s: Search) -> Option<Vec<Option<scope.Lookup>>>
+    fn leave(move s: Search)
 }
+
+/// Names that are being looked up.
+pub linear struct Search {
+    pub names: Vec<str>
+    /// What /etc/hosts said.
+    priv known: Vec<Option<scope.Lookup>> = []
+    priv open: Vec<Question> = []
+    priv servers: Vec<str> = []
+    priv fds: Vec<std.os.Fd> = []
+    priv begin: u64 = 0
+    priv sent: u64 = 0
+}
+
+/// A search that asks nobody yet.
+pub fn search(names: [str]) -> Search { Search { names: names.to_vec() } }
+/// Ends one without the network.
+pub fn forget(move s: Search) needs { std.os.Libc } { let Search { fds, .. } = move s; for fd in move fds { std.os.close_quiet(move fd) } }
 
 /// Asks the name servers this computer is set up with.
 pub layer System(): Names needs { std.sys.Fs, std.sys.Net, std.sys.Random, std.sys.Clock } {
-    fn lookup(names: Vec<str>) -> Vec<Option<scope.Lookup>> { ask_all(names) }
+    fn lookup(names: Vec<str>) -> Vec<Option<scope.Lookup>> {
+        let s = first(names)
+        loop {
+            if s.turn() is .Some(got) { s.close(); return got }
+            std.sys.Clock.sleep(std.time.millis(2))
+        }
+    }
+    fn begin(names: Vec<str>) -> Search { first(names) }
+    fn go_on(mut s: Search) -> Option<Vec<Option<scope.Lookup>>> { s.turn() }
+    fn leave(move s: Search) { s.close() }
 }
 
 struct Question { name: str, kind: u16, id: u16, answer: Option<Answer> = .None, over: bool = false }
 
 struct Answer { addrs: Vec<scope.Addr> = [], real: str = "" }
 
-fn ask_all(names: [str]) -> Vec<Option<scope.Lookup>> needs { std.sys.Fs, std.sys.Net, std.sys.Random, std.sys.Clock } {
+/// Reads what this computer knows itself. Nobody is asked before the first turn.
+fn first(names: Vec<str>) -> Search needs { std.sys.Fs, std.sys.Random, std.sys.Clock } {
     let hosts = try { std.sys.Fs.read_text("/etc/hosts")? } catch { _ => "" }
     let setup = try { std.sys.Fs.read_text("/etc/resolv.conf")? } catch { _ => "" }
-    let known = [in_hosts(hosts, n) for n in names]
-    let open: Vec<Question> = []
-    let ids = std.sys.Random.bytes(names.len() * 4) ?? []
-    if ids.len() < names.len() * 4 { return known }
-    for i in 0..names.len() {
-        if known[i] is .Some(_) { continue }
+    let s = Search { known: [in_hosts(hosts, n) for n in names], servers: servers(setup), begin: std.sys.Clock.now(), names: names.clone() }
+    let ids = std.sys.Random.bytes(s.names.len() * 4) ?? []
+    if ids.len() < s.names.len() * 4 { return s }
+    for i in 0..s.names.len() {
+        if s.known[i] is .Some(_) { continue }
         for (k, kind) in [(0u64, A), (2u64, AAAA)] {
-            open.push(Question { name: names[i].clone(), kind, id: (ids[i * 4 + k].to_u16() << 8) | ids[i * 4 + k + 1].to_u16() })
+            s.open.push(Question { name: s.names[i].clone(), kind, id: (ids[i * 4 + k].to_u16() << 8) | ids[i * 4 + k + 1].to_u16() })
         }
     }
-    if !open.is_empty() { ask(mut open, servers(setup)) }
-    let out: Vec<Option<scope.Lookup>> = []
-    for i in 0..names.len() { out.push(if known[i] is .Some(l) { .Some(l.clone()) } else { joined(open, names[i]) }) }
-    out
+    s
 }
 
 /// What both answers about a name say. Without an address it leads nowhere.
@@ -59,36 +87,39 @@ fn joined(all: [Question], name: str) -> Option<scope.Lookup> {
     .Some(l)
 }
 
-fn ask(mut all: Vec<Question>, servers: [str]) needs { std.sys.Net, std.sys.Clock } {
-    let begin = std.sys.Clock.now()
-    let sent: u64 = 0
-    let fds: Vec<std.os.Fd> = []
-    defer { for fd in move fds { std.sys.Net.close_quiet(move fd) } }
-    let into = std.bytes.Bytes.new()
-    loop {
-        let passed = (std.sys.Clock.now() - begin) / 1_000_000
-        if passed >= PATIENCE_MS || !all.any(|q| !q.over) { return }
-        if passed >= sent * AGAIN_MS && !servers.is_empty() {
-            let server = servers[sent % servers.len()]
-            sent += 1
+/// Asks the next server if it is time for that, and reads what came.
+fn Search.turn(mut s: Search) -> Option<Vec<Option<scope.Lookup>>> needs { std.sys.Net, std.sys.Clock } {
+    let passed = (std.sys.Clock.now() - s.begin) / 1_000_000
+    if passed < PATIENCE_MS && s.open.any(|q| !q.over) {
+        if passed >= s.sent * AGAIN_MS && !s.servers.is_empty() {
+            let server = s.servers[s.sent % s.servers.len()].clone()
+            s.sent += 1
             if open(server) is .Some(fd) {
-                for q in all { if !q.over { try { std.sys.Net.send(fd, question(q))? } catch { _ => () } } }
-                fds.push(move fd)
+                for q in s.open { if !q.over { try { std.sys.Net.send(fd, question(q))? } catch { _ => () } } }
+                s.fds.push(move fd)
             }
         }
-        let got = false
-        for i in 0..fds.len() {
-            into.clear()
-            let n = std.sys.Net.recv_upto(fds[i], mut into, 4096) ?? 0
-            if n == 0 { continue }
-            got = true
-            for k in 0..all.len() {
-                if all[k].over { continue }
-                if read(into.view_of(), all[k]) is .Some(r) { all[k].over = true; all[k].answer = r }
+        let into = std.bytes.Bytes.new()
+        for i in 0..s.fds.len() {
+            loop {
+                into.clear()
+                if (std.sys.Net.recv_upto(s.fds[i], mut into, 4096) ?? 0) == 0 { break }
+                for k in 0..s.open.len() {
+                    if s.open[k].over { continue }
+                    if read(into.view_of(), s.open[k]) is .Some(r) { s.open[k].over = true; s.open[k].answer = r }
+                }
             }
         }
-        if !got { std.sys.Clock.sleep(std.time.millis(2)) }
+        if s.open.any(|q| !q.over) { return .None }
     }
+    let out: Vec<Option<scope.Lookup>> = []
+    for i in 0..s.names.len() { out.push(if s.known[i] is .Some(l) { .Some(l.clone()) } else { joined(s.open, s.names[i]) }) }
+    .Some(out)
+}
+
+fn Search.close(move s: Search) needs { std.sys.Net } {
+    let Search { fds, .. } = move s
+    for fd in move fds { std.sys.Net.close_quiet(move fd) }
 }
 
 /// The servers of resolv.conf, or this computer if it names none.

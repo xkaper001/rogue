@@ -3,10 +3,32 @@ namespace engine
 /// Gets fresh addresses for the names a decision needs: the targets, every excluded
 /// name, and every name seen under an excluded wildcard. A name that cannot be
 /// looked up keeps its last known addresses, marked as old. The second result holds
-/// only fresh answers, to be saved.
-fn look_up(entries: [scope.Entry], last: std.BTreeMap<str, scope.Lookup>, hosts: [str]) -> (std.BTreeMap<str, scope.Lookup>, std.BTreeMap<str, scope.Lookup>) needs { dns.Names } {
+/// only fresh answers, to be saved. What was `found` already is not asked again.
+fn look_up(entries: [scope.Entry], last: std.BTreeMap<str, scope.Lookup>, hosts: [str], found: Found) -> (std.BTreeMap<str, scope.Lookup>, std.BTreeMap<str, scope.Lookup>) needs { dns.Names } {
     let all: std.BTreeMap<str, scope.Lookup> = std.BTreeMap.new()
     let fresh: std.BTreeMap<str, scope.Lookup> = std.BTreeMap.new()
+    let want = names_for(entries, last, hosts)
+    if want.is_empty() { return (all, fresh) }
+    let open = [n.clone() for n in want if !found.names.any(|f| f.0 == n)]
+    let asked = if open.is_empty() { [] } else { dns.Names.lookup(open) }
+    let got = found.clone()
+    for i in 0..open.len() { got.names.push((open[i].clone(), asked[i].clone())) }
+    for name in want {
+        let l = scope.Lookup {}
+        for f in got.names { if f.0 == name && f.1 is .Some(x) { l = x.clone(); l.stale = false } }
+        if !l.addrs.is_empty() {
+            fresh.insert(name.clone(), l.clone())
+        } else if last.get_view(name) is .Some(old) {
+            l = old.to_owned()
+            l.stale = true
+        }
+        all.insert(name.clone(), l)
+    }
+    (all, fresh)
+}
+
+/// The names that a decision about these hosts needs.
+fn names_for(entries: [scope.Entry], last: std.BTreeMap<str, scope.Lookup>, hosts: [str]) -> Vec<str> {
     let names = hosts.to_vec()
     for e in entries {
         if !(e.rule is .Exclude) { continue }
@@ -15,21 +37,33 @@ fn look_up(entries: [scope.Entry], last: std.BTreeMap<str, scope.Lookup>, hosts:
     }
     let want: Vec<str> = []
     for n in names { if (try scope.parse_host(n)) is .Ok(host) { if !want.contains(host) { want.push(host) } } }
-    if want.is_empty() { return (all, fresh) }
-    let got = dns.Names.lookup(want)
-    for i in 0..want.len() {
-        let found = scope.Lookup {}
-        if got[i] is .Some(l) {
-            found = l.clone()
-            found.stale = false
-        }
-        if !found.addrs.is_empty() {
-            fresh.insert(want[i].clone(), found.clone())
-        } else if last.get_view(want[i]) is .Some(old) {
-            found = old.to_owned()
-            found.stale = true
-        }
-        all.insert(want[i].clone(), found)
-    }
-    (all, fresh)
+    want
+}
+
+/// Names that were looked up for one check, each with what was found.
+pub struct Found { names: Vec<(str, Option<scope.Lookup>)> = [] }
+
+/// Starts to look up what a check of this request needs. Only the newest one counts, so
+/// an earlier one ends.
+pub fn Engine.look_ahead(mut e: Engine, ask: Ask) needs { World } fails { words.Problem } {
+    e.look_no_more()
+    let entries = e.c.current_scope()?.entries
+    let call: Option<ReadCall> = if ask.kind == action.CALL { .Some(e.read_call(ask.call ?? Call { server: "", tool: "" })?) } else { .None }
+    let hosts = hosts_of(ask, call, entries)?
+    e.searches.push(dns.Names.begin(names_for(entries, e.c.last_lookups()?, hosts)))
+}
+
+/// What was found, once. None while it still looks.
+pub fn Engine.looked_ahead(mut e: Engine) -> Option<Found> needs { dns.Names } {
+    if e.searches.is_empty() { return .None }
+    let .Some(got) = dns.Names.go_on(mut e.searches[0]) else { return .None }
+    let out = Found {}
+    for i in 0..got.len() { out.names.push((e.searches[0].names[i].clone(), got[i].clone())) }
+    e.look_no_more()
+    .Some(out)
+}
+
+pub fn Engine.look_no_more(mut e: Engine) needs { dns.Names } {
+    let old = std.mem.replace(mut e.searches, [])
+    for s in move old { dns.Names.leave(move s) }
 }

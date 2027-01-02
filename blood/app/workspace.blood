@@ -17,6 +17,8 @@ pub linear struct Workspace {
     priv judges: Option<(str, str)> = .None
     /// The start of the part that runs tools, if that goes on. Never more than one.
     priv launch: Vec<Launch> = []
+    /// What is being checked for the run dialog.
+    priv checks: Option<engine.Ask> = .None
 }
 
 /// The last lines of an output, with nothing in them that could control the terminal.

@@ -242,13 +242,20 @@ pub fn Workspace.server_answered(w: Workspace, id: str) -> bool { w.e.looked(id)
 
 /// Says what a call that the agent suggested, or that was skipped, would do if the
 /// operator starts it.
-pub fn Workspace.check_call(mut w: Workspace, id: i64) -> Check needs { World } fails { words.Problem } {
+pub fn Workspace.check_call(mut w: Workspace, id: i64) -> Check needs { World } fails { words.Problem } { w.check_ask(w.call_for(id)?, engine.Found {})? }
+
+/// The same without waiting for a name server.
+pub fn Workspace.begin_check_call(mut w: Workspace, id: i64) needs { World } fails { words.Problem } {
+    w.stop_check()
+    w.begin_ask(w.call_for(id)?)?
+}
+
+fn Workspace.call_for(w: Workspace, id: i64) -> engine.Ask fails { words.Problem } {
     let .Some(a) = w.e.asked_call(id) else { fail words.problem("this was suggested before Rogue opened this workspace, and what is saved has its secrets hidden. Ask the agent to suggest it again") }
     let ask = a.clone()
     ask.actor = action.OPERATOR.clone()
     ask.mode = if w.mode == LEARN { action.LEARN.clone() } else { action.BY_HAND.clone() }
     ask.job = 0
     ask.step = 0
-    let p = w.e.preview(ask)?
-    check_of(ask, p)
+    ask
 }

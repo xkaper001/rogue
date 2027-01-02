@@ -654,7 +654,7 @@ test "lookups before a run" {
             last.insert(name.clone(), fake.look([a.clone()], "", true))
         }
         let in_ = entries(["10.0.0.0/24", "!hr.acme.test", "!old.acme.test", "!*.secret.test", "!https://pay.acme.test/x", "unused.test"])?
-        let (got, fresh) = look_up(in_, last, ["App.acme.test"])
+        let (got, fresh) = look_up(in_, last, ["App.acme.test"], Found {})
         for (name, want) in [
             ("hr.acme.test", "10.0.0.9 false "), // fresh beats old
             ("old.acme.test", "10.0.0.8 true "), // failed, so the old one counts

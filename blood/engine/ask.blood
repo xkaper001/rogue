@@ -92,12 +92,11 @@ fn Checked.seen(c: Checked) -> str needs { digest.Sys } {
 const HIDDEN: str = "[hidden]"
 
 /// Works out what a request would reach and who must agree, using fresh lookups.
-fn Engine.check(mut e: Engine, ask: Ask) -> Checked needs { World } fails { words.Problem } {
+fn Engine.check(mut e: Engine, ask: Ask, found: Found = Found {}) -> Checked needs { World } fails { words.Problem } {
     let out = Checked {}
     let rev = e.c.current_scope()?
     if ask.kind == action.CALL { out.call = .Some(e.read_call(ask.call ?? Call { server: "", tool: "" })?) }
-    let hosts = if out.call is .Some(c) { if c.target is .Some(t) { [t.host.clone() for _ in 0..1u64 if !t.host.is_empty()] } else { [] } } else { names_in(ask, scope.Context { entries: rev.entries.clone() })? }
-    let (lookups, fresh) = look_up(rev.entries, e.c.last_lookups()?, hosts)
+    let (lookups, fresh) = look_up(rev.entries, e.c.last_lookups()?, hosts_of(ask, out.call, rev.entries)?, found)
     for (name, l) in fresh.entries_cloned() { e.c.save_lookup(name, l)? }
     let sc = scope.Context { entries: rev.entries.clone(), lookups, tools_host: e.host_addresses() }
 
@@ -226,6 +225,13 @@ fn read_file(folder: str, name: str) -> Vec<u8> needs { std.sys.Fs } fails { wor
     out.view_of()[0..std.num.min(out.len(), MAX_READ)].to_vec()
 }
 
+/// The names that a request or a call would reach.
+fn hosts_of(ask: Ask, call: Option<ReadCall>, entries: [scope.Entry]) -> Vec<str> needs { std.sys.Fs } fails { words.Problem } {
+    let .Some(c) = call else { return names_in(ask, scope.Context { entries: entries.to_vec() })? }
+    if c.target is .Some(t) { if !t.host.is_empty() { return [t.host.clone()] } }
+    []
+}
+
 /// The names a request would reach, so that they can be looked up.
 fn names_in(ask: Ask, sc: scope.Context) -> Vec<str> needs { std.sys.Fs } fails { words.Problem } {
     if ask.kind == action.COMMAND { return [t.target.host.clone() for t in scan(ask, sc).targets if !t.target.host.is_empty()] }
@@ -252,14 +258,15 @@ fn hide_passwords(command: str, passwords: [str]) -> str fails { words.Problem }
     out
 }
 
-/// Checks a request without saving or starting anything.
-pub fn Engine.preview(mut e: Engine, ask: Ask) -> Proposal needs { World } fails { words.Problem } {
-    let c = e.check(ask)?
+/// Checks a request without saving or starting anything. `found` is what was looked up
+/// for it just now.
+pub fn Engine.preview(mut e: Engine, ask: Ask, found: Found = Found {}) -> Proposal needs { World } fails { words.Problem } {
+    let c = e.check(ask, found)?
     if !(c.shown.answer is .Refuse) || c.leave_out.is_empty() { return c.shown.clone() }
     let other = ask.clone()
     other.fields = [f.clone() for f in ask.fields if f.0 != "without"]
     other.fields.push(("without", std.text.join(c.leave_out, ",")))
-    if (try e.check(other)) is .Ok(o) && !(o.shown.answer is .Refuse) && !(o.shown.answer is .TypeHost) { c.shown.instead = .Some(other) }
+    if (try e.check(other, found)) is .Ok(o) && !(o.shown.answer is .Refuse) && !(o.shown.answer is .TypeHost) { c.shown.instead = .Some(other) }
     c.shown.clone()
 }
 

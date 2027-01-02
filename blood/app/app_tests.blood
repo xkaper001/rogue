@@ -129,6 +129,42 @@ test "the whole case at one moment" {
     }
 }
 
+test "a newer check takes the place of an older one" {
+    provide { fake.StillWhole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = lab(t.path())?
+        let done = try {
+            fake.NamesControl.set("app.acme.test", ["10.0.0.5"], "")
+            fake.NamesControl.hold(true)
+            w.begin_check("dns_lookup", [("name", "app.acme.test")], "")?
+            assert w.checked()? is .None
+            w.begin_check("page_check", [("url", "http://app.acme.test/")], "")?
+            assert w.checked()? is .None && fake.NamesControl.left() == 1
+            fake.NamesControl.hold(false)
+            let asked = fake.NamesControl.asked().len()
+            assert w.checked()? is .Some(c) && c.command.contains("http://app.acme.test/") && c.answer is .Run
+            // It comes once, and nothing was asked again for it.
+            assert w.checked()? is .None && fake.NamesControl.asked().len() == asked
+            // The same words come out as for a check that waits.
+            let slow = w.check("page_check", [("url", "http://app.acme.test/")], "")?
+            w.begin_check("page_check", [("url", "http://app.acme.test/")], "")?
+            let .Some(quick) = w.checked()? else { assert false; return }
+            assert quick.command == slow.command && quick.reaches == slow.reaches && quick.seen == slow.seen
+            // Starting looks the name up again. It leads somewhere else now, so nothing starts.
+            fake.NamesControl.set("app.acme.test", ["203.0.113.9"], "")
+            assert failed(try w.start(quick, "", true)) && w.load()?.jobs.is_empty()
+            w.begin_check("dns_lookup", [("name", "app.acme.test")], "")?
+            w.stop_check()
+            assert w.checked()? is .None
+            // A request that cannot be checked says why at once.
+            assert failed(try w.begin_check("command", [], " ")) && w.checked()? is .None
+        }
+        w.close()?
+        done?
+    }
+}
+
 test "start runs only what was shown" {
     provide { fake.Whole } {
         let t = std.r#test.TempDir.new()?

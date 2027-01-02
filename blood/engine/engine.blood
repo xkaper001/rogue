@@ -177,6 +177,8 @@ pub linear struct Engine {
     priv bonds: Vec<Bond> = []
     /// Calls that were suggested or skipped.
     priv calls_asked: Vec<(i64, Ask)> = []
+    /// The names for the next check, never more than one search.
+    priv searches: Vec<dns.Search> = []
 
     // The rest is for a remote tools host.
     priv place: runner.Place = .Off
@@ -286,7 +288,9 @@ pub fn Engine.close(move e: Engine) needs { World } fails { words.Problem } {
         if (try e.finish(id, .Interrupted, "Rogue closed before this started")) is .Err(x) { problem = .Some(x.clone()) }
     }
     if e.up || e.opts.remote is .Some(_) { Tools.finish() }
-    let Engine { c, .. } = move e
+    e.look_no_more()
+    let Engine { c, searches, .. } = move e
+    for s in move searches { dns.Names.leave(move s) }
     c.close()?
     if problem is .Some(x) { fail x.clone() }
 }
@@ -369,7 +373,7 @@ pub fn Engine.save_scope(mut e: Engine, r: casefile.Revision) -> Vec<i64> needs 
     let _ = e.c.save_scope(action.OPERATOR, r)?
     let last = e.c.last_lookups()?
     // A newly excluded name is looked up first, so that its addresses count too.
-    let (found, fresh) = look_up(r.entries, last, [])
+    let (found, fresh) = look_up(r.entries, last, [], Found {})
     for (name, l) in fresh.entries_cloned() { e.c.save_lookup(name, l)? }
     for (name, l) in found.entries_cloned() { last.insert(name.clone(), l.clone()) }
     let now = scope.Context { entries: r.entries.clone(), lookups: last, tools_host: e.host_addresses() }

@@ -129,11 +129,37 @@ fn Workspace.ask_for(w: Workspace, kind: str, fields: [(str, str)], command: str
 /// Says what an action would do. It starts nothing.
 pub fn Workspace.check(mut w: Workspace, kind: str, fields: [(str, str)], command: str) -> Check needs { World } fails { words.Problem } {
     let ask = w.ask_for(kind, fields, command)?
-    let p = w.e.preview(ask)?
+    w.check_ask(ask, engine.Found {})?
+}
+
+fn Workspace.check_ask(mut w: Workspace, ask: engine.Ask, found: engine.Found) -> Check needs { World } fails { words.Problem } {
+    let p = w.e.preview(ask, found)?
     let c = check_of(ask, p)
-    if p.instead is .Some(x) { c.safer = w.e.preview(x)?.command; c.instead = x.fields.clone() }
+    if p.instead is .Some(x) { c.safer = w.e.preview(x, found)?.command; c.instead = x.fields.clone() }
     c
 }
+
+/// The same without waiting for a name server. A newer check takes the place of an older
+/// one, which then never ends.
+pub fn Workspace.begin_check(mut w: Workspace, kind: str, fields: [(str, str)], command: str) needs { World } fails { words.Problem } {
+    w.stop_check()
+    w.begin_ask(w.ask_for(kind, fields, command)?)?
+}
+
+fn Workspace.begin_ask(mut w: Workspace, ask: engine.Ask) needs { World } fails { words.Problem } {
+    w.e.look_ahead(ask)?
+    w.checks = .Some(ask.clone())
+}
+
+/// The check that was begun, once it is done.
+pub fn Workspace.checked(mut w: Workspace) -> Option<Check> needs { World } fails { words.Problem } {
+    let .Some(ask) = w.checks.clone() else { return .None }
+    let .Some(found) = w.e.looked_ahead() else { return .None }
+    w.checks = .None
+    .Some(w.check_ask(ask, found)?)
+}
+
+pub fn Workspace.stop_check(mut w: Workspace) needs { World } { w.checks = .None; w.e.look_no_more() }
 
 /// Runs what was shown. `typed` is the host name for TypeHost, and `agreed` says that
 /// every question was answered with yes. If something changed since it was shown,

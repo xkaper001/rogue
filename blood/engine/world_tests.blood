@@ -147,15 +147,20 @@ pub layer Runner(): engine.Tools, Control needs { digest.Sys } {
     fn cloud() -> Cloud { std.sync.Shared.with_mutex<State, Cloud>(st, |mut s: State| s.cloud.clone()) }
 }
 
-struct Known { asked: Vec<str> = [], leads: std.BTreeMap<str, scope.Lookup> = std.BTreeMap.new() }
+struct Known { held: bool = false, begun: i64 = 0, left: i64 = 0, asked: Vec<str> = [], leads: std.BTreeMap<str, scope.Lookup> = std.BTreeMap.new() }
 fn new_known() -> std.sync.Shared<std.sync.Mutex<Known>> { std.sync.Shared.new_mutex<Known>(Known {}) }
 
 pub shareable service NamesControl {
     fn set(name: str, addrs: [str], alias: str)
     fn asked() -> Vec<str>
+    /// Searches that were begun find nothing until this is taken back.
+    fn hold(on: bool)
+    /// How many searches were begun, and how many of them were left before they ended.
+    fn begun() -> i64
+    fn left() -> i64
 }
 
-pub layer Names(): dns.Names, NamesControl {
+pub layer Names(): dns.Names, NamesControl needs { std.os.Libc } {
     let st: std.sync.Shared<std.sync.Mutex<Known>> = new_known()
     fn lookup(names: Vec<str>) -> Vec<Option<scope.Lookup>> {
         std.sync.Shared.with_mutex<Known, Vec<Option<scope.Lookup>>>(st, |mut s: Known| {
@@ -163,6 +168,18 @@ pub layer Names(): dns.Names, NamesControl {
             [s.leads.get_cloned(n) for n in names]
         })
     }
+    fn begin(names: Vec<str>) -> dns.Search {
+        std.sync.Shared.with_mutex<Known, ()>(st, |mut s: Known| { s.begun += 1; for n in names { s.asked.push(n.clone()) } })
+        dns.search(names)
+    }
+    fn go_on(mut s: dns.Search) -> Option<Vec<Option<scope.Lookup>>> {
+        let names = s.names.clone()
+        std.sync.Shared.with_mutex<Known, Option<Vec<Option<scope.Lookup>>>>(st, |mut k: Known| if k.held { .None } else { .Some([k.leads.get_cloned(n) for n in names]) })
+    }
+    fn leave(move s: dns.Search) { dns.forget(move s); std.sync.Shared.with_mutex<Known, ()>(st, |mut k: Known| { if k.held { k.left += 1 } }) }
+    fn hold(on: bool) { std.sync.Shared.with_mutex<Known, ()>(st, |mut s: Known| { s.held = on }) }
+    fn begun() -> i64 { std.sync.Shared.with_mutex<Known, i64>(st, |mut s: Known| s.begun) }
+    fn left() -> i64 { std.sync.Shared.with_mutex<Known, i64>(st, |mut s: Known| s.left) }
     fn set(name: str, addrs: [str], alias: str) {
         std.sync.Shared.with_mutex<Known, ()>(st, |mut s: Known| { s.leads.insert(name.clone(), look(addrs, alias)) })
     }
