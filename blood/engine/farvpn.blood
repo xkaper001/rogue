@@ -86,7 +86,8 @@ fn Engine.hear_vpn(mut e: Engine, now: runner.VpnNow) {
     let was = e.far.state.clone()
     e.far = now.clone()
     match now.state {
-        "up" => e.note(0, if now.address.is_empty() { "The VPN is connected." } else { "The VPN is connected, with the address ${now.address}." }),
+        // The top of the screen says it the first time. A note would hide what was said there.
+        "up" => if was == runner.VPN_RETRYING || was == runner.VPN_DOWN { e.note(0, if now.address.is_empty() { "The VPN is connected." } else { "The VPN is connected, with the address ${now.address}." }) },
         "retrying" => e.note(0, "The VPN dropped and is connecting again. What runs goes on."),
         "down" => e.note(0, if was == runner.VPN_UP || was == runner.VPN_RETRYING { "The VPN stopped: ${now.reason}. What runs goes on without it." } else { "The VPN did not connect: ${now.reason}." }),
         _ => (),

@@ -52,16 +52,30 @@ fn Model.open_far_vpn(mut m: Model, host: str) needs { app.World } {
     let now = m.ws[0].vpn()
     let items: Vec<MenuItem> = []
     let there = app.escape(host)
-    let help = "$there connects it when the first tool starts, and ends it after you close the workspace. If it drops, what runs goes on, and may use the normal network."
+    let help = "$there connects it when you open the workspace, and ends it after you close it. If it drops, what runs goes on, and may use the normal network."
     if now.file.is_empty() {
         items.push(MenuItem { label: "Add a VPN file", help: "The .ovpn file of the lab or the client", then: .AddVpn { file: "" } })
         items.push(MenuItem { label: "No VPN", help: "Tools use the network of $there", then: if now.needed { .AskNoVpn } else { .Nothing } })
     } else {
         if now.state == "down" { items.push(MenuItem { label: "Connect again", help: words.start_of(app.escape(now.reason), 120), then: .AgainVpn }) }
+        else if !m.ws[0].ready() { items.push(MenuItem { label: "Connect now", help: "Rogue is not connected to $there", then: .AgainVpn }) }
         items.push(MenuItem { label: "Use another file", help: "Now it is ${app.escape(now.file)}", then: .AddVpn { file: "" } })
         items.push(MenuItem { label: "Remove it", help: "Tools then use the network of $there", then: .AskForgetVpn })
     }
     m.ask(menu("VPN on $there", help, items))
+}
+
+/// Signs in to the tools host, which then connects the VPN. Opening the workspace or
+/// adding the file began this, so ssh and sudo may ask for a password. `text` is said
+/// with what became of it.
+fn Model.start_far_vpn(mut m: Model, text: str) needs { app.World } {
+    if m.ws.is_empty() || m.ws[0].vpn_host().is_empty() { return }
+    m.get_ready(if text.is_empty() { .Nothing } else { .Tell { text: text.clone() } }, words.trim("$text The VPN is not connected."))
+}
+
+fn Model.again_vpn(mut m: Model) needs { app.World } {
+    if m.ws.is_empty() { return }
+    if m.ws[0].ready() { m.ws[0].reconnect_vpn() } else { m.start_far_vpn("") }
 }
 
 fn Model.ask_forget_vpn(mut m: Model) needs { std.sys.Clock } {
@@ -108,7 +122,7 @@ fn Model.vpn_answered(mut m: Model) needs { app.World } {
     m.form.vpn = VpnAnswers {}
     m.place = .Work
     match try m.ws[0].add_vpn(a.file, a.user, a.password) {
-        .Ok(left) => m.say("The VPN file is added.${if left.is_empty() { "" } else { " Left out, because Rogue does not use it: ${std.text.join(left, ", ")}." }} It connects when the first tool starts."),
+        .Ok(left) => m.start_far_vpn("The VPN file is added.${if left.is_empty() { "" } else { " Left out, because Rogue does not use it: ${std.text.join(left, ", ")}." }}"),
         .Err(x) => m.problem(words.problem("the VPN file was not added: ${x.why}")),
     }
 }

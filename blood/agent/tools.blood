@@ -239,7 +239,7 @@ fn or_unknown(s: str) -> str { if s.is_empty() { "not known" } else { s.clone() 
 fn about_vpn(v: engine.Vpn) -> str {
     if !v.file.is_empty() {
         if v.up { "The VPN is connected on the tools host. Its address there is ${or_unknown(v.address)}. Nothing keeps a tool inside it." }
-        else { "The VPN is ${v.state}${if v.reason.is_empty() { "" } else { ": ${v.reason}" }}. It connects when the first tool starts, and nothing that reaches a target starts without it." }
+        else { "The VPN is ${v.state}${if v.reason.is_empty() { "" } else { ": ${v.reason}" }}. Rogue connects it when the operator opens the workspace, or with VPN in the search, and nothing that reaches a target starts without it." }
     }
     else if !v.needed { "This workspace has no VPN." }
     else if v.address.is_empty() { "This work needs a VPN, and the operator has not chosen one yet. Nothing that reaches a target runs until then." }

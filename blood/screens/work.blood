@@ -107,7 +107,10 @@ pub fn Model.listen(mut m: Model, wait: i32) -> bool needs { app.World } {
     any = m.take_dial(0) || any
     if m.try_.who is .Host || m.try_.who is .Lab { any = m.try_on(app.Update {}) || any }
     if m.ws.is_empty() { return any }
+    let vpn = m.vpn_status()
     let u = m.ws[0].next(wait)
+    // Nothing else may have changed, and the top of the screen shows it.
+    any = m.vpn_status() != vpn || any
     if m.try_.who is .Tools { any = m.try_on(u) || any }
     any = m.take_joined() || any
     any = m.take_check() || any

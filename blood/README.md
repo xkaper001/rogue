@@ -80,7 +80,7 @@ An MCP server that needs a token does not work yet, on a Mac either.
 
 Give Rogue the `.ovpn` file: when a new workspace asks about a VPN, later with **VPN** in the search, or with `rogue vpn <workspace> add <file>`. The runner on the tools host connects it with the `openvpn` that is installed there.
 
-- **When:** it connects as soon as Rogue is connected to the host, which is when the first tool starts. Tools wait for it. It ends once the workspace is closed and no tool runs any more, or when Rogue was away for 30 minutes.
+- **When:** it connects when you open the workspace, so SSH or sudo may ask for a password then. `esc` skips that, and you can still read and write in the workspace. The first tool tries again. On the command line it connects when a tool starts. Tools wait for it. It ends once the workspace is closed and no tool runs any more, or when Rogue was away for 30 minutes.
 - **The file** is written afresh with only the options on Rogue's list (`vpnfile`), so nothing in it can run a program as root. The runner checks that again. Rogue names what it left out. The file and the login are in the keychain, and reach OpenVPN through pipes.
 - **Nothing keeps tools inside the VPN.** It belongs to the whole tools host. If it drops, what runs goes on, and may use the normal network. Nothing new starts until it is back.
 - **All traffic:** a VPN that wants all traffic of the tools host is refused, because that could cut off Rogue itself.
