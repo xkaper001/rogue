@@ -131,7 +131,8 @@ fn decimal(s: str) -> Option<Decimal> {
 /// Takes the digits from here on, and says how many.
 fn number(b: [u8], mut at: u64, mut into: str) -> u64 {
     let from = at
-    while at < b.len() && b[at] >= '0' && b[at] <= '9' { into.push_byte(b[at]); at += 1 }
+    while at < b.len() && b[at] >= '0' && b[at] <= '9' { at += 1 }
+    into.push(words.lossy(b[from..at]))
     at - from
 }
 
