@@ -203,7 +203,7 @@ func (w *work) paste(_ *Model, s string) tea.Cmd {
 }
 
 func (w *work) point(m *Model, x int) {
-	l := w.layout(m.w, m.h)
+	l := w.layout(m, m.w, m.h)
 	if w.toRight = l.Right.W > 0 && x >= l.Right.X; !l.OnePane && !w.toRight {
 		w.inCentre = x >= l.Centre.X
 	}
@@ -429,7 +429,7 @@ func lastScan(t app.Target, now time.Time) string {
 	if now.IsZero() {
 		return "scanned"
 	}
-	return "Last scan " + ago(t.LastScan, now)
+	return "last scan " + ago(t.LastScan, now)
 }
 
 // about is what a new finding or an action is about.

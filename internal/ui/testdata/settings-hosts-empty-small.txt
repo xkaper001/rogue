@@ -1,7 +1,7 @@
   💀 ROGUE  Settings                    applies everywhere
-────────────────────────────────────────────────────────────
-  ‹  Appearance   AI providers   Tools hosts   While I’m …
-────────────────────────────────────────────────────────────
+
+  ‹ APPEARANCE   AI PROVIDERS   TOOLS HOSTS   WHILE I’M A…
+    ──────────   ────────────   ━━━━━━━━━━━   ────────────
 
  Where your tools run. Any Linux machine you can reach over
  SSH.
@@ -16,5 +16,5 @@
 
 
 
-────────────────────────────────────────────────────────────
+
   enter details   n add host   d make default    esc close

@@ -1,20 +1,20 @@
-  💀 ROGUE  acme-external              not enforced   Plan
-────────────────────────────────────────────────────────────
-  Checklist‹  Web app               app.acme.test  0 of 17
-────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external              not enforced   PLAN
+
+  CHECKLIST   ‹ WEB APP             app.acme.test  0 of 17
+                ━━━━━━━
 
   First page saved
 
   The first page shows what the app is, and is the
   evidence that it was there. The action is a page check.
-  ────────────────────────────────────────────────────────
-  How it gets ticked
+
+  HOW IT GETS TICKED
   Rogue ticks this when a page of this target is saved.
   You can also tick it yourself and say why.
 
 
 
-  ────────────────────────────────────────────────────────
 
-────────────────────────────────────────────────────────────
+
+
   ↑↓ move   space tick    ^K search   ? explain   esc back

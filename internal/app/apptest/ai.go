@@ -19,10 +19,12 @@ type AI struct {
 	calls   int
 
 	Models  []app.AIModel
-	NoList  bool  // the service has no list of models
-	Err     error // what every request answers
-	NoTools bool  // it never uses a tool in the test
-	Tests   int   // how many test messages arrived
+	NoList  bool         // the service has no list of models
+	Err     error        // what every request answers
+	NoTools bool         // it never uses a tool in the test
+	Tests   int          // how many test messages arrived
+	Lists   int          // how often it was asked for its models
+	Limits  app.AILimits // what stands beside the answer to a test
 }
 
 // Says adds an answer in words.
@@ -81,9 +83,9 @@ func (a *AI) Send(ctx context.Context, r agent.Request, onText func(string)) (ag
 	if len(r.Tools) == 1 && r.Tools[0].Name == "ready" {
 		a.Tests++
 		if a.NoTools {
-			return agent.Reply{Text: "Hello", In: 20, Out: 2}, nil
+			return agent.Reply{Text: "Hello", In: 20, Out: 2, Limits: a.Limits}, nil
 		}
-		return agent.Reply{Calls: []agent.Call{{ID: "test", Tool: "ready", Input: "{}"}}, In: 20, Out: 2}, nil
+		return agent.Reply{Calls: []agent.Call{{ID: "test", Tool: "ready", Input: "{}"}}, In: 20, Out: 2, Limits: a.Limits}, nil
 	}
 	a.sent = append(a.sent, r)
 	if len(a.replies) == 0 {
@@ -100,6 +102,9 @@ func (a *AI) Send(ctx context.Context, r agent.Request, onText func(string)) (ag
 func (a *AI) use(w *World) {
 	w.App.Connect = func(app.AI) (agent.Model, error) { return a, nil }
 	w.App.ModelList = func(context.Context, app.AI) ([]app.AIModel, error) {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		a.Lists++
 		if a.NoList {
 			return nil, errors.New("the service does not know this address or model")
 		}

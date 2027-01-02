@@ -1,28 +1,28 @@
   💀 ROGUE  Settings                                                                                                                        applies everywhere
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-     General   Appearance   AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP servers   Learning
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  GENERAL   APPEARANCE   AI PROVIDERS   TOOLS HOSTS   WHILE I’M AWAY   PRIVACY   SKILLS   MCP SERVERS   LEARNING
+  ───────   ──────────   ────────────   ───────────   ──────────────   ───────   ──────   ━━━━━━━━━━━   ────────
                                                                                │
  Other security tools the agent can use. New workspaces start with every       │  Burp Suite
  server off.                                                                   │  127.0.0.1:9876
-                                                                               │  Traffic       through Rogue’s firewall
+                                                                               │  traffic       through Rogue’s firewall
   › Burp Suite                                                       off here  │
-    on in 0 workspaces                                                         │  What each tool may do
+    on in 0 workspaces                                                         │  WHAT EACH TOOL MAY DO
                                                                                │     [x] Read history                                                 passive
                                                                                │         looks at what’s already saved
                                                                                │     [x] Send a request                                                active
-                                               ╭────────────────────────────────────────────────────────────────╮
-                                               │  Use Burp Suite in acme-external?                              │                                      active
-                                               │  Rogue changes its network settings, so that everything it     │
-                                               │  sends goes through Rogue’s firewall, your own browsing in it  │                                      active
-                                               │  too. It keeps the old settings, and asks before it gives      │
-                                               │  them back.                                                    │                                   intrusive
-                                               │                                                                │ere
-                                               │   No     Use it                                                │                                     passive
-                                               │                                                                │
-                                               │  y yes   n no   ←→ choose                           esc close  │ own settings. The agent never gets them.
-                                               ╰────────────────────────────────────────────────────────────────╯
-                                                                               │  Always applies
+
+                                                  Use Burp Suite in acme-external?                                                                     active
+                                                  Rogue changes its network settings, so that everything it
+                                                  sends goes through Rogue’s firewall, your own browsing in it                                         active
+                                                  too. It keeps the old settings, and asks before it gives
+                                                  them back.                                                                                        intrusive
+                                                                                                                 ere
+                                                  › No     Use it                                                                                     passive
+
+                                                  y yes   n no   ←→ choose                           esc close    own settings. The agent never gets them.
+
+                                                                               │  ALWAYS APPLIES
                                                                                │  The proxy is set and checked once, when it connects.
                                                                                │  Plan asks before anything active.
                                                                                │  Everything it sends goes through Rogue’s firewall and VPN.

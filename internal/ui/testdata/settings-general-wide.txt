@@ -1,9 +1,9 @@
   💀 ROGUE  Settings                                                                                                                        applies everywhere
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-     General   Appearance   AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP servers   Learning
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-  Starting up
+  GENERAL   APPEARANCE   AI PROVIDERS   TOOLS HOSTS   WHILE I’M AWAY   PRIVACY   SKILLS   MCP SERVERS   LEARNING
+  ━━━━━━━   ──────────   ────────────   ───────────   ──────────────   ───────   ──────   ───────────   ────────
+
+  STARTING UP
    › Open to                                                                 Home
      Home lists your workspaces. Or go straight to the last one
      New workspaces start in                                                 Plan
@@ -11,7 +11,7 @@
      Workspaces folder                                 /home/you/Rogue/Workspaces
      ROGUE_WORKSPACES says so, for as long as it is set
 
-  Getting around
+  GETTING AROUND
      Mouse                                                                     on
      The wheel scrolls. When off, your terminal selects text as usual
      Key hints along the bottom                                                on
@@ -41,5 +41,5 @@
 
 
 
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
   enter change   ↑↓ choose   tab next page   / find a setting                                                                                        esc close

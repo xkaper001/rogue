@@ -20,6 +20,30 @@ type AI = providers.Provider
 // AIModel is a model that a key can use.
 type AIModel = providers.Model
 
+// AIPrice is what a service says that a model costs.
+type AIPrice = providers.Price
+
+// Says is what a service says to a question about a model.
+type Says = providers.Says
+
+// The answers. Without one, the service says nothing about it.
+const (
+	Yes = providers.Yes
+	No  = providers.No
+)
+
+// AIAbilities is what a service says that a model can do.
+type AIAbilities = providers.Abilities
+
+// AILimits is how much a key may use, as the service wrote it.
+type AILimits = providers.Limits
+
+// Where a price comes from.
+const (
+	FromService = providers.FromService
+	Typed       = providers.Typed
+)
+
 // Thinking lists the levels, from the service's own choice to the most.
 var Thinking = providers.Thinking
 
@@ -137,7 +161,7 @@ func (a *App) SetAddress(p *AI, text string) error {
 	if err := a.DropKey(p); err != nil {
 		return err
 	}
-	p.Address, p.Model, p.Tested = text, "", time.Time{}
+	p.Address, p.Model, p.Tested, p.Limits = text, "", time.Time{}, AILimits{}
 	return nil
 }
 
@@ -206,22 +230,23 @@ func (a *App) connect(p AI) (agent.Model, error) {
 }
 
 // TestAI sends one short test message. It holds nothing about the operator's
-// work. What it costs counts towards the limit of the month.
-func (a *App) TestAI(ctx context.Context, p AI) error {
+// work. What it costs counts towards the limit of the month. The limits are
+// those that the service wrote beside its answer, if it did.
+func (a *App) TestAI(ctx context.Context, p AI) (AILimits, error) {
 	p.Fill()
 	if err := p.Check(); err != nil {
-		return err
+		return AILimits{}, err
 	}
 	m, err := a.connect(p)
 	if err != nil {
-		return err
+		return AILimits{}, err
 	}
 	r, err := agent.Test(ctx, m)
 	l, err2 := a.ledger()
 	if err2 == nil {
 		_, err2 = l.Add(p.Cost(r.In, r.Out), r.In+r.Out)
 	}
-	return errors.Join(err, err2)
+	return r.Limits, errors.Join(err, err2)
 }
 
 func (a *App) ledger() (*providers.Ledger, error) {
@@ -243,7 +268,7 @@ func (a *App) Spent() (dollars float64, tokens int64, err error) {
 func Dollars(s string) (float64, error) {
 	s = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(s), "$"))
 	n, err := strconv.ParseFloat(strings.Replace(s, ",", ".", 1), 64)
-	if err != nil || n < 0 || n > 1e6 {
+	if err != nil || !(n >= 0 && n <= 1e6) { // "nan" is neither
 		return 0, errors.New("type an amount in dollars, such as 2.50")
 	}
 	return n, nil

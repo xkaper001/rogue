@@ -1,10 +1,10 @@
-  💀 ROGUE  home-lab        not enforced   Learn · Coached
-────────────────────────────────────────────────────────────
+  💀 ROGUE  home-lab        not enforced   LEARN · COACHED
 
-  Targets
+
+  TARGETS
  › ● 10.0.0.5                                             1
 
-  Case
+  CASE
    Findings                                               0
    Evidence                                               1
    Timeline

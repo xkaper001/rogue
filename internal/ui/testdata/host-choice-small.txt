@@ -1,5 +1,5 @@
-  💀 ROGUE                               1 of 3 Tools host
-────────────────────────────────────────────────────────────
+  💀 ROGUE                              1 of 3  TOOLS HOST
+
 
 
   Where do your tools run?
@@ -16,5 +16,5 @@
 
 
 
-────────────────────────────────────────────────────────────
+
   enter save and continue             ? explain   esc back

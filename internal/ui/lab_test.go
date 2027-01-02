@@ -28,7 +28,8 @@ func TestPracticeLab(t *testing.T) {
 		d.sees("The practice lab is running", "172.18.0.2, port 3000", "docker rm -f rogue-lab")
 		d.picture("lab-running")
 		d.press("enter")
-		d.sees("practice-lab", "Learn", "172.18.0.2")
+		d.mode("LEARN")
+		d.sees("practice-lab", "172.18.0.2")
 		d.press("l")
 		d.sees("Your first scan", "practice lab")
 		d.press("p", "s")
@@ -82,7 +83,8 @@ func TestPracticeLabFromTheStartAndSettings(t *testing.T) {
 		d.press("enter", "enter", "enter")
 		d.sees("The practice lab is running")
 		d.press("enter")
-		d.sees("practice-lab", "Learn")
+		d.mode("LEARN")
+		d.sees("practice-lab")
 		if step, err := d.world.App.Setup(); err != nil || step != "" {
 			t.Errorf("%q, %v", step, err)
 		}
@@ -91,7 +93,7 @@ func TestPracticeLabFromTheStartAndSettings(t *testing.T) {
 		d.sees("practice-lab")
 		d.press("ctrl+k")
 		d.answer("Learning")
-		d.sees("Practice lab", "set up")
+		d.sees("PRACTICE LAB", "set up")
 		d.press("down", "down", "enter")
 		d.sees("The practice lab is running")
 	})
@@ -141,7 +143,8 @@ func TestPracticeLabOfTheOperator(t *testing.T) {
 			d.send(tea.KeyPressMsg{Code: tea.KeyBackspace})
 		}
 		d.press("enter")
-		d.sees("practice-lab", "Learn", "10.0.0.5")
+		d.mode("LEARN")
+		d.sees("practice-lab", "10.0.0.5")
 		if len(d.world.Docker.Calls) != 0 || len(d.world.Lookups()) != 0 || len(d.world.Started()) != 0 {
 			t.Errorf("something was contacted: %q", d.world.Docker.Calls)
 		}
@@ -153,7 +156,8 @@ func TestPracticeLabOfTheOperatorAtTheStart(t *testing.T) {
 		d.fresh()
 		d.press("enter", "enter", "enter", "down", "down", "enter", "down", "enter", "down", "enter")
 		d.answer("lab.example.com")
-		d.sees("practice-lab", "Learn", "lab.example.com")
+		d.mode("LEARN")
+		d.sees("practice-lab", "lab.example.com")
 		if step, err := d.world.App.Setup(); err != nil || step != "" {
 			t.Errorf("%q, %v", step, err)
 		}

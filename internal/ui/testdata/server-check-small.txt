@@ -1,10 +1,10 @@
-  💀 ROGUE                                    3 of 3 Check
-────────────────────────────────────────────────────────────
+  💀 ROGUE                                   3 of 3  CHECK
+
   Burp Suite is connected
   It stays off until you turn it on for a workspace.
 
-  Address       127.0.0.1:9900
-  Traffic       through Rogue’s firewall
+  address       127.0.0.1:9900
+  traffic       through Rogue’s firewall
 
    › [x] Read history                             passive
          looks at what’s already saved
@@ -16,5 +16,5 @@
          reaches a target
      1 of 6
   4 more tools change or show its own settings. The agent
-────────────────────────────────────────────────────────────
+
   enter save   space tool on or off   ? explain   esc back

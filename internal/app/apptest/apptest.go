@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/zalando/go-keyring"
 
@@ -36,6 +37,8 @@ type World struct {
 	outputs []output
 	names   map[string]string
 	hold    chan struct{}
+	slow    time.Duration
+	left    int
 	guarded bool
 	blocked []gateway.Blocked
 	SSH     []string          // the names in the SSH settings
@@ -128,12 +131,37 @@ func (w *World) Lookups() []string {
 	return append([]string(nil), w.lookups...)
 }
 
-// Lookup implements engine.Resolver.
-func (w *World) Lookup(_ context.Context, name string) (scope.Lookup, error) {
+// Slow makes every lookup of a name take this long from now on.
+func (w *World) Slow(d time.Duration) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.slow = d
+}
+
+// Left counts the slow lookups that nobody waited for until the end.
+func (w *World) Left() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.left
+}
+
+// Lookup implements engine.Resolver.
+func (w *World) Lookup(ctx context.Context, name string) (scope.Lookup, error) {
+	w.mu.Lock()
 	w.lookups = append(w.lookups, name)
-	if a, err := netip.ParseAddr(w.names[name]); err == nil {
+	slow, addr := w.slow, w.names[name]
+	w.mu.Unlock()
+	if slow > 0 {
+		select {
+		case <-time.After(slow):
+		case <-ctx.Done():
+			w.mu.Lock()
+			w.left++
+			w.mu.Unlock()
+			return scope.Lookup{}, ctx.Err()
+		}
+	}
+	if a, err := netip.ParseAddr(addr); err == nil {
 		return scope.Lookup{Addrs: []netip.Addr{a}}, nil
 	}
 	return scope.Lookup{}, errors.New("no such name")

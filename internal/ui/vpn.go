@@ -191,7 +191,7 @@ func (s *vpnScreen) drawStatus(m *Model, v app.VPN, st app.VPNState, w, h int) [
 	if h >= 16 {
 		add("")
 		add(wrap("Being reachable doesn’t put something in scope.", w, l.dim)...)
-		add("", l.bold.Render("Safety"))
+		add("", l.label("Safety"))
 	}
 	drops, dropsHelp := "hold everything", "Nothing goes out over the normal network"
 	if v.Lifted {
@@ -222,7 +222,7 @@ func (s *vpnScreen) drawStatus(m *Model, v app.VPN, st app.VPNState, w, h int) [
 }
 
 func drawVPNFile(l look, v app.VPN, w int) []string {
-	out := []string{"", l.bold.Render("About this file")}
+	out := []string{"", l.label("About this file")}
 	add := func(rows ...string) { out = append(out, rows...) }
 	add(l.fact(w, "Connects to", span{few(v.Servers), l.plain}))
 	if n := len(v.Removed); n > 0 {
@@ -231,7 +231,7 @@ func drawVPNFile(l look, v app.VPN, w int) []string {
 	} else {
 		add(wrap("Nothing had to be left out.", w, l.plain)...)
 	}
-	add("", l.bold.Render("Sign-in"))
+	add("", l.label("Sign-in"))
 	switch {
 	case !v.NeedsLogin:
 		add(wrap("This file doesn’t need a password.", w, l.plain)...)
@@ -240,7 +240,7 @@ func drawVPNFile(l look, v app.VPN, w int) []string {
 	default:
 		add(wrap("Signs in as "+v.Login+". The password is in your keychain.", w, l.plain)...)
 	}
-	add("", l.bold.Render("Only for this workspace"))
+	add("", l.label("Only for this workspace"))
 	return append(out, wrap("Other workspaces can use their own VPN at the same time. Clients’ networks never mix.", w, l.plain)...)
 }
 

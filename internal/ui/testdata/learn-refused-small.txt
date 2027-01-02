@@ -1,20 +1,20 @@
-  💀 ROGUE  home-lab         not enforced   Learn · Guided
-─╭────────────────────────────────────────────────────────╮─
- │  Run a command                                         │
- │                                                        │
- │  ╭──────────────────────────────────────────────────╮  │
- │  │ nmap -sV 192.0.2.7                               │  │
- │  ╰──────────────────────────────────────────────────╯  │
- │  ────────────────────────────────────────────────────  │
- │  nmap -sV 192.0.2.7                                    │
- │                                                        │
- │  Blocked: 192.0.2.7 is not in scope. Nothing was       │
- │  sent.                                                 │
- │  Why this matters: you may only test what somebody     │
- │  with the right to decide has allowed, and never what  │
- │  lines 1–6 of 12, pgup and pgdn scroll                 │
- │  ────────────────────────────────────────────────────  │
- │  enter read on   ^O open scope              esc close  │
- ╰────────────────────────────────────────────────────────╯
+
+    Run a command
+
+    › nmap -sV 192.0.2.7
+
+
+    nmap -sV 192.0.2.7
+
+    Blocked: 192.0.2.7 is not in scope. Nothing was
+    sent.
+    Why this matters: you may only test what somebody
+    with the right to decide has allowed, and never what
+    is excluded. Testing anything else can be a crime,
+    even by mistake. Read the address again. If your
+    lines 1–8 of 12, pgup and pgdn scroll
+
+    enter read on   ^O open scope              esc close
+
   ✓ This workspace is in Learn mode now.
   enter open   r run   l lessons     ^K search   ? explain

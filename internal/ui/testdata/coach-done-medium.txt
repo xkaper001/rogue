@@ -1,20 +1,20 @@
-  💀 ROGUE  home-lab                               ● this computer   not enforced   Learn · Guided
-────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  home-lab                 ● this computer   not enforced   PLAN   LEARN · GUIDED   AUTO
+                                                                      ────   ━━━━━━━━━━━━━━   ────
                       │                          │
-  Targets             │  10.0.0.5 in scope       │ Your first scan                         finished
+  TARGETS             │  10.0.0.5 ● in scope     │ Your first scan                         finished
  › ● 10.0.0.5       1 │                          │
-                      │     Port       Service   │ You checked permission, ran a scan, read the
-  Case                │   › 8080/tcp   http      │ result and wrote it down. You also learned that
+                      │     port       service   │ You checked permission, ran a scan, read the
+  CASE                │   › 8080/tcp   http      │ result and wrote it down. You also learned that
    Findings         0 │                          │ a scan gives clues, not proof. Next, you'll find
-   Evidence         2 │  ────────────────────────│ out what one of those services really is.
-   Timeline           │  8080 Apache Tomcat      │
-   Graph              │  First seen    10:24 (E-0│ You practised: finding open ports, reading
-   Checklist          │                          │ services.
-   Report             │  ────────────────────────│ Saved in this case: E-001, E-002.
-   Scope              │  E-001 Service scan      │
-   Jobs               │  10.0.0.5                │ enter choose a lesson
-                      │  Port       State        │
-                      │  8080/tcp   open         │
+   Evidence         2 │  8080 Apache Tomcat      │ out what one of those services really is.
+   Timeline           │  first seen    10:24 (E-0│
+   Graph              │                          │ You practised: finding open ports, reading
+   Checklist          │  E-001 Service scan      │ services.
+   Report             │  10.0.0.5                │ Saved in this case: E-001, E-002.
+   Scope              │  Port       State        │
+   Jobs               │  8080/tcp   open         │ ▸ enter choose a lesson
+                      │                          │
+                      │                          │
                       │                          │
                       │                          │
                       │                          │

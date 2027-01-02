@@ -1,20 +1,20 @@
   💀 ROGUE  Settings                    applies everywhere
-────────────────────────────────────────────────────────────
- ╭────────────────────────────────────────────────────────╮
-─│  Burp Suite still points at Rogue’s firewall           │─
- │  Nobody uses it in Rogue now, so it has no             │
- │  connection. With its old network settings, tabs that  │
- │  are open in it could reach targets directly.          │
- │                                                        │
- │   › Leave it without a connection                      │
- │     Rogue asks again the next time it opens.           │
- │     Give it its old settings back                      │
- │     What it sends then no longer goes through Rogue.   │
- │     I’ll set it myself, don’t ask again                │
- │     Rogue forgets the old settings. Change them in t…  │
- │                                                        │
- │  enter choose   ↑↓ move                     esc close  │
- ╰────────────────────────────────────────────────────────╯
+
+
+    Burp Suite still points at Rogue’s firewall
+    Nobody uses it in Rogue now, so it has no
+    connection. With its old network settings, tabs that
+    are open in it could reach targets directly.
+
+     › Leave it without a connection
+       Rogue asks again the next time it opens.
+       Give it its old settings back
+       What it sends then no longer goes through Rogue.
+       I’ll set it myself, don’t ask again
+       Rogue forgets the old settings. Change them in t…
+
+    enter choose   ↑↓ move                     esc close
+
 
   ✓ Burp Suite is off in acme-external.
   r old settings   u use here                    esc close

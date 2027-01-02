@@ -1,0 +1,45 @@
+  💀 ROGUE                                                                                                               ✓ SERVICE   ✓ KEY   3 MODEL   4 CHECK
+                                                                                                                         ─────────   ─────   ━━━━━━━   ───────
+               Which model?
+               Type a few letters to find one your key can use.                                Acme: Plain Talk
+                                                                                               acme/plain-talk
+                                                                                               uncensored
+               › uncensored
+                                                                                               ↓ in          $0.225
+                1 of 431                                                                       ↑ out         $0.90
+                                                                                               for a million tokens
+                › acme/plain-talk  uncensored                              ↓$0.225 ↑$0.90
+                  Type a name                                        if yours isn’t listed     reads         163,840 tokens
+                                                                                               writes        32,768 tokens
+                                                                                               tools         no, and the agent needs them
+                                                                                               thinking      yes
+                                                                                               pictures      no
+                                                                                               your data     may be kept, unless you ask the
+                                                                                                             service not to
+                                                                                               training      may use your data
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+               ✓ Saved. You can leave and finish later.
+
+
+  enter save and continue   ↑↓ choose                                                                                                                esc clear

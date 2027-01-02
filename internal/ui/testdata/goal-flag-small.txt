@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external              not enforced   PLAN
+
+
+    What should the agent do?
+
+    › ay in, read the flag and show me where it was. …
+
+    All of it, as the agent gets it:
+    Get the flag on 10.0.0.5: find a way in, read the
+    flag and show me where it was. Stay inside the
+    scope.
+
+    It plans one step at a time. Nothing is sent to a
+    target before you say yes to that step.
+
+    enter start                                esc close
+
+   Jobs
+  ✓ Imported as E-001.
+  enter open   r run   a ask         ^K search   ? explain

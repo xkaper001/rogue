@@ -288,7 +288,7 @@ func (c *checklist) drawList(m *Model, w, h int) []string {
 				done++
 			}
 		}
-		out = append(out, "", ends(w, nil, []span{{" " + g.Title, l.bold}}, []span{{itoa(done) + " of " + itoa(len(g.Items)) + " ", l.dim}}))
+		out = append(out, "", ends(w, nil, []span{{" " + caps(g.Title), l.plain}}, []span{{itoa(done) + " of " + itoa(len(g.Items)) + " ", l.dim}}))
 		for _, i := range g.Items {
 			if i.ID == chosen {
 				mine = len(out)
@@ -324,7 +324,7 @@ func (c *checklist) drawItem(m *Model, list []app.CheckItem, w, h int) []string 
 	out = append(out, wrap(i.Means, w, l.plain)...)
 	part := func(title, text string) {
 		if text != "" {
-			out = append(append(out, l.rule(w), l.bold.Render(title)), wrap(text, w, l.plain)...)
+			out = append(append(out, l.rule(w), l.label(title)), wrap(text, w, l.plain)...)
 		}
 	}
 	switch {

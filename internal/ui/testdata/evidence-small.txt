@@ -1,11 +1,11 @@
-  💀 ROGUE  acme-external              not enforced   Plan
-────────────────────────────────────────────────────────────
-  Evidence   Reader   Original   What the AI sees   1 item
-────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external              not enforced   PLAN
+
+  EVIDENCE   READER   LAID OUT   ORIGINAL   WHAT T… 1 item
+             ━━━━━━   ────────   ────────   ───────
 
   E-001 Imported scan                                10:24
-  Added by      you, from a file
-  ────────────────────────────────────────────────────────
+  added by      you, from a file
+
   ›1 10.0.0.5
    2 Port       State           What runs there
    3 22/tcp     open            OpenSSH
@@ -14,7 +14,7 @@
 
 
 
-  ────────────────────────────────────────────────────────
+
   ✓ Original saved and unchanged            lines 1–4 of 4
   ✓ Imported as E-001.
   ↑↓ line   / find        ^K search   ? explain   esc back

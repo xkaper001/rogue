@@ -1,5 +1,5 @@
-  💀 ROGUE                                    3 of 3 Check
-────────────────────────────────────────────────────────────
+  💀 ROGUE                                   3 of 3  CHECK
+
 
 
 
@@ -8,13 +8,13 @@
   Nothing answers at 127.0.0.1:9876
   Is Burp open, with “Enabled” on in its MCP tab?
 
-  Address       127.0.0.1:9900
-  Traffic       through Rogue’s firewall
+  address       127.0.0.1:9900
+  traffic       through Rogue’s firewall
 
 
 
 
 
 
-────────────────────────────────────────────────────────────
+
   enter try again                     ? explain   esc back

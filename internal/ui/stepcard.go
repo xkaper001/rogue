@@ -114,6 +114,7 @@ func (c *stepCard) draw(m *Model, s app.AgentStep, w, room int) []string {
 	} else {
 		add(wrapCommand(k.Command, w, l.bold)...)
 	}
+	command := len(out)
 	if k.Answer == app.TypeHost {
 		add(wrap("! "+sentence(k.Reason), w, l.attention)...)
 	}
@@ -128,13 +129,19 @@ func (c *stepCard) draw(m *Model, s app.AgentStep, w, room int) []string {
 		if i == 0 {
 			label = "Reaches"
 		}
-		add(l.factWrap(w, label, x.Name+" "+x.Verdict, st)...)
+		add(l.factWrap(w, label, x.Name+" "+reachSign(x)+" "+x.Verdict, st)...)
 	}
 	if len(k.Reaches) == 0 {
 		add(l.factWrap(w, "Reaches", "nothing that Rogue can see", l.attention)...)
 	}
 	where, by := m.place(k)
-	add(paint(w, nil, append([]span{{where + spaces(12-cellWidth(where)), l.dim}}, by...)...))
+	where = low(where)
+	line := append([]span{{where + spaces(12-cellWidth(where)), l.dim}}, by...)
+	if last := len(line) - 1; width(line) > w && last > 1 { // the firewall is never cut
+		add(paint(w, nil, line[:last]...), paint(w, nil, span{spaces(12), l.dim}, line[last]))
+	} else {
+		add(paint(w, nil, line...))
+	}
 	limit := "at most " + clock(k.Limit)
 	if k.Estimate > 0 {
 		limit = "about " + clock(k.Estimate) + ", " + limit
@@ -143,12 +150,13 @@ func (c *stepCard) draw(m *Model, s app.AgentStep, w, room int) []string {
 	for _, x := range k.Warnings {
 		add(wrap(sentence(x), w, l.dim)...)
 	}
-	add(l.dim.Render("Why, the agent says"))
+	reason := len(out)
+	add(l.dim.Render("why, the agent says"))
 	add(wrap(s.Why, w, l.plain)...)
 	if len(s.Evidence) > 0 {
 		add(l.factWrap(w, "Because of", strings.Join(s.Evidence, ", "), l.plain)...)
 	}
-	head := ends(w, nil, []span{{"Approve this step?", l.bold}}, []span{{s.Risk, l.attention}})
+	head := ends(w, nil, []span{l.waits("RUN THIS?")}, []span{{s.Risk, l.attention}})
 	body := max(2, room-2)
 	if c.more = false; len(out) <= body {
 		c.scroll, c.page = 0, body
@@ -159,11 +167,25 @@ func (c *stepCard) draw(m *Model, s app.AgentStep, w, room int) []string {
 		where := l.attention.Render("lines " + itoa(c.scroll+1) + "–" + itoa(c.scroll+c.page) + " of " + itoa(len(out)))
 		out = append(slices.Clone(out[c.scroll:c.scroll+c.page]), where)
 	}
-	return append(append([]string{head}, out...), l.hints(w, c.keys(s), nil))
+	// Empty lines set the parts apart, where all of them and the note below fit.
+	if spare := body - len(out) - 4; !c.more && c.scroll == 0 {
+		if spare >= 4 {
+			out = slices.Insert(slices.Insert(out, reason, ""), command, "")
+		}
+		if spare >= 2 {
+			out = append(append([]string{""}, out...), "")
+		}
+	}
+	return append(append([]string{head}, out...), l.keys(w, c.keys(s)))
 }
 
 // factWrap is a fact whose value continues under itself.
 func (l look) factWrap(w int, label, value string, st lipgloss.Style) []string {
+	return l.factAs(w, low(label), value, st)
+}
+
+// factAs is the same with a label that keeps its spelling.
+func (l look) factAs(w int, label, value string, st lipgloss.Style) []string {
 	const at = 12
 	var out []string
 	for i, line := range wrap(value, w-at, st) {

@@ -1,15 +1,15 @@
-  💀 ROGUE  acme-external   ? waits for you                                                                               ● this computer   firewall on   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external    ? waits for you                                                               ● this computer   firewall on   PLAN   LEARN   AUTO
+                                                                                                                                           ━━━━   ─────   ────
                               │                                                                                        │
-  Targets                     │  10.0.0.5 in scope                                                 Last scan just now  │ Agent                               1s
+  TARGETS                     │  10.0.0.5 ● in scope                                               last scan just now  │ AGENT                               1s
  › ● 10.0.0.5               2 │                                                                                        │ Look at the admin page
-   ● 10.0.0.0/24              │     Port       Service     Product                      State             Evidence     │
+   ● 10.0.0.0/24              │     port       service     product                      state             evidence     │
    ● app.acme.test            │     22/tcp     ssh         OpenSSH                      open              E-001        │ ○ Use server tool
    × 10.0.0.10       excluded │     8080/tcp   http        Apache Tomcat                open              E-001        │
                               │                                                                                        │
-  Case                        │  ────────────────────────────────────────────────────────────────────────────────────  │
-   Findings                 0 │  22 OpenSSH                                                                            │
-   Evidence                 1 │  First seen    10:24 (E-001)                                                           │
+  CASE                        │  22 OpenSSH                                                                            │
+   Findings                 0 │  first seen    10:24 (E-001)                                                           │
+   Evidence                 1 │                                                                                        │
    Timeline                   │                                                                                        │
    Graph                      │                                                                                        │
    Checklist                  │                                                                                        │
@@ -18,28 +18,28 @@
    MCP servers           1 on │                                                                                        │
    Jobs             1 working │                                                                                        │
                               │                                                                                        │
+                              │                                                                                        │  RUN THIS?                      active
                               │                                                                                        │
-                              │                                                                                        │
-                              │                                                                                        │
-                              │                                                                                        │ ──────────────────────────────────────
-                              │                                                                                        │ Approve this step?              active
-                              │                                                                                        │ Server      Burp Suite
-                              │                                                                                        │ Tool        Send a request
+                              │                                                                                        │ server      Burp Suite
+                              │                                                                                        │ tool        Send a request
                               │                                                                                        │             send_http1_request
-                              │                                                                                        │ Sends exactly this
+                              │                                                                                        │ sends exactly this
                               │                                                                                        │ "content": "GET /admin HTTP/1.1\r\n
                               │                                                                                        │ Host: 10.0.0.5\r\n
                               │                                                                                        │ \r\n",
                               │                                                                                        │ "targetHostname": "10.0.0.5",
                               │                                                                                        │ "targetPort": 80,
                               │                                                                                        │ "usesHttps": false
-                              │                                                                                        │ Reaches     10.0.0.5 in scope
-                              │                                                                                        │ Traffic     through Rogue’s firewall
-                              │                                                                                        │ Time        at most 5m 00s
-                              │                                                                                        │ Why, the agent says
+                              │                                                                                        │
+                              │                                                                                        │ reaches     10.0.0.5 ● in scope
+                              │                                                                                        │ traffic     through Rogue’s firewall
+                              │                                                                                        │ time        at most 5m 00s
+                              │                                                                                        │
+                              │                                                                                        │ why, the agent says
                               │                                                                                        │ to see the page
-                              │                                                                                        │ enter run   d deny
+                              │                                                                                        │
+                              │                                                                                        │ ▸ enter run   d deny
                               │                                                                                        │ You can keep working. The agent waits
-                              │                                                                                        │ tab to answer
+                              │                                                                                        │ ▸ tab to answer
   ✓ Burp Suite is connected.
   r run   a ask   f new finding   tab next pane   enter open   g goal   i import   / filter   m mode                                     ^K search   ? explain

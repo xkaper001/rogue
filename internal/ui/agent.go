@@ -193,38 +193,6 @@ func (m *Model) toldPlan(target, words string, next func(*Model) tea.Cmd) tea.Cm
 	})
 }
 
-// giveGoal lets the agent work on something, one step at a time.
-func (m *Model) giveGoal() tea.Cmd {
-	w := m.work
-	if w.alone() {
-		return m.openBrief()
-	}
-	if w.snap.Mode != app.Plan {
-		return m.ask(question{title: "Switch to Plan mode?", help: "The agent plans one step at a time there. You approve each one that reaches a target.", yes: "Switch", no: "Stay in " + w.snap.Mode, then: func(m *Model) tea.Cmd {
-			return m.setMode(app.Plan, (*Model).giveGoal)
-		}})
-	}
-	return m.withAI(func(m *Model) tea.Cmd {
-		p := &prompt{title: "What should the agent do?", help: "It plans one step at a time. Nothing is sent to a target before you say yes to that step.", does: "start", field: newField(m.look, "", "Find out which web services 10.0.0.5 runs"), size: 80}
-		if w.goal() != nil {
-			p.help = "This ends the goal there is now. What was found stays."
-		}
-		p.use = func(m *Model, goal string) tea.Cmd {
-			if goal == "" {
-				p.err = "Type a goal first."
-				return nil
-			}
-			return m.agentRuns(func(ctx context.Context) error { return w.ws.SetGoal(ctx, "", goal) }, func(m *Model) tea.Cmd {
-				m.pop()
-				m.screen, w.toRight, w.planAt = w, true, 0
-				return w.readChat(m, "")
-			})
-		}
-		m.push(p)
-		return nil
-	})
-}
-
 // chooseMode offers the modes there are.
 func (m *Model) chooseMode() tea.Cmd {
 	w := m.work

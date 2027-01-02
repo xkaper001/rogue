@@ -169,7 +169,7 @@ func (a *away) draw(m *Model, w int) []string {
 	if g.State != "done" {
 		said = "The agent stopped" + at + ": " + g.Reason + "."
 	}
-	out := append([]string{ends(w, nil, []span{{"While you were away", l.bold}}, []span{{long, l.dim}})}, wrap(said+" It used "+usedText(g)+".", w, l.plain)...)
+	out := append([]string{ends(w, nil, []span{{caps("While you were away"), l.plain}}, []span{{long, l.dim}})}, wrap(said+" It used "+usedText(g)+".", w, l.plain)...)
 	out = append(out, "")
 	list := a.lines()
 	for i, x := range list {
@@ -189,7 +189,7 @@ func (a *away) draw(m *Model, w int) []string {
 func (w *work) overview(m *Model, width, height int) []string {
 	l, s := m.look, w.snap
 	head := func(title, right string) string {
-		return ends(width, nil, []span{{title, l.bold}}, []span{{right, l.dim}})
+		return ends(width, nil, []span{{caps(title), l.plain}}, []span{{right, l.dim}})
 	}
 	running := w.jobs(isRunning)
 	out := []string{head("Running now", plural(len(running), "job", "jobs")+" on "+w.ws.Host().Name)}
@@ -199,7 +199,7 @@ func (w *work) overview(m *Model, width, height int) []string {
 	if len(running) == 0 {
 		out = append(out, l.dim.Render("No tool runs just now."))
 	}
-	out = append(out, "", l.rule(width), head("Findings to review", "you confirm what is real"))
+	out = append(out, l.rule(width), head("Findings to review", "you confirm what is real"))
 	for i, f := range s.Away.Findings {
 		if i == 4 {
 			out = append(out, l.dim.Render("and "+itoa(len(s.Away.Findings)-i)+" more. Enter opens the board."))
@@ -211,7 +211,7 @@ func (w *work) overview(m *Model, width, height int) []string {
 	if len(s.Away.Findings) == 0 {
 		out = append(out, l.dim.Render("The agent wrote none so far."))
 	}
-	out = append(out, "", l.rule(width), l.bold.Render("Recent activity"))
+	out = append(out, l.rule(width), l.label("Recent activity"))
 	for _, j := range s.Jobs { // newest first
 		if len(out) >= height {
 			break
@@ -229,11 +229,11 @@ func (w *work) overview(m *Model, width, height int) []string {
 		}
 		var right []span
 		if len(j.Evidence) > 0 {
-			right = []span{{j.Evidence[0], l.dim}}
+			right = []span{{j.Evidence[0], l.ref}}
 		}
 		out = append(out, ends(width, nil, []span{{j.Ended.Local().Format("15:04") + "  ", l.dim}, {text, l.plain}}, right))
 	}
-	return out
+	return append(w.alonePage(m, width, height-len(out)), out...)
 }
 
 // skippedRows lists what the agent left for the operator.
@@ -241,7 +241,7 @@ func (w *work) skippedRows(l look, in int) []string {
 	list := w.skipped()
 	var out []string
 	if len(list) > 0 {
-		out = append(out, "", l.bold.Render("Skipped for you to decide"))
+		out = append(out, "", l.label("Skipped for you to decide"))
 	}
 	for i, j := range list {
 		chosen := w.toRight && i == min(w.planAt, len(list)-1)

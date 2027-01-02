@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external                     ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                               ━━━━   ─────   ────
+
+  TA   Run on app.acme.test
+   ●
+ › ●      DNS lookup                                                                  active
+   ×    › Web fingerprint                                                             active
+          Page check                                                                  active
+  CA      Content discovery                                                           active
+   F      Finds what a website is built with                                          2 of 6
+   E
+   T   Checking…
+   G
+   C
+   R
+   S
+   J
+
+
+
+
+
+
+
+       o options   ↑↓ choose                                                        esc close
+
+                      │
+                      │
+
+  r run   a ask   f new finding   tab next pane   enter open   i import      ^K search   ? explain

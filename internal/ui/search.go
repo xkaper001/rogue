@@ -172,6 +172,9 @@ func (m *Model) commands() (out []hit) {
 			add("Ask about the selection", "agent", (*Model).askAgent)
 		}
 		add("Give the agent a goal", "agent", (*Model).giveGoal)
+		if w.snap.Scope.Lab {
+			add("Get the flag", "agent", (*Model).getFlag)
+		}
 		add("Lessons", "learn", func(m *Model) tea.Cmd { return m.openLessons() })
 		add("Change mode", w.snap.Mode, (*Model).chooseMode)
 		add("Chat about the whole engagement", "agent", func(m *Model) tea.Cmd { return m.openChat("") })
@@ -260,7 +263,7 @@ func (s *search) draw(m *Model, w int) []string {
 	for i := s.top; i < min(len(hits), s.top+room); i++ {
 		if h := hits[i]; h.group != group {
 			group = h.group
-			out = append(out, l.dim.Render(group))
+			out = append(out, l.label(group))
 		}
 		out = append(out, l.row(w, i == s.at, []span{{hits[i].label, l.plain}}, []span{{hits[i].kind, l.dim}}))
 	}

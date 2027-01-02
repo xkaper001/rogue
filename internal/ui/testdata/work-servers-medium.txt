@@ -1,13 +1,13 @@
-  💀 ROGUE  acme-external                                     ● this computer   firewall on   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                      ● this computer   firewall on   PLAN   LEARN   AUTO
+                                                                               ━━━━   ─────   ────
                       │
-  Targets             │  MCP servers
+  TARGETS             │  MCP SERVERS
    ● 10.0.0.5       2 │
    ● 10.0.0.0/24      │  Burp Suite                                                    ● connected
-   ● app.acme.test    │  Traffic       through Rogue’s firewall
+   ● app.acme.test    │  traffic       through Rogue’s firewall
    × 10.0.0… excluded │
                       │  Enter opens their settings.
-  Case                │
+  CASE                │
    Findings         0 │
    Evidence         1 │
    Timeline           │
@@ -26,5 +26,5 @@
                       │
                       │
                       │
-────────────────────────────────────────────────────────────────────────────────────────────────────
+
   a ask   f new finding   tab next pane   enter open   g goal   i import     ^K search   ? explain

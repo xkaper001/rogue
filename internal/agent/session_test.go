@@ -431,6 +431,50 @@ func TestLimits(t *testing.T) {
 	}
 }
 
+// A price that the service gave counts like one that was typed.
+func TestLimitsWithAPriceFromTheService(t *testing.T) {
+	o := newOffice(t)
+	p := providers.Provider{Address: "https://ai.example/v1", KeyFrom: providers.NoKey}
+	p.Take(providers.Model{Name: "m1", Window: 100_000, Price: providers.Price{Known: true, In: 1, Out: 10, UpTo: true}}, o.lab.clock())
+	p.Fill()
+	p.JobLimit = 0.01
+	ok(t, p.Check())
+	o.ai = p
+	for i := range 20 {
+		o.model.does("list_ports", fmt.Sprintf(`{"host":"10.0.0.%d"}`, i))
+	}
+	ok(t, o.SetGoal(t.Context(), "", "look at 10.0.0.5"))
+	o.idle(t)
+	if j := o.goal(t); j.State != casefile.JobPaused || !strings.HasPrefix(j.Reason, LimitReached) || j.Used.Dollars == 0 || j.Used.Dollars > 0.01 || j.Limits.Tokens != 0 {
+		t.Errorf("%+v", j)
+	}
+	o.ai.MonthLimit = 0.001
+	if ok(t, o.Say(t.Context(), "10.0.0.5", "hi")); !strings.Contains(o.idle(t).Problem, "month") {
+		t.Error(o.View().Problem)
+	}
+}
+
+// The longest answer of the model makes a request smaller, never larger.
+func TestTheLongestAnswerBoundsARequest(t *testing.T) {
+	most := func(window, longest int) int64 {
+		o := newOffice(t)
+		o.ai.Window, o.ai.Most, o.ai.JobLimit = window, longest, 1000
+		o.ai.MonthLimit = 1000
+		o.model.says("hello")
+		ok(t, o.Say(t.Context(), "", "hi"))
+		o.idle(t)
+		return o.model.sent()[0].Most
+	}
+	for _, c := range []struct {
+		window, longest int
+		want            int64
+	}{{128_000, 0, mostAnswer}, {128_000, 4096, 4096}, {128_000, 1_000_000, mostAnswer}, {32_000, 0, 8000}, {32_000, 16_000, 8000}} {
+		if got := most(c.window, c.longest); got != c.want {
+			t.Errorf("%+v: %d", c, got)
+		}
+	}
+}
+
 func TestGoingInCircles(t *testing.T) {
 	o := newOffice(t)
 	for range 5 {

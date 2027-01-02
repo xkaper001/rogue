@@ -64,28 +64,37 @@ func ends(w int, bg *lipgloss.Style, left, right []span) string {
 	return out + paint(w-l, bg, append([]span{{spaces(w - l - r), lipgloss.NewStyle()}}, right...)...)
 }
 
-// row is one line of a list. The chosen one has a tint and a mark, so that it
-// never depends on colour alone.
+// row is one line of a list. The chosen one has a mark and a stamp on its name, so
+// that it never depends on colour alone. The others are grey.
 func (l look) row(w int, chosen bool, left, right []span) string {
-	mark := span{"  ", l.plain}
-	var bg *lipgloss.Style
+	return l.rowIn(w, chosen, true, left, right)
+}
+
+// rowIn is a row of a pane that may not have the keys. The chosen one then keeps
+// its mark and has no stamp.
+func (l look) rowIn(w int, chosen, keys bool, left, right []span) string {
+	from, to, mark := l.plain, l.dim, span{"  ", l.plain}
 	if chosen {
-		st := lipgloss.NewStyle().Background(l.selected)
-		bg, mark = &st, span{"› ", l.active}
-		on := func(spans []span) []span {
-			out := make([]span, len(spans))
-			for i, s := range spans {
-				if fg := s.style.GetForeground(); fg == l.plain.GetForeground() || fg == l.dim.GetForeground() {
-					s.style = s.style.Foreground(l.active.GetForeground())
-				}
-				out[i] = s
-			}
-			return out
-		}
-		left, right = on(left), on(right)
+		from, to, mark = l.dim, l.plain, span{"› ", l.key}
 	}
-	edge := []span{{" ", l.plain}}
-	return ends(w, bg, append(append(edge, mark), left...), append(append([]span{}, right...), edge...))
+	recolour := func(spans []span) []span {
+		out := make([]span, len(spans))
+		for i, s := range spans {
+			if s.style.GetForeground() == from.GetForeground() && !s.style.GetBold() {
+				s.style = s.style.Foreground(to.GetForeground())
+			}
+			out[i] = s
+		}
+		return out
+	}
+	edge := span{" ", l.plain}
+	all := append([]span{edge, mark}, recolour(left)...)
+	right = append(recolour(right), edge)
+	if chosen && keys {
+		all = append(all[:1:1], l.stampName(append([]span{mark}, left...), w-2-width(right))...)
+		all = recolour(all)
+	}
+	return ends(w, nil, all, right)
 }
 
 // column is one column of a table. A width of 0 takes what is left.
@@ -117,7 +126,12 @@ func cells(w int, cols []column, texts ...span) []span {
 	return out
 }
 
-func (l look) rule(w int) string { return l.line.Render(strings.Repeat("─", max(0, w))) }
+// rule is the empty line between two parts. It has a colour that nobody sees, so
+// that fit can tell it from a line that only has nothing on it.
+func (l look) rule(w int) string { return l.line.Render(spaces(w)) }
+
+// stroke is a line that shows, for where there is no room for space.
+func (l look) stroke(w int) string { return l.line.Render(strings.Repeat("─", max(0, w))) }
 
 // block makes text exactly w wide and h high.
 func block(rows []string, w, h int) []string {
@@ -192,38 +206,46 @@ func (l look) hints(w int, left, right []hint) string {
 		}
 		return out
 	}
-	for len(left) > 1 && width(draw(left))+width(draw(right))+3 > w {
+	gap := min(3, 3*len(right))
+	for len(left) > 1 && width(draw(left))+width(draw(right))+gap > w {
 		left = left[:len(left)-1]
 	}
-	for len(right) > 1 && width(draw(left))+width(draw(right))+3 > w {
+	for len(right) > 1 && width(draw(left))+width(draw(right))+gap > w {
 		right = right[1:]
 	}
 	return ends(w, nil, draw(left), draw(right))
 }
 
-// header is the top line, with a rule under it.
-func (l look) header(w int, emoji bool, left, right []span) []string {
+// header is the top line, with an empty one under it. Tabs stand at its right end,
+// with their lines below.
+func (l look) header(w int, emoji bool, left, right []span, tabs ...tab) []string {
 	mark := "💀 ROGUE"
 	if !emoji {
 		mark = "◉ ROGUE"
 	}
 	line := append([]span{{mark, l.mark}, {"  ", l.plain}}, left...)
-	return []string{"  " + ends(w-4, nil, line, right) + "  ", l.rule(w)}
+	if len(tabs) == 0 {
+		return []string{"  " + ends(w-4, nil, line, right) + "  ", l.rule(w)}
+	}
+	names, under := l.tabRow(tabs)
+	if len(right) > 0 {
+		names = append(append([]span{}, right...), append([]span{{"   ", l.dim}}, names...)...)
+	}
+	return []string{"  " + ends(w-4, nil, line, names) + "  ", "  " + ends(w-4, nil, nil, under) + "  "}
 }
 
 func (l look) footer(w int, left, right []hint) []string {
 	return []string{l.rule(w), "  " + l.hints(w-4, left, right) + "  "}
 }
 
-// popup draws a box over a dimmed screen.
+// popup draws a flat box over a dimmed screen.
 func (l look) popup(base string, w, h, boxW int, rows []string) string {
 	boxW = min(boxW, w-2)
 	inner := boxW - 6
 	if most := h - 4; len(rows) > most {
 		rows = rows[:most]
 	}
-	box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("#71717a")).
-		Render(strings.Join(inset(block(rows, inner, len(rows)), 2), "\n"))
+	box := strings.Join(l.flatBox(block(rows, inner, len(rows)), 3, lipgloss.Color(raised)), "\n")
 	dim := lipgloss.NewStyle().Foreground(lipgloss.Color("#52525b"))
 	var back []string
 	for r := range strings.SplitSeq(base, "\n") {
@@ -235,9 +257,9 @@ func (l look) popup(base string, w, h, boxW int, rows []string) string {
 
 // under is a second line that belongs to a row.
 func (l look) under(w int, chosen bool, text string) string {
-	if !chosen {
-		return paint(w, nil, span{"   " + text, l.dim})
+	st := l.dim
+	if chosen {
+		st = l.plain
 	}
-	bg := lipgloss.NewStyle().Background(l.selected)
-	return paint(w, &bg, span{"   " + text, l.active.Bold(false)})
+	return paint(w, nil, span{"   " + text, st})
 }

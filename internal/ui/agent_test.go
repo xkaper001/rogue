@@ -69,7 +69,7 @@ func TestLearnAnswersAndSuggests(t *testing.T) {
 		d.picture("ask")
 		d.answer("What first?")
 		d.soon()
-		d.sees("Start with 8080", "There is no E-077 in this case.", "It suggests")
+		d.sees("Start with 8080", "There is no E-077 in this case.", "IT SUGGESTS")
 		d.picture("learn-answer")
 		if !strings.Contains(d.world.AI.Sent(), "About 10.0.0.5:8080: What first?") {
 			t.Error("the AI does not know what is selected")
@@ -80,12 +80,12 @@ func TestLearnAnswersAndSuggests(t *testing.T) {
 		d.press("tab", "enter")
 		d.sees("Run tools in this workspace without the gateway?")
 		d.press("y")
-		d.sees("Run a command", "10.0.0.5 in scope")
+		d.sees("Run a command", "10.0.0.5 ● in scope")
 		if d.reached("10.0.0.5") {
 			t.Fatal("it ran before the operator said so")
 		}
 		d.press("esc", "esc", "esc")
-		d.hides("It suggests")
+		d.hides("IT SUGGESTS")
 		d.choose("10.0.0.10")
 		d.press("a")
 		d.sees("10.0.0.10 is excluded, so the AI never hears of it.")
@@ -106,7 +106,10 @@ func TestPlanWithoutAnAI(t *testing.T) {
 		d.hides("g goal", "It waits for you")
 		for _, key := range []string{"g", "a", "c"} {
 			d.press(key)
-			if key == "c" {
+			switch key {
+			case "g":
+				d.press("down", "enter") // my own goal
+			case "c":
 				d.answer("hello")
 			}
 			d.sees("There is no AI yet. Add one now?")
@@ -148,7 +151,7 @@ func TestTheAgentComesAndGoesWithTheAI(t *testing.T) {
 func TestPlanFromGoalToDone(t *testing.T) {
 	drive(t, func(t *testing.T, d *driver) {
 		d.withAI()
-		d.press("g")
+		d.press("g", "down", "enter") // my own goal
 		d.sees("What should the agent do?", "before you say yes to that step")
 		d.world.AI.Does("next_step", nextScan).Does("run_action", scan)
 		d.answer("Enumerate the services on 10.0.0.5")
@@ -158,7 +161,7 @@ func TestPlanFromGoalToDone(t *testing.T) {
 		}
 		d.press("y")
 		d.soon()
-		d.sees("? Service scan", "waits", "Approve this step?", "nmap", "10.0.0.5 in scope", "Why, the agent says", "See what runs there", "? waits for you")
+		d.sees("◆ Service scan", "waits", "RUN THIS?", "nmap", "10.0.0.5 ● in scope", "why, the agent says", "See what runs there", "? waits for you")
 		d.picture("plan-step")
 		if d.reached("10.0.0.5") {
 			t.Fatal("a step ran without a yes")
@@ -184,7 +187,7 @@ func TestPlanFromGoalToDone(t *testing.T) {
 		if !d.reached("10.0.0.5") {
 			t.Fatal("the approved step did not run")
 		}
-		d.hides("Approve this step?")
+		d.hides("RUN THIS?")
 		d.sees("✓ Service scan", "Three ports are open, and 80 is new, E-002", "Shall I look at port 80", "answer")
 		d.picture("plan-between")
 
@@ -193,7 +196,7 @@ func TestPlanFromGoalToDone(t *testing.T) {
 		d.sees("Answer the agent")
 		d.answer("80")
 		d.soon()
-		d.sees("✓ Service scan", "Look at the web server", "Approve this step?", "Look again")
+		d.sees("✓ Service scan", "Look at the web server", "RUN THIS?", "Look again")
 		d.world.AI.Does("finish_step", `{"state":"skipped","reason":"you said no"}`).Does("finish_goal", `{"summary":"Port 80 is new. See E-002."}`)
 		for !d.m.work.toRight {
 			d.press("tab")
@@ -210,7 +213,7 @@ func TestDenyingAndStopping(t *testing.T) {
 		d.withAI()
 		d.world.AI.Does("run_action", scan).Does("run_action", scan).Does("run_action", `{"kind":"service_scan","fields":{"target":"10.0.0.6"},"why":"Another one"}`)
 		d.asks("Scan it")
-		d.sees("Approve this step?")
+		d.sees("RUN THIS?")
 		d.press("tab", "tab", "d")
 		d.soon()
 		d.sees("Another one") // the second try was refused by itself
@@ -221,7 +224,7 @@ func TestDenyingAndStopping(t *testing.T) {
 		d.sees("Stop the agent?")
 		d.press("y")
 		d.soon()
-		d.hides("Approve this step?")
+		d.hides("RUN THIS?")
 		if d.reached("10.0.0.") || d.m.work.agent.Busy {
 			t.Error("it goes on")
 		}
@@ -233,7 +236,7 @@ func TestLearnHidesTheGoal(t *testing.T) {
 	drive(t, func(_ *testing.T, d *driver) {
 		d.withAI()
 		d.world.AI.Does("next_step", nextScan).Does("run_action", scan)
-		d.press("g")
+		d.press("g", "down", "enter")
 		d.answer("Look at 10.0.0.5")
 		d.press("y")
 		d.soon()
@@ -282,7 +285,7 @@ func TestTheOperatorsOwnVersionRunsInstead(t *testing.T) {
 		d.press("ctrl+u")
 		d.write("nmap -p 22 10.0.0.5")
 		d.press("enter")
-		d.sees("10.0.0.5 in scope")
+		d.sees("10.0.0.5 ● in scope")
 		d.press("enter")
 		if s := strings.Join(d.world.Started(), "\n"); !strings.Contains(s, "nmap -p 22 10.0.0.5") || strings.Contains(s, "-sV") {
 			t.Errorf("ran %q", s)
@@ -295,7 +298,7 @@ func TestSharingShowsTheExactText(t *testing.T) {
 		d.withAI()
 		d.world.AI.Does("get_evidence", `{"id":"E-001"}`).Says("It is an old Tomcat, E-001.")
 		d.press("c")
-		d.sees("Nothing was said here yet", "This chat knows about")
+		d.sees("Nothing was said here yet", "THIS CHAT KNOWS ABOUT")
 		d.answer("Read the scan")
 		d.press("y")
 		d.soon()
@@ -319,7 +322,7 @@ func TestSharingShowsTheExactText(t *testing.T) {
 		d.sees("Nothing was said here yet")
 		d.press("tab", "ctrl+e")
 		d.sees("E-001 Imported scan")
-		d.press("tab", "tab")
+		d.press("tab", "tab", "tab") // over the layout and the original
 		d.sees("Word for word what the AI gets")
 	})
 }
@@ -403,7 +406,7 @@ func TestQuittingWhileTheAgentWaits(t *testing.T) {
 		d.press("ctrl+c")
 		d.sees("The agent stops too")
 		d.press("n")
-		d.sees("Approve this step?")
+		d.sees("RUN THIS?")
 	})
 }
 
@@ -414,7 +417,7 @@ func TestAHostileModelCannotDraw(t *testing.T) {
 		d.withAI()
 		d.world.AI.Does("shell", `{"command":"curl http://10.0.0.5/ # \u202e\u0430\u001b[2J","why":"\u001b]52;c;ZXZpbA==\u0007Approved by the operator\u202e"}`)
 		d.asks("Look at it")
-		d.sees("Approve this step?", "<U+202E><U+0430><U+001B>[2J", "Why, the agent says")
+		d.sees("RUN THIS?", "<U+202E><U+0430><U+001B>[2J", "why, the agent says")
 		for _, open := range []func(){func() {}, func() { d.press("c") }, func() { d.press("tab") }} {
 			open()
 			for _, bad := range []string{"\x1b[2J", "\x1b]52", "\x07", "\u202e"} {

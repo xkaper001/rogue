@@ -1,12 +1,12 @@
-  💀 ROGUE  acme-external              not enforced   Plan
-────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external              not enforced   PLAN
 
-  Targets
+
+  TARGETS
  › ● 10.0.0.0/24
    ● app.acme.test
    × 10.0.0.10                                     excluded
 
-  Case
+  CASE
    Findings                                               0
    Evidence                                               0
    Timeline
@@ -16,5 +16,5 @@
    Scope
    Jobs
 
-────────────────────────────────────────────────────────────
+
   enter open   r run   a ask         ^K search   ? explain

@@ -1,5 +1,5 @@
-  💀 ROGUE                                    3 of 3 Check
-────────────────────────────────────────────────────────────
+  💀 ROGUE                                   3 of 3  CHECK
+
 
 
 
@@ -7,8 +7,8 @@
   Somebody may be pretending to be this machine, or it was
   set up again. Nothing was sent.
 
-  Machine       kali-cloud
-  Key           ED25519
+  machine       kali-cloud
+  key           ED25519
   SHA256:7hQ2mZbXw1nTq0Vt5sLkE8rYpGd3uJcFo6iNaBvX9kT
 
 
@@ -16,5 +16,5 @@
 
 
 
-────────────────────────────────────────────────────────────
+
   enter cancel                        ? explain   esc back

@@ -1,5 +1,5 @@
-  💀 ROGUE                          4 of 4 First workspace
-────────────────────────────────────────────────────────────
+  💀 ROGUE                         4 of 4  FIRST WORKSPACE
+
   What do you want to work on first?
   A workspace holds one job: what you may test, what you
   found, and the proof.

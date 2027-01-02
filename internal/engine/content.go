@@ -31,6 +31,10 @@ type Content struct {
 	Hidden bool            // something was hidden
 	Cut    bool            // there is more in the file
 	Facts  *casefile.Facts // what Rogue reads in it, if it knows the format
+
+	// Secret reports whether a text holds a known credential. Whoever moves the
+	// words of Text around asks it again afterwards.
+	Secret func(text string) bool
 }
 
 // Content reads evidence, after checking that nobody changed it.
@@ -59,6 +63,7 @@ func (e *Engine) Content(ctx context.Context, number int64) (Content, error) {
 	}
 	h := redact.NewHider(e.withTokens(ctx, values))
 	out.Text, out.Hidden = h.Hide(string(b))
+	out.Secret = func(text string) bool { _, found := h.Hide(text); return found }
 	if out.Cut {
 		return out, nil // half a file cannot be read as a format
 	}

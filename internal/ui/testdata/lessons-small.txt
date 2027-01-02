@@ -1,7 +1,7 @@
-  💀 ROGUE  home-lab         not enforced   Learn · Guided
-────────────────────────────────────────────────────────────
-  Learn   Lessons   Free exploration                Guided
-────────────────────────────────────────────────────────────
+  💀 ROGUE  home-lab         not enforced   LEARN · GUIDED
+
+  LEARN   LESSONS   FREE EXPLORATION                Guided
+          ━━━━━━━   ────────────────
 
      1  Permission and scope                  coming later
      2  Networks and ports                    coming later

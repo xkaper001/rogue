@@ -57,7 +57,7 @@ func TestAddingAToolsHost(t *testing.T) {
 		d.sees("kali-cloud is ready", "the client may need to agree")
 		d.picture("host-ready")
 		d.press("enter")
-		d.sees("Tools hosts", "kali-cloud")
+		d.sees("TOOLS HOSTS", "kali-cloud")
 		d.press("down", "d")
 		d.sees("checked just now, default")
 		time.Sleep(noticeTime)
@@ -68,7 +68,7 @@ func TestAddingAToolsHost(t *testing.T) {
 		d.press("esc")
 		d.size(60, 20)
 		d.press("enter")
-		d.sees("Host key, confirmed by you")
+		d.sees("HOST KEY, CONFIRMED BY YOU")
 		d.press("esc")
 		d.size(160, 45)
 		d.press("tab")
@@ -157,7 +157,7 @@ func TestWorkingOnAToolsHost(t *testing.T) {
 		d.sees("Run the tools of this workspace on kali-cloud?", "pass through kali-cloud")
 		d.press("y")
 		d.press("enter") // the same scan without the excluded address
-		d.sees("Runs on", "kali-cloud, firewall on")
+		d.sees("runs on", "kali-cloud, firewall on")
 		d.press("enter")
 		if d.sudo.Len() != 0 { // no password is needed, so the screens stay
 			t.Errorf("%q", d.sudo.String())

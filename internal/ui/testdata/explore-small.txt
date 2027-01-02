@@ -1,7 +1,7 @@
-  💀 ROGUE  home-lab        not enforced   Learn · Coached
-────────────────────────────────────────────────────────────
-  Learn   Lessons   Free exploration               Coached
-────────────────────────────────────────────────────────────
+  💀 ROGUE  home-lab        not enforced   LEARN · COACHED
+
+  LEARN   LESSONS   FREE EXPLORATION               Coached
+          ───────   ━━━━━━━━━━━━━━━━
 
   › 10.0.0.5                                          host
 

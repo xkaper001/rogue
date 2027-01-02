@@ -1,12 +1,12 @@
-  💀 ROGUE  acme-external                                                                                                ● this computer   not enforced   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                                                                                 ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                                                                                           ━━━━   ─────   ────
                               │
-  Targets                     │  10.0.0.0/24 in scope
+  TARGETS                     │  10.0.0.0/24 ● in scope
  › ● 10.0.0.0/24              │
    ● app.acme.test            │  No hosts found yet
-   × 10.0.0.10       excluded │  Press r to find which addresses answer.
+   × 10.0.0.10       excluded │  ▸ press r to find which addresses answer.
                               │
-  Case                        │
+  CASE                        │
    Findings                 0 │
    Evidence                 0 │
    Timeline                   │
@@ -39,7 +39,7 @@
                               │
                               │
                               │
-                              │  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                              │
                               │  ◐ Find live hosts on 10.0.0.0/24                                                                                  3s · x stop
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
   r run   a ask   f new finding   tab next pane   enter open   x stop   i import   / filter   m mode                                     ^K search   ? explain

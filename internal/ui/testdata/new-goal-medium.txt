@@ -1,5 +1,5 @@
-  💀 ROGUE                ✓ Name  2 Goal  3 Permission  4 Targets  5 Never touch  6 VPN  7 Review
-────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE           ✓ NAME   2 GOAL   3 PERMISSION   4 TARGETS   5 NEVER TOUCH   6 VPN   7 REVIEW
+                     ──────   ━━━━━━   ────────────   ─────────   ─────────────   ─────   ────────
 
 
 
@@ -10,9 +10,9 @@
             What do you want to find out?
             One sentence is enough. It helps your report.
 
-            ╭──────────────────────────────────────────────────────────────────────────╮
-            │ Check Acme’s public systems before launch                                │
-            ╰──────────────────────────────────────────────────────────────────────────╯
+
+            › Check Acme’s public systems before launch
+
 
             ✓ Saved. You can leave and finish later.
 
@@ -26,5 +26,5 @@
 
 
 
-────────────────────────────────────────────────────────────────────────────────────────────────────
+
   enter skip                                                                              esc back

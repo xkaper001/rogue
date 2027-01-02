@@ -14,6 +14,7 @@ import (
 // sent. Every character that is not plain is written as a code.
 func callRows(l look, c app.Call, w, label int) []string {
 	fact := func(name string, s span) string {
+		name = low(name)
 		return paint(w, nil, span{name + spaces(label-cellWidth(name)), l.dim}, s)
 	}
 	out := []string{fact("Server", span{c.Server, l.bold})}
@@ -22,7 +23,7 @@ func callRows(l look, c app.Call, w, label int) []string {
 	} else {
 		out = append(out, fact("Tool", span{c.Title, l.bold}), fact("", span{c.Tool, l.dim}))
 	}
-	out = append(out, l.dim.Render("Sends exactly this"))
+	out = append(out, l.dim.Render("sends exactly this"))
 	for _, line := range inputLines(c.Input) {
 		out = append(out, wrapCommand(line, w, l.plain)...)
 	}

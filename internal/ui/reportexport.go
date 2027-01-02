@@ -52,7 +52,7 @@ func (x *exporting) draw(m *Model, w int, active bool) (out []string, cursor int
 		}
 		out = append(out, l.row(w, active && i == x.at, []span{{mark, l.plain}, {name, l.plain}}, nil))
 	}
-	out = append(out, l.bold.Render("Export as"))
+	out = append(out, l.label("Export as"))
 	for i, f := range exportFiles {
 		mark := "( ) "
 		if i == x.format {
@@ -66,7 +66,7 @@ func (x *exporting) draw(m *Model, w int, active bool) (out []string, cursor int
 		}
 		return "[ ] "
 	}
-	out = append(out, "", l.bold.Render("Privacy"))
+	out = append(out, "", l.label("Privacy"))
 	row(len(exportFiles), box(!x.secrets), "Hide passwords and keys")
 	if x.secrets {
 		out = append(out, wrap("Every password and key will be readable.", w, l.danger)...)
@@ -75,7 +75,7 @@ func (x *exporting) draw(m *Model, w int, active bool) (out []string, cursor int
 	if x.aliases {
 		out = append(out, wrap(app.AliasNote, w, l.dim)...)
 	}
-	return append(out, "", paint(w, nil, span{" ^E ", l.button}, span{" Export", l.plain})), cursor
+	return append(out, "", paint(w, nil, span{" ^E ", l.stamped}, span{" Export", l.plain})), cursor
 }
 
 // export saves what is not saved yet, asks what must be asked, and writes the
@@ -149,7 +149,7 @@ func (e *exported) draw(m *Model, w int) []string {
 	out := []string{l.good.Render("✓ ") + l.bold.Render("Exported"), ""}
 	out = append(out, l.factWrap(w, "File", filepath.Base(e.Path), l.plain)...)
 	out = append(out, l.factWrap(w, "Folder", filepath.Dir(e.Path), l.plain)...)
-	out = append(out, l.factWrap(w, "SHA-256", e.SHA256, l.dim)...)
+	out = append(out, l.factAs(w, "SHA-256", e.SHA256, l.dim)...)
 	out = append(out, "")
 	room := max(3, m.h-len(out)-8) // the frame, the hints and what more there is
 	var notes []string

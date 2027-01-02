@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -25,6 +26,28 @@ type Preferences struct {
 	Compact  bool   `json:"less_spacing,omitempty"`   // more lines for the content
 	Longest  int    `json:"brief_minutes,omitempty"`  // fills in how long the agent works alone
 	Budget   int    `json:"brief_ai_cents,omitempty"` // fills in what it may spend
+
+	// How wide somebody made the panes. 0 is the usual width.
+	Left  Width `json:"left_width,omitempty"`
+	Right Width `json:"right_width,omitempty"`
+	List  Width `json:"list_width,omitempty"` // beside the text of evidence
+}
+
+// Width is the width of a pane. Something else in the file, such as a word or a
+// width that no window has, counts as not set, and never costs the other settings.
+type Width int
+
+// widest is more than any window has.
+const widest = 1000
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (w *Width) UnmarshalJSON(b []byte) error {
+	n, err := strconv.Atoi(string(b))
+	if err != nil || n < 0 || n > widest {
+		n = 0
+	}
+	*w = Width(n)
+	return nil
 }
 
 // Preferences reads them.

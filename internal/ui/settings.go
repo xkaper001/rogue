@@ -320,7 +320,7 @@ func (s *settings) drawHost(m *Model, w, _ int) []string {
 		add(l.fact(w, "Its address", span{x.Address, l.plain}))
 	}
 	add(diskLine(l, w, x.Encrypted)...)
-	add("", l.dim.Render("Host key, confirmed by you"))
+	add("", l.label("Host key, confirmed by you"))
 	add(wrapCommand(x.Fingerprint, w, l.plain)...)
 	add("")
 	add(wrap("Your case and your AI key are never sent there. Results are removed from it once they are copied here.", w, l.dim)...)
@@ -345,7 +345,7 @@ func (s *settings) explain(*Model) explanation {
 	case lookPage:
 		return explanation{title: "Appearance", kind: "settings", text: "How much moves, which symbols are drawn and how close the lines are. A change shows at once.", next: "Choose a line, then press enter to change it."}
 	case aiPage:
-		return explanation{title: "AI providers", kind: "settings", text: "The service whose model plans, explains and answers your questions. It only sees what Rogue sends it, without passwords and excluded systems.",
+		return explanation{title: "AI providers", kind: "settings", text: "The service whose model plans, explains and answers your questions. It only sees what Rogue sends it, without passwords and excluded systems. " + aboutLimits,
 			matters: "Client data that goes to a service leaves your hands", next: "Press n to add one. An AI on this computer keeps everything here."}
 	case privacyPage:
 		return explanation{title: "Privacy", kind: "settings", text: "What leaves this computer when you use an AI. Passwords, keys, pictures and excluded systems never go, whatever you choose here.",

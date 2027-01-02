@@ -47,6 +47,7 @@ var allKeys = []hint{
 	{"↑ ↓ j k", "move"}, {"tab", "next pane or view"}, {"enter", "open"}, {"esc", "close or go back"}, {"r", "run an action on the selection"},
 	{"a", "ask about the selection"}, {"g", "give the agent a goal"}, {"c", "chat with the agent"}, {"l", "lessons"}, {"m", "change mode"},
 	{"f", "new finding from the selection"}, {"x", "stop the selected job, after asking"}, {"i", "import a scan"}, {"p t b", "in Auto: pause, take over, edit the brief"}, {"/", "filter the list, or find in text"},
+	{"< >", "make this pane narrower or wider"}, {"=", "all panes as wide as usual"},
 	{"^K", "search everything, or run any command"}, {"?", "explain the selection, then these keys"}, {"^C", "quit"},
 }
 
@@ -55,7 +56,7 @@ func (e *explanation) draw(m *Model, w int) []string {
 	if e.keys {
 		room := max(3, min(len(allKeys), m.h-10))
 		e.top = max(0, min(e.top, len(allKeys)-room))
-		out := []string{l.bold.Render("Keys"), ""}
+		out := []string{l.label("Keys"), ""}
 		for _, k := range allKeys[e.top : e.top+room] {
 			out = append(out, paint(w, nil, span{k.key + spaces(12-cellWidth(k.key)), l.key}, span{k.does, l.plain}))
 		}
@@ -64,10 +65,10 @@ func (e *explanation) draw(m *Model, w int) []string {
 	out := append([]string{ends(w, nil, []span{{e.title, l.bold}}, []span{{e.kind, l.dim}}), ""}, wrap(e.text, w, l.plain)...)
 	for _, part := range [][2]string{{"Why it matters", e.matters}, {"Next step", e.next}} {
 		if part[1] != "" {
-			out = append(append(out, "", l.dim.Render(part[0])), wrap(part[1], w, l.plain)...)
+			out = append(append(out, "", l.label(part[0])), wrap(part[1], w, l.plain)...)
 		}
 	}
-	return append(out, "", l.rule(w), l.hints(w, []hint{{"?", "all keys"}}, []hint{{"esc", "close"}}))
+	return append(out, l.rule(w), l.hints(w, []hint{{"?", "all keys"}}, []hint{{"esc", "close"}}))
 }
 
 func (f *form) explain(*Model) explanation {
@@ -160,7 +161,7 @@ func explainTarget(t app.Target, offLimits string) explanation {
 var (
 	explainFindings = explanation{title: "Findings", kind: "case", text: "A finding is a problem you can prove. It starts at Needs review and is confirmed once the evidence supports it.",
 		matters: "The report holds only what somebody confirmed", next: "Read the evidence, then confirm the finding or discard it."}
-	explainEvidence = explanation{title: "Evidence", kind: "case", text: "Everything a tool printed is saved as it was. Reader is the easy view, and Original is the untouched text.",
+	explainEvidence = explanation{title: "Evidence", kind: "case", text: "Everything a tool printed is saved as it was. Reader is the easy view, Laid out gives each part of XML or JSON its own line, and Original is the untouched text.",
 		matters: "A finding without proof is only a guess", next: "Mark a line and press f to write a finding from it."}
 	explainTimeline = explanation{title: "Timeline", kind: "case", text: "Everything that happened here, by day: scans, findings, notes, and every change to the scope or the mode. Changes lists only the scans that saw something else than the one before.",
 		matters: "A client may ask what you did and when. A port that a newer scan does not name was not seen this time, which doesn’t mean it’s closed", next: "Press n to write down what no tool can know, such as what the client told you."}

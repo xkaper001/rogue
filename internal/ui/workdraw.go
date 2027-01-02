@@ -41,7 +41,7 @@ func (m *Model) status(w int) []span {
 			mark, host, away = span{"× ", l.attention}, span{h.Name + ", no connection", l.attention}, true
 		}
 	}
-	out := []span{mark, host, {"   ", l.dim}, m.firewall(), {"   ", l.dim}, {mode, l.mark}}
+	out := []span{mark, host, {"   ", l.dim}, m.firewall(), {"   ", l.dim}, {caps(mode), l.mark}}
 	vpn, broken, has := m.vpnStatus()
 	if has {
 		out = slices.Insert(out, 5, vpn, span{"   ", l.dim})
@@ -62,16 +62,20 @@ func (m *Model) status(w int) []span {
 func (w *work) header(m *Model, width int) []string {
 	left := []span{{w.snap.Name, m.look.bold}}
 	if w.needsYou() {
-		badge := span{"? waits for you", m.look.attention}
+		badge := m.look.waits("? waits for you")
 		if left = append(left, span{"   ", m.look.dim}, badge); width < twoPanes {
 			left = []span{badge}
 		}
 	}
-	return m.head(width, left, m.status(width))
+	right := m.status(width)
+	if tabs := m.modeTabs(width, left, right); tabs != nil {
+		return m.head(width, left, right[:len(right)-2], tabs...) // they take the place of the mode
+	}
+	return m.head(width, left, right)
 }
 
 func (w *work) draw(m *Model, width, height int) []string {
-	l, at := m.look, w.layout(width, height)
+	l, at := m.look, w.layout(m, width, height)
 	rows := w.header(m, width)
 	left := func() []string { return w.drawLeft(m, at.Left.W, at.Left.H) }
 	centre := func() []string { return w.drawCentre(m, at.Centre.W, at.Centre.H) }
@@ -85,7 +89,7 @@ func (w *work) draw(m *Model, width, height int) []string {
 	default:
 		a, b := left(), centre()
 		for i := range a {
-			rows = append(rows, a[i]+l.line.Render("│")+b[i])
+			rows = append(rows, a[i]+m.divider(leftEdge)+b[i])
 		}
 		if at.Right.W > 0 {
 			body := rows[len(rows)-len(a):]
@@ -93,7 +97,7 @@ func (w *work) draw(m *Model, width, height int) []string {
 				if at.RightIsOver {
 					body[i] = block([]string{cut(body[i], width-at.Right.W-1, "")}, width-at.Right.W-1, 1)[0]
 				}
-				body[i] += l.line.Render("│") + r
+				body[i] += m.divider(rightEdge) + r
 			}
 		}
 	}
@@ -147,7 +151,7 @@ func (w *work) drawLeft(m *Model, width, height int) []string {
 	l := m.look
 	lines := w.lines(l)
 	targets := len(lines) - len(w.navigation())
-	head := []string{"", paint(width, nil, span{"  Targets", l.dim})}
+	head := []string{"", "  " + block([]string{l.label("Targets")}, width-2, 1)[0]}
 	if w.filter.on || w.filter.text() != "" {
 		head[1] = "  " + w.filter.draw(l, width-3, "")
 	}
@@ -164,13 +168,8 @@ func (w *work) drawLeft(m *Model, width, height int) []string {
 		if x.target != nil && x.target.State == app.Excluded {
 			left[1].style = l.dim
 		}
-		chosen := i == at
-		if chosen && (w.inCentre || w.toRight) && width != m.w {
-			// The other pane has the keys. The mark stays, the tint goes.
-			out = append(out, ends(width, nil, append([]span{{" › ", l.key}}, left...), []span{{x.right, l.dim}, {" ", l.dim}}))
-			return
-		}
-		out = append(out, l.row(width, chosen, left, []span{{x.right, l.dim}}))
+		keys := !w.inCentre && !w.toRight || width == m.w
+		out = append(out, l.rowIn(width, i == at, keys, left, []span{{x.right, l.dim}}))
 	}
 	for i := w.topLeft; i < min(targets, w.topLeft+room); i++ {
 		draw(i)
@@ -178,7 +177,7 @@ func (w *work) drawLeft(m *Model, width, height int) []string {
 	if targets == 0 {
 		out = append(out, paint(width, nil, span{"  nothing here", l.dim}))
 	}
-	out = append(out, "", paint(width, nil, span{"  Case", l.dim}))
+	out = append(out, "", "  "+l.label("Case"))
 	for i := targets; i < len(lines); i++ {
 		draw(i)
 	}
@@ -224,11 +223,11 @@ func (w *work) centre(m *Model, width, height int) []string {
 	if !ok {
 		return w.summary(m, width)
 	}
-	st := l.good
+	st, sign := l.good, l.scopeMark(t.State).text
 	if t.State != app.InScope {
 		st = l.attention
 	}
-	out := []string{ends(width, nil, []span{{t.Name + " ", l.bold}, {t.State, st}}, []span{{lastScan(t, m.opts.Now()), l.dim}}), ""}
+	out := []string{ends(width, nil, []span{{t.Name + " ", l.bold}, {sign + " " + t.State, st}}, []span{{lastScan(t, m.opts.Now()), l.dim}}), ""}
 	rows := w.rows(l)
 	if len(rows) == 0 {
 		return append(out, w.empty(m, t, width)...)
@@ -244,13 +243,13 @@ func (w *work) centre(m *Model, width, height int) []string {
 	for i := w.topCentre; i < min(len(rows), w.topCentre+room); i++ {
 		c := rows[i].cells
 		chosen := i == at && (w.inCentre || w.row[w.left] != "")
-		out = append(out, l.row(width, chosen, cells(width-5, cols, c[:min(len(c), len(cols))]...), nil))
+		out = append(out, l.rowIn(width, chosen, w.inCentre && !w.toRight, cells(width-5, cols, c[:min(len(c), len(cols))]...), nil))
 	}
 	if len(rows) > room {
 		out = append(out, l.dim.Render("  "+itoa(at+1)+" of "+itoa(len(rows))))
 	}
 	if t.Kind == app.HostTarget {
-		out = append(out, "", l.rule(width))
+		out = append(out, l.rule(width))
 		out = append(out, w.portDetails(m, rows[at].port, width, height-len(out))...)
 	}
 	return out
@@ -275,7 +274,7 @@ func (w *work) columns(t app.Target, width int) ([]column, []string) {
 func (l look) tableHead(w int, cols []column, titles []string) string {
 	var c []span
 	for _, t := range titles {
-		c = append(c, span{t, l.dim})
+		c = append(c, span{low(t), l.dim})
 	}
 	return paint(w, nil, append([]span{{"   ", l.dim}}, cells(w-5, cols, c...)...)...)
 }
@@ -294,10 +293,11 @@ func (w *work) empty(m *Model, t app.Target, width int) []string {
 	case t.Kind == app.NameTarget:
 		title, help = "No pages seen yet", "Press r to look up its address, or to check a page."
 	}
-	return append([]string{l.bold.Render(title)}, wrap(help, width, l.dim)...)
+	return append([]string{l.bold.Render(title)}, l.help(help, width)...)
 }
 
 func (l look) fact(w int, label string, value ...span) string {
+	label = low(label)
 	return paint(w, nil, append([]span{{label + spaces(14-cellWidth(label)), l.dim}}, value...)...)
 }
 
@@ -337,7 +337,7 @@ func (w *work) portDetails(m *Model, p app.Port, width, height int) []string {
 		out = append(out, l.fact(width, "", span{"and " + itoa(pages-5) + " more", l.dim}))
 	}
 	doc := w.docs[evidenceNumber(p.Evidence)]
-	room := height - len(out) - 3
+	room := height - len(out) - 2
 	if w.noted(p) {
 		room--
 	}
@@ -351,7 +351,11 @@ func (w *work) portDetails(m *Model, p app.Port, width, height int) []string {
 		from = max(0, min(from, len(doc.Reader)-room))
 		to := min(len(doc.Reader), from+room)
 		where := "lines " + itoa(from+1) + "–" + itoa(to) + " of " + itoa(len(doc.Reader))
-		out = append(out, "", l.rule(width), ends(width, nil, []span{{p.Evidence + " " + w.evidenceTitle(p.Evidence), l.bold}}, []span{{where, l.dim}}))
+		head := []span{{p.Evidence + " ", l.ref}, {w.evidenceTitle(p.Evidence), l.bold}}
+		if w.inCentre && !w.toRight { // enter opens it
+			head = slices.Insert(head, 1, span{l.sign(opens) + " ", l.accent})
+		}
+		out = append(out, l.rule(width), ends(width, nil, head, []span{{where, l.dim}}))
 		for _, line := range doc.Reader[from:to] {
 			if w.noted(p) && strings.HasPrefix(line, p.Name()) {
 				bg := lipgloss.NewStyle().Background(l.selected)
@@ -382,7 +386,7 @@ func (w *work) summary(m *Model, width int) []string {
 	line := func(label, text string) string { return l.fact(width, label, span{text, l.plain}) }
 	switch w.left {
 	case navFindings:
-		out := []string{l.bold.Render("Findings"), ""}
+		out := []string{l.label("Findings"), ""}
 		for i, name := range app.FindingStates {
 			n := 0
 			for _, f := range w.onBoard() {
@@ -393,36 +397,36 @@ func (w *work) summary(m *Model, width int) []string {
 			out = append(out, line(name, itoa(n)))
 		}
 		if len(w.onBoard()) == 0 {
-			out = append(out, "", l.dim.Render("Press f on any port to write the first one."))
+			out = append(out, "", l.help("Press f on any port to write the first one.", width)[0])
 		}
-		return append(out, "", l.dim.Render("Enter opens the board."))
+		return append(out, "", l.todo("", "press enter to open the board", width)[0])
 	case navEvidence:
-		out := []string{l.bold.Render("Evidence"), ""}
+		out := []string{l.label("Evidence"), ""}
 		for i, e := range s.Evidence {
 			if i == 8 {
 				break
 			}
-			out = append(out, ends(width, nil, []span{{e.ID + "  ", l.dim}, {e.Title + "  ", l.plain}, {e.About, l.dim}}, []span{{moment(e.At, m.opts.Now()), l.dim}}))
+			out = append(out, ends(width, nil, []span{{e.ID + "  ", l.ref}, {e.Title + "  ", l.plain}, {e.About, l.dim}}, []span{{moment(e.At, m.opts.Now()), l.dim}}))
 		}
 		if len(s.Evidence) == 0 {
-			out = append(out, l.dim.Render("Scan results appear here. Press i to import one."))
+			out = append(out, l.help("Scan results appear here. Press i to import one.", width)[0])
 		}
-		return append(out, "", l.dim.Render("Enter opens it."))
+		return append(out, "", l.todo("", "press enter to open it", width)[0])
 	case navTimeline:
-		return append([]string{l.bold.Render("Timeline"), ""}, append(wrap("What happened in this workspace, day by day, and what each scan saw differently.", width, l.plain), "", l.dim.Render("Enter opens it."))...)
+		return append([]string{l.label("Timeline"), ""}, append(wrap("What happened in this workspace, day by day, and what each scan saw differently.", width, l.plain), "", l.todo("", "press enter to open it", width)[0])...)
 	case navGraph:
-		return append([]string{l.bold.Render("Graph"), ""}, append(wrap("How the names, machines, services and findings here are connected.", width, l.plain), "", l.dim.Render("Enter opens it."))...)
+		return append([]string{l.label("Graph"), ""}, append(wrap("How the names, machines, services and findings here are connected.", width, l.plain), "", l.todo("", "press enter to open it", width)[0])...)
 	case navChecklist:
-		return append([]string{l.bold.Render("Checklist"), ""}, append(wrap("What to check on each target, and what your case already proves.", width, l.plain), "", l.dim.Render("Enter opens it."))...)
+		return append([]string{l.label("Checklist"), ""}, append(wrap("What to check on each target, and what your case already proves.", width, l.plain), "", l.todo("", "press enter to open it", width)[0])...)
 	case navReport:
-		return append([]string{l.bold.Render("Report"), ""}, append(wrap("What the client gets: your words, and the findings that you confirmed.", width, l.plain), "", l.dim.Render("Enter opens it."))...)
+		return append([]string{l.label("Report"), ""}, append(wrap("What the client gets: your words, and the findings that you confirmed.", width, l.plain), "", l.todo("", "press enter to open it", width)[0])...)
 	case navServers:
 		return w.drawServers(m, width)
 	case navScope:
-		return []string{l.bold.Render("Scope"), "", line("Version", itoa(int(s.Scope.Version))), line("Permission", s.Scope.Permission), line("When", s.Scope.When),
-			line("Goal", s.Goal), line("To review", plural(len(s.Scope.Pending), "address", "addresses")), "", l.dim.Render("Enter opens the editor.")}
+		return []string{l.label("Scope"), "", line("Version", itoa(int(s.Scope.Version))), line("Permission", s.Scope.Permission), line("When", s.Scope.When),
+			line("Goal", s.Goal), line("To review", plural(len(s.Scope.Pending), "address", "addresses")), "", l.todo("", "press enter to open the editor", width)[0]}
 	}
-	return []string{l.bold.Render("Jobs"), "", line("Working", itoa(len(w.jobs(isBusy)))), line("All", itoa(len(s.Jobs))), "", l.dim.Render("Enter opens the list.")}
+	return []string{l.label("Jobs"), "", line("Working", itoa(len(w.jobs(isBusy)))), line("All", itoa(len(s.Jobs))), "", l.todo("", "press enter to open the list", width)[0]}
 }
 
 func (l look) findingState(f app.Finding) span {

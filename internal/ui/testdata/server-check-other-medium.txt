@@ -1,5 +1,5 @@
-  💀 ROGUE                                                           ✓ Server  ✓ Prepare  3 Check
-────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE                                                          ✓ SERVER   ✓ PREPARE   3 CHECK
+                                                                    ────────   ─────────   ━━━━━━━
 
 
 
@@ -8,8 +8,8 @@
             Helper is connected
             It stays off until you turn it on for a workspace.
 
-            Address       http://127.0.0.1:7000/mcp
-            Traffic       outside Rogue’s firewall
+            address       http://127.0.0.1:7000/mcp
+            traffic       outside Rogue’s firewall
 
              › [ ] read                                                          active
                    off until you allow it here
@@ -26,5 +26,5 @@
 
 
 
-────────────────────────────────────────────────────────────────────────────────────────────────────
+
   enter save   space tool on or off   l change a label   t test again         ? explain   esc back

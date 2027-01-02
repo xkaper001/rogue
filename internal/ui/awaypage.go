@@ -197,9 +197,9 @@ func (p *awayList) draw(m *Model, at, w, room int) []string {
 	fact := func(label, value string) string { return l.fact(w, label, span{value, l.plain}) }
 	var rest []string
 	if m.work != nil && p.here.Here {
-		rest = append(rest, "", l.bold.Render("Only in "+m.work.snap.Name), fact("Longest run", timeText(p.here.Time)), fact("AI budget", "$"+money(p.here.Dollars)))
+		rest = append(rest, "", l.label("Only in")+l.bold.Render(" "+m.work.snap.Name), fact("Longest run", timeText(p.here.Time)), fact("AI budget", "$"+money(p.here.Dollars)))
 	}
-	rest = append(rest, "", l.bold.Render("Always"), fact("The agent", "stops when Rogue closes, and waits for you to go on"), fact("New scans", "none start until Rogue is connected"),
+	rest = append(rest, "", l.label("Always"), fact("The agent", "stops when Rogue closes, and waits for you to go on"), fact("New scans", "none start until Rogue is connected"),
 		fact("Scans", "each one’s own time limit and your agreed hours still hold"), fact("AI key, case", "never sent to the tools host"), fact("Results", "removed there once they are copied here"))
 	top := l.drawChoices(p.choices(m), at, w, max(9, room-len(rest)))
 	return append(top, rest...)

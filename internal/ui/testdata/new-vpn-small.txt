@@ -1,5 +1,5 @@
-  💀 ROGUE                                      6 of 7 VPN
-────────────────────────────────────────────────────────────
+  💀 ROGUE                                     6 of 7  VPN
+
 
   Does this work need a VPN?
   You can reach some clients and labs only through one.
@@ -16,5 +16,5 @@
   ✓ Saved. You can leave and finish later.
 
 
-────────────────────────────────────────────────────────────
+
   enter save and continue             ? explain   esc back

@@ -1,30 +1,25 @@
-  💀 ROGUE  acme-external                                                                                                ● this computer   not enforced   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                                                                                 ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                                                                                           ━━━━   ─────   ────
                               │
-  Targets                     │  10.0.0.0/24 in scope
+  TARGETS                     │  10.0.0.0/24 ● in scope
  › ● 10.0.0.0/24              │
    ● app.acme.test            │  No hosts found yet
-   × 10.0.0.10       excluded │  Press r to find which addresses answer.
-                              │
-  Case                        │
+   × 10.0.0.10       excluded │  ▸
+                              │      Run a command
+  CASE                        │
    Findings                 0 │
-   Evidence                 0 │
+   Evidence                 0 │      › hydra -l admin -P words.txt ssh://10.0.0.5
    Timeline                   │
-   Graph                      │   ╭──────────────────────────────────────────────────────────────────────────────────────────╮
-   Checklist                  │   │  Run a command                                                                           │
-   Report                     │   │            ╭────────────────────────────────────────────────────────────────╮            │
-   Scope                      │   │  ╭─────────│  This may lock accounts. Does the client allow it?             │─────────╮  │
-   Jobs                       │   │  │ hydra -l│  Too many wrong passwords can lock people out of their         │         │  │
-                              │   │  ╰─────────│  accounts.                                                     │─────────╯  │
-                              │   │  ──────────│                                                                │──────────  │
-                              │   │  hydra -l a│   No     Yes, the client allows it                             │            │
-                              │   │            │                                                                │            │
-                              │   │  Reaches   │  y yes   n no   ←→ choose                           esc close  │            │
-                              │   │  Runs on   ╰────────────────────────────────────────────────────────────────╯            │
-                              │   │  Time          stopped after 10m 00s                                                     │
-                              │   │  ──────────────────────────────────────────────────────────────────────────────────────  │
-                              │   │  enter run                                                                    esc close  │
-                              │   ╰──────────────────────────────────────────────────────────────────────────────────────────╯
+   Graph                      │
+   Checklist                  │      hydra -l admin -P words.txt ssh://10.0.0.5
+   Report                     │
+   Scope                      │                   This may lock accounts. Does the client allow it?
+   Jobs                       │      reaches      Too many wrong passwords can lock people out of their
+                              │      runs on      accounts.
+                              │      time
+                              │                   › No     Yes, the client allows it
+                              │
+                              │                   y yes   n no   ←→ choose                           esc close
                               │
                               │
                               │
@@ -35,11 +30,16 @@
                               │
                               │
                               │
+                              │      enter run                                                                    esc close
                               │
                               │
                               │
                               │
                               │
                               │
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                              │
+                              │
+                              │
+                              │
+
   r run   a ask   f new finding   tab next pane   enter open   i import   / filter   m mode                                              ^K search   ? explain

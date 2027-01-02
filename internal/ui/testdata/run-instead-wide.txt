@@ -1,38 +1,36 @@
-  💀 ROGUE  acme-external                                                                                                ● this computer   not enforced   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                                                                                 ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                                                                                           ━━━━   ─────   ────
                               │
-  Targets                     │  10.0.0.0/24 in scope
+  TARGETS                     │  10.0.0.0/24 ● in scope
  › ● 10.0.0.0/24              │
    ● app.acme.test            │  No hosts found yet
-   × 10.0.0.10       excluded │  Press r to find which addresses answer.
+   × 10.0.0.10       excluded │  ▸
+                              │      Run on 10.0.0.0/24
+  CASE                        │
+   Findings                 0 │       › Find live hosts                                                             active
+   Evidence                 0 │         Service scan                                                                active
+   Timeline                   │         Write my own command
+   Graph                      │         Finds which addresses answer
+   Checklist                  │
+   Report                     │      nmap -n --privileged --max-rate 300 -sn -oX - 10.0.0.0/24
+   Scope                      │
+   Jobs                       │
+                              │      Blocked: 10.0.0.0-10.0.0.255 includes 10.0.0.10, and 10.0.0.10 is excluded. Nothing
+                              │      was sent.
                               │
-  Case                        │   ╭──────────────────────────────────────────────────────────────────────────────────────────╮
-   Findings                 0 │   │  Run on 10.0.0.0/24                                                                      │
-   Evidence                 0 │   │                                                                                          │
-   Timeline                   │   │   › Find live hosts                                                             active   │
-   Graph                      │   │     Finds which addresses answer                                                         │
-   Checklist                  │   │     Service scan                                                                active   │
-   Report                     │   │     Write my own command                                                                 │
-   Scope                      │   │  ──────────────────────────────────────────────────────────────────────────────────────  │
-   Jobs                       │   │  nmap -n --privileged --max-rate 300 -sn -oX - 10.0.0.0/24                               │
-                              │   │                                                                                          │
-                              │   │  Blocked: 10.0.0.0-10.0.0.255 includes 10.0.0.10, and 10.0.0.10 is excluded. Nothing     │
-                              │   │  was sent.                                                                               │
-                              │   │                                                                                          │
-                              │   │  Run this instead                                                                        │
-                              │   │  nmap -n --privileged --max-rate 300 -sn --exclude 10.0.0.10 -oX - 10.0.0.0/24           │
-                              │   │  The same scan without the excluded part                                                 │
-                              │   │                                                                                          │
-                              │   │  Reaches       10.0.0.0/24 refused                                                       │
-                              │   │  Runs on       this computer, not enforced                                               │
-                              │   │  Time          about 7s, stopped after 10m 00s                                           │
-                              │   │  ──────────────────────────────────────────────────────────────────────────────────────  │
-                              │   │  enter show this instead   e edit command   o options   ↑↓ choose             esc close  │
-                              │   ╰──────────────────────────────────────────────────────────────────────────────────────────╯
+                              │      RUN THIS INSTEAD
+                              │      nmap -n --privileged --max-rate 300 -sn --exclude 10.0.0.10 -oX - 10.0.0.0/24
+                              │      The same scan without the excluded part
+                              │
+                              │      reaches       10.0.0.0/24 ◌ refused
+                              │      runs on       this computer, not enforced
+                              │      time          about 7s, stopped after 10m 00s
                               │
                               │
                               │
                               │
+                              │
+                              │      enter show this instead   e edit command   o options   ↑↓ choose             esc close
                               │
                               │
                               │
@@ -41,5 +39,7 @@
                               │
                               │
                               │
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                              │
+                              │
+
   r run   a ask   f new finding   tab next pane   enter open   i import   / filter   m mode                                              ^K search   ? explain

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/xkaper001/rogue/internal/app/apptest"
 )
@@ -123,7 +124,7 @@ func (d *driver) size(w, h int) { d.send(tea.WindowSizeMsg{Width: w, Height: h})
 
 var named = map[string]tea.KeyPressMsg{
 	"enter": {Code: tea.KeyEnter}, "esc": {Code: tea.KeyEscape}, "tab": {Code: tea.KeyTab}, "shift+tab": {Code: tea.KeyTab, Mod: tea.ModShift}, "up": {Code: tea.KeyUp}, "down": {Code: tea.KeyDown},
-	"left": {Code: tea.KeyLeft}, "right": {Code: tea.KeyRight}, "space": {Code: ' ', Text: " "}, "pgdown": {Code: tea.KeyPgDown}, "end": {Code: tea.KeyEnd}, "home": {Code: tea.KeyHome},
+	"left": {Code: tea.KeyLeft}, "right": {Code: tea.KeyRight}, "space": {Code: ' ', Text: " "}, "pgup": {Code: tea.KeyPgUp}, "pgdown": {Code: tea.KeyPgDown}, "end": {Code: tea.KeyEnd}, "home": {Code: tea.KeyHome},
 }
 
 func (d *driver) press(keys ...string) {
@@ -167,6 +168,17 @@ func (d *driver) sees(want ...string) {
 			panes[i] = append(panes[i], strings.Fields(part)...)
 		}
 	}
+	// An open box has no edges to split at, so its own lines are read as well, if
+	// they are on the screen.
+	if p := d.m.top(); p != nil {
+		var words []string
+		for _, line := range p.draw(d.m, min(p.width(), d.m.w-2)-6) {
+			if line = strings.TrimSpace(unstyled(line)); strings.Contains(got, line) {
+				words = append(words, strings.Fields(line)...)
+			}
+		}
+		panes[-1] = words
+	}
 	for _, words := range panes {
 		flat += "\n" + strings.Join(words, " ")
 	}
@@ -183,6 +195,27 @@ func (d *driver) hides(words ...string) {
 		if got := d.text(); strings.Contains(got, w) {
 			d.t.Fatalf("%q is on the screen:\n%s", w, got)
 		}
+	}
+}
+
+// mode checks which mode the header says is on. Where all of them show, it is the
+// one with the thick line under it.
+func (d *driver) mode(want string) {
+	d.t.Helper()
+	rows := strings.Split(d.text(), "\n")
+	before, _, found := strings.Cut(rows[0], want)
+	if !found {
+		d.t.Fatalf("%q is not in the header:\n%s", want, rows[0])
+	}
+	under := ansi.Cut(rows[1], cellWidth(before), cellWidth(before)+cellWidth(want))
+	others := 0
+	for _, other := range []string{"PLAN", "LEARN", "AUTO"} {
+		if strings.Contains(rows[0], other) {
+			others++
+		}
+	}
+	if others > 1 && under != strings.Repeat("━", cellWidth(want)) {
+		d.t.Fatalf("%q is not the mode that is on:\n%s\n%s", want, rows[0], rows[1])
 	}
 }
 

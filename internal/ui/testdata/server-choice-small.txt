@@ -1,5 +1,5 @@
-  💀 ROGUE                                   1 of 3 Server
-────────────────────────────────────────────────────────────
+  💀 ROGUE                                  1 of 3  SERVER
+
 
 
   Which tool do you want to connect?
@@ -16,5 +16,5 @@
 
 
 
-────────────────────────────────────────────────────────────
+
   enter save and continue             ? explain   esc back

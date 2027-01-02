@@ -1,20 +1,20 @@
-  💀 ROGUE  acme-external            ● kali-cloud   firewall on   VPN dropped, trying again   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────
-  VPN   Status   Log                                                       for this workspace only
-────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external            ● kali-cloud   firewall on   VPN dropped, trying again   PLAN
+
+  VPN   STATUS   LOG                                                       for this workspace only
+        ━━━━━━   ───
                                                            │
- training-lab.ovpn                                         │  About this file
- OpenVPN, runs on kali-cloud                               │  Connects to   vpn.lab.test, port 11…
+ training-lab.ovpn                                         │  ABOUT THIS FILE
+ OpenVPN, runs on kali-cloud                               │  connects to   vpn.lab.test, port 11…
                                                            │  Rogue left out 2 lines that could
- State         ◌ dropped, trying again                     │  run programs or change the tools
+ state         ◌ dropped, trying again                     │  run programs or change the tools
  The server stopped answering                              │  host:
                                                            │  up, script-security
  Being reachable doesn’t put something in scope.           │
-                                                           │  Sign-in
- Safety                                                    │  Signs in as ana. The password is in
+                                                           │  SIGN-IN
+ SAFETY                                                    │  Signs in as ana. The password is in
     If the VPN drops                      hold everything  │  your keychain.
     Nothing goes out over the normal network               │
-    Connect when I open this workspace                 on  │  Only for this workspace
+    Connect when I open this workspace                 on  │  ONLY FOR THIS WORKSPACE
   › Names are looked up                        10.10.10.2  │  Other workspaces can use their own
     Through the VPN, and nowhere else                      │  VPN at the same time. Clients’
                                                            │  networks never mix.
@@ -26,5 +26,5 @@
                                                            │
                                                            │
                                                            │
-────────────────────────────────────────────────────────────────────────────────────────────────────
+
   d disconnect   r reconnect   o use another file   x remove      ^K search   ? explain   esc back

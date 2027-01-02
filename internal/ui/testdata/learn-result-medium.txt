@@ -1,14 +1,14 @@
-  💀 ROGUE  home-lab                              ● this computer   not enforced   Learn · Coached
-────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  home-lab                ● this computer   not enforced   PLAN   LEARN · COACHED   AUTO
+                                                                     ────   ━━━━━━━━━━━━━━━   ────
                       │
-  Targets             │  10.0.0.5 in scope                                      Last scan just now
+  TARGETS             │  10.0.0.5 ● in scope                                    last scan just now
  › ● 10.0.0.5       1 │
-                      │     Port       Service     Product           State             Evidence
-  Case                │     22/tcp     ssh         OpenSSH           open              E-001
+                      │     port       service     product           state             evidence
+  CASE                │     22/tcp     ssh         OpenSSH           open              E-001
    Findings         0 │
-   Evidence         1 │  ─────────────────────────────────────────────────────────────────────────
-   Timeline           │  22 OpenSSH
-   Graph              │  First seen    10:24 (E-001)
+   Evidence         1 │  22 OpenSSH
+   Timeline           │  first seen    10:24 (E-001)
+   Graph              │
    Checklist          │
    Report             │
    Scope              │

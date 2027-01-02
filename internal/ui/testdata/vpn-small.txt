@@ -1,20 +1,20 @@
-  💀 ROGUE  acme-external               firewall on   Plan
-────────────────────────────────────────────────────────────
-  VPN   Status   Log               for this workspace only
-────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external               firewall on   PLAN
+
+  VPN   STATUS   LOG               for this workspace only
+        ━━━━━━   ───
 
  training-lab.ovpn
  OpenVPN, runs on kali-cloud
 
- State         ● connected
- Up for        1h 06m
- Your address  10.10.14.37
- Reaches       10.10.10.0/24, 10.10.11.0/24
+ state         ● connected
+ up for        1h 06m
+ your address  10.10.14.37
+ reaches       10.10.10.0/24, 10.10.11.0/24
   › If the VPN drops                       hold everything
     Connect when I open this workspace                  on
     Names are looked up                   as without a VPN
 
 
 
-────────────────────────────────────────────────────────────
+
   d disconnect            ^K search   ? explain   esc back

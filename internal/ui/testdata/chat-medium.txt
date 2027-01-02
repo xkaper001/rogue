@@ -1,7 +1,7 @@
-  💀 ROGUE  acme-external                                    ● this computer   not enforced   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────
-  Chat   10.0.0.5   Whole engagement                                               Concise answers
-────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                     ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                               ━━━━   ─────   ────
+  CHAT   10.0.0.5   WHOLE ENGAGEMENT                                               Concise answers
+         ━━━━━━━━   ────────────────
 
   You     Read the scan
 
@@ -23,8 +23,8 @@
 
 
 
-  ╭──────────────────────────────────────────────────────────────────────────────────────────────╮
-  │ Ask something, or tell the agent what to do                                                  │
-  ╰──────────────────────────────────────────────────────────────────────────────────────────────╯
-────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  › Ask something, or tell the agent what to do
+
+
   enter send   tab other chat   ^E open evidence   ^P what the AI sees        ^K search   esc back

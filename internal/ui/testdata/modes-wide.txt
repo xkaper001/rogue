@@ -1,28 +1,28 @@
-  💀 ROGUE  acme-external                                                                                                 ● this computer   firewall on   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                                                                                  ● this computer   firewall on   PLAN   LEARN   AUTO
+                                                                                                                                           ━━━━   ─────   ────
                               │                                                                                        │
-  Targets                     │  10.0.0.5 in scope                                                 Last scan just now  │ Agent
+  TARGETS                     │  10.0.0.5 ● in scope                                               last scan just now  │ AGENT
  › ● 10.0.0.5               2 │                                                                                        │ It waits for you.
-   ● 10.0.0.0/24              │     Port       Service     Product                      State             Evidence     │
-   ● app.acme.test            │     22/tcp     ssh         OpenSSH                      open              E-001        │ Press a to ask about what is selected,
-   × 10.0.0.10       excluded │     8080/tcp   http        Apache Tomcat                open              E-001        │ or g to give it a goal.
+   ● 10.0.0.0/24              │     port       service     product                      state             evidence     │
+   ● app.acme.test            │     22/tcp     ssh         OpenSSH                      open              E-001        │ ▸ press a to ask about what is
+   × 10.0.0.10       excluded │     8080/tcp   http        Apache Tomcat                open              E-001        │ selected.
                               │                                                                                        │
-  Case                        │  ────────────────────────────────────────────────────────────────────────────────────  │
-   Findings                 0 │  22 OpenSSH                                                                            │
-   Evidence                 1 │  First seen    10:24 (E-001)                                                           │
+  CASE                        │  22 OpenSSH                                                                            │ g  get the flag, or give another goal
+   Findings                 0 │  first seen    10:24 (E-001)                                                           │
+   Evidence                 1 │                                                                                        │
    Timeline                   │                                                                                        │
-   Graph                      │              ╭────────────────────────────────────────────────────────────────────╮    │
-   Checklist                  │              │  How do you want to work?                                          │    │
-   Report                     │              │                                                                    │    │
-   Scope                      │              │   › Plan                                                           │    │
-   Jobs                       │              │     The AI plans each step, and you approve it                     │    │
-                              │              │     Learn                                                          │    │
-                              │              │     The AI asks what you would do, and why                         │    │
-                              │              │     Auto                                                           │    │
-                              │              │     It works alone, inside limits you set first                    │    │
-                              │              │                                                                    │    │
-                              │              │  enter choose   ↑↓ move                                 esc close  │    │
-                              │              ╰────────────────────────────────────────────────────────────────────╯    │
+   Graph                      │                                                                                        │
+   Checklist                  │                 How do you want to work?                                               │
+   Report                     │                                                                                        │
+   Scope                      │                  › Plan                                                                │
+   Jobs                       │                    The AI plans each step, and you approve it                          │
+                              │                    Learn                                                               │
+                              │                    The AI asks what you would do, and why                              │
+                              │                    Auto                                                                │
+                              │                    It works alone, inside limits you set first                         │
+                              │                                                                                        │
+                              │                 enter choose   ↑↓ move                                 esc close       │
+                              │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │

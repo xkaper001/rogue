@@ -1,5 +1,5 @@
-  💀 ROGUE                                    4 of 4 Check
-────────────────────────────────────────────────────────────
+  💀 ROGUE                                   4 of 4  CHECK
+
 
   Is this right?
   Choose a line to change it.
@@ -9,12 +9,12 @@
      Model                                  example-large
      Reads at once                         200,000 tokens
      Thinking                      as the service decides
-     Price                           $3.00 in, $15.00 out
+     Price                    $3.00 in, $15.00 out, typed
      Job limit                                      $5.00
      Month limit                                   $40.00
 
    ^S  Test and save   sends one short test message
 
 
-────────────────────────────────────────────────────────────
+
   ^S test and save   enter change     ? explain   esc back

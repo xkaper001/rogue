@@ -1,22 +1,22 @@
-  💀 ROGUE  acme-external                          ● this computer   not enforced   Learn · Guided
-────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external            ● this computer   not enforced   PLAN   LEARN · GUIDED   AUTO
+                                                                      ────   ━━━━━━━━━━━━━━   ────
                       │
-  Targets             │  10.0.0.5 in scope                                      Last scan just now
+  TARGETS             │  10.0.0.5 ● in scope                                    last scan just now
  › ● 10.0.0.5       2 │
-   ● 10.0.0.0/24      │     Port       Service     Product           State             Evidence
+   ● 10.0.0.0/24      │     port       service     product           state             evidence
    ● app.acme.test    │     22/tcp     ssh         OpenSSH           open              E-001
    × 10.0.0… excluded │   › 8080/tcp   http        Apache Tomcat     open              E-001
                       │
-  Case                │  ─────────────────────────────────────────────────────────────────────────
-   Findings         0 │  8080 Apache Tomcat
-   Evidence         1 │  First seen    10:24 (E-001)
-   Timeline           │
-   Graph              │  ─────────────────────────────────────────────────────────────────────────
-   Checklist          │  E-001 Imported scan                                        lines 1–4 of 4
-   Report             │  10.0.0.5
-   Scope              │  Port       State           What runs there
-   Jobs               │  22/tcp     open            OpenSSH
-                      │  8080/tcp   open            Apache Tomcat
+  CASE                │  8080 Apache Tomcat
+   Findings         0 │  first seen    10:24 (E-001)
+   Evidence         1 │
+   Timeline           │  E-001 ↗ Imported scan                                      lines 1–4 of 4
+   Graph              │  10.0.0.5
+   Checklist          │  Port       State           What runs there
+   Report             │  22/tcp     open            OpenSSH
+   Scope              │  8080/tcp   open            Apache Tomcat
+   Jobs               │
+                      │
                       │
                       │
                       │

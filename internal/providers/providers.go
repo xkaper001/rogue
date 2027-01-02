@@ -5,10 +5,9 @@ package providers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/netip"
@@ -36,6 +35,15 @@ const (
 	DefaultJobTokens  = 1_000_000
 	DefaultWindow     = 128_000
 	smallestWindow    = 8_000
+
+	SmallestAnswer = 200 // tokens. The agent cannot work with less
+)
+
+// Where a price or a window comes from. Empty is from before Rogue kept this,
+// when every price was typed.
+const (
+	FromService = "service"
+	Typed       = "typed"
 )
 
 // Thinking lists the reasoning levels. The first leaves it to the service.
@@ -49,15 +57,23 @@ type Provider struct {
 	KeyFrom  string `json:"key_from"`
 	KeyID    string `json:"key_id,omitempty"`   // for KeyInKeychain. A new key has a new one
 	Variable string `json:"variable,omitempty"` // for KeyInEnvironment
-	Window   int    `json:"window"`             // tokens it reads at once
 	Thinking string `json:"thinking,omitempty"`
 
-	Priced     bool    `json:"priced"` // the two prices are known. They can be 0
-	In         float64 `json:"in"`     // dollars for a million tokens sent
-	Out        float64 `json:"out"`    // the same, for tokens it writes
-	JobLimit   float64 `json:"job_limit"`
-	MonthLimit float64 `json:"month_limit"`
-	JobTokens  int64   `json:"job_tokens"` // the limit without a price
+	Window     int    `json:"window"` // tokens it reads at once
+	WindowFrom string `json:"window_from,omitempty"`
+	Most       int    `json:"most,omitempty"` // tokens it writes at most. 0 if the service does not say
+
+	Priced     bool      `json:"priced"`          // the two prices are known. They can be 0
+	In         float64   `json:"in"`              // dollars for a million tokens sent
+	Out        float64   `json:"out"`             // the same, for tokens it writes
+	UpTo       bool      `json:"up_to,omitempty"` // they are the highest of several
+	PriceFrom  string    `json:"price_from,omitempty"`
+	PriceAt    time.Time `json:"price_at,omitzero"` // when it was read or typed
+	JobLimit   float64   `json:"job_limit"`
+	MonthLimit float64   `json:"month_limit"`
+	JobTokens  int64     `json:"job_tokens"` // the limit without a price
+
+	Limits Limits `json:"limits,omitzero"`
 
 	Tested  time.Time `json:"tested,omitzero"`
 	Default bool      `json:"default,omitempty"`
@@ -91,6 +107,10 @@ func (p Provider) Check() error {
 		return errors.New("choose a model")
 	case p.Window < smallestWindow:
 		return fmt.Errorf("a model that reads fewer than %d tokens at once is too small for the agent", smallestWindow)
+	case p.Most != 0 && p.Most < SmallestAnswer:
+		return fmt.Errorf("a model that writes fewer than %d tokens at once is too small for the agent", SmallestAnswer)
+	case math.IsNaN(p.In + p.Out):
+		return errors.New("a price must be a number")
 	case p.In < 0 || p.Out < 0:
 		return errors.New("a price cannot be below zero")
 	case p.JobLimit <= 0 || p.MonthLimit <= 0 || p.JobTokens <= 0:
@@ -222,61 +242,6 @@ func Client() *http.Client {
 	return &http.Client{Transport: t, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return errors.New("the service sent Rogue to another address, which it does not follow. Check the address")
 	}}
-}
-
-// Model is one the key can use.
-type Model struct {
-	Name   string
-	Window int // 0 if the service does not say
-}
-
-const maxList = 8 << 20
-
-// Models asks a service for its models. Nothing about the operator's work is sent.
-func (p Provider) Models(ctx context.Context) ([]Model, error) {
-	key, err := p.ReadKey()
-	if err != nil {
-		return nil, err
-	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	r, err := http.NewRequestWithContext(ctx, http.MethodGet, p.Address+"/models", nil)
-	if err != nil {
-		return nil, err
-	}
-	r.Header.Set("User-Agent", "rogue")
-	if key != "" {
-		r.Header.Set("Authorization", "Bearer "+key)
-	}
-	client := Client()
-	defer client.CloseIdleConnections()
-	res, err := client.Do(r)
-	if err != nil {
-		return nil, Explain(0, err)
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return nil, Explain(res.StatusCode, nil)
-	}
-	var list struct {
-		Data []struct {
-			ID      string `json:"id"`
-			Context int    `json:"context_length"`
-			Window  int    `json:"context_window"`
-			Most    int    `json:"max_model_len"`
-		} `json:"data"`
-	}
-	if err := json.NewDecoder(io.LimitReader(res.Body, maxList)).Decode(&list); err != nil {
-		return nil, errors.New("the service did not answer with a list of models. Check the address, which often ends in /v1")
-	}
-	var out []Model
-	for _, m := range list.Data {
-		if m.ID != "" {
-			out = append(out, Model{m.ID, max(m.Context, m.Window, m.Most, 0)})
-		}
-	}
-	slices.SortFunc(out, func(a, b Model) int { return strings.Compare(a.Name, b.Name) })
-	return out, nil
 }
 
 // Explain says in plain words why a service did not do what it was asked. What

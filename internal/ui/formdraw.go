@@ -9,7 +9,10 @@ import (
 
 func (f *form) draw(m *Model, w, h int) []string {
 	l, p := m.look, f.page()
-	rows := m.head(w, nil, f.stepLine(l, p, w))
+	if p.finds() {
+		return f.drawFinder(m, p, w, h)
+	}
+	rows := m.stepHead(f, p, w)
 	bw := min(76, w-4)
 	both := f.together(p)
 	var body []string
@@ -24,6 +27,8 @@ func (f *form) draw(m *Model, w, h int) []string {
 	var after []string
 	if f.err != "" {
 		after = wrap(f.err, bw, l.danger)
+	} else if p.review != nil && f.note != "" {
+		after = wrap(f.note, bw, l.attention)
 	} else if p.tip != "" {
 		after = wrap(p.tip, bw, l.dim)
 	}
@@ -84,7 +89,7 @@ func (f *form) draw(m *Model, w, h int) []string {
 			}
 			break
 		}
-		body = append(body, "", paint(bw, nil, span{" ^S ", l.button}, span{" " + p.finish, l.bold}, span{"   " + p.note, l.dim}))
+		body = append(body, "", paint(bw, nil, span{" ^S ", l.stamped}, span{" " + p.finish, l.bold}, span{"   " + p.note, l.dim}))
 		left = []hint{{"^S", strings.ToLower(p.finish)}, {"enter", "change"}, {"↑↓", "choose"}}
 	default:
 		body = append(body, f.answers.draw(l, p.choices, bw, room)...)
@@ -93,12 +98,16 @@ func (f *form) draw(m *Model, w, h int) []string {
 		body = append(append(body, ""), after...)
 	}
 	if f.saved && f.err == "" && p.review == nil && !p.secret && len(body)+2 < h-4 {
-		body = append(body, "", l.good.Render("✓ ")+l.dim.Render("Saved. You can leave and finish later."))
+		body = append(body, "", savedLine(l))
 	}
 	at := middle(w, h-4, bw, len(body))
 	rows = append(rows, block(nil, w, at.Y)...)
 	rows = append(rows, inset(body, at.X)...)
 	return append(block(rows, w, h-2), l.footer(w, left, right)...)
+}
+
+func savedLine(l look) string {
+	return l.good.Render("✓ ") + l.dim.Render("Saved. You can leave and finish later.")
 }
 
 func asked(l look, p page, w int) []string {
@@ -145,21 +154,19 @@ func taskRows(l look, tasks []option, w, room int) (out []string) {
 	return out
 }
 
-func (f *form) stepLine(l look, p page, w int) []span {
+// stepHead is the header of a page, with the steps as tabs where they fit.
+func (m *Model) stepHead(f *form, p page, w int) []string {
 	now := slices.Index(f.steps, p.step)
-	if w < 100 {
-		return []span{{itoa(now+1) + " of " + itoa(len(f.steps)) + " ", l.dim}, {p.step, l.active}}
+	if w < 100 || m.prefs.Compact {
+		return m.head(w, nil, []span{{itoa(now+1) + " of " + itoa(len(f.steps)) + "  ", m.look.dim}, {caps(p.step), m.look.mark}})
 	}
-	var out []span
+	var steps []tab
 	for i, s := range f.steps {
-		switch {
-		case i == now:
-			out = append(out, span{" " + itoa(i+1) + " " + s + " ", l.active})
-		case i < now || f.editing:
-			out = append(out, span{" ✓", l.good}, span{" " + s + " ", l.dim})
-		default:
-			out = append(out, span{" " + itoa(i+1) + " " + s + " ", l.dim})
+		name := itoa(i+1) + " " + s
+		if i != now && (i < now || f.editing) {
+			name = "✓ " + s
 		}
+		steps = append(steps, tab{name, i == now})
 	}
-	return out
+	return m.head(w, nil, nil, steps...)
 }

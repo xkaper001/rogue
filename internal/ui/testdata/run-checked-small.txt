@@ -1,0 +1,20 @@
+
+    Run on app.acme.test
+       DNS lookup                                active
+     › Web fingerprint                           active
+       Finds what a website is built with        2 of 6
+
+    whatweb '--aggression=1' '--follow-redirect=never'
+    '--color=never' --quiet '--log-json=-'
+    http://app.acme.test/
+
+    reaches       app.acme.test ● in scope
+    runs on       this computer, not enforced
+    time          about 10s, stopped after 5m 00s
+
+
+
+    enter run   e edit command   o options     esc close
+
+
+  enter open   r run   a ask         ^K search   ? explain

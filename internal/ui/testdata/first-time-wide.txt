@@ -1,37 +1,37 @@
-  💀 ROGUE  home-lab                                                                                           ● this computer   not enforced   Learn · Guided
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  home-lab                                                                             ● this computer   not enforced   PLAN   LEARN · GUIDED   AUTO
+                                                                                                                                  ────   ━━━━━━━━━━━━━━   ────
                               │                                                                                        │
-  Targets                     │  10.0.0.5 in scope                                                                     │ Your first scan            step 3 of 7
+  TARGETS                     │  10.0.0.5 ● in scope                                                                   │ Your first scan            step 3 of 7
  › ● 10.0.0.5               0 │                                                                                        │
                               │  Nothing scanned yet                                                                   │ Here's the service scan, ready to go.
-  Case                        │  A service scan shows what’s running here. Press r to run one.                         │ It will contact 10.0.0.5 and nothing
-   Findings                 0 │                                                                                        │ else. It only connects and asks
-   Evidence                 0 │                                                                                        │ questions. It shouldn't change
-   Timeline                   │                                                                                        │ anything, though very old or fragile
-   Graph                      │   ╭──────────────────────────────────────────────────────────────────────────────────────────╮nes can struggle with scans.
-   Checklist                  │   │  Run on 10.0.0.5                                                                         │
-   Report                     │   │            ╭────────────────────────────────────────────────────────────────╮            │-n --privileged -Pn --max-rate 50
-   Scope                      │   │   › Service│  Before you use this for the first time: service scan          │   active   │sV --top-ports 1000 -oX -
-   Jobs                       │   │     Finds c│  What it sends: It knocks on the most common ports, then asks  │            │0.5
-                              │   │     Full po│  the open ones what they are.                                  │   active   │
-                              │   │     UDP sca│                                                                │   active   │  It would knock on somebody
-                              │   │     Page ch│  What could go wrong: Old or fragile machines can slow down    │   active   │  else's machine
-                              │   │     Write m│  or stop. The owner can see it.                                │            │  Right, and nobody gave you
-                              │   │  ──────────│                                                                │──────────  │  permission for that one. Rogue
-                              │   │  nmap -n --│  How to undo it: It changes nothing on the target. Press x to  │.5          │  checks the address against your
-                              │   │            │  stop it while it runs.                                        │            │  scope, but most tools don't. So
-                              │   │  Reaches   │                                                                │            │  read that part every time.
-                              │   │  Runs on   │   Not yet     Run it                                           │            │
-                              │   │  Time      │                                                                │            │ service scan of 10.0.0.5.
-                              │   │  ──────────│  y yes   n no   ←→ choose                           esc close  │──────────  │ look at the command
-                              │   │  enter run ╰────────────────────────────────────────────────────────────────╯ esc close  │
-                              │   ╰──────────────────────────────────────────────────────────────────────────────────────────╯
-                              │                                                                                        │
-                              │                                                                                        │
-                              │                                                                                        │
-                              │                                                                                        │
-                              │                                                                                        │
-                              │                                                                                        │
+  CASE                        │  A                                                                                            ll contact 10.0.0.5 and nothing
+   Findings                 0 │      Run on 10.0.0.5                                                                           It only connects and asks
+   Evidence                 0 │                                                                                               ions. It shouldn't change
+   Timeline                   │       › Service scan                                                                active    ing, though very old or fragile
+   Graph                      │         Full port scan                                                              active    nes can struggle with scans.
+   Checklist                  │         UDP scan                                                                    active
+   Report                     │         Page ch                                                                     active    -n --privileged -Pn --max-rate 50
+   Scope                      │         Write m   Before you use this for the first time: service scan                        sV --top-ports 1000 -oX -
+   Jobs                       │         Finds c   What it sends: It knocks on the most common ports, then asks                0.5
+                              │                   the open ones what they are.
+                              │      nmap -n --                                                                  .5             It would knock on somebody
+                              │                   What could go wrong: Old or fragile machines can slow down                    else's machine
+                              │                   or stop. The owner can see it.                                                Right, and nobody gave you
+                              │      reaches                                                                                    permission for that one. Rogue
+                              │      runs on      How to undo it: It changes nothing on the target. Press x to                  checks the address against your
+                              │      time         stop it while it runs.                                                        scope, but most tools don't. So
+                              │                                                                                                 read that part every time.
+                              │                   › Not yet     Run it
+                              │                                                                                                service scan of 10.0.0.5.
+                              │                   y yes   n no   ←→ choose                           esc close                er look at the command
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │      enter run   e edit command   o options   ↑↓ choose                           esc close
+                              │
                               │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │

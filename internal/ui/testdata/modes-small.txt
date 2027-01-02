@@ -1,18 +1,18 @@
-  💀 ROGUE  acme-external               firewall on   Plan
-────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external               firewall on   PLAN
 
- ╭────────────────────────────────────────────────────────╮
- │  How do you want to work?                              │
- │                                                        │
- │   › Plan                                               │
- │     The AI plans each step, and you approve it         │
- │     Learn                                              │
- │     The AI asks what you would do, and why             │
- │     Auto                                               │
- │     It works alone, inside limits you set first        │
- │                                                        │
- │  enter choose   ↑↓ move                     esc close  │
- ╰────────────────────────────────────────────────────────╯
+
+
+    How do you want to work?
+
+     › Plan
+       The AI plans each step, and you approve it
+       Learn
+       The AI asks what you would do, and why
+       Auto
+       It works alone, inside limits you set first
+
+    enter choose   ↑↓ move                     esc close
+
    Report
    Scope
    Jobs

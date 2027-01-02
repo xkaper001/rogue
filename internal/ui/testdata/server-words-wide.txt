@@ -1,28 +1,28 @@
   💀 ROGUE  Settings                                                                                                                        applies everywhere
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-     General   Appearance   AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP servers   Learning
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  GENERAL   APPEARANCE   AI PROVIDERS   TOOLS HOSTS   WHILE I’M AWAY   PRIVACY   SKILLS   MCP SERVERS   LEARNING
+  ───────   ──────────   ────────────   ───────────   ──────────────   ───────   ──────   ━━━━━━━━━━━   ────────
                                                                                │
  Other security tools the agent can use. New workspaces start with every       │  Helper
  server off.                                                                   │  http://127.0.0.1:7000/mcp
-                                                                               │  Traffic       outside Rogue’s firewall
+                                                                               │  traffic       outside Rogue’s firewall
   › Helper                                                        ● connected  │
-    on in 1 workspace                                                          │  What each tool may do
+    on in 1 workspace                                                          │  WHAT EACH TOOL MAY DO
                                                                                │   › [ ] read                                                          active
                                                                                │         off until you allow it here
-                         ╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮                active
-                         │  read                                                                                                      │
-                         │  These are the words of Helper. Nobody checked them, and they change nothing here.                         │
-                         │  ────────────────────────────────────────────────────────────────────────────────────────────────────────  │
-                         │  Made-up tool read                                                                                         │
-                         │                                                                                                            │
-                         │  What it takes:                                                                                            │
-                         │  {                                                                                                         │
-                         │    "type": "object"                                                                                        │
-                         │  }                                                                                                         │
-                         │  ────────────────────────────────────────────────────────────────────────────────────────────────────────  │
-                         │                                                                                                 esc close  │
-                         ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+                                                                                                                                                       active
+                            read
+                            These are the words of Helper. Nobody checked them, and they change nothing here.
+
+                            Made-up tool read
+
+                            What it takes:
+                            {
+                              "type": "object"
+                            }
+
+                                                                                                                           esc close
+
                                                                                │
                                                                                │
                                                                                │

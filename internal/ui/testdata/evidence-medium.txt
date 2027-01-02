@@ -1,11 +1,11 @@
-  💀 ROGUE  acme-external                                    ● this computer   not enforced   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────
-  Evidence   Reader   Original   What the AI sees                                           1 item
-────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                     ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                               ━━━━   ─────   ────
+  EVIDENCE   READER   LAID OUT   ORIGINAL   WHAT THE AI SEES                                1 item
+             ━━━━━━   ────────   ────────   ────────────────
                                      │
  / filter               newest first │  E-001 Imported scan                                  10:24
-                                     │  Added by      you, from a file
-  › Imported scan             E-001  │  ──────────────────────────────────────────────────────────
+                                     │  added by      you, from a file
+  › Imported scan             E-001  │
     from a file               10:24  │  ›1 10.0.0.5
                                      │   2 Port       State           What runs there
                                      │   3 22/tcp     open            OpenSSH
@@ -24,7 +24,7 @@
                                      │
                                      │
                                      │
-                                     │  ──────────────────────────────────────────────────────────
+                                     │
                                      │  ✓ Original saved and unchanged              lines 1–4 of 4
   ✓ Imported as E-001.
   ↑↓ line   / find   tab view   a ask   f finding from this       ^K search   ? explain   esc back

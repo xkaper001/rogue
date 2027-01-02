@@ -1,20 +1,20 @@
-  💀 ROGUE  acme-external              not enforced   Plan
-────────────────────────────────────────────────────────────
-  Evidence   Reader   Original   What the AI sees   1 item
-─╭────────────────────────────────────────────────────────╮─
- │  Search or run a command                               │
- │  ╭──────────────────────────────────────────────────╮  │
- │  │ tomcat                                           │  │
- │  ╰──────────────────────────────────────────────────╯  │
- │  Case                                                  │
- │   › 8080/tcp http Apache Tomcat             10.0.0.5   │
- │     E-001 Imported scan              in the evidence   │
- │  ────────────────────────────────────────────────────  │
- │  enter open   ↑↓ choose                     esc close  │
- ╰────────────────────────────────────────────────────────╯
+  💀 ROGUE  acme-external              not enforced   PLAN
+
+  EVIDENCE   READER   LAID OUT   ORIGINAL   WHAT T… 1 item
+
+    Search or run a command
+
+    › tomcat
+
+    CASE
+     › 8080/tcp http Apache Tomcat             10.0.0.5
+       E-001 Imported scan              in the evidence
+
+    enter open   ↑↓ choose                     esc close
 
 
-  ────────────────────────────────────────────────────────
+
+
   ✓ Original saved and unchanged            lines 1–4 of 4
   ✓ Imported as E-001.
   ↑↓ line   / find        ^K search   ? explain   esc back

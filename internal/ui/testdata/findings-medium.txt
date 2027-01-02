@@ -1,20 +1,20 @@
-  💀 ROGUE  acme-external                                    ● this computer   not enforced   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────
-  Findings   Board   Discarded                                              1 finding, 1 to review
-────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                     ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                               ━━━━   ─────   ────
+  FINDINGS   BOARD   DISCARDED                                              1 finding, 1 to review
+             ━━━━━   ─────────
                                                            │
   › F-001 Admin page can be reached                  high  │  F-001                 written by you
     10.0.0.5:8080  needs review                            │  Admin page can be reached
                                                            │
-                                                           │  Severity      high
-                                                           │  State         needs review
-                                                           │  Where         10.0.0.5:8080
-                                                           │  Evidence      E-002
-                                                           │  ────────────────────────────────────
-                                                           │  What it means
+                                                           │  severity      high
+                                                           │  state         needs review
+                                                           │  where         10.0.0.5:8080
+                                                           │  evidence      E-002
+                                                           │
+                                                           │  WHAT IT MEANS
                                                            │  The admin page opens from outside.
-                                                           │  ────────────────────────────────────
-                                                           │  History
+                                                           │
+                                                           │  HISTORY
                                                            │  10:24  written, by you
                                                            │
                                                            │
@@ -23,7 +23,7 @@
                                                            │
                                                            │
                                                            │
-                                                           │  ────────────────────────────────────
+                                                           │
                                                            │  Does the evidence support this?
                                                            │   Enter  Yes, confirm it
   ✓ F-001 is saved. Confirm it when you’re sure.

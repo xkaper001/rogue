@@ -1,13 +1,13 @@
   💀 ROGUE  Settings                                                            applies everywhere
-────────────────────────────────────────────────────────────────────────────────────────────────────
-     General   Appearance   AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP …
-────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  GENERAL   APPEARANCE   AI PROVIDERS   TOOLS HOSTS   WHILE I’M AWAY   PRIVACY   SKILLS   MCP SER…
+  ───────   ──────────   ────────────   ───────────   ──────────────   ───────   ━━━━━━   ────────
                                                  │
- Short guides the agent reads when it needs      │  What skills can’t do
+ Short guides the agent reads when it needs      │  WHAT SKILLS CAN’T DO
  them.                                           │  A skill is only advice. It can’t run anything,
                                                  │  change your scope or skip an approval. Skills
  No skills yet                                   │  install by themselves when a matching tool is
- The agent works without them. Press u to look   │  found, or when you add an MCP server they are
+ The agent works without them. ▸ press u to look │  found, or when you add an MCP server they are
  for some.                                       │  about.
                                                  │
                                                  │

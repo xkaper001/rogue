@@ -26,7 +26,11 @@ func layList(items []option, room int) listLayout {
 
 // item draws one of them. marked is nil where only one can be chosen.
 func (x listLayout) item(l look, o option, w int, on bool, marked *bool) []string {
-	left, indent := []span{{o.label, l.plain}}, ""
+	name := l.plain
+	if x.lines == 2 { // it stands out from the help under it
+		name = l.bold
+	}
+	left, indent := []span{{o.label, name}}, ""
 	if marked != nil {
 		box := span{"[ ] ", l.dim}
 		if *marked {
@@ -36,7 +40,7 @@ func (x listLayout) item(l look, o option, w int, on bool, marked *bool) []strin
 	}
 	out := []string{l.row(w, on, left, []span{{o.right, l.dim}})}
 	if x.lines == 2 && o.help != "" {
-		// The second line has the tint, not the mark.
+		// The second line has no mark.
 		out = append(out, l.under(w, on, indent+o.help))
 	} else if x.lines == 2 && x.even {
 		out = append(out, "")

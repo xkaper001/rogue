@@ -1,37 +1,37 @@
-  💀 ROGUE  home-lab                                                                                           ● this computer   not enforced   Learn · Guided
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  home-lab                                                                             ● this computer   not enforced   PLAN   LEARN · GUIDED   AUTO
+                                                                                                                                  ────   ━━━━━━━━━━━━━━   ────
                               │                                                                                        │
-  Targets                     │  10.0.0.5 in scope                                                                     │ Learn
+  TARGETS                     │  10.0.0.5 ● in scope                                                                   │ LEARN
  › ● 10.0.0.5               0 │                                                                                        │
                               │  Nothing scanned yet                                                                   │ A lesson guides you through a real
-  Case                        │  A service scan shows what’s running here. Press r to run one.                         │ target, one question at a time. You
-   Findings                 0 │                                                                                        │ start every step yourself.
-   Evidence                 0 │                                                                                        │
-   Timeline                   │                                                                                        │ l choose a lesson
-   Graph                      │   ╭──────────────────────────────────────────────────────────────────────────────────────────╮ about anything
-   Checklist                  │   │  Run a command                                                                           │
-   Report                     │   │                                                                                          │
-   Scope                      │   │  ╭────────────────────────────────────────────────────────────────────────────────────╮  │
-   Jobs                       │   │  │ nmap -sV 192.0.2.7                                                                 │  │
-                              │   │  ╰────────────────────────────────────────────────────────────────────────────────────╯  │
-                              │   │  ──────────────────────────────────────────────────────────────────────────────────────  │
-                              │   │  nmap -sV 192.0.2.7                                                                      │
-                              │   │                                                                                          │
-                              │   │  Blocked: 192.0.2.7 is not in scope. Nothing was sent.                                   │
-                              │   │  Why this matters: you may only test what somebody with the right to decide has          │
-                              │   │  allowed, and never what is excluded. Testing anything else can be a crime, even by      │
-                              │   │  mistake. Read the address again. If your permission does cover it, change your scope    │
-                              │   │  first.                                                                                  │
-                              │   │  Reaches       192.0.2.7 not approved                                                    │
-                              │   │  Runs on       this computer, not enforced                                               │
-                              │   │  Time          stopped after 10m 00s                                                     │
-                              │   │  ──────────────────────────────────────────────────────────────────────────────────────  │
-                              │   │  ^O open scope                                                                esc close  │
-                              │   ╰──────────────────────────────────────────────────────────────────────────────────────────╯
-                              │                                                                                        │
-                              │                                                                                        │
-                              │                                                                                        │
-                              │                                                                                        │
+  CASE                        │  A                                                                                            t, one question at a time. You
+   Findings                 0 │      Run a command                                                                             every step yourself.
+   Evidence                 0 │
+   Timeline                   │                                                                                               hoose a lesson
+   Graph                      │      › nmap -sV 192.0.2.7                                                                     sk about anything
+   Checklist                  │
+   Report                     │
+   Scope                      │      nmap -sV 192.0.2.7
+   Jobs                       │
+                              │
+                              │      Blocked: 192.0.2.7 is not in scope. Nothing was sent.
+                              │      Why this matters: you may only test what somebody with the right to decide has
+                              │      allowed, and never what is excluded. Testing anything else can be a crime, even by
+                              │      mistake. Read the address again. If your permission does cover it, change your scope
+                              │      first.
+                              │      reaches       192.0.2.7 ◌ not approved
+                              │      runs on       this computer, not enforced
+                              │      time          stopped after 10m 00s
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │      ^O open scope                                                                esc close
+                              │
                               │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │

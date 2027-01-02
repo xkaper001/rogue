@@ -259,7 +259,7 @@ func (s *hostSetup) again(m *Model, terminal bool) tea.Cmd {
 func (s *hostSetup) draw(m *Model, w, h int) []string {
 	l := m.look
 	f := &form{steps: hostSteps}
-	rows := m.head(w, nil, f.stepLine(l, page{step: "Check"}, w))
+	rows := m.stepHead(f, page{step: "Check"}, w)
 	bw := min(76, w-4)
 	var body []string
 	add := func(rows ...string) { body = append(body, rows...) }

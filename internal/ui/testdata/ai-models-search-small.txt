@@ -1,0 +1,20 @@
+  💀 ROGUE                                   3 of 4  MODEL
+
+  Which model?
+  Type a few letters to find one your key can use.
+
+
+  › LARGE jolly
+
+   2 of 431
+
+     acme/jolly-large                     ↓$3     ↑$15
+   › acme/jolly-large-long                ↓$2.50  ↑$15
+     Type a name                    if yours isn’t listed
+
+
+  up to $2.50 in, $15.00 out for a million tokens
+  reads 1,048,576 tokens at once, writes at most 65,536
+
+
+  enter save and continue   ↑↓ choose            esc clear

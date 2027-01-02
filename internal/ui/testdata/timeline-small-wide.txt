@@ -1,19 +1,19 @@
-  💀 ROGUE  acme-external                                                                                                ● this computer   not enforced   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  Timeline   Everything   Changes   Notes                                                                                                   Everyone  4 events
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                                                                                 ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                                                                                           ━━━━   ─────   ────
+  TIMELINE   EVERYTHING   CHANGES   NOTES                                                                                                   Everyone  4 events
+             ━━━━━━━━━━   ───────   ─────
                                                                                                                │
-  Today                                                                                              4 events  │  What changed
-                                                                                                               │  Imported scan of 10.0.0.5, 1 new service, 1
-  › 10:24  scan      Imported scan of 10.0.0.5, 1 new service, 1 not seen this time            you     E-002   │  not seen this time
-    10:24  scan      Imported scan of 10.0.0.5                                                 you     E-001   │
-    10:24  workspace Goal: Check the public systems                                            you             │  Before E-001  today, 10:24
-    10:24  scope     Workspace created, allowed 10.0.0.0/24, allowed app.acme.test, excluded … you             │  After E-002   today, 10:24
-                                                                                                               │  ────────────────────────────────────────────
-                                                                                                               │  New
+   TODAY                                                                                             4 events  │  WHAT CHANGED
+ │                                                                                                             │  Imported scan of 10.0.0.5, 1 new service, 1
+ ●› 10:24  scan      Imported scan of 10.0.0.5, 1 new service, 1 not seen this time            you     E-002   │  not seen this time
+ ●  10:24  scan      Imported scan of 10.0.0.5                                                 you     E-001   │
+ ●  10:24  workspace Goal: Check the public systems                                            you             │  before E-001  today, 10:24
+ ●  10:24  scope     Workspace created, allowed 10.0.0.0/24, allowed app.acme.test, excluded … you             │  after E-002   today, 10:24
+                                                                                                               │
+                                                                                                               │  NEW
                                                                                                                │  +  443/tcp nginx
-                                                                                                               │  ────────────────────────────────────────────
-                                                                                                               │  Not seen this time
+                                                                                                               │
+                                                                                                               │  NOT SEEN THIS TIME
                                                                                                                │  –  80/tcp nginx
                                                                                                                │     This scan may not have looked. That
                                                                                                                │     doesn’t mean it’s closed.
@@ -38,8 +38,8 @@
                                                                                                                │
                                                                                                                │
                                                                                                                │
- ╭───────────────────────────────────────────────────────────────────────────────────────────────────────────╮ │
- │ n write a note                                                                                            │ │  ────────────────────────────────────────────
- ╰───────────────────────────────────────────────────────────────────────────────────────────────────────────╯ │  enter open scan   v compare another
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                                                                               │
+   n write a note                                                                                              │
+                                                                                                               │  enter open scan   v compare another
+
   ↑↓ move   enter open   tab view   n note   / filter   w who   v compare another                                             ^K search   ? explain   esc back

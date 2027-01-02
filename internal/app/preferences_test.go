@@ -130,3 +130,20 @@ func TestTheUsualLimitsOnlyFillInTheBrief(t *testing.T) {
 	}
 	check(8*time.Hour, 7.5, false)
 }
+
+func TestTheWidthsOfThePanesAreASettingOfThePerson(t *testing.T) {
+	w := apptest.New(t)
+	if err := w.App.SetPreferences(func(p *app.Preferences) { p.Left, p.Right = 44, 61 }); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.App.SetEditor(""); err != nil { // another setting keeps them
+		t.Fatal(err)
+	}
+	if p, err := w.App.Preferences(); err != nil || p.Left != 44 || p.Right != 61 || p.List != 0 {
+		t.Errorf("%+v, %v", p, err)
+	}
+	b, err := os.ReadFile(filepath.Join(os.Getenv("ROGUE_HOME"), "settings.json"))
+	if err != nil || !strings.Contains(string(b), `"left_width"`) || strings.Contains(string(b), "list_width") {
+		t.Errorf("%s, %v", b, err)
+	}
+}

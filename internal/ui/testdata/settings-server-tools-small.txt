@@ -1,13 +1,13 @@
   💀 ROGUE  Settings                    applies everywhere
-────────────────────────────────────────────────────────────
-  ‹  While I’m away   Privacy   Skills   MCP servers   Le…
-────────────────────────────────────────────────────────────
+
+  ‹ WHILE I’M AWAY   PRIVACY   SKILLS   MCP SERVERS   LEA…
+    ──────────────   ───────   ──────   ━━━━━━━━━━━   ────
 
   Burp Suite
   127.0.0.1:9876
-  Traffic       through Rogue’s firewall
+  traffic       through Rogue’s firewall
 
-  What each tool may do
+  WHAT EACH TOOL MAY DO
      [x] Read history                             passive
      [x] Send a request                            active
      [x] Send a request, HTTP/2                    active
@@ -16,5 +16,5 @@
    › [ ] Encode as Base64                         passive
   4 more tools change or show its own settings. The agent
   never gets them.
-────────────────────────────────────────────────────────────
+
   space on or off   l change label               esc close

@@ -1,25 +1,25 @@
-  💀 ROGUE  home-lab                               ● this computer   not enforced   Learn · Guided
-────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  home-lab                 ● this computer   not enforced   PLAN   LEARN · GUIDED   AUTO
+                                                                      ────   ━━━━━━━━━━━━━━   ────
                       │                          │
-  Targets             │  10.0.0.5 in scope       │ Your first scan                      step 7 of 7
+  TARGETS             │  10.0.0.5 ● in scope     │ Your first scan                      step 7 of 7
  › ● 10.0.0.5       1 │                          │
-                      │     Port       Service   │ Testers write short notes as they go. A good
-  Case                │   › 8080/tcp   http      │ note says what you saw, and which saved result
+                      │     port       service   │ Testers write short notes as they go. A good
+  CASE                │   › 8080/tcp   http      │ note says what you saw, and which saved result
    Findings         0 │                          │ shows it. That way anyone can check it later.
-   Evidence         1 │  ────────────────────────│
-   Timeline           │  8080 Apache Tomcat      │ You    Fill in a note from the result for me to
-   Graph              │  First seen    10:24 (E-0│        edit
-   Checklist          │                          │ Coach  Here's a start. Change it into your own
-   Report             │  ────────────────────────│        words.
-   Scope              │  E-001 Service scan      │
-   Jobs               │  10.0.0.5                │ Write one sentence about what your scan found.
-                      │  Port       State        │ The scan of 10.0.0.5 found 8080/tcp open. It is
-                      │  8080/tcp   open         │ saved as E-001.
-                      │                          │ ╭──────────────────────────────────────────────╮
-                      │                          │ │ 0/tcp open. It is saved as E-001.            │
-                      │                          │ ╰──────────────────────────────────────────────╯
+   Evidence         1 │  8080 Apache Tomcat      │
+   Timeline           │  first seen    10:24 (E-0│ You    Fill in a note from the result for me to
+   Graph              │                          │        edit
+   Checklist          │  E-001 Service scan      │ Coach  Here's a start. Change it into your own
+   Report             │  10.0.0.5                │        words.
+   Scope              │  Port       State        │
+   Jobs               │  8080/tcp   open         │ Write one sentence about what your scan found.
+                      │                          │ The scan of 10.0.0.5 found 8080/tcp open. It is
+                      │                          │ saved as E-001.
+                      │                          │
+                      │                          │ › 0/tcp open. It is saved as E-001.
+                      │                          │
                       │                          │ It is saved as evidence.
-                      │                          │ enter save the note
+                      │                          │ ▸ enter save the note
                       │                          │
                       │                          │
                       │                          │

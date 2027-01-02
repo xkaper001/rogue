@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external              not enforced   PLAN
+
+
+ AGENT
+ It waits for you.
+
+ ▸ press a to ask about what is selected.
+
+ g  get the flag, or give another goal
+
+
+
+
+
+
+
+
+
+  ✓ Imported as E-001.
+  a ask   g give a goal   c chat     ^K search   ? explain

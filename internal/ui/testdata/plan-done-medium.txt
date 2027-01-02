@@ -1,23 +1,23 @@
-  💀 ROGUE  acme-external                                    ● this computer   not enforced   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                     ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                               ━━━━   ─────   ────
                       │                          │
-  Targets             │  10.0.0.5 in scope       │ Plan
+  TARGETS             │  10.0.0.5 ● in scope     │ PLAN
  › ● 10.0.0.5       3 │                          │ Enumerate the services on 10.0.0.5
-   ● 10.0.0.0/24      │     Port       Service   │
-   ● app.acme.test    │   › 22/tcp     ssh       │ ✓ Service scan                             E-002
-   × 10.0.0… excluded │     80/tcp     http      │   Three ports are open, and 80 is new, E-002
+   ● 10.0.0.0/24      │     port       service   │
+   ● app.acme.test    │   › 22/tcp     ssh       │ ● Service scan                             E-002
+   × 10.0.0… excluded │     80/tcp     http      │ │ Three ports are open, and 80 is new, E-002
                       │     8080/tcp   http      │ – Look at the web server                 skipped
-  Case                │                          │   you said no
-   Findings         0 │  ────────────────────────│
-   Evidence         2 │  22 OpenSSH              │ ✓ Done
-   Timeline           │  First seen    10:24 (E-0│ Port 80 is new. See E-002.
-   Graph              │                          │
-   Checklist          │  ────────────────────────│ Press g for a new goal.
-   Report             │  E-002 Service scan      │
-   Scope              │  10.0.0.5                │
-   Jobs               │  Port       State        │
-                      │  22/tcp     open         │
-                      │  80/tcp     open         │
+  CASE                │                          │   you said no
+   Findings         0 │  22 OpenSSH              │
+   Evidence         2 │  first seen    10:24 (E-0│ ✓ Done
+   Timeline           │                          │ Port 80 is new. See E-002.
+   Graph              │  E-002 Service scan      │
+   Checklist          │  10.0.0.5                │ ▸ press g for a new goal.
+   Report             │  Port       State        │
+   Scope              │  22/tcp     open         │
+   Jobs               │  80/tcp     open         │
+                      │                          │
+                      │                          │
                       │                          │
                       │                          │
                       │                          │

@@ -1,10 +1,10 @@
   ◉ ROGUE  Settings                                                                                                                         applies everywhere
-     General   Appearance   AI providers   Tools hosts   While I’m away   Privacy   Skills   MCP servers   Learning
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  GENERAL   APPEARANCE   AI PROVIDERS   TOOLS HOSTS   WHILE I’M AWAY   PRIVACY   SKILLS   MCP SERVERS   LEARNING
+  ───────   ━━━━━━━━━━   ────────────   ───────────   ──────────────   ───────   ──────   ───────────   ────────
                                                                                │
- Comfort                                                                       │  Preview
+ COMFORT                                                                       │  PREVIEW
     Movement                                                              off  │
-    ROGUE_NO_ANIM switches it off for this start                               │    ◉ ROGUE  acme-external                                              Plan
+    ROGUE_NO_ANIM switches it off for this start                               │    ◉ ROGUE  acme-external                                              PLAN
     Skull and other symbols                                               off  │   › ● 10.0.0.5                                                      in scope
     Turn off if they look broken in your terminal                              │     ◌ 10.0.0.8                                                  needs review
   › Spacing                                                           compact  │   | Service scan on 10.0.0.5

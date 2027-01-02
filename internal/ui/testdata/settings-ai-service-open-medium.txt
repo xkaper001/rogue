@@ -1,0 +1,30 @@
+  💀 ROGUE  Settings                                                            applies everywhere
+
+  GENERAL   APPEARANCE   AI PROVIDERS   TOOLS HOSTS   WHILE I’M AWAY   PRIVACY   SKILLS   MCP SER…
+  ───────   ──────────   ━━━━━━━━━━━━   ───────────   ──────────────   ───────   ──────   ────────
+                                                 │
+ Any service that works like OpenAI’s, including │  acme/jolly-large
+ ones on your own computer.                      │
+                                                 │  address       https://api.example.com/v1
+  › acme/jolly-large                     in use  │  key           saved in your system keychain
+    api.example.com                              │  tested        2 hours ago
+                                                 │  thinking      as the service decides
+                                                 │  reads at once 200,000 tokens
+                                                 │  writes        at most 64,000 tokens
+                                                 │  rate limits   14,400 requests, 18,000 tokens
+                                                 │                at a time, read 2 hours ago
+                                                 │
+                                                 │  price         $3.00 in, $15.00 out, from the
+                                                 │                service
+                                                 │                read 2 hours ago
+                                                 │  job limit     $5.00
+                                                 │  month limit   $40.00
+                                                 │  $0.0002 used this month, in all workspaces
+                                                 │
+                                                 │  Your key stays on this computer. A separate
+                                                 │  key with its own limit is safest.
+                                                 │
+                                                 │
+                                                 │
+
+  n add AI   enter change   t test   d make default   x remove   tab next page           esc close

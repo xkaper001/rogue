@@ -1,22 +1,24 @@
-  💀 ROGUE  acme-external                                     ● this computer   firewall on   Auto
-────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                      ● this computer   firewall on   PLAN   LEARN   AUTO
+                                                                               ────   ─────   ━━━━
                       │                          │
-  Targets             │  Running now             │ Brief                                         1s
-   ● 10.0.0.5       2 │  ◐ Service scan on 10.0.0│ Map all in-scope hosts
-   ● 10.0.0.0/24      │                          │
-   ● app.acme.test    │  ────────────────────────│ Time          0s of 1h 30m
-   × 10.0.0… excluded │  Findings to review      │ AI tokens     3,300 of 1,000,000
-                      │  The agent wrote none so │
-  Case                │                          │ ◐ Service scan
- › Overview           │  ────────────────────────│
-   Findings         0 │  Recent activity         │ ◐ Run action…
-   Evidence         1 │  10:24  Skipped hydra -l │
-   Timeline           │                          │ Skipped for you to decide
-   Graph              │                          │  › hydra -l root -P words.txt ssh://10.0.0.5
+  TARGETS             │  WORKING ALONE   Map all │ BRIEF                                         1s
+   ● 10.0.0.5       2 │                          │ Map all in-scope hosts
+   ● 10.0.0.0/24      │  time          ╱╱╱╱╱╱╱╱╱╱│
+   ● app.acme.test    │  ai tokens     ▓╱╱╱╱╱╱╱╱╱│ time          ╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱  0s of 1h 30m
+   × 10.0.0… excluded │                          │ ai tokens     ▓╱╱╱╱╱╱╱╱╱╱╱╱╱  3,300 of 1,000,000
+                      │  ◆                       │
+  CASE                │  Service scan            │ ◆ Service scan
+ › Overview           │                          │
+   Findings         0 │  1 step skipped, for you │ ◐ Run action…
+   Evidence         1 │                          │
+   Timeline           │  RUNNING NOW             │ SKIPPED FOR YOU TO DECIDE
+   Graph              │  ◐ Service scan on 10.0.0│  › hydra -l root -P words.txt ssh://10.0.0.5
    Checklist          │                          │    The brief does not allow password guessing
-   Report             │                          │
-   Scope              │                          │ Anything outside the brief is skipped, never
+   Report             │  FINDINGS TO REVIEW      │
+   Scope              │  The agent wrote none so │ Anything outside the brief is skipped, never
    Jobs     1 working │                          │ tried.
+                      │  RECENT ACTIVITY         │
+                      │  10:24  Skipped hydra -l │
                       │                          │
                       │                          │
                       │                          │
@@ -24,7 +26,5 @@
                       │                          │
                       │                          │
                       │                          │
-                      │                          │
-                      │                          │
-────────────────────────────────────────────────────────────────────────────────────────────────────
+
   p pause   x stop everything   t take over   b edit brief                   ^K search   ? explain

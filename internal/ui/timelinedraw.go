@@ -43,18 +43,18 @@ func (t *timeline) drawDetails(m *Model, list []app.Event, w, h int) []string {
 
 func (t *timeline) drawChanges(m *Model, e app.Event, compared []app.Comparison, w int) []string {
 	l, now := m.look, m.opts.Now()
-	out := append([]string{"", l.bold.Render("What changed")}, wrap(e.Text, w, l.dim)...)
+	out := append([]string{"", l.label("What changed")}, wrap(e.Text, w, l.dim)...)
 	for i, c := range compared {
 		if i > 0 {
-			out = append(out, "", l.rule(w))
+			out = append(out, l.rule(w))
 		}
 		if len(compared) > 1 {
 			out = append(out, "", paint(w, nil, span{c.Host, l.bold}))
 		}
 		ref := func(label string, s app.ScanRef) string {
-			return l.fact(w, label+" "+s.ID, span{dayAndTime(s.At, now), l.plain})
+			return paint(w, nil, span{label + " ", l.dim}, span{s.ID, l.ref}, span{spaces(13-cellWidth(label+s.ID)) + dayAndTime(s.At, now), l.plain})
 		}
-		out = append(out, "", ref("Before", c.Before), ref("After", c.After))
+		out = append(out, "", ref("before", c.Before), ref("after", c.After))
 		if c.After.Partial {
 			out = append(out, wrap("! This scan was cut off, so it saw less than it was asked to.", w, l.attention)...)
 		}
@@ -90,7 +90,7 @@ func (l look) changes(c app.Comparison, w int) []string {
 				continue
 			}
 			if n++; n == 1 {
-				out = append(out, l.rule(w), l.bold.Render(g.title))
+				out = append(out, l.rule(w), l.label(g.title))
 			}
 			out = append(out, paint(w, nil, g.mark, span{p.Port + " ", l.plain}, span{p.Is, l.plain}))
 			if p.Was != "" {

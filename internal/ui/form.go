@@ -36,6 +36,12 @@ type page struct {
 	pick    func(string) string
 	able    func(string) error // refuses an answer
 
+	// one of many answers. With other, the last line, the list has a search. pick
+	// gets nothing for that line. facts is what is known about a line, for the box
+	// beside the list, and brief the most important of it, for below the list
+	other        *option
+	facts, brief func(value string, w int) []string
+
 	// a list, one item at a time. add may name the page to go to
 	items  func() []option
 	add    func(string) (string, error)
@@ -58,7 +64,11 @@ type page struct {
 
 type option struct {
 	value, label, help, right string
-	fixed                     string // why this line of a review cannot be changed
+	fixed                     string               // why this line of a review cannot be changed
+	open                      func(*Model) tea.Cmd // what a line of a review does, instead of showing its page
+	also                      string               // searched too, but not shown
+	less                      string               // stands on the right if there is no room for all of it
+	warn                      string               // stands behind the label, in red
 }
 
 // begins is the value of a review's last line, if enter on it finishes the form.
@@ -72,12 +82,14 @@ type form struct {
 	at      string
 	field   *field
 	answers *answers
+	find    *finder
 	typed   map[string]string // text that was not entered yet
 	sel     int
 	top     int
 	inList  bool      // the arrows went from the field to the list
 	since   time.Time // the question is on the screen
 	err     string
+	note    string // what changed by itself. It stays until it is looked at again
 	saved   bool
 	unsaved bool                                          // the answers count only at the end
 	inWork  bool                                          // it was opened from a workspace
@@ -87,6 +99,7 @@ type form struct {
 	finish  func(*Model) tea.Cmd
 	leave   func(*Model) tea.Cmd
 	done    func(*Model) tea.Cmd // instead of a review, for the page "done"
+	fetch   func(*Model) tea.Cmd // gets a list that a page needs, then shows that page
 }
 
 func (f *form) page() page {
@@ -107,7 +120,12 @@ func (p page) text() bool { return p.line() || p.add != nil }
 // line reports whether the answer is one line of text.
 func (p page) line() bool { return p.set != nil || p.read != nil }
 
-func (f *form) typing() bool { return f.page().text() && !f.inList }
+func (p page) finds() bool { return p.other != nil }
+
+func (f *form) typing() bool {
+	p := f.page()
+	return p.finds() || p.text() && !f.inList
+}
 
 // show goes to a page.
 func (f *form) show(m *Model, id string) {
@@ -124,6 +142,9 @@ func (f *form) show(m *Model, id string) {
 		f.field = f.fieldOf(m.look, p)
 	case p.add != nil:
 		f.field = newField(m.look, f.typed[id], p.placeholder)
+	case p.finds():
+		f.field = newField(m.look, "", p.placeholder)
+		f.find = newFinder(p.choices, *p.other, p.chosen(), f.field)
 	case p.chosen != nil:
 		f.sel = max(0, slices.IndexFunc(p.choices, func(o option) bool { return o.value == p.chosen() }))
 		f.answers = newAnswers(p.choices, &f.sel)
@@ -198,7 +219,7 @@ func (f *form) store(m *Model, step string, next func(*Model) tea.Cmd) tea.Cmd {
 func (f *form) back(m *Model) tea.Cmd {
 	f.keep()
 	p := f.page()
-	if f.editing && !p.hidden {
+	if f.editing && (!p.hidden || p.finds()) {
 		f.editing = false
 		return f.goOn(m, "review")
 	}
@@ -221,7 +242,11 @@ func (f *form) paste(m *Model, s string) tea.Cmd {
 	p := f.page()
 	lines := strings.FieldsFunc(s, func(r rune) bool { return r == '\n' || r == '\r' || r == ',' })
 	if p.add == nil || len(lines) < 2 {
-		f.field.paste(s)
+		if f.field.paste(s); p.finds() {
+			f.err = ""
+			f.find.search()
+			return nil
+		}
 		return m.suggest(f.field)
 	}
 	added, bad := 0, ""
@@ -252,9 +277,15 @@ func (f *form) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 			f.inList = false
 			return nil
 		}
+		if p.finds() && f.find.clear() {
+			f.err = ""
+			return nil
+		}
 		return f.back(m)
 	}
 	switch {
+	case p.finds():
+		return f.findKey(m, p, k)
 	case p.line():
 		return f.textKey(m, p, k)
 	case p.add != nil:
@@ -292,6 +323,9 @@ func (f *form) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 			return f.finish(m)
 		} else if key == "enter" {
 			f.editing, f.err = true, ""
+			if open := lines[f.sel].open; open != nil {
+				return open(m)
+			}
 			f.show(m, lines[f.sel].value)
 		} else if key == "ctrl+s" {
 			return f.finish(m)
@@ -310,6 +344,21 @@ func (f *form) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		}
 	}
 	return nil
+}
+
+func (f *form) findKey(m *Model, p page, k tea.KeyPressMsg) tea.Cmd {
+	f.err = ""
+	if k.String() != "enter" {
+		return f.find.key(m, k)
+	}
+	value := f.find.chosen().value
+	if value != "" && p.able != nil {
+		if err := p.able(value); err != nil {
+			f.err = sentence(err.Error())
+			return nil
+		}
+	}
+	return f.goOn(m, p.pick(value))
 }
 
 func (f *form) textKey(m *Model, p page, k tea.KeyPressMsg) tea.Cmd {

@@ -1,5 +1,27 @@
-  💀 ROGUE                                                                                                                 ✓ Service  ✓ Key  3 Model  4 Check
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE                                                                                                               ✓ SERVICE   ✓ KEY   3 MODEL   4 CHECK
+                                                                                                                         ─────────   ─────   ━━━━━━━   ───────
+
+
+
+
+
+
+
+
+               Which model?
+               Type a few letters to find one your key can use.                                example-large
+
+                                                                                               Price not known. You can add it on the last
+               › search for a model                                                            page.
+
+                2 to choose from                                                               reads         200,000 tokens
+
+                › example-large
+                  example-small
+                  Type a name                                        if yours isn’t listed
+
+
+               ✓ Saved. You can leave and finish later.
 
 
 
@@ -12,17 +34,6 @@
 
 
 
-                                          Which model?
-                                          These are the ones your key can use.
-
-                                           › example-large                                       reads 200,000 tokens
-
-                                             example-small
-
-                                             Type a name
-                                             If yours isn’t listed
-
-                                          ✓ Saved. You can leave and finish later.
 
 
 
@@ -31,15 +42,4 @@
 
 
 
-
-
-
-
-
-
-
-
-
-
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  enter save and continue   ↑↓ choose                                                                                                     ? explain   esc back
+  enter save and continue   ↑↓ choose                                                                                                                 esc back

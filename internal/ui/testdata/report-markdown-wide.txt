@@ -1,13 +1,13 @@
-  💀 ROGUE  acme-external                                                                                                ● this computer   not enforced   Plan
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  Report   Write   Preview   Versions                                                                                                     Draft  kept just now
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  💀 ROGUE  acme-external                                                                                 ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                                                                                           ━━━━   ─────   ────
+  REPORT   WRITE   PREVIEW   VERSIONS                                                                                                     Draft  kept just now
+           ─────   ━━━━━━━   ────────
   Security test: acme-external
 
   1 January 2000
 
   Summary
-  ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
 
   We looked at one machine:
 
@@ -24,7 +24,7 @@
   We ran nmap -sV 10.0.0.5, see the guide http://guide.test/nmap.
 
   Scope and method
-  ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
 
   Permission  The owner of the lab, who did the test
   Tested      1 January 2000
@@ -36,10 +36,10 @@
   10.0.0.10      must not be touched
 
   Findings
-  ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
 
   No finding was confirmed.
 
   Left out, because nobody has confirmed them yet: F-001 and F-002.
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
   ↑↓ scroll   p write   v versions   ^S save version   ^E export                                                              ^K search   ? explain   esc back

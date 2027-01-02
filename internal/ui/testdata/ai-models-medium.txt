@@ -1,0 +1,30 @@
+  💀 ROGUE                                                   ✓ SERVICE   ✓ KEY   3 MODEL   4 CHECK
+                                                             ─────────   ─────   ━━━━━━━   ───────
+  Which model?
+  Type a few letters to find one your key can use.          Acme: Jolly Large
+                                                            acme/jolly-large
+
+  › search for a model                                      ↓ in          $3.00
+                                                            ↑ out         $15.00
+   431 to choose from                                       for a million tokens
+
+   › acme/jolly-large                   ↓$3     ↑$15        reads         200,000 tokens
+     acme/jolly-large-long              ↓$2.50  ↑$15        writes        64,000 tokens
+     acme/jolly-small                   ↓$0.10  ↑$0.40      tools         yes
+     acme/jolly-tiny:free               free                thinking      yes
+     acme/plain-talk  uncensored        ↓$0.225 ↑$0.90      pictures      it can read them
+     acme/voice                                             your data     not kept
+     acme/router                                            training      not with your data
+     maker-00/model-000-instruct        ↓$0.05  ↑$0.25
+     maker-01/model-001-instruct        ↓$0.05  ↑$0.25
+     maker-02/model-002-instruct        ↓$0.05  ↑$0.25
+     maker-03/model-003-instruct        ↓$0.05  ↑$0.25
+     maker-04/model-004-instruct        ↓$0.05  ↑$0.25
+     maker-05/model-005-instruct        ↓$0.05  ↑$0.25
+     Type a name                  if yours isn’t listed
+
+
+  ✓ Saved. You can leave and finish later.
+
+
+  enter save and continue   ↑↓ choose                                                     esc back

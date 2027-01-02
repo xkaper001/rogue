@@ -1,7 +1,7 @@
   💀 ROGUE  Settings                    applies everywhere
-────────────────────────────────────────────────────────────
-  ‹  Tools hosts   While I’m away   Privacy   Skills   MC…
-────────────────────────────────────────────────────────────
+
+  ‹ TOOLS HOSTS   WHILE I’M AWAY   PRIVACY   SKILLS   MCP…
+    ───────────   ──────────────   ───────   ━━━━━━   ────
 
  Short guides the agent reads when it needs them.
 
@@ -16,5 +16,5 @@
 
 
 
-────────────────────────────────────────────────────────────
+
   space on or off   enter read   i install       esc close
