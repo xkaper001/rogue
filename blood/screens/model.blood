@@ -45,6 +45,12 @@ enum Do {
     Allow { what: What }
     Follow { what: What }
     Look
+    /// Shows the VPNs to choose from.
+    Vpn
+    UseVpn { address: str }
+    NeedVpn
+    AskNoVpn
+    NoVpn
     TakeOption { at: u64 }
     AddToScope { name: str }
     KeepPassword
@@ -319,6 +325,11 @@ fn Model.act(mut m: Model, then: Do) needs { app.World } {
         .Terminal => m.outside = .Prepare,
         .Follow { what } => m.follow(what),
         .Look => m.look_now(),
+        .Vpn => m.open_vpn(),
+        .UseVpn { address } => m.use_vpn(address),
+        .NeedVpn => m.need_vpn(),
+        .AskNoVpn => m.ask_no_vpn(),
+        .NoVpn => m.no_vpn(),
         .TakeOption { at } => m.take_option(at),
         .AddToScope { name } => m.add_to_scope(name),
         .KeepPassword => m.keep_password(),

@@ -1,0 +1,76 @@
+namespace screens
+
+test "choosing a VPN in a new workspace" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.keys("n")
+        m.answer("acme")
+        m.keys("enter enter enter") // no goal, my own lab, no limits
+        m.answer("10.0.0.0/24")
+        m.keys("enter enter") // nothing off limits
+        assert m.sees(["Does this work need a VPN?"])
+        m.keys("down enter")
+        assert m.sees(["Ready to create", "needed"])
+        m.keys("ctrl+s")
+        assert m.sees(["Which VPN does this work need?", "No VPN is connected on this computer"])
+        fake.WaysControl.connect("10.8.0.6", [])
+        m.keys("enter") // look again
+        assert m.sees(["10.8.0.6", "utun7, connected now"])
+        m.keys("enter")
+        assert m.sees(["VPN 10.8.0.6", "not enforced", "only while their traffic goes through the VPN"])
+        m.size(60, 20)
+        assert m.sees(["VPN 10.8.0.6"])
+        m.size(160, 45)
+        m.stop()
+    }
+}
+
+test "running without the VPN" {
+    provide { World } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let m = world(t.path())
+        m.keys("n")
+        m.answer("acme")
+        m.keys("enter enter enter")
+        m.answer("10.0.0.5")
+        m.keys("enter enter enter ctrl+s")
+        assert m.hides(["VPN"])
+        m.command("VPN")
+        m.keys("down enter") // needed, but not connected yet
+        assert m.sees(["VPN not chosen"])
+        m.keys("r")
+        if m.sees(["without the gateway?"]) { m.keys("y") }
+        assert m.sees(["Blocked:", "none is chosen yet", "enter check again", "Press ^K and type VPN"]) && m.hides(["Exclusions apply", "open scope"])
+        m.keys("enter")
+        assert m.sees(["Blocked:"]) && started().is_empty()
+        m.keys("esc")
+        fake.WaysControl.connect("10.8.0.6", [])
+        m.command("VPN")
+        m.keys("enter")
+        assert m.sees(["VPN 10.8.0.6"])
+        fake.WaysControl.drop()
+        m.later(1000)
+        assert m.sees(["VPN down", "The VPN dropped."])
+        m.keys("r")
+        assert m.sees(["Blocked:", "is not connected"])
+        // It comes back while the box is open.
+        fake.WaysControl.connect("10.8.0.6", [])
+        m.keys("enter")
+        assert m.hides(["Blocked:"])
+        m.keys("esc")
+        m.command("VPN")
+        assert m.sees(["utun7, this work uses it"])
+        m.keys("down down enter")
+        assert m.sees(["Let tools run without the VPN?"])
+        m.keys("enter") // no is the default
+        m.later(1000)
+        assert m.sees(["VPN 10.8.0.6"])
+        m.command("VPN")
+        m.keys("down down enter y")
+        assert m.sees(["Tools use the normal network now."]) && m.hides(["VPN 10.8.0.6"])
+        m.stop()
+    }
+}

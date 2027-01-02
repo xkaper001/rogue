@@ -1,0 +1,39 @@
+namespace screens
+
+const VPN_HELP: str = "Connect it outside Rogue first. Tools then run only while their traffic goes through it. Rogue looks twice a second, so when a VPN drops, a few packets can still leave on the normal network."
+
+/// How the VPN is, for the top of the screen, and whether that is a problem. None if the
+/// work needs none.
+fn Model.vpn_status(m: Model) -> Option<(Span, bool)> {
+    if m.ws.is_empty() { return .None }
+    let v = m.ws[0].vpn()
+    if !v.needed { return .None }
+    if v.up { return .Some((span("VPN ${v.address}", m.look.good), false)) }
+    .Some((span(if v.address.is_empty() { "VPN not chosen" } else { "VPN down" }, m.look.attention), true))
+}
+
+/// Shows the VPNs that are connected on this computer, to choose the one for this work.
+fn Model.open_vpn(mut m: Model) needs { app.World } {
+    if m.ws.is_empty() { return }
+    let now = m.ws[0].vpn()
+    let items: Vec<MenuItem> = []
+    for (name, address) in m.ws[0].vpns() {
+        let chosen = now.needed && now.address == address
+        items.push(MenuItem { label: address.clone(), help: if chosen { "${app.escape(name)}, this work uses it" } else { "${app.escape(name)}, connected now" }, then: if chosen { .Nothing } else { .UseVpn { address: address.clone() } } })
+    }
+    let none = items.is_empty()
+    items.push(MenuItem { label: "Look again", help: if none { "No VPN is connected on this computer" } else { "After you connected another one" }, then: .Vpn })
+    if !now.needed { items.push(MenuItem { label: "Needed, but not connected yet", help: "Nothing that reaches a target runs until you choose one", then: .NeedVpn }) }
+    items.push(MenuItem { label: "No VPN", help: "Tools use the normal network", then: if now.needed { .AskNoVpn } else { .Nothing } })
+    m.ask(menu("Which VPN does this work need?", VPN_HELP, items))
+}
+
+fn Model.use_vpn(mut m: Model, address: str) needs { app.World } { if m.changed(try m.ws[0].use_vpn(address)) { m.say("Tools now run only while their traffic goes through the VPN at $address.") } }
+
+fn Model.need_vpn(mut m: Model) needs { app.World } { if m.changed(try m.ws[0].need_vpn()) { m.say("Nothing that reaches a target runs until you choose a VPN.") } }
+
+fn Model.ask_no_vpn(mut m: Model) needs { std.sys.Clock } {
+    m.ask(question("Let tools run without the VPN?", "They use the normal network, where the same addresses can belong to somebody else. The case keeps a record of this.", "Yes, without it", "No", .NoVpn))
+}
+
+fn Model.no_vpn(mut m: Model) needs { app.World } { if m.changed(try m.ws[0].work_without_vpn()) { m.say("Tools use the normal network now.") } }

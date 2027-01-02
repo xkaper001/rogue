@@ -103,6 +103,7 @@ fn Model.commands(m: Model) -> Vec<Hit> {
         for n in m.navigation() { add(mut out, n, "screen", .Nav { to: n.clone() }) }
         let host = m.host_now()
         if host.remote && !m.ws[0].ready() { add(mut out, "Connect to ${app.escape(host.name)}", "tools host", .Connect) }
+        add(mut out, "VPN", if m.vpn_status() is .Some((s, _)) { s.text } else { "not needed" }, .Vpn)
         add(mut out, "Close this workspace", "home", .Close)
     } else if m.place is .Home {
         add(mut out, "New workspace", "action", .NewWorkspace)

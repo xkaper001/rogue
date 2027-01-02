@@ -62,6 +62,8 @@ pub struct Check {
     pub command: str = ""
     pub answer: action.Answer = .Refuse
     pub reason: str = ""
+    /// Only the VPN is in the way, and that may change at any moment.
+    pub vpn: bool = false
     /// A question that needs its own yes.
     pub confirm: str = ""
     pub reasons: Vec<str> = []
@@ -96,7 +98,7 @@ pub fn without_repeats(list: [str]) -> Vec<str> {
 
 fn check_of(ask: engine.Ask, p: engine.Proposal) -> Check {
     Check {
-        command: p.command.clone(), answer: p.answer, reason: p.reason.clone(), confirm: p.confirm.clone(), reasons: without_repeats(p.reasons), warnings: without_repeats(p.warnings),
+        command: p.command.clone(), answer: p.answer, reason: p.reason.clone(), vpn: p.vpn, confirm: p.confirm.clone(), reasons: without_repeats(p.reasons), warnings: without_repeats(p.warnings),
         reaches: [Reach { name: short(t.target.text()), verdict: t.decision.verdict.text(), reason: t.decision.reason.clone(), in_scope: t.decision.verdict is .InScope } for t in p.targets],
         not_tested: [a.text() for a in p.not_tested], names: p.names.clone(), estimate: p.estimate, limit: p.time_limit, passwords: p.passwords.len().to_i64(),
         ask: ask.clone(), seen: p.seen.clone(), secrets: p.passwords.clone(), call: p.call.clone(),

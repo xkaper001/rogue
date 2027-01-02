@@ -1,7 +1,5 @@
 namespace screens
 
-const NO_VPN: str = "this version of Rogue has no VPN. Connect it outside Rogue before you start"
-
 fn Model.begin_workspace(mut m: Model) needs { app.World } {
     let d = app.new_draft() catch { x => { m.problem(x); return } }
     m.new_workspace(d)
@@ -78,7 +76,7 @@ fn workspace_pages(d: app.Draft) -> Vec<Page> needs { std.sys.Env, std.sys.Fs } 
         },
         Page {
             id: "vpn", step: "VPN", kind: .Choices, title: "Does this work need a VPN?", help: "You can reach some clients and labs only through one. No? Just press enter.", tip: "You can add one later, too."
-            options: [Item { label: "No", help: "Tools use the normal network" }, Item { value: "yes", label: "Yes", help: "You need its file. OpenVPN and WireGuard work" }]
+            options: [Item { label: "No", help: "Tools use the normal network" }, Item { value: "yes", label: "Yes", help: "Connect it yourself. You choose it at the end" }], value: if app.on(d.needs_vpn) { "yes" } else { "" }
         },
         Page {
             id: "review", step: "Review", kind: .Review, title: "Ready to create", help: "Choose any line to change it.", finish: "Create workspace", note: "Nothing is contacted yet."
@@ -89,7 +87,7 @@ fn workspace_pages(d: app.Draft) -> Vec<Page> needs { std.sys.Env, std.sys.Fs } 
                 Item { value: "when", label: "When", right: "$day, $hours" },
                 Item { value: "targets", label: "Targets", right: "${d.targets.len()} added" },
                 Item { value: "exclude", label: "Never touch", right: "${d.excludes.len()} added" },
-                Item { value: "vpn", label: "VPN", right: "none" },
+                Item { value: "vpn", label: "VPN", right: if app.on(d.needs_vpn) { "needed" } else { "none" } },
             ]
         },
     ])
@@ -107,7 +105,7 @@ fn set_workspace(mut d: app.Draft, id: str, text: str) needs { app.World } fails
     }
 }
 
-fn pick_workspace(mut d: app.Draft, id: str, value: str) -> str fails { words.Problem } {
+fn pick_workspace(mut d: app.Draft, id: str, value: str) -> str {
     match id {
         "permission" => { d.permission = value.clone(); if value == "client" { "reference" } else { "" } },
         "covers" => {
@@ -115,7 +113,7 @@ fn pick_workspace(mut d: app.Draft, id: str, value: str) -> str fails { words.Pr
             if n > 0 { d.targets[n - 1].whole_server = app.flag(value == "whole") }
             "targets"
         },
-        "vpn" => if value == "yes" { fail words.problem(NO_VPN) } else { "review" },
+        "vpn" => { d.needs_vpn = app.flag(value == "yes"); "review" },
         _ => value.clone(),
     }
 }
@@ -132,5 +130,7 @@ fn add_workspace(mut d: app.Draft, id: str, text: str) -> str fails { words.Prob
 
 fn Model.create_workspace(mut m: Model) needs { app.World } {
     let dir = app.create(m.form.draft) catch { x => { m.form.error = app.sentence(x.why); return } }
+    let needs_vpn = app.on(m.form.draft.needs_vpn)
     m.open(dir)
+    if needs_vpn { m.soon(.Vpn) }
 }

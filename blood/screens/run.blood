@@ -270,6 +270,8 @@ fn Model.run_it(mut m: Model) needs { app.World } {
     if c.answer is .Refuse {
         // It is checked and shown before it can run.
         if !c.instead.is_empty() { let fields = c.instead.clone(); m.run.actions[m.run.at].fields = fields; m.look_again() }
+        // The VPN may be back by now.
+        else if c.vpn { m.look_again() }
         return
     }
     if m.learns() && m.run.call == 0 {
@@ -477,8 +479,8 @@ fn Run.keys(r: Run, slow: bool) -> Vec<Hint> {
     let .Some(c) = r.check else { return left }
     let key = if r.own { "^O" } else { "s" }
     if c.answer is .Refuse {
-        left.push(hint(key, "open scope"))
-        if !c.instead.is_empty() { left[0].does = "show this instead" } else if !r.more { left = left[1..].to_vec() }
+        if !c.vpn { left.push(hint(key, "open scope")) }
+        if !c.instead.is_empty() { left[0].does = "show this instead" } else if c.vpn && !r.more { left[0].does = "check again" } else if !r.more { left = left[1..].to_vec() }
     } else if c.answer is .TypeHost && c.names.len() == 1 { left.push(hint(key, "add to scope")) }
     if r.more { left[0] = hint("enter", "read on") }
     left
@@ -516,7 +518,8 @@ fn check_rows(l: Look, c: app.Check, host: app.HostState, most: i64, learns: boo
             out.append_move(wrap_command(c.safer, w, l.plain))
             out.push(line("The same scan without the excluded part", l.dim))
             out.push(blank())
-        } else if !learns { out.append_move(wrap("Exclusions apply to you as well as the agent.", w, l.dim)) }
+        } else if c.vpn { out.append_move(wrap("This applies to you as well as the agent. Press ^K and type VPN to choose another one.", w, l.dim)) }
+        else if !learns { out.append_move(wrap("Exclusions apply to you as well as the agent.", w, l.dim)) }
         if learns && c.reaches.any(|x| !x.in_scope) {
             out.append_move(wrap("Why this matters: you may only test what somebody with the right to decide has allowed, and never what is excluded. Testing anything else can be a crime, even by mistake. Read the address again. If your permission does cover it, change your scope first.", w, l.plain))
         }

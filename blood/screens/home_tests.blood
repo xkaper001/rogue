@@ -42,7 +42,7 @@ test "closing at every question" {
             assert m.sees(["Finish setting up"])
             m.keys("enter")
             assert m.sees([title.clone()]) && m.form.at == before
-            if !shot.is_empty() { assert m.picture(shot) }
+            if !shot.is_empty() { assert m.picture(shot, ["You need its file. OpenVPN and WireGuard work|Connect it yourself. You choose it at the end"]) }
             if !text.is_empty() { m.answer(text) }
             m.keys(keys)
         }
@@ -88,8 +88,8 @@ test "only enter moves on" {
         m.keys("enter tab")
         assert m.sees(["Does this work need a VPN?"])
         m.keys("down enter")
-        assert m.sees(["This version of Rogue has no VPN."])
-        m.keys("up enter")
+        assert m.sees(["Ready to create", "needed"])
+        m.keys("esc up enter")
         assert m.sees(["Ready to create", "none"])
         m.stop()
     }

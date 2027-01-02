@@ -166,7 +166,7 @@ fn Model.form_set(mut m: Model, id: str, text: str) needs { app.World } fails { 
 fn Model.form_pick(mut m: Model, id: str, value: str) -> str needs { app.World } fails { words.Problem } {
     match m.form.kind {
         .Setup => m.pick_setup(id, value)?,
-        .Workspace => pick_workspace(mut m.form.draft, id, value)?,
+        .Workspace => pick_workspace(mut m.form.draft, id, value),
         .Finding => { m.form.finding.severity = value.clone(); "" },
         .Ai => pick_ai(mut m.form, id, value)?,
         .Host => pick_host(mut m.form.host, value),

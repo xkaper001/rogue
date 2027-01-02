@@ -33,6 +33,8 @@ pub struct Draft {
     pub hours: str = ""
     pub targets: Vec<Rule> = []
     pub excludes: Vec<Rule> = []
+    /// Which one is chosen once the workspace is there. The Go app keeps a file here instead.
+    @std.Json(omit_empty) pub needs_vpn: Option<bool> = .None
 }
 
 /// One line of a draft's scope.
@@ -171,6 +173,7 @@ pub fn create_on(d: Draft, mode: str, host: str) -> str needs { World } fails { 
     let done = try {
         let _ = c.save_scope(action.OPERATOR, rev)?
         if !d.goal.is_empty() { c.set_setting(action.OPERATOR, GOAL_SETTING, d.goal)? }
+        if on(d.needs_vpn) { engine.mark_vpn_needed(mut c)? }
         if !host.is_empty() { c.set_setting(action.OPERATOR, engine.HOST_SETTING, host)? }
         if mode != PLAN { c.set_setting(action.OPERATOR, MODE_SETTING, mode)? }
     }

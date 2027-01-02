@@ -1,0 +1,12 @@
+namespace app
+
+/// How the VPN of this workspace is, as Rogue saw it last.
+pub fn Workspace.vpn(w: Workspace) -> engine.Vpn { w.e.vpn() }
+
+/// The VPNs that are connected on this computer: the name of each, and the first address
+/// that this computer has in it.
+pub fn Workspace.vpns(w: Workspace) -> Vec<(str, str)> needs { World } { [(t.name.clone(), t.addrs[0].text()) for t in w.e.vpns()] }
+
+pub fn Workspace.use_vpn(mut w: Workspace, address: str) needs { World } fails { words.Problem } { w.e.use_vpn(address)? }
+pub fn Workspace.need_vpn(mut w: Workspace) needs { World } fails { words.Problem } { w.e.need_vpn()? }
+pub fn Workspace.work_without_vpn(mut w: Workspace) needs { World } fails { words.Problem } { w.e.work_without_vpn()? }
