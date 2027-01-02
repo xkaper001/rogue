@@ -139,7 +139,7 @@ test "a program gets no keys" {
         if off() { return }
         let (got, why) = talk(started("variables"), [order("look")])
         assert why == "" && got[0].result.text.ends_with("\nin /")
-        for name in std.text.split(got[0].result.text, "\n") { assert name == "in /" || name == "LC_CTYPE" || mcplink.PASSED.any(|p| p == name) } // Python adds that one
+        for name in std.text.split(got[0].result.text, "\n") { assert name == "in /" || name == "LC_CTYPE" || name == "__CF_USER_TEXT_ENCODING" || mcplink.PASSED.any(|p| p == name) } // Python and macOS add these two
     }
 }
 

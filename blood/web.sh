@@ -7,13 +7,14 @@ server=
 others=
 trap '[ -z "$server" ] || kill "$server"; [ -z "$others" ] || kill "$others"; rm -rf "$work"' EXIT
 echo "subjectAltName=DNS:localhost" >"$work/name"
-make() { # a name, and how many days it is good for
+make() { # a name, and when it is good
   openssl req -new -newkey rsa:2048 -nodes -keyout "$work/$1.key" -subj "/CN=$1" -out "$work/$1.csr" 2>/dev/null
-  openssl x509 -req -in "$work/$1.csr" -signkey "$work/$1.key" -days "$2" -extfile "$work/name" -out "$work/$1.pem" 2>/dev/null
+  openssl x509 -req -in "$work/$1.csr" -signkey "$work/$1.key" "${@:2}" -extfile "$work/name" -out "$work/$1.pem" 2>/dev/null
 }
-make right 2
-make other 2
-make old -1
+make right -days 2
+make other -days 2
+# OpenSSL 4 takes no day before today, and the ones before 3.4 no exact time.
+make old -days -1 || make old -not_before 20250101000000Z -not_after 20250102000000Z
 python3 -I - "$work" 2>/dev/null <<'P' &
 import ssl, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
