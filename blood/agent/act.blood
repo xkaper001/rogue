@@ -32,6 +32,7 @@ fn Box.act(mut b: Box, mut e: engine.Engine, asked: engine.Ask, in_: Args) -> Ou
     if b.works {
         let .Some(s) = b.open_step(mut e)?.0 else { fail refuse("Plan it with next_step first, so that the operator sees what it is for.") }
         ask.step = s.id
+        b.fits_phase(mut e, if ask.call is .Some(_) { action.CALL } else { ask.kind })?
     }
     let p = engine.Proposal {}
     if ask.call is .None { p = e.preview(ask) catch { x => fail refuse("Rogue cannot run this: ${x.why}.") } } // a call has no smaller version

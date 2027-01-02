@@ -226,6 +226,7 @@ fn Agent.instructions(a: Agent, mut c: casefile.Case) -> str needs { World } fai
     }
     if r.job != 0 {
         let j = c.job(r.job)?
+        if phase_of(j.goal) is .Some(p) { out.push(p.text()) }
         out.push("\nGoal: ${j.goal}\n${plan_text(j.plan)}")
     }
     out

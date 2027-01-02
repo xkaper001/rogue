@@ -1,0 +1,46 @@
+namespace app
+
+/// A phase, as it is offered for one target.
+pub struct PhaseNow {
+    pub title: str
+    pub help: str
+    pub goal: str
+    pub kinds: Vec<str>
+    pub done: bool = false
+    /// The goal that is open now is this phase on this target.
+    pub open: bool = false
+    /// It was begun and given up.
+    pub begun: bool = false
+}
+
+/// The phases of a test on a target, and how far each one is.
+pub fn Workspace.phases(mut w: Workspace, target: Target) -> Vec<PhaseNow> needs { World } fails { words.Problem } {
+    let jobs = w.e.c.jobs()?
+    let out: Vec<PhaseNow> = []
+    for p in agent.phases() {
+        let x = PhaseNow { title: p.title.clone(), help: p.help.clone(), goal: p.goal_on(target.name), kinds: p.kinds.clone() }
+        for j in jobs {
+            if !j.goal.starts_with("${p.title} on ${target.name}: ") { continue }
+            if j.state is .Done { x.done = true } else if j.state.ended() { x.begun = true } else { x.open = true }
+        }
+        out.push(x)
+    }
+    out
+}
+
+/// The phase that makes sense now, or as many as there are if all are done. An address has
+/// nothing that could be looked up without touching it.
+pub fn next_phase(all: [PhaseNow], target: Target) -> u64 {
+    for i in 0..all.len() {
+        if all[i].done || all[i].title == agent.PASSIVE_RECON && target.kind != NAME && !all[i].open { continue }
+        // What came before a phase that is done is not needed any more.
+        if !all[i].open && all[i..].any(|p| p.done) { continue }
+        return i
+    }
+    all.len()
+}
+
+/// What to do after a goal that was a phase, or "".
+pub fn after_phase(goal: str) -> str { if agent.phase_of(goal) is .Some(p) { p.next() } else { "" } }
+
+pub fn is_exploitation(p: PhaseNow) -> bool { p.title == agent.EXPLOITATION }

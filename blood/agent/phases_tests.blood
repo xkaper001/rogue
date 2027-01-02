@@ -1,0 +1,31 @@
+namespace agent
+
+test "the phase of a goal" {
+    for p in phases() {
+        let goal = p.goal_on("10.0.0.5")
+        assert phase_of(goal) is .Some(x) && x.title == p.title
+        assert !p.next().is_empty() && p.kinds.all(|k| action.is_built_in(k))
+    }
+    assert phase_of("Get the flag on 10.0.0.5") is .None && phase_of("Exploitation") is .None
+    assert phases()[3].next() == "Report"
+}
+
+// What the model is told is not enough: Rogue refuses it.
+test "passive recon sends nothing to the target" {
+    provide { Office_ } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let o = office(t)?
+        defer o.close()?
+        fake.Model.does(["next_step", LOOK])
+        fake.Model.does(["run_action", SCAN_FIVE])
+        fake.Model.does(["shell", shell("curl http://10.0.0.5/")])
+        fake.Model.does(["shell", shell("dig app.acme.test")])
+        fake.Model.does(["finish_step", skipped("not in this phase")])
+        fake.Model.does(["finish_goal", summary("Nothing is known yet.")])
+        o.a.set_goal(mut o.e, "", phases()[0].goal_on("10.0.0.5"))?
+        assert o.idle()? == ""
+        assert ran().is_empty() && o.goal()?.state is .Done
+        assert last_heard().contains("This phase sends nothing to the target")
+    }
+}

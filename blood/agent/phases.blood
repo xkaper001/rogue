@@ -1,0 +1,63 @@
+namespace agent
+
+/// A part of a test that the operator can hand to the agent as one goal. The goal says which
+/// phase it is, so the case needs no other record of it.
+pub struct TestPhase {
+    pub title: str
+    pub help: str
+    /// What the goal says after the phase and the target.
+    goal: str
+    /// For the agent only.
+    rules: str
+    /// The built-in actions that belong to it.
+    pub kinds: Vec<str>
+}
+
+pub const PASSIVE_RECON: str = "Passive recon"
+pub const EXPLOITATION: str = "Exploitation"
+
+/// In the order of a test.
+pub fn phases() -> Vec<TestPhase> {
+    [
+        TestPhase { title: PASSIVE_RECON, help: "Learns what it can without touching the target",
+            goal: "learn what you can without sending anything to it.",
+            rules: "Read what the case holds, and look up names in DNS. Rogue refuses every other action in this phase.",
+            kinds: [action.DNS_LOOKUP] },
+        TestPhase { title: "Active recon", help: "Finds open ports, services and web pages",
+            goal: "find out what runs there: open ports, services, versions and web pages.",
+            rules: "Begin with the lightest scan. Do not look for weaknesses yet, and do not guess passwords or exploit anything.",
+            kinds: [action.FIND_HOSTS, action.SERVICE_SCAN, action.FULL_PORT_SCAN, action.UDP_SCAN, action.WEB_FINGERPRINT, action.PAGE_CHECK, action.CONTENT_DISCOVERY] },
+        TestPhase { title: "Find weaknesses", help: "Checks what was found for known problems",
+            goal: "check what was found for weaknesses, and propose a finding for each one that the evidence supports.",
+            rules: "Work from the services that the case holds. Do not guess passwords or exploit anything: that is the next phase.",
+            kinds: [action.KNOWN_ISSUES] },
+        TestPhase { title: EXPLOITATION, help: "Tries to prove that a weakness is real",
+            goal: "prove which of the weaknesses that were found are real, with the smallest proof that is enough.",
+            rules: "Take one weakness at a time. Change, delete and stop nothing on the target, and say in \"why\" what could go wrong. If nothing was found to exploit, say so and finish.",
+            kinds: [] },
+    ]
+}
+
+/// The goal that the operator gives with one key.
+pub fn TestPhase.goal_on(p: TestPhase, target: str) -> str { "${p.title} on $target: ${p.goal}" }
+
+/// The phase that a goal is about, if it is about one.
+pub fn phase_of(goal: str) -> Option<TestPhase> { phases().find(|p| goal.starts_with("${p.title} on ")) }
+
+/// The phase after this one.
+pub fn TestPhase.next(p: TestPhase) -> str {
+    let found = false
+    for x in phases() { if found { return x.title.clone() }; found = x.title == p.title }
+    "Report"
+}
+
+fn TestPhase.text(p: TestPhase) -> str { "\nThis goal is one phase of a test, \"${p.title}\". ${p.rules} Stay in this phase. When it is done, call finish_goal with what you found, and say whether \"${p.next()}\" makes sense next.\n" }
+
+/// Keeps the agent from touching a target while it only looks from outside. Every action of
+/// the other phases is asked about.
+fn Box.fits_phase(b: Box, mut e: engine.Engine, kind: str) needs { World } fails { words.Problem } {
+    if b.job == 0 { return }
+    if phase_of(e.c.job(b.job)?.goal) is .Some(p) && p.title == PASSIVE_RECON && !p.kinds.contains(kind) {
+        fail refuse("This phase sends nothing to the target. Use only dns_lookup and what the case holds, or finish the goal and say what active recon should look at.")
+    }
+}
