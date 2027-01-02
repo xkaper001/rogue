@@ -6,15 +6,18 @@ import (
 	"strings"
 
 	"github.com/xkaper001/rogue/internal/casefile"
+	"github.com/xkaper001/rogue/internal/engine"
 )
 
 // maxReaderLines keeps one huge file from filling the memory of the screens.
 const maxReaderLines = 50_000
 
-// Document is evidence as text, in two views.
+// Document is evidence as text, in several views.
 type Document struct {
 	Number   int64
 	Reader   []string
+	Parsed   bool       // Reader is what Rogue understood, and not the original
+	Laid     []LaidLine // XML or JSON with a line for each part, or nothing
 	Original []string
 	Hidden   bool // a known credential was replaced by a placeholder
 	Cut      bool // there is more in the saved file
@@ -26,6 +29,41 @@ func (w *Workspace) Read(ctx context.Context, number int64) (Document, error) {
 	if err != nil {
 		return Document{}, err
 	}
+	return document(number, c), nil
+}
+
+// ReadLaidOut is Read with the layout as well, which takes longer for a large
+// file.
+func (w *Workspace) ReadLaidOut(ctx context.Context, number int64) (Document, error) {
+	c, err := w.e.Content(ctx, number)
+	if err != nil {
+		return Document{}, err
+	}
+	d := document(number, c)
+	if !d.Cut {
+		d.Laid = safely(layOut(c.Text), c.Secret)
+	}
+	return d, nil
+}
+
+// safely drops a layout that shows a credential which nobody could see in the
+// original, because it was broken up there.
+func safely(lines []LaidLine, secret func(string) bool) []LaidLine {
+	if len(lines) == 0 {
+		return nil
+	}
+	var b strings.Builder
+	for _, l := range lines {
+		b.WriteString(l.Text)
+		b.WriteByte('\n')
+	}
+	if secret(b.String()) {
+		return nil
+	}
+	return lines
+}
+
+func document(number int64, c engine.Content) Document {
 	d := Document{Number: number, Hidden: c.Hidden, Cut: c.Cut}
 	var clean strings.Builder
 	screen := Screen{W: &clean}
@@ -39,9 +77,9 @@ func (w *Workspace) Read(ctx context.Context, number int64) (Document, error) {
 	}
 	d.Reader = d.Original
 	if c.Facts != nil {
-		d.Reader = readable(*c.Facts)
+		d.Reader, d.Parsed = readable(*c.Facts), true
 	}
-	return d, nil
+	return d
 }
 
 // readable writes what Rogue understood as plain lines.

@@ -1,9 +1,8 @@
-  💀 ROGUE  acme-external              not enforced   PLAN
 
     Run on 10.0.0.0/24
-
      › Find live hosts                           active
-       1 of 3
+       Service scan                              active
+       Finds which addresses answer              1 of 3
 
     nmap -n --privileged --max-rate 300 -sn -oX -
     10.0.0.0/24
@@ -12,7 +11,8 @@
     10.0.0.10 is excluded. Nothing was sent.
 
     RUN THIS INSTEAD
-    lines 1–7 of 14, pgup and pgdn scroll
+    nmap -n --privileged --max-rate 300 -sn --exclude
+    lines 1–8 of 14, pgup and pgdn scroll
 
     enter read on   e edit command             esc close
 

@@ -1,29 +1,29 @@
   💀 ROGUE  acme-external                     ● this computer   not enforced   PLAN   LEARN   AUTO
                                                                                ━━━━   ─────   ────
-                      │
-  TARGETS             │  10.0.0.0/24 ● in scope
- › ● 10.0.0.0/24      │
-   ●
-   ×   Run on 10.0.0.0/24
 
-  CA    › Find live hosts                                                             active
-   F      Finds which addresses answer
-   E      Service scan                                                                active
-   T      Write my own command
+  TA   Run on 10.0.0.0/24
+ › ●
+   ●    › Find live hosts                                                             active
+   ×      Service scan                                                                active
+          Write my own command
+  CA      Finds which addresses answer
+   F
+   E   nmap -n --privileged --max-rate 300 -sn --exclude 10.0.0.10 -oX - 10.0.0.0/24
+   T
    G
-   C   nmap -n --privileged --max-rate 300 -sn --exclude 10.0.0.10 -oX - 10.0.0.0/24
-   R
-   S   reaches       10.0.0.0/24 ● in scope
-   J   runs on       this computer, not enforced
-       time          about 7s, stopped after 10m 00s
-       not tested    10.0.0.0, 10.0.0.255
+   C   reaches       10.0.0.0/24 ● in scope
+   R   runs on       this computer, not enforced
+   S   time          about 7s, stopped after 10m 00s
+   J   not tested    10.0.0.0, 10.0.0.255
+
+
+
+
+
+
 
        enter run   e edit command   o options   ↑↓ choose                           esc close
 
-                      │
-                      │
-                      │
-                      │
                       │
                       │
 

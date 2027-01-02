@@ -4,33 +4,33 @@
   TARGETS                     │  10.0.0.0/24 ● in scope
  › ● 10.0.0.0/24              │
    ● app.acme.test            │  No hosts found yet
-   × 10.0.0.10       excluded │  ▸ press r to find which addresses answer.
-                              │
+   × 10.0.0.10       excluded │  ▸
+                              │      Run on 10.0.0.0/24
   CASE                        │
-   Findings                 0 │
-   Evidence                 0 │
-   Timeline                   │
-   Graph                      │      Run on 10.0.0.0/24
+   Findings                 0 │       › Find live hosts                                                             active
+   Evidence                 0 │         Service scan                                                                active
+   Timeline                   │         Write my own command
+   Graph                      │         Finds which addresses answer
    Checklist                  │
-   Report                     │       › Find live hosts                                                             active
-   Scope                      │         Finds which addresses answer
-   Jobs                       │         Service scan                                                                active
-                              │         Write my own command
-                              │
-                              │      nmap -n --privileged --max-rate 300 -sn --exclude 10.0.0.10 -oX - 10.0.0.0/24
-                              │
+   Report                     │      nmap -n --privileged --max-rate 300 -sn --exclude 10.0.0.10 -oX - 10.0.0.0/24
+   Scope                      │
+   Jobs                       │
                               │      reaches       10.0.0.0/24 ● in scope
                               │      runs on       this computer, not enforced
                               │      time          about 7s, stopped after 10m 00s
                               │      not tested    10.0.0.0, 10.0.0.255
                               │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
                               │      enter run   e edit command   o options   ↑↓ choose                           esc close
-                              │
-                              │
-                              │
-                              │
-                              │
-                              │
                               │
                               │
                               │

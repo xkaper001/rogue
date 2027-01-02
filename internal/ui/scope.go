@@ -51,6 +51,11 @@ func (l look) tabs(w int, title string, names []string, at int, right string) []
 
 // split puts a list beside its details, or only one of them in a small window.
 func (l look) split(w, h, rightW int, onlyRight bool, left, right func(w, h int) []string) []string {
+	return l.splitBy(l.line.Render("│"), w, h, rightW, onlyRight, left, right)
+}
+
+// splitBy is split with a line of its own look between the two.
+func (l look) splitBy(line string, w, h, rightW int, onlyRight bool, left, right func(w, h int) []string) []string {
 	if w < twoPanes {
 		if onlyRight {
 			return inset(block(right(w-4, h), w-4, h), 2)
@@ -61,7 +66,7 @@ func (l look) split(w, h, rightW int, onlyRight bool, left, right func(w, h int)
 	b := inset(block(right(rightW-4, h), rightW-4, h), 2)
 	out := make([]string, h)
 	for i := range out {
-		out[i] = a[i] + l.line.Render("│") + b[i]
+		out[i] = a[i] + line + b[i]
 	}
 	return out
 }

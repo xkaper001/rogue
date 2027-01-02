@@ -4,18 +4,15 @@
   TARGETS                     │  10.0.0.5 ● in scope                                                                   │ LEARN
  › ● 10.0.0.5               0 │                                                                                        │
                               │  Nothing scanned yet                                                                   │ A lesson guides you through a real
-  CASE                        │  A service scan shows what’s running here. ▸ press r to run one.                       │ target, one question at a time. You
-   Findings                 0 │                                                                                        │ start every step yourself.
-   Evidence                 0 │                                                                                        │
-   Timeline                   │                                                                                        │ ▸ l choose a lesson
-   Graph                      │                                                                                               sk about anything
-   Checklist                  │      Run a command
+  CASE                        │  A                                                                                            t, one question at a time. You
+   Findings                 0 │      Run a command                                                                             every step yourself.
+   Evidence                 0 │
+   Timeline                   │                                                                                               hoose a lesson
+   Graph                      │      › nmap -sV 192.0.2.7                                                                     sk about anything
+   Checklist                  │
    Report                     │
-   Scope                      │
-   Jobs                       │      › nmap -sV 192.0.2.7
-                              │
-                              │
-                              │      nmap -sV 192.0.2.7
+   Scope                      │      nmap -sV 192.0.2.7
+   Jobs                       │
                               │
                               │      Blocked: 192.0.2.7 is not in scope. Nothing was sent.
                               │      Why this matters: you may only test what somebody with the right to decide has
@@ -26,12 +23,15 @@
                               │      runs on       this computer, not enforced
                               │      time          stopped after 10m 00s
                               │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
                               │      ^O open scope                                                                esc close
                               │
-                              │                                                                                        │
-                              │                                                                                        │
-                              │                                                                                        │
-                              │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │

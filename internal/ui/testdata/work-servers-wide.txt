@@ -5,9 +5,9 @@
    ● 10.0.0.5               2 │                                                                                        │ It waits for you.
    ● 10.0.0.0/24              │  Burp Suite                                                               ● connected  │
    ● app.acme.test            │  traffic       through Rogue’s firewall                                                │ ▸ press a to ask about what is
-   × 10.0.0.10       excluded │                                                                                        │ selected, or g to give it a goal.
+   × 10.0.0.10       excluded │                                                                                        │ selected.
                               │  Enter opens their settings.                                                           │
-  CASE                        │                                                                                        │
+  CASE                        │                                                                                        │ g  get the flag, or give another goal
    Findings                 0 │                                                                                        │
    Evidence                 1 │                                                                                        │
    Timeline                   │                                                                                        │

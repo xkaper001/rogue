@@ -172,6 +172,9 @@ func (m *Model) commands() (out []hit) {
 			add("Ask about the selection", "agent", (*Model).askAgent)
 		}
 		add("Give the agent a goal", "agent", (*Model).giveGoal)
+		if w.snap.Scope.Lab {
+			add("Get the flag", "agent", (*Model).getFlag)
+		}
 		add("Lessons", "learn", func(m *Model) tea.Cmd { return m.openLessons() })
 		add("Change mode", w.snap.Mode, (*Model).chooseMode)
 		add("Chat about the whole engagement", "agent", func(m *Model) tea.Cmd { return m.openChat("") })

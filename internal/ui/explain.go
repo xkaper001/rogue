@@ -47,6 +47,7 @@ var allKeys = []hint{
 	{"↑ ↓ j k", "move"}, {"tab", "next pane or view"}, {"enter", "open"}, {"esc", "close or go back"}, {"r", "run an action on the selection"},
 	{"a", "ask about the selection"}, {"g", "give the agent a goal"}, {"c", "chat with the agent"}, {"l", "lessons"}, {"m", "change mode"},
 	{"f", "new finding from the selection"}, {"x", "stop the selected job, after asking"}, {"i", "import a scan"}, {"p t b", "in Auto: pause, take over, edit the brief"}, {"/", "filter the list, or find in text"},
+	{"< >", "make this pane narrower or wider"}, {"=", "all panes as wide as usual"},
 	{"^K", "search everything, or run any command"}, {"?", "explain the selection, then these keys"}, {"^C", "quit"},
 }
 
@@ -160,7 +161,7 @@ func explainTarget(t app.Target, offLimits string) explanation {
 var (
 	explainFindings = explanation{title: "Findings", kind: "case", text: "A finding is a problem you can prove. It starts at Needs review and is confirmed once the evidence supports it.",
 		matters: "The report holds only what somebody confirmed", next: "Read the evidence, then confirm the finding or discard it."}
-	explainEvidence = explanation{title: "Evidence", kind: "case", text: "Everything a tool printed is saved as it was. Reader is the easy view, and Original is the untouched text.",
+	explainEvidence = explanation{title: "Evidence", kind: "case", text: "Everything a tool printed is saved as it was. Reader is the easy view, Laid out gives each part of XML or JSON its own line, and Original is the untouched text.",
 		matters: "A finding without proof is only a guess", next: "Mark a line and press f to write a finding from it."}
 	explainTimeline = explanation{title: "Timeline", kind: "case", text: "Everything that happened here, by day: scans, findings, notes, and every change to the scope or the mode. Changes lists only the scans that saw something else than the one before.",
 		matters: "A client may ask what you did and when. A port that a newer scan does not name was not seen this time, which doesn’t mean it’s closed", next: "Press n to write down what no tool can know, such as what the client told you."}

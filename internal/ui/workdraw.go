@@ -75,7 +75,7 @@ func (w *work) header(m *Model, width int) []string {
 }
 
 func (w *work) draw(m *Model, width, height int) []string {
-	l, at := m.look, w.layout(width, height)
+	l, at := m.look, w.layout(m, width, height)
 	rows := w.header(m, width)
 	left := func() []string { return w.drawLeft(m, at.Left.W, at.Left.H) }
 	centre := func() []string { return w.drawCentre(m, at.Centre.W, at.Centre.H) }
@@ -89,7 +89,7 @@ func (w *work) draw(m *Model, width, height int) []string {
 	default:
 		a, b := left(), centre()
 		for i := range a {
-			rows = append(rows, a[i]+l.line.Render("│")+b[i])
+			rows = append(rows, a[i]+m.divider(leftEdge)+b[i])
 		}
 		if at.Right.W > 0 {
 			body := rows[len(rows)-len(a):]
@@ -97,7 +97,7 @@ func (w *work) draw(m *Model, width, height int) []string {
 				if at.RightIsOver {
 					body[i] = block([]string{cut(body[i], width-at.Right.W-1, "")}, width-at.Right.W-1, 1)[0]
 				}
-				body[i] += l.line.Render("│") + r
+				body[i] += m.divider(rightEdge) + r
 			}
 		}
 	}

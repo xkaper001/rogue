@@ -226,5 +226,21 @@ Newest at the bottom. Add a row whenever something is settled, and do not rewrit
 | 220 | The stored values of Plan and Auto stay `assist` and `autonomous` | Saved history is never rewritten, and the log is a hash chain |
 | 221 | Learn asks what the learner would do and why, answers the reasoning, and never examines anybody on terms | The owner wants people to learn to think, not to remember |
 | 222 | In Learn, a result is talked about only when the learner presses `t` | Each message to the AI costs the learner money |
+| 223 | The chosen row is a filled block with white text, with `›` still in front. Where the keys are in another pane only `›` stays. | One look shows where the keys go, and it is still clear without colours. |
+| 224 | Stamps use the theme's Primary in Rose and its Deep in the other themes. | White text on Primary is not readable enough in the other themes. A test holds all eight at 4.5 to 1 or more. |
+| 225 | Yellow stamps mean only that something waits for the operator. | They stay rare, so they are noticed. |
+| 226 | Only Rogue's own short words are in capitals. Text from a target, tool, model or the operator keeps its case. | Names and commands can depend on it, and a target must not look like Rogue. |
+| 227 | Popups, cards and fields are flat backgrounds without an edge. With 16 colours or none they get a thin edge, and stamps are in reverse video. | Calmer where colours work, still visible where they do not. |
+| 228 | Steps that may come later are not drawn, in Plan or in Auto. | Rogue does not know them yet. |
+| 229 | The widths of the panes belong to the person and are saved in the settings, when a drag ends or a second after the last key | They fit a window and a pair of eyes, not a case, and a write for each step would make dragging slow |
+| 230 | A window that is too small squeezes the panes, but the wish stays and counts again when the window grows | Otherwise one small window would undo what the operator chose |
+| 231 | The run dialog takes its size from the window, never from what it shows | It jumped with every action, and a box that moves makes it easy to press Enter on the wrong thing |
+| 232 | While an action is checked, the lower half is empty, and Enter runs only the check that was drawn | Less blinking must never mean showing the check of another action |
+| 233 | XML and JSON get a view of their own, "Laid out", beside the original | The original must stay as it was saved, and a tab says clearly which one is shown |
+| 234 | Rogue lays out XML and JSON with small readers of its own that keep every character of a value | The usual parsers expand entities, join names that come twice and round big numbers, so two different originals could look the same |
+| 235 | A document that is cut, broken or too big is shown as it is, without an error | It is common in evidence, and half a layout would be a claim about what it says |
+| 236 | In an own lab or on a training platform Rogue suggests the goal "Get the flag", and nowhere else | It is what people do there, and at a client's it would be the wrong thing to suggest |
+| 237 | The operator sees the whole suggested goal and sets it with Enter. Plan and Auto then work on it as on any other goal | A suggestion is not a permission, and a lab is no reason to skip one |
+| 238 | The suggested goal names a target only if it is chosen or the only one, and never an excluded one | Rogue should not guess what to attack |
 
 Rows 1 to 73 were settled during planning, up to 24 December 2026. Later rows come from building.

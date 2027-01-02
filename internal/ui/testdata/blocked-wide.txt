@@ -4,33 +4,33 @@
   TARGETS                     │  10.0.0.0/24 ● in scope
  › ● 10.0.0.0/24              │
    ● app.acme.test            │  No hosts found yet
-   × 10.0.0.10       excluded │  ▸ press r to find which addresses answer.
-                              │
+   × 10.0.0.10       excluded │  ▸
+                              │      Run a command
   CASE                        │
    Findings                 0 │
-   Evidence                 0 │
+   Evidence                 0 │      › curl http://10.0.0.10/
    Timeline                   │
-   Graph                      │      Run a command
-   Checklist                  │
+   Graph                      │
+   Checklist                  │      curl http://10.0.0.10/
    Report                     │
-   Scope                      │      › curl http://10.0.0.10/
-   Jobs                       │
-                              │
-                              │      curl http://10.0.0.10/
-                              │
-                              │      Blocked: 10.0.0.10 is excluded. Nothing was sent.
+   Scope                      │
+   Jobs                       │      Blocked: 10.0.0.10 is excluded. Nothing was sent.
                               │      Exclusions apply to you as well as the agent.
                               │      reaches       10.0.0.10 ◌ refused
                               │      runs on       this computer, not enforced
                               │      time          stopped after 10m 00s
                               │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
                               │      ^O open scope                                                                esc close
-                              │
-                              │
-                              │
-                              │
-                              │
-                              │
                               │
                               │
                               │

@@ -1,7 +1,7 @@
   💀 ROGUE  acme-external              not enforced   PLAN
 
-  EVIDENCE   READER   ORIGINAL   WHAT THE AI SEES   1 item
-             ━━━━━━   ────────   ────────────────
+  EVIDENCE   READER   LAID OUT   ORIGINAL   WHAT T… 1 item
+             ━━━━━━   ────────   ────────   ───────
 
   E-001 Imported scan                                10:24
   added by      you, from a file

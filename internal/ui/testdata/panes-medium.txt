@@ -1,0 +1,30 @@
+  💀 ROGUE  acme-external                     ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                               ━━━━   ─────   ────
+                        │              │
+  TARGETS               │  10.0.0.5 ● i│ AGENT
+ › ● 10.0.0.5         2 │              │ It waits for you.
+   ● 10.0.0.0/24        │     port     │
+   ● app.acme.test      │   › 22/tcp   │ ▸ press a to ask about what is selected.
+   × 10.0.0.10 excluded │     8080/tcp │
+                        │              │ g  get the flag, or give another goal
+  CASE                  │  22 OpenSSH  │
+   Findings           0 │  first seen  │
+   Evidence           1 │              │
+   Timeline             │              │
+   Graph                │              │
+   Checklist            │              │
+   Report               │              │
+   Scope                │              │
+   Jobs                 │              │
+                        │              │
+                        │              │
+                        │              │
+                        │              │
+                        │              │
+                        │              │
+                        │              │
+                        │              │
+                        │              │
+                        │              │
+  ✓ Imported as E-001.
+  a ask   g give a goal   c chat   tab next pane   m mode                    ^K search   ? explain

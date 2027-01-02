@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -9,23 +10,27 @@ import (
 	"github.com/xkaper001/rogue/internal/app"
 )
 
-// evidence shows saved results: a readable view, and the original.
+// evidence shows saved results: readable views, and the original.
 type evidence struct {
 	chosen  int64
 	top     int // of the list
 	inText  bool
-	view    int      // one of the names in evidenceViews
+	wanted  string   // the view that the operator chose
+	hasLaid bool     // of the last one that was read, so that no tab blinks
+	parsed  bool     // the same
 	sent    []string // what the AI would see. nil until it is asked for
 	line    int      // the marked line
 	scroll  int
+	row     int // of the marked line, if it is taller than the screen
+	skip    int // rows of the first line that are above the screen
+	room    int
+	broken  broken
 	doc     app.Document
 	err     string
 	loading bool
 	filter  filter
 	find    filter
 }
-
-var evidenceViews = []string{"Reader", "Original", "What the AI sees"}
 
 // showEvidence opens one piece of evidence, or the newest.
 func (m *Model) showEvidence(n int64) tea.Cmd {
@@ -40,10 +45,11 @@ func (m *Model) showEvidence(n int64) tea.Cmd {
 func (e *evidence) load(m *Model) tea.Cmd {
 	n, ws := e.chosen, m.work.ws
 	e.doc, e.err, e.line, e.scroll, e.loading, e.sent = app.Document{}, "", 0, 0, n != 0, nil
+	e.row, e.skip, e.broken = 0, 0, broken{}
 	if n == 0 {
 		return nil
 	}
-	return task(m, func(ctx context.Context) (app.Document, error) { return ws.Read(ctx, n) }, func(m *Model, d app.Document, err error) tea.Cmd {
+	return task(m, func(ctx context.Context) (app.Document, error) { return ws.ReadLaidOut(ctx, n) }, func(m *Model, d app.Document, err error) tea.Cmd {
 		if n != e.chosen {
 			return nil
 		}
@@ -52,7 +58,7 @@ func (e *evidence) load(m *Model) tea.Cmd {
 			e.err = sentence(err.Error())
 			return nil
 		}
-		e.doc = d
+		e.doc, e.hasLaid, e.parsed = d, d.Laid != nil, d.Parsed
 		return e.send(m)
 	})
 }
@@ -60,7 +66,7 @@ func (e *evidence) load(m *Model) tea.Cmd {
 // send works out what the AI would see, once that view is open.
 func (e *evidence) send(m *Model) tea.Cmd {
 	n, ws := e.chosen, m.work.ws
-	if e.view != 2 || e.sent != nil || n == 0 {
+	if e.view() != aiView || e.sent != nil || n == 0 {
 		return nil
 	}
 	return task(m, func(ctx context.Context) ([]string, error) { return ws.EvidenceForAI(ctx, n) }, func(m *Model, text []string, err error) tea.Cmd {
@@ -94,23 +100,13 @@ func (e *evidence) at(list []app.Evidence) int {
 	return 0
 }
 
-func (e *evidence) text() []string {
-	switch e.view {
-	case 1:
-		return e.doc.Original
-	case 2:
-		return e.sent
-	}
-	return e.doc.Reader
-}
-
 func (e *evidence) matches() (out []int) {
 	want := strings.ToLower(e.find.text())
 	if want == "" {
 		return nil
 	}
-	for i, line := range e.text() {
-		if strings.Contains(strings.ToLower(line), want) {
+	for i := range e.count() {
+		if strings.Contains(strings.ToLower(e.lineAt(i)), want) {
 			out = append(out, i)
 		}
 	}
@@ -138,10 +134,25 @@ func (e *evidence) jump(back bool) {
 		}
 	}
 	e.line = next
+	e.toHit()
 }
 
 func (e *evidence) point(m *Model, x int) {
-	e.inText = m.w < twoPanes && e.inText || m.w >= twoPanes && x > 38
+	list, _ := m.wide.listWidth(m.w)
+	e.inText = m.w < twoPanes && e.inText || m.w >= twoPanes && x > list+1
+}
+
+// edges is the line between the list and the text.
+func (e *evidence) edges(m *Model) []edge {
+	if m.w < twoPanes {
+		return nil
+	}
+	now, most := m.wide.listWidth(m.w)
+	keys := 1
+	if e.inText {
+		keys = -1
+	}
+	return []edge{{name: listEdge, x: now, top: 4, now: now, least: leastLeft, most: most, keys: keys}}
 }
 
 func (e *evidence) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
@@ -158,6 +169,7 @@ func (e *evidence) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		e.find.key(k)
 		if found := e.matches(); len(found) > 0 {
 			e.line = found[0]
+			e.toHit()
 		}
 		return nil
 	}
@@ -177,9 +189,9 @@ func (e *evidence) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 	case "tab", "shift+tab":
 		by := 1
 		if k.String() != "tab" {
-			by = len(evidenceViews) - 1
+			by = -1
 		}
-		e.view, e.line, e.scroll = (e.view+by)%len(evidenceViews), 0, 0
+		e.turn(by)
 		return e.send(m)
 	case "enter", "right":
 		e.inText = e.chosen != 0
@@ -201,8 +213,8 @@ func (e *evidence) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 	case "f":
 		return e.finding(m)
 	case "c":
-		if lines := e.text(); e.inText && e.line < len(lines) {
-			return tea.Batch(tea.SetClipboard(lines[e.line]), m.say("The line was sent to your clipboard."))
+		if e.inText && e.line < e.count() {
+			return tea.Batch(tea.SetClipboard(e.lineAt(e.line)), m.say("The line was sent to your clipboard."))
 		}
 	case "n", "N":
 		if e.inText {
@@ -211,7 +223,13 @@ func (e *evidence) key(m *Model, k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	if e.inText {
-		e.line, _ = move(k, e.line, len(e.text()))
+		at, ok := move(k, e.line, e.count())
+		if !ok {
+			return nil
+		}
+		if key := k.String(); key == "home" || key == "end" || !e.within(steps(k)) {
+			e.line, e.row = at, 0
+		}
 		return nil
 	}
 	if at, ok := move(k, e.at(list), len(list)); ok && len(list) > 0 && list[at].Number != e.chosen {
@@ -239,7 +257,7 @@ func (e *evidence) finding(m *Model) tea.Cmd {
 			t = known
 		}
 	}
-	if e.inText && e.line < len(e.doc.Reader) && e.view == 0 {
+	if e.inText && e.line < len(e.doc.Reader) && e.view() == readerView {
 		host := t.Name
 		for _, line := range e.doc.Reader[:e.line] {
 			for _, known := range m.work.snap.Targets {
@@ -260,14 +278,15 @@ func (e *evidence) finding(m *Model) tea.Cmd {
 
 func (e *evidence) draw(m *Model, w, h int) []string {
 	l, list := m.look, e.list(m)
-	rows := append(m.work.header(m, w), l.tabs(w, "Evidence", evidenceViews, e.view, plural(len(m.work.snap.Evidence), "item", "items"))...)
+	rows := append(m.work.header(m, w), l.tabs(w, "Evidence", e.views(), slices.Index(e.views(), e.view()), plural(len(m.work.snap.Evidence), "item", "items"))...)
 	body := h - len(rows) - 2
 	left := func(w, h int) []string { return e.drawList(m, list, w, h) }
 	right := func(w, h int) []string { return e.drawText(m, list, w, h) }
 	if w < twoPanes {
 		rows = append(rows, l.split(w, body, 0, e.inText, left, right)...)
 	} else {
-		rows = append(rows, l.split(w, body, w-38, true, left, right)...)
+		list, _ := m.wide.listWidth(w)
+		rows = append(rows, l.splitBy(m.divider(listEdge), w, body, w-1-list, true, left, right)...)
 	}
 	keys := []hint{{"↑↓", "choose"}, {"enter", "read"}, {"tab", "view"}, {"f", "finding"}, {"i", "import"}, {"/", "filter"}}
 	if e.inText {
@@ -345,33 +364,26 @@ func (e *evidence) drawText(m *Model, list []app.Evidence, w, h int) []string {
 		line := e.find.draw(l, w-20, "")
 		out = append(out, block([]string{line}, w-20, 1)[0]+ends(20, nil, nil, []span{{count, l.dim}}))
 	}
-	text := e.text()
+	total, last := e.count(), 0
 	room := max(1, h-len(out)-2)
-	e.scroll = window(e.scroll, e.line, len(text), room)
-	digits := len(itoa(len(text)))
 	want := strings.ToLower(e.find.text())
-	for i := e.scroll; i < min(len(text), e.scroll+room); i++ {
-		number := itoa(i + 1)
-		number = spaces(digits-len(number)) + number + " "
-		marked := e.inText && i == e.line
-		out = append(out, l.textLine(w, number, text[i], want, marked))
+	if e.view() == laidView && total > 0 {
+		var rows []string
+		rows, last = e.drawLaid(l, w, room, want)
+		out = append(out, rows...)
+	} else {
+		e.scroll = window(e.scroll, e.line, total, room)
+		digits := len(itoa(total))
+		for i := e.scroll; i < min(total, e.scroll+room); i++ {
+			number := itoa(i + 1)
+			number = spaces(digits-len(number)) + number + " "
+			out = append(out, l.textLine(w, number, e.lineAt(i), want, e.inText && i == e.line))
+		}
+		last = e.scroll + room - 1
 	}
 	out = block(out, w, h-2)
-	state := []span{{"✓ ", l.good}, {"Original saved and unchanged", l.dim}}
-	switch {
-	case e.view == 2 && e.sent == nil:
-		state = []span{{"Working it out…", l.dim}}
-	case e.view == 2:
-		state = []span{{"Word for word what the AI gets, if you share it", l.dim}}
-	case e.doc.Cut:
-		state = []span{{"! Only the first part is shown. The saved file has all of it", l.attention}}
-	case e.doc.Hidden:
-		state = []span{{"! A password is hidden here. The saved original has it", l.attention}}
-	case x.Incomplete:
-		state = []span{{"! Incomplete: this action was stopped or cut off", l.attention}}
-	}
-	where := "lines " + itoa(min(len(text), e.scroll+1)) + "–" + itoa(min(len(text), e.scroll+room)) + " of " + itoa(len(text))
-	return append(out, l.rule(w), ends(w, nil, state, []span{{where, l.dim}}))
+	where := "lines " + itoa(min(total, e.scroll+1)) + "–" + itoa(min(total, last+1)) + " of " + itoa(total)
+	return append(out, l.rule(w), ends(w, nil, e.saved(l, x.Incomplete), []span{{where, l.dim}}))
 }
 
 // textLine draws a numbered line and marks what was searched for.

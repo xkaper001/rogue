@@ -4,34 +4,34 @@
   TARGETS                     │  10.0.0.5 ● in scope                                               last scan just now  │ AGENT
  › ● 10.0.0.5               2 │                                                                                        │ Look at it
    ● 10.0.0.0/24              │     port       service     product                      state             evidence     │
-   ● app.acme.test            │   › 22/tcp     ssh         OpenSSH                      open              E-001        │ → Suggests: use server tool
-   × 10.0.0.10       excluded │     8080/tcp   http        Apache Tomcat                open              E-001        │
-                              │                                                                                        │ IT SUGGESTS
-  CASE                        │  22 OpenSSH                                                                            │ Nothing runs until you start it.
-   Findings                 0 │  first seen    10:24 (E-001)                                                           │  › Helper: send
-   Evidence                 1 │                                                                                               gent stopped: the made-up model
-   Timeline                   │  E   Use a server                                                                             o more answers
+   ● app.acme.test            │                                                                                               gests: use server tool
+   × 10.0.0.10       excluded │      Use a server
+                              │                                                                                               GGESTS
+  CASE                        │  2   server        Helper                                                                     ng runs until you start it.
+   Findings                 0 │  f   tool          send                                                                       lper: send
+   Evidence                 1 │      sends exactly this                                                                       gent stopped: the made-up model
+   Timeline                   │  E   "to": "10.0.0.5"                                                                         o more answers
    Graph                      │  1
-   Checklist                  │  P   server        Helper
-   Report                     │  2   tool          send
-   Scope                      │  8   sends exactly this
-   MCP servers           1 on │      "to": "10.0.0.5"
-   Jobs                       │
-                              │      ! Rogue cannot tell what this tool of Helper would reach
-                              │      reaches       nothing that Rogue can see
-                              │      traffic       outside Rogue’s firewall
-                              │      time          stopped after 5m 00s
-                              │      Helper is outside Rogue's firewall. Nothing stops what it sends, so only your answer
+   Checklist                  │  P   reaches       nothing that Rogue can see
+   Report                     │  2   traffic       outside Rogue’s firewall
+   Scope                      │  8   time          stopped after 5m 00s
+   MCP servers           1 on │      ! Rogue cannot tell what this tool of Helper would reach
+   Jobs                       │      Helper is outside Rogue's firewall. Nothing stops what it sends, so only your answer
                               │      counts
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
+                              │
                               │
                               │      enter run                                                                    esc close
                               │
-                              │                                                                                        │
-                              │                                                                                        │
-                              │                                                                                        │
-                              │                                                                                        │
-                              │                                                                                        │
-                              │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │
                               │                                                                                        │

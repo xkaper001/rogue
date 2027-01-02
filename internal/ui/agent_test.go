@@ -106,7 +106,10 @@ func TestPlanWithoutAnAI(t *testing.T) {
 		d.hides("g goal", "It waits for you")
 		for _, key := range []string{"g", "a", "c"} {
 			d.press(key)
-			if key == "c" {
+			switch key {
+			case "g":
+				d.press("down", "enter") // my own goal
+			case "c":
 				d.answer("hello")
 			}
 			d.sees("There is no AI yet. Add one now?")
@@ -148,7 +151,7 @@ func TestTheAgentComesAndGoesWithTheAI(t *testing.T) {
 func TestPlanFromGoalToDone(t *testing.T) {
 	drive(t, func(t *testing.T, d *driver) {
 		d.withAI()
-		d.press("g")
+		d.press("g", "down", "enter") // my own goal
 		d.sees("What should the agent do?", "before you say yes to that step")
 		d.world.AI.Does("next_step", nextScan).Does("run_action", scan)
 		d.answer("Enumerate the services on 10.0.0.5")
@@ -233,7 +236,7 @@ func TestLearnHidesTheGoal(t *testing.T) {
 	drive(t, func(_ *testing.T, d *driver) {
 		d.withAI()
 		d.world.AI.Does("next_step", nextScan).Does("run_action", scan)
-		d.press("g")
+		d.press("g", "down", "enter")
 		d.answer("Look at 10.0.0.5")
 		d.press("y")
 		d.soon()
@@ -319,7 +322,7 @@ func TestSharingShowsTheExactText(t *testing.T) {
 		d.sees("Nothing was said here yet")
 		d.press("tab", "ctrl+e")
 		d.sees("E-001 Imported scan")
-		d.press("tab", "tab")
+		d.press("tab", "tab", "tab") // over the layout and the original
 		d.sees("Word for word what the AI gets")
 	})
 }

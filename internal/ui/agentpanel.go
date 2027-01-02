@@ -13,8 +13,8 @@ import (
 func (w *work) hasRight() bool { return w.assists() || w.learns() || w.asked }
 
 // layout has room for the pane if it is there, or if it is asked for.
-func (w *work) layout(width, height int) Layout {
-	return layOut(width, height, w.hasRight() && (width >= threePanes || w.toRight))
+func (w *work) layout(m *Model, width, height int) Layout {
+	return m.wide.layOut(width, height, w.hasRight() && (width >= threePanes || w.toRight))
 }
 
 // proposed is a suggestion of the agent, or nil if this is something else.
@@ -214,10 +214,14 @@ func (w *work) agentTop(m *Model, in int) (out []string, fixed int) {
 	add := func(rows ...string) { out = append(out, rows...) }
 	if g == nil && w.alone() && !w.asked && !v.Busy {
 		add(l.help("There is no brief yet. Press b to say what the agent may do alone.", in)...)
-		return append(out, w.problem(l, in, "")...), 1
+		return append(append(out, w.flagLine(l, in)...), w.problem(l, in, "")...), 1
 	}
 	if g == nil {
-		return append(out, w.lastAnswer(m, in)...), 1
+		out = append(out, w.lastAnswer(m, in)...)
+		if !v.Busy {
+			out = append(out, w.flagLine(l, in)...)
+		}
+		return out, 1
 	}
 	add(wrap(g.Goal, in, l.bold)...)
 	add("")
@@ -376,6 +380,9 @@ func (w *work) lastAnswer(m *Model, in int) []string {
 	}
 	if from < 0 && !w.agent.Busy {
 		add(l.dim.Render("It waits for you."), "")
+		if len(w.flagLine(l, in)) > 0 { // which says what g does
+			return append(out, l.help("Press a to ask about what is selected.", in)...)
+		}
 		return append(out, l.help("Press a to ask about what is selected, or g to give it a goal.", in)...)
 	}
 	if from >= 0 {

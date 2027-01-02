@@ -1,0 +1,20 @@
+  💀 ROGUE  acme-external              not enforced   PLAN
+
+  EVIDENCE   READER   LAID OUT   ORIGINAL   WHAT T… 1 item
+             ──────   ━━━━━━━━   ────────   ───────
+
+  E-001 Command                                      10:24
+  command       curl http://10.0.0.5/findings
+  run by        you, on this computer
+
+  › 1 {
+    2   "template-id": "tomcat-manager",
+    3   "info": {
+    4     "name": "Tomcat Manager",
+    5     "severity": "info",
+    6     "tags": [
+    7       "apache",
+
+  Only the layout was changed              lines 1–7 of 17
+  ✓ Command curl http://10.0.0.5/findings is done.
+  ↑↓ line   / find        ^K search   ? explain   esc back

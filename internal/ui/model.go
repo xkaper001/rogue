@@ -49,7 +49,8 @@ type Model struct {
 	work   *work // the open workspace
 	first  *form // the first launch, while it is not finished
 
-	prefs    app.Preferences
+	prefs app.Preferences
+	panes
 	askedOld map[string]bool // servers whose old settings were asked about
 
 	touched time.Time // the last key
@@ -202,14 +203,25 @@ func (m *Model) animate() tea.Cmd {
 
 // Update implements tea.Model. It never reads a file or waits for anything.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	m.same = false
 	cmd := m.update(msg)
-	return m, tea.Batch(cmd, m.animate(), m.readMarkdown())
+	if !m.same {
+		m.shown = nil
+	}
+	return m, tea.Batch(cmd, m.checkDrag(), m.animate(), m.readMarkdown())
 }
 
 func (m *Model) update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
+		return m.endDrag()
+	case tea.MouseClickMsg:
+		return m.grab(msg)
+	case tea.MouseMotionMsg:
+		return m.drag(msg)
+	case tea.MouseReleaseMsg:
+		return m.letGo(msg)
 	case tea.ColorProfileMsg:
 		m.few = fewColours(msg)
 	case then:
@@ -232,12 +244,17 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		} else if msg.Button != tea.MouseWheelDown {
 			return nil
 		}
+		if p, ok := m.top().(interface {
+			wheel(m *Model, y int, up bool) tea.Cmd
+		}); ok && m.busy == "" {
+			return p.wheel(m, msg.Y, k.Code == tea.KeyUp)
+		}
 		if s, ok := m.screen.(interface{ point(m *Model, x int) }); ok && m.top() == nil {
 			s.point(m, msg.X)
 		}
-		return m.key(k)
+		return tea.Batch(m.endDrag(), m.key(k))
 	case tea.KeyPressMsg:
-		return m.key(msg)
+		return tea.Batch(m.endDrag(), m.key(msg))
 	}
 	return nil
 }
@@ -268,6 +285,9 @@ func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 		return m.openSearch()
 	case k.String() == "?" && !m.typing():
 		return m.explain()
+	}
+	if cmd, used := m.resize(k.String()); used {
+		return cmd
 	}
 	return m.screen.key(m, k)
 }
@@ -358,7 +378,7 @@ func (m *Model) quit() tea.Cmd {
 	return m.leave("Closing…", func(m *Model) tea.Cmd {
 		return m.leftBehind(func(m *Model) tea.Cmd {
 			m.cancel()
-			return tea.Quit
+			return m.quitSaved()
 		})
 	})
 }
@@ -436,6 +456,14 @@ func lastPart(s string) string {
 
 // View implements tea.Model.
 func (m *Model) View() tea.View {
+	if m.shown == nil {
+		v := m.view()
+		m.shown = &v
+	}
+	return *m.shown
+}
+
+func (m *Model) view() tea.View {
 	v := tea.NewView(m.draw())
 	v.AltScreen = true
 	if !m.prefs.NoMouse {

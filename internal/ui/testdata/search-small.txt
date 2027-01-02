@@ -1,6 +1,6 @@
   💀 ROGUE  acme-external              not enforced   PLAN
 
-  EVIDENCE   READER   ORIGINAL   WHAT THE AI SEES   1 item
+  EVIDENCE   READER   LAID OUT   ORIGINAL   WHAT T… 1 item
 
     Search or run a command
 

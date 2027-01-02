@@ -4,18 +4,17 @@
   TARGETS                     │  10.0.0.0/24 ● in scope
  › ● 10.0.0.0/24              │
    ● app.acme.test            │  No hosts found yet
-   × 10.0.0.10       excluded │  ▸ press r to find which addresses answer.
-                              │
+   × 10.0.0.10       excluded │  ▸
+                              │      Run on 10.0.0.0/24
   CASE                        │
-   Findings                 0 │      Run on 10.0.0.0/24
-   Evidence                 0 │
-   Timeline                   │       › Find live hosts                                                             active
+   Findings                 0 │       › Find live hosts                                                             active
+   Evidence                 0 │         Service scan                                                                active
+   Timeline                   │         Write my own command
    Graph                      │         Finds which addresses answer
-   Checklist                  │         Service scan                                                                active
-   Report                     │         Write my own command
+   Checklist                  │
+   Report                     │      nmap -n --privileged --max-rate 300 -sn -oX - 10.0.0.0/24
    Scope                      │
-   Jobs                       │      nmap -n --privileged --max-rate 300 -sn -oX - 10.0.0.0/24
-                              │
+   Jobs                       │
                               │      Blocked: 10.0.0.0-10.0.0.255 includes 10.0.0.10, and 10.0.0.10 is excluded. Nothing
                               │      was sent.
                               │
@@ -27,10 +26,11 @@
                               │      runs on       this computer, not enforced
                               │      time          about 7s, stopped after 10m 00s
                               │
+                              │
+                              │
+                              │
+                              │
                               │      enter show this instead   e edit command   o options   ↑↓ choose             esc close
-                              │
-                              │
-                              │
                               │
                               │
                               │

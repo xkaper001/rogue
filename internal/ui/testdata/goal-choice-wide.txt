@@ -1,0 +1,45 @@
+  💀 ROGUE  acme-external                                                                                 ● this computer   not enforced   PLAN   LEARN   AUTO
+                                                                                                                                           ━━━━   ─────   ────
+                              │                                                                                        │
+  TARGETS                     │  10.0.0.5 ● in scope                                               last scan just now  │ AGENT
+ › ● 10.0.0.5               2 │                                                                                        │ It waits for you.
+   ● 10.0.0.0/24              │     port       service     product                      state             evidence     │
+   ● app.acme.test            │     22/tcp     ssh         OpenSSH                      open              E-001        │ ▸ press a to ask about what is
+   × 10.0.0.10       excluded │     8080/tcp   http        Apache Tomcat                open              E-001        │ selected.
+                              │                                                                                        │
+  CASE                        │  22 OpenSSH                                                                            │ g  get the flag, or give another goal
+   Findings                 0 │  first seen    10:24 (E-001)                                                           │
+   Evidence                 1 │                                                                                        │
+   Timeline                   │                                                                                        │
+   Graph                      │                                                                                        │
+   Checklist                  │                                                                                        │
+   Report                     │                 What should the agent do?                                              │
+   Scope                      │                 You read the whole goal before it is set.                              │
+   Jobs                       │                                                                                        │
+                              │                  › Get the flag                                                        │
+                              │                    It looks for a way in and shows you the flag                        │
+                              │                    Write my own goal                                                   │
+                              │                                                                                        │
+                              │                 enter choose   ↑↓ move                                 esc close       │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+                              │                                                                                        │
+  ✓ Imported as E-001.
+  r run   a ask   f new finding   tab next pane   enter open   g goal   i import   / filter   m mode                                     ^K search   ? explain

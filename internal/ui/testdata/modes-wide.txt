@@ -5,9 +5,9 @@
  › ● 10.0.0.5               2 │                                                                                        │ It waits for you.
    ● 10.0.0.0/24              │     port       service     product                      state             evidence     │
    ● app.acme.test            │     22/tcp     ssh         OpenSSH                      open              E-001        │ ▸ press a to ask about what is
-   × 10.0.0.10       excluded │     8080/tcp   http        Apache Tomcat                open              E-001        │ selected, or g to give it a goal.
+   × 10.0.0.10       excluded │     8080/tcp   http        Apache Tomcat                open              E-001        │ selected.
                               │                                                                                        │
-  CASE                        │  22 OpenSSH                                                                            │
+  CASE                        │  22 OpenSSH                                                                            │ g  get the flag, or give another goal
    Findings                 0 │  first seen    10:24 (E-001)                                                           │
    Evidence                 1 │                                                                                        │
    Timeline                   │                                                                                        │

@@ -233,7 +233,7 @@ func TestWithoutColoursAndSymbols(t *testing.T) {
 			d.withAI()
 			d.send(tea.ColorProfileMsg{Profile: 2}) // as NO_COLOR has it
 			d.m.prefs.Plain = bare
-			d.press("g")
+			d.press("g", "down", "enter")
 			d.world.AI.Does("next_step", nextScan).Does("run_action", scan)
 			d.answer("Enumerate the services on 10.0.0.5")
 			d.press("y")
