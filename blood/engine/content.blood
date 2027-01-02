@@ -10,6 +10,8 @@ pub struct Content {
     pub hidden: bool = false
     /// There is more in the file.
     pub cut: bool = false
+    /// Every byte of it is text.
+    pub exact: bool = false
     /// What Rogue reads in it, if it knows the format.
     pub facts: Option<casefile.Facts> = .None
 }
@@ -23,8 +25,9 @@ pub fn Engine.content(mut e: Engine, number: i64) -> Content needs { World } fai
     }
     let h = redact.Hider.new(e.credentials()?)
     let cut = b.len() > MAX_SHOWN
-    let (text, hidden) = h.hide(words.lossy(b.view_of()[0..std.num.min(b.len(), MAX_SHOWN)]))
-    let out = Content { text, hidden, cut }
+    let plain = words.lossy(b.view_of()[0..std.num.min(b.len(), MAX_SHOWN)])
+    let (text, hidden) = h.hide(plain)
+    let out = Content { text, hidden, cut, exact: words.to_bytes(plain) == b }
     if cut { return out } // half a file cannot be read as a format
     let facts: Option<casefile.Facts> = .None
     if record.action != 0 {
@@ -39,6 +42,10 @@ pub fn Engine.content(mut e: Engine, number: i64) -> Content needs { World } fai
     }
     out
 }
+
+/// Whether a text holds a known credential. Whoever moves the words of evidence around
+/// asks this afterwards.
+pub fn Engine.holds_credential(mut e: Engine, text: str) -> bool needs { World } fails { words.Problem } { redact.Hider.new(e.credentials()?).hide(text).1 }
 
 /// Evidence exactly as it was saved, or why it can no longer be trusted.
 pub fn Engine.original(mut e: Engine, number: i64) -> Result<Vec<u8>, str> needs { World } fails { words.Problem } {

@@ -1,0 +1,261 @@
+namespace app
+
+// Reads XML exactly as strictly as Go does, and only says where each piece begins and ends.
+// It loads nothing, and what an entity stands for is never used.
+
+/// The letters outside ASCII that a name may begin with.
+const NAME_LETTERS: str = r#"c0-d6 d8-f6 f8-131 134-13e 141-148 14a-17e 180-1c3 1cd-1f0 1f4-1f5 1fa-217 250-2a8 2bb-2c1 386 388-38a 38c
+    38e-3a1 3a3-3ce 3d0-3d6 3da 3dc 3de 3e0 3e2-3f3 401-40c 40e-44f 451-45c 45e-481 490-4c4 4c7-4c8 4cb-4cc 4d0-4eb
+    4ee-4f5 4f8-4f9 531-556 559 561-586 5d0-5ea 5f0-5f2 621-63a 641-64a 671-6b7 6ba-6be 6c0-6ce 6d0-6d3 6d5 6e5-6e6
+    905-939 93d 958-961 985-98c 98f-990 993-9a8 9aa-9b0 9b2 9b6-9b9 9dc-9dd 9df-9e1 9f0-9f1 a05-a0a a0f-a10 a13-a28
+    a2a-a30 a32-a33 a35-a36 a38-a39 a59-a5c a5e a72-a74 a85-a8b a8d a8f-a91 a93-aa8 aaa-ab0 ab2-ab3 ab5-ab9 abd ae0
+    b05-b0c b0f-b10 b13-b28 b2a-b30 b32-b33 b36-b39 b3d b5c-b5d b5f-b61 b85-b8a b8e-b90 b92-b95 b99-b9a b9c b9e-b9f
+    ba3-ba4 ba8-baa bae-bb5 bb7-bb9 c05-c0c c0e-c10 c12-c28 c2a-c33 c35-c39 c60-c61 c85-c8c c8e-c90 c92-ca8 caa-cb3
+    cb5-cb9 cde ce0-ce1 d05-d0c d0e-d10 d12-d28 d2a-d39 d60-d61 e01-e2e e30 e32-e33 e40-e45 e81-e82 e84 e87-e88 e8a
+    e8d e94-e97 e99-e9f ea1-ea3 ea5 ea7 eaa-eab ead-eae eb0 eb2-eb3 ebd ec0-ec4 f40-f47 f49-f69 10a0-10c5 10d0-10f6
+    1100 1102-1103 1105-1107 1109 110b-110c 110e-1112 113c 113e 1140 114c 114e 1150 1154-1155 1159 115f-1161 1163
+    1165 1167 1169 116d-116e 1172-1173 11ae-11af 11b7-11b8 11ba 11bc-11c2 11f9 1e00-1e9b 1ea0-1ef9 1f00-1f15
+    1f18-1f1d 1f20-1f45 1f48-1f4d 1f50-1f57 1f5d 1f5f-1f7d 1f80-1fb4 1fb6-1fbc 1fbe 1fc2-1fc4 1fc6-1fcc 1fd0-1fd3
+    1fd6-1fdb 1fe0-1fec 1ff2-1ff4 1ff6-1ffc 2126 212a-212b 212e 2180-2182 3007 3021-3029 3041-3094 30a1-30fa
+    3105-312c 4e00-9fa5 ac00-d7a3"#
+
+/// What else may stand in a name.
+const NAME_OTHERS: str = r#"b7 2d0-2d1 300-345 360-361 387 483-486 591-5a1 5a3-5b9 5bb-5bd 5bf 5c1-5c2 64b-652 660-669 670 6d6-6e4 6e7-6e8
+    6ea-6ed 6f0-6f9 901-903 93c 93e-94d 951-954 962-963 966-96f 981-983 9bc 9be-9c4 9c7-9c8 9cb-9cd 9d7 9e2-9e3
+    9e6-9ef a02 a3c a3e-a42 a47-a48 a4b-a4d a66-a71 a81-a83 abc abe-ac5 ac7-ac9 acb-acd ae6-aef b01-b03 b3c b3e-b43
+    b47-b48 b4b-b4d b56-b57 b66-b6f b82-b83 bbe-bc2 bc6-bc8 bca-bcd bd7 be7-bef c01-c03 c3e-c44 c46-c48 c4a-c4d
+    c55-c56 c66-c6f c82-c83 cbe-cc4 cc6-cc8 cca-ccd cd5-cd6 ce6-cef d02-d03 d3e-d43 d46-d48 d4a-d4d d57 d66-d6f e31
+    e34-e3a e46-e4e e50-e59 eb1 eb4-eb9 ebb-ebc ec6 ec8-ecd ed0-ed9 f18-f19 f20-f29 f35 f37 f39 f3e-f3f f71-f84
+    f86-f8b f90-f95 f97 f99-fad fb1-fb7 fb9 20d0-20dc 302a-302f 3031-3035 3099-309a 309d-309e 30fc-30fe"#
+
+@derive(Copy)
+enum Kind { Start, End, Words, Other }
+
+/// A piece of a document, as it is written.
+@derive(Copy)
+struct Piece { kind: Kind, from: u64, to: u64 }
+
+/// Where reading is, and whether the document is broken.
+struct Tags { at: u64 = 0, bad: bool = false }
+
+fn Tags.next(mut r: Tags, b: [u8]) -> u8 {
+    if r.at >= b.len() { r.bad = true; return 0 }
+    r.at += 1
+    b[r.at - 1]
+}
+
+const HEX: str = "0123456789abcdefABCDEF"
+
+fn is_space(c: u8) -> bool { c == ' ' || c == '\t' || c == '\r' || c == '\n' }
+
+fn Tags.skip(mut r: Tags, b: [u8]) { while r.at < b.len() && is_space(b[r.at]) { r.at += 1 } }
+
+fn letter(c: u8) -> bool { c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c == '_' || c == ':' }
+fn digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+fn in_list(list: str, c: u32) -> bool {
+    for w in words.fields(list) {
+        let (a, z) = words.cut(w, "-") ?? (w.clone(), w.clone())
+        if c >= (std.num.parse_u64_radix(a, 16) ?? 0).to_u32() && c <= (std.num.parse_u64_radix(z, 16) ?? 0).to_u32() { return true }
+    }
+    false
+}
+
+/// A name, which may have one colon.
+fn Tags.name(mut r: Tags, s: str, colons: bool = false) -> str {
+    let b: [u8] = s
+    let (from, many): (u64, u64) = (r.at, 0)
+    while r.at < b.len() && (b[r.at] >= 128 || letter(b[r.at]) || digit(b[r.at]) || b[r.at] == '.' || b[r.at] == '-') {
+        if b[r.at] == ':' { many += 1 }
+        r.at += 1
+    }
+    let out = s[from..r.at].clone()
+    let first = true
+    if out.is_empty() || r.at == b.len() || many > 1 && !colons { r.bad = true; return out }
+    for c in out.chars() {
+        let begins = if c < 128 { letter(c.to_u8()) } else { in_list(NAME_LETTERS, c) }
+        if !begins && (first || if c < 128 { false } else { !in_list(NAME_OTHERS, c) }) { r.bad = true }
+        first = false
+    }
+    out
+}
+
+/// Text up to what ends it: a quote, the end of a section, or the next piece.
+fn Tags.words(mut r: Tags, s: str, quote: u8, section: bool) {
+    let b: [u8] = s
+    let (b0, b1) = (0u8, 0u8)
+    loop {
+        if r.at == b.len() { if section || quote != 0 { r.bad = true }; return }
+        let c = b[r.at]
+        r.at += 1
+        if quote == 0 && b0 == ']' && b1 == ']' && c == '>' { if !section { r.bad = true }; return }
+        if c == '<' && !section {
+            if quote != 0 { r.bad = true }
+            r.at -= 1
+            return
+        }
+        if quote != 0 && c == quote { return }
+        if c == '&' && !section {
+            r.entity(s)
+            if r.bad { return }
+            b0 = 0
+            b1 = 0
+            continue
+        }
+        // Signs that XML does not allow.
+        if c < 32 && !is_space(c) || c == 0xBF && b0 == 0xEF && b1 == 0xBF || c == 0xBE && b0 == 0xEF && b1 == 0xBF { r.bad = true; return }
+        b0 = b1
+        b1 = c
+    }
+}
+
+/// Only the entities that every file has are known.
+fn Tags.entity(mut r: Tags, s: str) {
+    let from = r.at
+    // No letter outside ASCII belongs to one.
+    while r.at < s.len() && (letter(s.byte(r.at)) || digit(s.byte(r.at)) || s.byte(r.at) == '#') { r.at += 1 }
+    let name = s[from..r.at].clone()
+    if r.at == s.len() || s.byte(r.at) != ';' { r.bad = true; return }
+    r.at += 1
+    if !name.starts_with("#") { if !["lt", "gt", "amp", "apos", "quot"].any(|x| x == name) { r.bad = true }; return }
+    let hex = name.starts_with("#x")
+    let digits = name[if hex { 2 } else { 1 }..].clone()
+    if digits.is_empty() || !words.only(digits, if hex { HEX } else { "0123456789" }) { r.bad = true; return }
+    let c = std.num.parse_u64_radix(digits, if hex { 16 } else { 10 }) catch { _ => { r.bad = true; return } }
+    if c > 0x10FFFF || c < 32 && c != 9 && c != 10 && c != 13 || c == 0xFFFE || c == 0xFFFF { r.bad = true }
+}
+
+/// Goes behind `--` and `>`. What is between may hold `--` only if that is `loose`.
+fn Tags.comment(mut r: Tags, b: [u8], loose: bool) {
+    let (b0, b1) = (0u8, 0u8)
+    while !r.bad {
+        let c = r.next(b)
+        if b0 == '-' && b1 == '-' {
+            if c == '>' { return }
+            if !loose { r.bad = true }
+        }
+        b0 = b1
+        b1 = c
+    }
+}
+
+/// An instruction for a program.
+fn Tags.instruction(mut r: Tags, s: str) {
+    let target = r.name(s, true)
+    let b: [u8] = s
+    r.skip(b)
+    let from = r.at
+    let last = 0u8
+    while !r.bad {
+        let c = r.next(b)
+        if last == '?' && c == '>' { break }
+        last = c
+    }
+    if r.bad || target != "xml" { return }
+    let version = in_quotes(s[from..r.at - 2], "version=")
+    if !version.is_empty() && version != "1.0" { r.bad = true }
+}
+
+/// The text in quotes after a name.
+fn in_quotes(s: str, name: str) -> str {
+    let rest = s.clone()
+    loop {
+        let .Some((_, after)) = words.cut(rest, name) else { return "" }
+        if after.is_empty() { return "" }
+        let q = after.byte(0)
+        if q == '"' || q == '\'' { return (words.cut(after[1..], if q == '"' { "\"" } else { "'" }) ?? ("", "")).0 }
+        // The sign after it is skipped.
+        rest = after[words.rune_len(after, 0)..].clone()
+    }
+}
+
+/// Something such as a document type. Brackets in quotes do not count.
+fn Tags.directive(mut r: Tags, b: [u8]) {
+    let (quote, depth): (u8, i64) = (0, 0)
+    while !r.bad {
+        let c = r.next(b)
+        if quote == 0 && depth == 0 && c == '>' { return }
+        loop {
+            if quote != 0 { if c == quote { quote = 0 }; break }
+            if c == '"' || c == '\'' { quote = c; break }
+            if c == '>' { depth -= 1; break }
+            if c != '<' { break }
+            let same = 0u64
+            let sign = "!--"
+            while same < 3 && !r.bad { c = r.next(b); if c != sign.byte(same) { break }; same += 1 }
+            if r.bad { return }
+            if same == 3 { r.comment(b, true); break }
+            depth += 1 // and the sign that is no comment is read as any other
+        }
+    }
+}
+
+/// Cuts a document into its pieces. It must have one element that holds all others, and
+/// every element must end. None if it is anything else, or too much.
+fn pieces(s: str) -> Option<Vec<Piece>> {
+    let b: [u8] = s
+    let (r, out, open, roots): (Tags, Vec<Piece>, Vec<str>, u64) = (Tags {}, [], [], 0)
+    while r.at < b.len() {
+        if out.len() > 6 * MOST_LINES { return .None }
+        let from = r.at
+        let kind: Kind = .Other
+        if b[from] != '<' {
+            r.words(s, 0, false)
+            kind = .Words
+            if open.is_empty() && !words.trim(s[from..r.at].clone()).is_empty() { return .None }
+        } else {
+            r.at += 1
+            let c = r.next(b)
+            if c == '/' {
+                let name = r.name(s)
+                r.skip(b)
+                if r.next(b) != '>' || open.is_empty() || open[open.len() - 1] != name { return .None }
+                open.truncate(open.len() - 1)
+                kind = .End
+            } else if c == '?' { r.instruction(s) } else if c == '!' {
+                let c = r.next(b)
+                if c == '-' {
+                    if r.next(b) != '-' { return .None }
+                    r.comment(b, false)
+                } else if c == '[' {
+                    for x in std.bytes.of_str("CDATA[") { if r.next(b) != x { return .None } }
+                    r.words(s, 0, true)
+                    kind = .Words
+                    if open.is_empty() && !r.bad { return .None } // its marks are text as well
+                } else { r.directive(b) }
+            } else {
+                r.at -= 1
+                let name = r.name(s)
+                let empty = r.attributes(s)
+                if open.is_empty() { roots += 1 }
+                if !empty { open.push(name) }
+                kind = .Start
+                if open.len() + (if empty { 1 } else { 0 }) > MOST_DEPTH { return .None }
+            }
+        }
+        if r.bad { return .None }
+        out.push(Piece { kind, from, to: r.at })
+    }
+    if roots == 1 && open.is_empty() { .Some(out) } else { .None }
+}
+
+/// The rest of the start of an element. It says whether the element ends there as well.
+fn Tags.attributes(mut r: Tags, s: str) -> bool {
+    let b: [u8] = s
+    while !r.bad {
+        r.skip(b)
+        let c = r.next(b)
+        if c == '/' { if r.next(b) != '>' { r.bad = true }; return true }
+        if c == '>' { return false }
+        if r.bad { break }
+        r.at -= 1
+        let _ = r.name(s)
+        r.skip(b)
+        if r.next(b) != '=' { r.bad = true; break }
+        r.skip(b)
+        let q = r.next(b)
+        if q != '"' && q != '\'' { r.bad = true; break }
+        r.words(s, q, false)
+    }
+    false
+}

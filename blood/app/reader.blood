@@ -3,10 +3,14 @@ namespace app
 /// Keeps one huge file from filling the memory of the screens.
 const MOST_LINES: u64 = 50_000
 
-/// Evidence as text, in two views.
+/// Evidence as text, in several views.
 pub struct Document {
     pub number: i64
     pub reader: Vec<str> = []
+    /// `reader` is what Rogue understood, and not the original.
+    pub parsed: bool = false
+    /// XML or JSON with a line for each part, or nothing.
+    pub laid: Vec<LaidLine> = []
     pub original: Vec<str> = []
     /// A known credential was replaced by a placeholder.
     pub hidden: bool = false
@@ -16,7 +20,22 @@ pub struct Document {
 
 /// Opens a piece of evidence, after checking that nobody changed it.
 pub fn Workspace.read(mut w: Workspace, number: i64) -> Document needs { World } fails { words.Problem } {
+    document(number, w.e.content(number)?)
+}
+
+/// The same with the layout as well, which takes longer for a large file.
+pub fn Workspace.read_laid_out(mut w: Workspace, number: i64) -> Document needs { World } fails { words.Problem } {
     let c = w.e.content(number)?
+    let d = document(number, c)
+    if d.cut || !c.exact { return d }
+    let laid = lay_out(c.text)
+    // A credential that nobody could see in the original, because it was broken up there,
+    // may be whole now.
+    if !laid.is_empty() && !w.e.holds_credential(std.text.join([l.text.clone() for l in laid], "\n"))? { d.laid = laid }
+    d
+}
+
+fn document(number: i64, c: engine.Content) -> Document {
     let d = Document { number, hidden: c.hidden, cut: c.cut }
     let clean = Cleaner {}
     let text = clean.add(c.text)
@@ -25,6 +44,7 @@ pub fn Workspace.read(mut w: Workspace, number: i64) -> Document needs { World }
         if d.original.len() == MOST_LINES { d.cut = true; break }
         d.original.push(l.replace("\t", "    "))
     }
+    d.parsed = c.facts is .Some(_)
     d.reader = if c.facts is .Some(f) { readable(f) } else { d.original.clone() }
     d
 }

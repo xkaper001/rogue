@@ -1,0 +1,348 @@
+namespace app
+
+// Everything here is written by targets and tools. It is never changed, only broken into
+// lines: a layout holds the same characters as the original, except for the space between
+// its parts.
+
+const MOST_DEPTH: u64 = 64 // deeper, the space at the start leaves no room for text
+const MOST_LAID: u64 = 256_000 // bytes on one line
+const MOST_PARTS: u64 = 500_000 // of all lines together
+const INDENT: u64 = 2
+
+/// What a part of a laid out line is.
+@derive(Copy, Eq, Show)
+pub enum PartKind {
+    /// Brackets, quotes and what else holds the rest together.
+    Sign
+    /// An element or a field.
+    Name
+    /// An attribute.
+    Field
+    Value
+    /// A comment, or what only a program needs.
+    Note
+}
+
+/// A piece of a line. It ends at a byte of the line, and the next one begins there.
+@derive(Copy)
+pub struct Part { pub end: u64, pub kind: PartKind }
+
+/// One line of a document that was laid out.
+pub struct LaidLine {
+    pub indent: u64
+    /// Without the indent. Hidden characters are visible in it.
+    pub text: str
+    pub parts: Vec<Part>
+}
+
+/// The line as it stands on the screen.
+pub fn LaidLine.whole(l: LaidLine) -> str { "${" ".repeat(l.indent)}${l.text}" }
+
+/// Breaks XML or JSON into lines. It returns none for anything else, for what is not whole,
+/// and for what is too large or too deep: then the text is shown as it is.
+pub fn lay_out(text: str) -> Vec<LaidLine> {
+    let body = words.trim(text)
+    if body.is_empty() { return [] }
+    let p = Sheet {}
+    match body.byte(0) {
+        '<' => p.xml(body),
+        '{' | '[' => p.json(body),
+        _ => return [],
+    }
+    if p.bad || p.same(body) { return [] }
+    p.lines
+}
+
+/// Collects the lines of a layout.
+struct Sheet {
+    lines: Vec<LaidLine> = []
+    depth: u64 = 0
+    parts: Vec<Part> = []
+    now: str = ""
+    count: u64 = 0
+    /// It cannot be laid out.
+    bad: bool = false
+}
+
+/// Adds text to the line. A line break in it begins a new one.
+fn Sheet.put(mut p: Sheet, kind: PartKind, text: str) {
+    let lines = std.text.split(text, "\n")
+    for i in 0..lines.len() {
+        let last = i + 1 == lines.len()
+        p.add(kind, if last { lines[i].clone() } else { words.without_end(lines[i], "\r") })
+        if last || p.bad { return }
+        p.end()
+    }
+}
+
+fn Sheet.add(mut p: Sheet, kind: PartKind, text: str) {
+    if text.is_empty() { return }
+    p.now.push(visible(text))
+    let n = p.parts.len()
+    if n > 0 && p.parts[n - 1].kind == kind { p.parts[n - 1].end = p.now.len(); return }
+    p.parts.push(Part { end: p.now.len(), kind })
+    p.count += 1
+    if p.count > MOST_PARTS || p.now.len() > MOST_LAID { p.bad = true }
+}
+
+/// Finishes the line. The next one begins at the depth of now.
+fn Sheet.end(mut p: Sheet) {
+    if p.now.len() > MOST_LAID || p.lines.len() >= MOST_LINES || p.depth > MOST_DEPTH { p.bad = true; return }
+    p.lines.push(LaidLine { indent: p.depth * INDENT, text: std.mem.replace(mut p.now, ""), parts: std.mem.replace(mut p.parts, []) })
+}
+
+/// Writes hidden characters as codes. A tab is as wide as in the original view.
+fn visible(s: str) -> str {
+    for c in s.chars() { if words.hidden(c) { return escape(s.replace("\t", "    ")) } }
+    s.clone()
+}
+
+/// Whether the document was laid out like this already.
+fn Sheet.same(p: Sheet, body: str) -> bool {
+    let i: u64 = 0
+    for l in std.text.split(body, "\n") {
+        if i >= p.lines.len() || words.without_end(l, "\r") != p.lines[i].whole() { return false }
+        i += 1
+    }
+    i == p.lines.len()
+}
+
+/// Lays out one whole document.
+fn Sheet.xml(mut p: Sheet, body: str) {
+    let .Some(list) = pieces(body) else { p.bad = true; return }
+    let i: u64 = 0
+    while i < list.len() && !p.bad {
+        let raw = body[list[i].from..list[i].to].clone()
+        match list[i].kind {
+            .Start => {
+                p.tag(raw)
+                if !raw.ends_with("/>") {
+                    let n = leaf(list, i + 1, body)
+                    if n == 0 { p.end(); p.depth += 1; i += 1; continue }
+                    // <a>text</a> stays on its line.
+                    for k in i + 1..i + n { p.words(body[list[k].from..list[k].to].clone()) }
+                    p.tag(body[list[i + n].from..list[i + n].to].clone())
+                    i += n
+                }
+            },
+            .End => { if p.depth > 0 { p.depth -= 1 }; p.tag(raw) },
+            .Words => {
+                let text = trim_lines(raw)
+                if text.is_empty() { i += 1; continue }
+                p.words(text)
+            },
+            .Other => p.put(.Note, raw),
+        }
+        p.end()
+        i += 1
+    }
+}
+
+/// Adds text. A section that says of itself that it is text keeps its marks.
+fn Sheet.words(mut p: Sheet, raw: str) {
+    let (from, to) = ("<![CDATA[", "]]>")
+    if raw.starts_with(from) && raw.ends_with(to) && raw.len() >= from.len() + to.len() {
+        p.put(.Note, from)
+        p.put(.Value, raw[from.len()..raw.len() - to.len()].clone())
+        p.put(.Note, to)
+        return
+    }
+    p.put(.Value, raw)
+}
+
+/// How many pieces belong to an element that holds only text on one line, up to its end.
+fn leaf(list: [Piece], from: u64, body: str) -> u64 {
+    for i in from..list.len() {
+        if list[i].kind is .End { return i - from + 1 }
+        if !(list[i].kind is .Words) || body[list[i].from..list[i].to].contains("\n") { return 0 }
+    }
+    0
+}
+
+/// Takes away the empty lines around a text, and the space after it. The space before its
+/// first word stays if the text has several lines, since they may be lined up.
+fn trim_lines(text: str) -> str {
+    let s = text.clone()
+    while !s.is_empty() && is_space(s.byte(s.len() - 1)) { s = s[..s.len() - 1].clone() }
+    if !words.trim(s).contains("\n") { return words.trim(s) }
+    loop {
+        let .Some((first, rest)) = words.cut(s, "\n") else { return s }
+        if !words.trim(first).is_empty() { return s }
+        s = rest
+    }
+}
+
+/// The first of these signs from there on.
+fn until(s: str, from: u64, signs: str) -> u64 {
+    let i = from
+    while i < s.len() && !words.has(signs, s.byte(i)) { i += 1 }
+    i
+}
+
+/// Adds the start or the end of an element. The space between attributes is layout, and
+/// what is in quotes is not.
+fn Sheet.tag(mut p: Sheet, raw: str) {
+    let i: u64 = if raw.byte(1) == '/' { 2 } else { 1 }
+    p.add(.Sign, raw[..i])
+    let name = until(raw, i, " \t\r\n/>")
+    p.add(.Name, raw[i..name])
+    i = name
+    while i < raw.len() && !p.bad {
+        let c = raw.byte(i)
+        if is_space(c) { i += 1; continue }
+        if c == '=' || c == '/' || c == '>' { p.add(.Sign, raw[i..i + 1]); i += 1; continue }
+        if c == '"' || c == '\'' {
+            let n = until(raw, i + 1, if c == '"' { "\"" } else { "'" }) + 1
+            p.put(.Value, raw[i..n])
+            i = n
+            continue
+        }
+        let n = until(raw, i, " \t\r\n=/>")
+        p.add(.Sign, " ")
+        p.add(.Field, raw[i..n])
+        i = n
+    }
+}
+
+/// Lays out one document, or one on each line. It copies every name and value as it is
+/// written, so names that come twice, their order and long numbers stay.
+fn Sheet.json(mut p: Sheet, body: str) {
+    if is_json(body) { p.document(body); return }
+    for l in std.text.split(body, "\n") {
+        let one = words.trim(l)
+        if one.is_empty() { continue }
+        if !one.starts_with("{") && !one.starts_with("[") || !is_json(one) { p.bad = true }
+        if p.bad { return }
+        p.document(one)
+    }
+}
+
+/// Lays out text that is valid JSON.
+fn Sheet.document(mut p: Sheet, s: str) {
+    let (i, name): (u64, bool) = (0, false) // whether the next text is the name of a field
+    let open: Vec<u8> = [] // the brackets
+    while i < s.len() && !p.bad {
+        let c = s.byte(i)
+        match c {
+            ' ' | '\t' | '\r' | '\n' => i += 1,
+            '{' | '[' => {
+                p.add(.Sign, s[i..i + 1])
+                i += 1
+                let k = i
+                while is_space(s.byte(k)) { k += 1 }
+                if s.byte(k) == '}' || s.byte(k) == ']' { p.add(.Sign, s[k..k + 1]); i = k + 1; continue }
+                p.end()
+                open.push(c)
+                name = c == '{'
+                p.depth += 1
+            },
+            '}' | ']' => {
+                p.end()
+                p.depth -= 1
+                open.truncate(open.len() - 1)
+                name = false
+                p.add(.Sign, s[i..i + 1])
+                i += 1
+            },
+            ',' => {
+                p.add(.Sign, ",")
+                p.end()
+                name = open[open.len() - 1] == '{'
+                i += 1
+            },
+            ':' => { p.add(.Sign, ": "); name = false; i += 1 },
+            _ => {
+                let end = if c == '"' { text_end(s, i) ?? s.len() } else { until(s, i, ",]} \t\r\n") }
+                p.add(if name { .Name } else { .Value }, s[i..end])
+                i = end
+            },
+        }
+    }
+    p.end()
+}
+
+/// Whether this is one value of JSON and nothing else. What is too deep for a layout does
+/// not count.
+fn is_json(s: str) -> bool { if value_end(s, 0, 0) is .Some(at) { gap(s, at) == s.len() } else { false } }
+
+fn gap(s: str, from: u64) -> u64 {
+    let i = from
+    while i < s.len() && is_space(s.byte(i)) { i += 1 }
+    i
+}
+
+/// Where a value ends, or none if it is not one.
+fn value_end(s: str, from: u64, depth: u64) -> Option<u64> {
+    let i = gap(s, from)
+    if i == s.len() || depth > MOST_DEPTH { return .None }
+    let c = s.byte(i)
+    if c == '"' { return text_end(s, i) }
+    if c == '{' || c == '[' {
+        let close = if c == '{' { '}' } else { ']' }
+        i = gap(s, i + 1)
+        if i < s.len() && s.byte(i) == close { return .Some(i + 1) }
+        loop {
+            if c == '{' {
+                i = gap(s, i)
+                if i == s.len() || s.byte(i) != '"' { return .None }
+                let .Some(after) = text_end(s, i) else { return .None }
+                i = gap(s, after)
+                if i == s.len() || s.byte(i) != ':' { return .None }
+                i += 1
+            }
+            let .Some(end) = value_end(s, i, depth + 1) else { return .None }
+            i = gap(s, end)
+            if i == s.len() { return .None }
+            i += 1
+            if s.byte(i - 1) == close { return .Some(i) }
+            if s.byte(i - 1) != ',' { return .None }
+        }
+    }
+    for w in ["true", "false", "null"] { if s[i..].starts_with(w) { return .Some(i + w.len()) } }
+    number_end(s, i)
+}
+
+/// Where a text in quotes ends.
+fn text_end(s: str, from: u64) -> Option<u64> {
+    let i = from + 1
+    while i < s.len() {
+        let c = s.byte(i)
+        i += 1
+        if c == '"' { return .Some(i) }
+        if c < 32 { return .None }
+        if c != '\\' { continue }
+        if i == s.len() { return .None }
+        let x = s.byte(i)
+        i += 1
+        if x == 'u' {
+            for k in i..i + 4 { if k >= s.len() || !words.has(HEX, s.byte(k)) { return .None } }
+            i += 4
+        } else if !words.has("\"\\/bfnrt", x) { return .None }
+    }
+    .None
+}
+
+fn digits_end(s: str, from: u64) -> u64 {
+    let i = from
+    while i < s.len() && digit(s.byte(i)) { i += 1 }
+    i
+}
+
+fn number_end(s: str, from: u64) -> Option<u64> {
+    let i = if s.byte(from) == '-' { from + 1 } else { from }
+    let end = digits_end(s, i)
+    if end == i { return .None }
+    if s.byte(i) == '0' { end = i + 1 }
+    if end < s.len() && s.byte(end) == '.' {
+        let more = digits_end(s, end + 1)
+        if more == end + 1 { return .None }
+        end = more
+    }
+    if end < s.len() && (s.byte(end) == 'e' || s.byte(end) == 'E') {
+        i = end + 1
+        if i < s.len() && (s.byte(i) == '+' || s.byte(i) == '-') { i += 1 }
+        end = digits_end(s, i)
+        if end == i { return .None }
+    }
+    .Some(end)
+}

@@ -1,0 +1,128 @@
+namespace app
+
+fn lines_of(list: [LaidLine]) -> str { std.text.join([l.whole() for l in list], "\n") }
+
+const NMAP: str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE nmaprun>\n<?xml-stylesheet href=\"file:///usr/share/nmap/nmap.xsl\" type=\"text/xsl\"?>\n<!-- Nmap 7.95 scan -->\n<nmaprun scanner=\"nmap\" args=\"nmap -sV 10.0.0.5\" start=\"1\"><host><status state=\"up\"/><address addr=\"10.0.0.5\" addrtype=\"ipv4\"/>\n<ports><extraports state=\"closed\" count=\"998\">\n</extraports><port protocol=\"tcp\" portid=\"80\"><state state=\"open\"/><script id=\"http-title\" output=\"a &lt;b&gt;&#xa;  c\"><elem key=\"title\">Home  page </elem><elem/></script></port></ports></host></nmaprun>\n"
+
+test "a layout" {
+    for (name, from, want) in [
+        ("a document type that nobody uses", "<!DOCTYPE a [<!ENTITY x SYSTEM \"file:///etc/passwd\">]><a><b/></a>", "<!DOCTYPE a [<!ENTITY x SYSTEM \"file:///etc/passwd\">]>\n<a>\n  <b/>\n</a>"),
+        ("another encoding by name", "<?xml version=\"1.0\" encoding=\"iso-8859-1\"?><a><b/></a>", "<?xml version=\"1.0\" encoding=\"iso-8859-1\"?>\n<a>\n  <b/>\n</a>"),
+        ("hidden characters", "[\"a\u{202e}b\u{200b}\"]", "[\n  \"a\\u202eb\\u200b\"\n]"),
+        ("hidden characters in xml", "<a b=\"\u{2066}\"><c>\u{202e}</c></a>", "<a b=\"\\u2066\">\n  <c>\\u202e</c>\n</a>"),
+        ("json", "{\"b\":1,\"a\":[1,-2.50e+400,{\"x\":null}],\"b\":\"\\u202e \\\" }\",\"n\":12345678901234567890123,\"e\":{},\"f\":[ ]}", "{\n  \"b\": 1,\n  \"a\": [\n    1,\n    -2.50e+400,\n    {\n      \"x\": null\n    }\n  ],\n  \"b\": \"\\u202e \\\" }\",\n  \"n\": 12345678901234567890123,\n  \"e\": {},\n  \"f\": []\n}"),
+        ("json lines", "{\"a\":1}\n\n[true, false]\r\n{}\n", "{\n  \"a\": 1\n}\n[\n  true,\n  false\n]\n{}"),
+        ("nmap", NMAP, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE nmaprun>\n<?xml-stylesheet href=\"file:///usr/share/nmap/nmap.xsl\" type=\"text/xsl\"?>\n<!-- Nmap 7.95 scan -->\n<nmaprun scanner=\"nmap\" args=\"nmap -sV 10.0.0.5\" start=\"1\">\n  <host>\n    <status state=\"up\"/>\n    <address addr=\"10.0.0.5\" addrtype=\"ipv4\"/>\n    <ports>\n      <extraports state=\"closed\" count=\"998\">\n      </extraports>\n      <port protocol=\"tcp\" portid=\"80\">\n        <state state=\"open\"/>\n        <script id=\"http-title\" output=\"a &lt;b&gt;&#xa;  c\">\n          <elem key=\"title\">Home  page </elem>\n          <elem/>\n        </script>\n      </port>\n    </ports>\n  </host>\n</nmaprun>"),
+        ("text on many lines", "<a>\r\n  one\r\n    two\r\n</a>", "<a>\n    one\n      two\n</a>"),
+        ("values stay as they are written", "<a b='1 > 0'  c = \"x\ty\"><d>&lt;</d><d><![CDATA[<]]></d><d> </d><d></d>two\n   words<e/> more </a>", "<a b='1 > 0' c=\"x    y\">\n  <d>&lt;</d>\n  <d><![CDATA[<]]></d>\n  <d> </d>\n  <d></d>\n  two\n     words\n  <e/>\n  more\n</a>"),
+    ] {
+        let got = lay_out(from)
+        if lines_of(got) != want { let _ = dbg("$name:\n${lines_of(got)}"); assert false }
+        for l in got {
+            let end: u64 = 0
+            for p in l.parts { assert p.end > end && p.end <= l.text.len(); end = p.end }
+            assert end == l.text.len()
+        }
+    }
+}
+
+test "two originals never look the same" {
+    let seen: Vec<str> = []
+    for s in [
+        "<a><b>&lt;</b></a>", "<a><b>&#60;</b></a>", "<a><b><![CDATA[<]]></b></a>", "<a><b>&amp;lt;</b></a>", "<a><b x=\"&quot;\"/></a>", "<a><b x='\"'/></a>",
+        "[1.0]", "[1]", "[1e0]", "[\"1\"]", "[\"\\u0061\"]", "[\"a\"]", "{\"a\":1,\"a\":2}", "{\"a\":2,\"a\":1}", "{\"a\":2}",
+    ] {
+        let got = lines_of(lay_out(s))
+        assert !got.is_empty() && !seen.contains(got)
+        seen.push(got)
+    }
+}
+
+fn deep(open: str, end: str, n: u64) -> str { "${open.repeat(n)}${end.repeat(n)}" }
+
+test "what is not laid out" {
+    for (name, s) in [
+        ("nothing", " \n"), ("text", "80/tcp open http"), ("a number", "12"), ("a string", "\"a\""), ("two roots", "<a/><b/>"), ("text outside", "<a><b/></a> done"), ("text before", "done <a><b/></a>"),
+        ("a cut document", NMAP[..NMAP.len() / 2].clone()), ("a cut end", NMAP[..NMAP.len() - 9].clone()), ("cut json", "{\"a\":[1,2"), ("json and more", "{\"a\":1}\nthe end"), ("a value on a line", "{\"a\":1}\n2"),
+        ("an entity", "<!DOCTYPE a [<!ENTITY x \"boom\">]><a><b>&x;</b></a>"), ("an outside entity", "<!DOCTYPE a [<!ENTITY x SYSTEM \"file:///etc/passwd\">]><a>&x;</a>"),
+        ("many laughs", "<!DOCTYPE a [<!ENTITY a \"ha\"><!ENTITY b \"&a;&a;&a;&a;\"><!ENTITY c \"&b;&b;&b;&b;\">]><a>&c;</a>"),
+        ("html", "<!doctype html><p>one<br>two"), ("wrong end", "<a><b></a></b>"), ("a control character", "<a><b>\u{1b}[2J</b></a>"),
+        ("deep xml", deep("<a>", "</a>", 100)), ("very deep xml", deep("<a>", "</a>", 300_000)), ("deep json", deep("[", "]", 100)), ("very deep json", deep("[", "]", 1_000_000)), ("deep and cut", "[{\"a\":".repeat(500_000)),
+        ("many lines", "[${"1,".repeat(MOST_LINES)}1]"), ("many elements", "<a>${"<b/>".repeat(900_000)}</a>"), ("a long line", "[\"${"x".repeat(MOST_LAID)}\"]"),
+        ("a long attribute", "<a><b c=\"${"x".repeat(MOST_LAID)}\"/></a>"), ("many attributes", "<a${" b=\"c\"".repeat(600_000)}><d/></a>"),
+        ("laid out already", "{\n  \"a\": 1\n}\n"),
+    ] { if !lay_out(s).is_empty() { let _ = dbg("$name"); assert false } }
+    assert lay_out(deep("[", "]", MOST_DEPTH)).len() == 2 * MOST_DEPTH - 1
+}
+
+/// Leaves out the space, which is all that a layout may change.
+fn squash(s: str) -> str { std.text.join(words.fields(s), "") }
+
+// A layout may only move things. That holds for every text, so it is tried with many that
+// nobody thought of.
+test "a layout only moves things" {
+    let all: Vec<str> = [NMAP.clone(), "{\"a\":[1,{\"b\":\"\\\\\\\"\"}],\"a\":{}}", "{}\n[1]\n[\"\u{202e}\"]", "<a><![CDATA[ x\n y ]]>z<!-- c\n --></a>"]
+    let bits = ["<", ">", "/", "\"", "{", "}", "[", "]", ",", ":", " ", "\n", "&", ";", "]]>", "<b>", "</b>", "<b/>", "1", "\\", "\u{200b}"]
+    let (seed, tried) = (7u64, 0u64)
+    for _ in 0..3000 {
+        seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648
+        let s = all[(seed >> 8) % all.len()].clone()
+        let at = (seed >> 4) % s.len()
+        while !std.text.is_char_boundary(s, at) { at -= 1 }
+        let to = std.num.min(s.len(), at + (seed >> 16) % 3)
+        while !std.text.is_char_boundary(s, to) { to += 1 }
+        let changed = "${s[..at]}${bits[(seed >> 12) % bits.len()]}${s[to..]}"
+        let got = lay_out(changed)
+        if got.is_empty() { continue }
+        tried += 1
+        let text = lines_of(got)
+        if squash(text) != visible(squash(changed)) { let _ = dbg("$changed\nbecame\n$text"); assert false }
+        for c in text.chars() { assert c == '\n' || !words.hidden(c) }
+    }
+    assert tried > 100
+}
+
+test "a layout changes nothing else" {
+    provide { fake.StillWhole } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let w = lab(t.path())?
+        let done = try {
+            let text = "{\"url\":\"http://10.0.0.5/\",\"n\":1e400,\"n\":2}\n{\"b\":\"<x>&lt;\"}\n"
+            fake.Control.answer("curl", text)
+            w.start(w.check("command", [], "curl http://10.0.0.5/")?, "", true)?
+            w.idle()
+            let ai = w.evidence_for_ai(1)?
+            let d = w.read_laid_out(1)?
+            assert lines_of(d.laid) == "{\n  \"url\": \"http://10.0.0.5/\",\n  \"n\": 1e400,\n  \"n\": 2\n}\n{\n  \"b\": \"<x>&lt;\"\n}"
+            assert "${std.text.join(d.original, "\n")}\n" == text && !d.parsed
+            let plain = w.read(1)?
+            assert plain.laid.is_empty() && plain.original == d.original && plain.reader == d.reader
+            assert w.evidence_for_ai(1)? == ai && std.text.join(ai, "\n").contains(words.trim(text))
+            assert w.e.original(1)? is .Ok(b) && words.lossy(b) == text
+
+            // What is no text is not laid out, and neither is what was cut off.
+            fake.Control.answer("curl", "{\"a\":1")
+            w.start(w.check("command", [], "curl http://10.0.0.5/")?, "", true)?
+            w.idle()
+            assert w.read_laid_out(2)?.laid.is_empty()
+
+            let secret = "Zebra${"crossing77"}"
+            w.e.add_keychain_credential("door", secret)?
+            fake.Control.answer("curl", "{\"user\":\"bob\",\"word\":\"$secret\",\"again\":[\"x${secret}y\"]}")
+            w.start(w.check("command", [], "curl http://10.0.0.5/")?, "", true)?
+            w.idle()
+            let d = w.read_laid_out(3)?
+            assert d.hidden && lines_of(d.laid) == "{\n  \"user\": \"bob\",\n  \"word\": \"{{cred:door}}\",\n  \"again\": [\n    \"x{{cred:door}}y\"\n  ]\n}"
+            // Moving the words could put a credential together that was broken up before.
+            w.e.add_keychain_credential("split", "Zebra\": \"x1y2")?
+            fake.Control.answer("curl", "{\"Zebra\":\"x1y2\"}")
+            w.start(w.check("command", [], "curl http://10.0.0.5/")?, "", true)?
+            w.idle()
+            let d = w.read_laid_out(4)?
+            assert d.laid.is_empty() && d.original == ["{\"Zebra\":\"x1y2\"}"]
+        }
+        w.close()?
+        done?
+    }
+}

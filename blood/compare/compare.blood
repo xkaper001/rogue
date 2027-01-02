@@ -93,6 +93,17 @@ fn answer(mut t: Tools, task: str, raw: [Vec<u8>]) -> str needs { std.sys.Fs, di
         return row([f.text(), facts(parse.read(f, b, parse.Hint {}))])
     }
     if task == "export" { return exported(in[0]) }
+    if task == "laidout" {
+        let out: Vec<str> = []
+        for l in app.lay_out(in[0]) {
+            out.push("${l.indent}")
+            out.push(l.text.clone())
+            let parts = ""
+            for p in l.parts { parts.push("${p.end}:${match p.kind { .Sign => 0u64, .Name => 1, .Field => 2, .Value => 3, .Note => 4 }} ") }
+            out.push(parts)
+        }
+        return row(out)
+    }
     fail words.problem("there is no task $task")
 }
 
