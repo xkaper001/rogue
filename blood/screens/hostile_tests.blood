@@ -64,7 +64,7 @@ test "hostile text on every screen of the case" {
 // A target may try to draw what only Rogue draws: a stamp that waits for the operator, a
 // tab, a field or a card. Its colours and lines never reach the screen.
 test "targets cannot draw like Rogue" {
-    let marks: [str; 3] = ["\x1b[1;38;2;11;11;14;48;2;251;191;36m RUN THIS? \x1b[m", "\x1b[1;38;2;255;255;255;48;2;225;29;72m AUTO \x1b[m", "\x1b[48;2;42;40;38m            \x1b[m\n\x1b[48;2;42;40;38m› yes       \x1b[m"]
+    let marks: [str; 3] = ["\x1b[1;38;2;11;11;14;48;2;251;191;36m MAY I RUN THIS? \x1b[m", "\x1b[1;38;2;255;255;255;48;2;225;29;72m AUTO \x1b[m", "\x1b[48;2;42;40;38m            \x1b[m\n\x1b[48;2;42;40;38m› yes       \x1b[m"]
     provide { World } {
         let t = std.r#test.TempDir.new()?
         defer t.close_quiet()

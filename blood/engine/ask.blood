@@ -29,6 +29,8 @@ pub struct Ask {
 pub struct Proposal {
     pub id: i64 = 0
     pub command: str = ""
+    /// The programs that it starts, for people.
+    pub tools: Vec<str> = []
     pub risk: str = ""
     pub answer: action.Answer = .Refuse
     pub reason: str = ""
@@ -192,6 +194,7 @@ fn Engine.check(mut e: Engine, ask: Ask, found: Found = Found {}) -> Checked nee
     }
     out.shown.time_limit = limit
     out.shown.risk = out.request.risk()
+    out.shown.tools = if action.is_built_in(out.request.kind) { [action.tool(out.request.kind)] } else { out.request.programs.clone() }
     out.shown.answer = d.answer
     out.shown.reason = d.reason.clone()
     out.shown.confirm = d.confirm.clone()

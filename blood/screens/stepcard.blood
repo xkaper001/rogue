@@ -69,11 +69,24 @@ fn Card.keys(c: Card, s: app.AgentStep) -> Vec<Hint> {
     out
 }
 
+/// What the agent asks for, in a sentence. Rogue writes it, from what it read in the command.
+fn app.Check.wish(k: app.Check) -> str {
+    let what = if k.call is .Some(x) { "use ${x.title} of ${x.server}" }
+        else if k.tools.is_empty() { "run a command" }
+        else if k.tools.len() > 3 { "run ${std.text.join(k.tools[..3].to_vec(), ", ")} and ${k.tools.len() - 3} more" }
+        else { "run ${std.text.join(k.tools, " and ")}" }
+    let at = if k.reaches.is_empty() { "" } else if k.reaches.len() == 1 { " on ${k.reaches[0].name}" } else { " on ${k.reaches[0].name} and ${k.reaches.len() - 1} more" }
+    "I want to $what$at."
+}
+
 /// Draws the card on at most `room` lines, the keys included.
 fn Card.draw(mut c: Card, l: Look, host: str, s: app.AgentStep, w: u64, room: u64) -> Vec<Line> {
     let k = s.check.clone()
-    let out = if k.call is .Some(x) { l.call_rows(x, w, 12) } else { wrap_command(k.command, w, l.bold) }
-    let command = out.len()
+    let out = wrap(k.wish(), w, l.bold)
+    out.push(line("why, the agent says", l.dim))
+    out.append_move(wrap(s.why, w, l.plain))
+    if !s.evidence.is_empty() { out.append_move(l.fact_wrap(w, "Because of", std.text.join(s.evidence, ", "), l.plain)) }
+    let reason = out.len()
     if k.answer is .TypeHost { out.append_move(wrap("! ${app.sentence(k.reason)}", w, l.attention)) }
     for r in k.reasons { out.append_move(wrap("! ${app.sentence(r)}", w, l.attention)) }
     for i in 0..k.reaches.len() {
@@ -92,10 +105,12 @@ fn Card.draw(mut c: Card, l: Look, host: str, s: app.AgentStep, w: u64, room: u6
     let limit = "at most ${clock(k.limit)}"
     out.append_move(l.fact_wrap(w, "Time", if k.estimate > 0 { "about ${clock(k.estimate)}, $limit" } else { limit }, l.plain))
     for x in k.warnings { out.append_move(wrap(app.sentence(x), w, l.dim)) }
-    let reason = out.len()
-    out.push(line("why, the agent says", l.dim))
-    out.append_move(wrap(s.why, w, l.plain))
-    if !s.evidence.is_empty() { out.append_move(l.fact_wrap(w, "Because of", std.text.join(s.evidence, ", "), l.plain)) }
+    // The tool is what the operator decides about. The exact command is still there to read.
+    let command = out.len()
+    if k.call is .Some(x) { out.append_move(l.call_rows(x, w, 12)) } else {
+        out.push(line("the exact command", l.dim))
+        out.append_move(wrap_command(k.command, w, l.dim))
+    }
 
     let body = std.num.max(2, less(room, 2))
     c.more = false
@@ -111,7 +126,7 @@ fn Card.draw(mut c: Card, l: Look, host: str, s: app.AgentStep, w: u64, room: u6
     // Empty lines set the parts apart, where all of them and the note below fit.
     let spare = less(body, out.len() + 4)
     let roomy = spare >= 2 && !c.more && c.scroll == 0
-    let rows: Vec<Line> = [ends(w, NONE, [l.waits("RUN THIS?")], [span(s.risk, l.attention)])]
+    let rows: Vec<Line> = [ends(w, NONE, [l.waits("MAY I RUN THIS?")], [span(s.risk, l.attention)])]
     if roomy { rows.push(blank()) }
     for i in 0..out.len() {
         if roomy && spare >= 4 && (i == command || i == reason) { rows.push(blank()) }

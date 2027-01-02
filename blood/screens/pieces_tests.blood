@@ -33,7 +33,7 @@ test "stamps are readable in every theme" {
         let (l, back) = (look(t.name), if t.name == "Rose" { t.primary } else { t.deep })
         assert contrast(0xffffff, back) >= 4.5
         assert holds(paint(8, NONE, [l.stamp("PLAN")]), " PLAN ", 0xffffff, back)
-        assert holds(paint(14, NONE, [l.waits("RUN THIS?")]), " RUN THIS? ", 0x0b0b0e, 0xfbbf24)
+        assert holds(paint(20, NONE, [l.waits("MAY I RUN THIS?")]), " MAY I RUN THIS? ", 0x0b0b0e, 0xfbbf24)
         assert l.stamped.bold && l.waiting.bold
     }
     for on in [BACKGROUND, RAISED, FIELD_BACK] { assert contrast(SECONDARY, on) >= 4.5 }
@@ -112,7 +112,7 @@ test "without colours and symbols" {
             m.answer("Enumerate the services on 10.0.0.5")
             m.keys("y")
             m.work_on()
-            assert m.sees(["RUN THIS?", "? waits for you", "10.0.0.5 ● in scope", "excluded", "› ● 10.0.0.5", "× 10.0.0.10"])
+            assert m.sees(["MAY I RUN THIS?", "? waits for you", "10.0.0.5 ● in scope", "excluded", "› ● 10.0.0.5", "× 10.0.0.10"])
             assert !bare || !has_sign(m.text(), "▸↗◆▓╱💀")
             assert m.safe("a waiting step")
             // No colour may be behind a text but that of a stamp that waits, and it has the same words without it.

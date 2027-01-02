@@ -180,7 +180,7 @@ test "a call waits for the operator" {
         let input = "{\"server\":\"Helper\",\"tool\":\"send_request\",\"why\":\"to see the page\",\"input\":{\"content\":\"GET /admin HTTP/1.1\\r\\nHost: 10.0.0.5\\r\\n\\r\\n\",\"port\":80,\"safe\":false}}"
         fake.Model.does(["use_server_tool", input.clone()])
         m.asks("Look at the admin page")
-        assert m.sees(["RUN THIS?", "Helper", "send_request", "\"content\": \"GET /admin HTTP/1.1\\r\\n", "Host: 10.0.0.5\\r\\n", "\"port\": 80,", "outside Rogue’s firewall", "to see the page"])
+        assert m.sees(["MAY I RUN THIS?", "Helper", "send_request", "\"content\": \"GET /admin HTTP/1.1\\r\\n", "Host: 10.0.0.5\\r\\n", "\"port\": 80,", "outside Rogue’s firewall", "to see the page"])
         assert server_calls().is_empty() // nobody said yes
         assert m.work.agent.step is .Some(s) && !s.always
         m.keys("tab tab e")
