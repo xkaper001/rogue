@@ -227,7 +227,7 @@ fn new_chain() -> std.sync.Shared<std.sync.Mutex<Chain>> { std.sync.Shared.new_m
 
 pub shareable service KeysControl {
     fn lock(on: bool)
-    /// As in the real app, which has no keychain.
+    /// As in the real app on Linux, which has no keychain.
     fn take_away()
 }
 

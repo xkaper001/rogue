@@ -32,7 +32,7 @@ pub struct Server {
     pub preset: str = ""
     @std.Json(omit_empty) pub address: str = ""
     @std.Json(omit_empty) pub command: Vec<str> = []
-    /// Names its token in the keychain. This app has no keychain, so a server with one
+    /// Names its token in the keychain. This app sends none, so a server with one
     /// cannot be reached.
     @std.Json(omit_empty) pub token_id: str = ""
     @std.Json(omit_empty) pub tools: Vec<Tool> = []
@@ -60,7 +60,7 @@ pub fn Server.check(s: Server) needs { std.sys.Env, std.sys.Fs } fails { words.P
 
 /// How to reach the server.
 pub fn Server.at(s: Server) -> mcplink.Server fails { words.Problem } {
-    if !s.token_id.is_empty() { fail words.problem("${s.name} needs its token, which is in the system's keychain. This version of Rogue cannot read the keychain") }
+    if !s.token_id.is_empty() { fail words.problem("${s.name} needs a token, and this version of Rogue cannot send one") }
     mcplink.Server { address: s.address.clone(), older: if s.preset == BURP { words.without_end(s.address, "mcp") } else { "" }, command: s.command.clone() }
 }
 

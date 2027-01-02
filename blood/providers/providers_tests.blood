@@ -35,7 +35,7 @@ test "keys" {
     }
 }
 
-// This app has no keychain, and says so instead of keeping a key somewhere else.
+// On Linux this app has no keychain, and says so instead of keeping a key somewhere else.
 test "without a keychain" {
     provide { vault.None, std.sys.Env.Test } {
         let saved = try save_key("one", "made-up-key")

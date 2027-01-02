@@ -5,7 +5,7 @@
 namespace engine
 
 /// What the engine needs of the world.
-pub layer World = { casefile.System, dns.System, tunnel.System, vault.None, ThisComputer, helper.Processes }
+pub layer World = { casefile.System, dns.System, tunnel.System, vault.System, ThisComputer, helper.Processes }
 
 const AT_ONCE: u64 = 3 // actions running on one tools host
 const ALL_RATES: i64 = 300 // packets or requests a second, for the whole workspace

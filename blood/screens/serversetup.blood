@@ -30,7 +30,7 @@ fn server_pages(d: app.ServerDraft) -> Vec<Page> {
     let place = Page {
         id: "place", step: "Server", path: .Command, title: "What is its address or command?", placeholder: "127.0.0.1:9000/mcp"
         help: "An address is for a program that runs already. A command is started by Rogue, on this computer, without your keys."
-        tip: "Only add a server you trust. Rogue limits what the agent may do with it, not what the program does by itself. This version has no keychain, so a server that needs a token does not work yet."
+        tip: "Only add a server you trust. Rogue limits what the agent may do with it, not what the program does by itself. This version cannot send a token, so a server that needs a token does not work yet."
         value: app.server_place(s)
     }
     if s.preset == servers.OTHER {

@@ -1,0 +1,81 @@
+namespace vault
+
+/// Stands in for `security`. It notes its arguments, and keeps the last line it was given.
+const STAND_IN: str = r#"#!/bin/sh
+here=$(dirname "$0")
+echo "$*" >>"$here/args"
+[ -e "$here/locked" ] && { echo "secret words" >&2; exit 51; }
+case "$1" in
+-i) [ -e "$here/forgetful" ] || cat >"$here/line" ;;
+find-generic-password)
+  [ -s "$here/line" ] || { echo "The specified item could not be found in the keychain." >&2; exit 44; }
+  sed "s/.* -w '\(.*\)'$/\1/" "$here/line" ;;
+delete-generic-password) [ -s "$here/line" ] || exit 44; rm "$here/line" ;;
+esac
+"#
+
+fn stand_in(dir: str) -> str needs { std.sys.Fs, std.sys.Process } fails { words.Problem } {
+    let p = "$dir/security"
+    files.replace(p, std.bytes.of_str(STAND_IN))?
+    let _ = run("/bin/chmod", ["700", p.clone()])?
+    p
+}
+
+test "a value is kept, found and forgotten" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let p = stand_in(t.path())?
+        assert ask(p, "ai/one")? is .None
+        drop_(p, "ai/one")? // nothing there is fine
+        for value in ["made-up-key", "it's \"q\" $$HOME `x` \\", "two\nlines", "schlüssel 🔑", "-w", ""] {
+            keep(p, "ai/one", value)?
+            assert ask(p, "ai/one")? == .Some(value.clone())
+        }
+        keep(p, "ai/one", "made-up-key")?
+        let sent = words.lossy(files.read("${t.path()}/line")?)
+        assert sent == "add-generic-password -U -s 'rogue' -a 'ai/one' -w 'go-keyring-base64:bWFkZS11cC1rZXk='\n"
+        // Other programs can see the arguments.
+        let seen = words.lossy(files.read("${t.path()}/args")?)
+        assert !seen.contains("made-up") && !seen.contains("bWFkZS11cC1rZXk") && seen.contains("find-generic-password -s rogue -wa ai/one")
+        drop_(p, "ai/one")?
+        assert ask(p, "ai/one")? is .None
+    }
+}
+
+// None would mean that there is nothing to hide.
+test "a locked keychain is not an empty one" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let p = stand_in(t.path())?
+        keep(p, "a/b", "made-up-key")?
+        files.replace("${t.path()}/locked", [])?
+        for r in [try { let _ = ask(p, "a/b")? }, try keep(p, "a/b", "other-key"), try drop_(p, "a/b")] {
+            assert r is .Err(x) && x.why.contains("locked") && !x.why.contains("secret") && !x.why.contains("key ")
+        }
+        assert (try ask("${t.path()}/nothing", "a/b")) is .Err(_)
+    }
+}
+
+test "what was not kept is an error" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+        let t = std.r#test.TempDir.new()?
+        defer t.close_quiet()
+        let p = stand_in(t.path())?
+        keep(p, "a/b", "old")?
+        files.replace("${t.path()}/forgetful", [])?
+        assert (try keep(p, "a/b", "new")) is .Err(x) && x.why.contains("did not keep") && !x.why.contains("new")
+        // A longer line would be cut in two.
+        assert (try line("a/b", "x".repeat(4000))) is .Err(_) && (try line("a/b", "x".repeat(2900))) is .Ok(_)
+    }
+}
+
+test "a name cannot become a command" {
+    provide { std.sys.SystemProcess } {
+        for bad in ["", "-w", "a'b", "a b", "a\nb", "a\"", "a;b", "a$$b", "a\\b", "ä"] {
+            assert (try line(bad, "x")) is .Err(_) && (try ask("/usr/bin/true", bad)) is .Err(_) && (try drop_("/usr/bin/true", bad)) is .Err(_)
+        }
+        assert decoded("by hand\n")? == "by hand" && (try decoded("${ENCODED}%%%")) is .Err(_)
+    }
+}

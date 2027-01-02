@@ -1,9 +1,22 @@
-/// Where credentials are kept. The Go app uses the system's keychain. Blood has no
-/// way to reach one from a terminal app, so here only variables of the environment
-/// work, and everything that needs a keychain says that it is not available.
+/// Where credentials are kept: in the keychain of a Mac, which the Go app uses in the
+/// same way. Blood has no library for one, so Rogue asks the `security` command that
+/// comes with macOS. Elsewhere there is none, only variables of the environment work,
+/// and everything that needs a keychain says so.
 namespace vault
 
 pub const UNAVAILABLE: str = "this app cannot use the system's keychain. Put the value in a variable of the environment, and give Rogue its name"
+
+const SECURITY: str = "/usr/bin/security"
+const SERVICE: str = "rogue"
+/// Begins what is kept. Without it, `security` shows some values in another way.
+const ENCODED: str = "go-keyring-base64:"
+/// `security` reads a longer line as two, so it would keep only a part.
+const LONGEST: u64 = 4095
+/// A locked keychain asks the person for its password first.
+const PATIENCE: u64 = 60_000_000_000
+/// What `security` ends with if there is nothing under a name.
+const NOT_FOUND: i32 = 44
+const IN_REFERENCES: str = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/_.-"
 
 pub shareable service Keys {
     /// Whether there is a keychain at all.
@@ -15,9 +28,78 @@ pub shareable service Keys {
     fn forget(reference: str) fails { words.Problem }
 }
 
+pub layer System(): Keys needs { std.sys.Process } {
+    fn works() -> bool { std.os.macos() }
+    fn get(reference: str) -> Option<str> fails { words.Problem } { on_mac(reference)?; ask(SECURITY, reference)? }
+    fn set(reference: str, value: str) fails { words.Problem } { on_mac(reference)?; keep(SECURITY, reference, value)? }
+    fn forget(reference: str) fails { words.Problem } { on_mac(reference)?; drop_(SECURITY, reference)? }
+}
+
 pub layer None(): Keys {
     fn works() -> bool { false }
     fn get(reference: str) -> Option<str> fails { words.Problem } { fail words.problem("$reference: $UNAVAILABLE") }
     fn set(reference: str, value: str) fails { words.Problem } { fail words.problem(UNAVAILABLE) }
     fn forget(reference: str) fails { words.Problem } { fail words.problem("$reference: $UNAVAILABLE") }
+}
+
+fn on_mac(reference: str) fails { words.Problem } { if !std.os.macos() { fail words.problem("$reference: $UNAVAILABLE") } }
+
+fn command(program: str, args: Vec<str>) -> std.sys.Command {
+    std.sys.Command { program: program.clone(), args: args.clone(), cwd: "/", stdout: .Capture, stderr: .Capture, timeout_ns: PATIENCE }
+}
+
+/// A name of something in the keychain becomes part of a command.
+fn check(reference: str) fails { words.Problem } {
+    if reference.is_empty() || reference.starts_with("-") || !words.only(reference, IN_REFERENCES) { fail words.problem("this is no name for the keychain") }
+}
+
+/// Runs `security`. What it says is never repeated, because it can hold a value.
+fn run(program: str, args: Vec<str>) -> std.sys.Output needs { std.sys.Process } fails { words.Problem } {
+    std.sys.Process.run_status(command(program, args)) catch { _ => fail words.problem("the keychain did not answer") }
+}
+
+fn code(o: std.sys.Output) -> i32 { match o.status { .Code { code } => code.to_i32(), _ => -1 } }
+
+fn ask(program: str, reference: str) -> Option<str> needs { std.sys.Process } fails { words.Problem } {
+    check(reference)?
+    let o = run(program, ["find-generic-password", "-s", SERVICE.clone(), "-wa", reference.clone()])?
+    if code(o) == NOT_FOUND { return .None }
+    if code(o) != 0 { fail words.problem("it is locked, or did not let Rogue in") }
+    .Some(decoded(o.stdout)?)
+}
+
+/// What is not encoded was written by hand.
+fn decoded(text: str) -> str fails { words.Problem } {
+    let s = words.trim(text)
+    if !s.starts_with(ENCODED) { return s.clone() }
+    let bytes = std.enc.base64_decode_vec(std.bytes.of_str(words.after(s, ENCODED)), .Standard) catch { _ => fail words.problem("what it holds cannot be read") }
+    str.from_utf8(bytes) catch { _ => fail words.problem("what it holds cannot be read") }
+}
+
+/// The value goes through a pipe. In the arguments, every program could see it.
+fn line(reference: str, value: str) -> str fails { words.Problem } {
+    check(reference)?
+    let s = "add-generic-password -U -s '$SERVICE' -a '$reference' -w '$ENCODED${std.enc.base64_str(std.bytes.of_str(value), .Standard)}'\n"
+    if s.len() > LONGEST { fail words.problem("this is too long for it") }
+    s
+}
+
+fn keep(program: str, reference: str, value: str) needs { std.sys.Process } fails { words.Problem } {
+    let text = line(reference, value)?
+    let done = try {
+        let c = std.sys.spawn_stdin(command(program, ["-i"]))?
+        let sent = try c.write_all(text)
+        let o = c.close()?
+        sent?
+        code(o)
+    }
+    if !(done is .Ok(0)) { fail words.problem("it is locked, or did not let Rogue in") }
+    // `security` does not always say that it failed.
+    if ask(program, reference)? != .Some(value.clone()) { fail words.problem("it did not keep the value") }
+}
+
+fn drop_(program: str, reference: str) needs { std.sys.Process } fails { words.Problem } {
+    check(reference)?
+    let n = code(run(program, ["delete-generic-password", "-s", SERVICE.clone(), "-a", reference.clone()])?)
+    if n != 0 && n != NOT_FOUND { fail words.problem("it is locked, or did not let Rogue in") }
 }
