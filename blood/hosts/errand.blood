@@ -74,6 +74,7 @@ fn Conn.inspect(c: Conn, mut a: Answer) needs { World, askpass.Operator } fails 
         .Err(x) => { if a.report.messages == runner.VERSION { return }; fail x.clone() },
     }
     let need = a.report.needs_(a.program)
+    if need is .Useless { a.problem = a.report.useless(); return }
     a.install = need is .Install
     a.must = need is .MustUpdate
     a.update = a.must || need is .MayUpdate

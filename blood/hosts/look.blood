@@ -136,12 +136,21 @@ pub enum Need {
     MayUpdate
     /// It does not understand this Rogue.
     MustUpdate
+    /// It is the one that came with this Rogue, and still does not understand it. Putting
+    /// the same file there again would not help.
+    Useless
+}
+
+/// Why the runner that came with Rogue is no use on this host.
+pub fn Report.useless(r: Report) -> str {
+    if r.messages == 0 { "The runner is there, but it does not start on this host. To see why, run there: $RUNNER_PATH version" }
+    else { "The file rogue-linux-${r.arch} beside Rogue belongs to another version of Rogue, so updating the host with it does not help. Build or download both again, then test the host again." }
 }
 
 /// Compares the runner on the host with the one beside Rogue.
 pub fn Report.needs_(r: Report, p: Program) -> Need {
     if r.installed.is_empty() { return .Install }
-    if r.messages != runner.VERSION { return .MustUpdate }
+    if r.messages != runner.VERSION { return if r.installed == p.sha256 { .Useless } else { .MustUpdate } }
     if r.installed != p.sha256 { .MayUpdate } else { .Nothing }
 }
 

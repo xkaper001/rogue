@@ -138,7 +138,12 @@ test "hosts: which hosts can be used" {
     for bad in [Report { system: "Darwin", ..good.clone() }, Report { arch: "", ..good.clone() }, Report { sudo: false, ..good.clone() }] { assert !bad.problem().is_empty() }
     let p = Program { sha256: "a" }
     assert Report {}.needs_(p) is .Install
-    assert Report { installed: "a", messages: runner.VERSION - 1 }.needs_(p) is .MustUpdate
+    assert Report { installed: "b", messages: runner.VERSION - 1 }.needs_(p) is .MustUpdate
+    // The same file again would change nothing.
+    for (n, why) in [(runner.VERSION - 1, "rogue-linux-arm64 beside Rogue belongs to another version"), (0, "does not start on this host")] {
+        let r = Report { installed: "a", arch: "arm64", messages: n }
+        assert r.needs_(p) is .Useless && r.useless().contains(why)
+    }
     assert Report { installed: "b", messages: runner.VERSION }.needs_(p) is .MayUpdate
     assert Report { installed: "a", messages: runner.VERSION }.needs_(p) is .Nothing
 }
