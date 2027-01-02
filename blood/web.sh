@@ -91,3 +91,19 @@ others=$!
 for _ in $(seq 50); do curl -s -o /dev/null --noproxy '*' http://127.0.0.1:18091/up && break; sleep 0.1; done
 for _ in $(seq 50); do curl -s -o /dev/null --noproxy '*' http://127.0.0.1:18095/seen && break; sleep 0.1; done
 ROGUE_WEB_TEST=$work blood test web_live mcplink_live
+
+# The program itself, with the layers of main.blood. Nobody has the address 192.0.2.1, so
+# an AI service there does not answer in time. Only an MCP server may not be there at all.
+blood build rogue.main -o "$work/rogue" >/dev/null
+said=$(printf '{"url":"http://192.0.2.1:9/models","begin":1500,"all":1500}' | "$work/rogue" helper web | tr -d '\0')
+case "$said" in
+  *"no computer with that name"* | "") echo "an AI service on the internet cannot be reached: $said" >&2; exit 1 ;;
+esac
+said=$(python3 -I -c 'import struct, sys
+o = b"{\"server\":{\"address\":\"http://192.0.2.1:9/mcp\"}}"
+sys.stdout.buffer.write(b"o" + struct.pack(">I", len(o)) + o)' | "$work/rogue" helper server | tr -d '\0')
+case "$said" in
+  *"leads outside your own network"*) ;;
+  *) echo "an MCP server outside is not refused: $said" >&2; exit 1 ;;
+esac
+echo "Program    its helpers reach what they may, and nothing else"

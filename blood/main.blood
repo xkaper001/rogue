@@ -8,10 +8,11 @@ pub fn main() {
         while std.sys.Env.arg(args.len()) is .Some(a) { args.push(a) }
         if args.len() > 0 && args[0] == "runner" { provide { std.sys.Unix.Live, std.sys.Signals.Live } { runner_part(args[1..]) }; return }
         if args.len() > 1 && args[0] == "helper" {
-            provide {
-                helper.Output, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Dns.Live, std.sys.TlsRoots.Live, mcplink.Guarded, tls.awslc.Sys, tls.awslc.Live, http.tls.Live,
-                digest.Sys, crypto.awslc.Sys, crypto.awslc.Live, skills.Website, std.sys.Unix.Live, hosts.Asks, hosts.Docker,
-            } { helper_part(args[1]) }
+            provide { helper.Output, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Dns.Live, std.sys.TlsRoots.Live, tls.awslc.Sys, tls.awslc.Live, digest.Sys, crypto.awslc.Sys, crypto.awslc.Live, std.sys.Unix.Live } {
+                // Only the addresses of MCP servers are limited. An AI service is on the internet.
+                if args[1] == "server" || args[1] == "program" { provide { mcplink.Guarded, http.tls.Live, hosts.Asks } { mcplink.helper_part() } }
+                else { provide { http.DnsLookup, http.tls.Live, skills.Website, hosts.Asks, hosts.Docker } { helper_part(args[1]) } }
+            }
             return
         }
         provide { std.sys.Net.Live, std.sys.Unix.Live, askpass.Nobody, hosts.Docker, byhand.World, std.os.ExitCleanup, terminal.HostSys } {
@@ -53,13 +54,13 @@ fn runner_part(args: [str]) needs { runner.Root, std.sys.Env, std.sys.Stdio, std
     std.sys.Process.exit(1)
 }
 
-/// One of the helpers that wait for a website, or for ssh, sudo and Docker. Rogue starts them too.
-fn helper_part(part: str) needs { skills.World, skills.Site, web.Net, lab.Docker, hosts.World, askpass.Operator, mcplink.World } {
+/// One of the helpers that wait for a website, or for ssh, sudo and Docker. Rogue starts them too,
+/// and the ones for MCP servers.
+fn helper_part(part: str) needs { skills.World, skills.Site, web.Net, lab.Docker, hosts.World, askpass.Operator, helper.Says } {
     match part {
         "web" => web.helper_part(),
         "skills" => skills.helper_part(),
         "host" => hosts.helper_part(),
-        "server" | "program" => mcplink.helper_part(),
         _ => helper.Says.say(.Failed { why: "there is no helper called $part" }),
     }
 }
